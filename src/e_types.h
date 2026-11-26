@@ -60,6 +60,12 @@
 #  define E_UNLIKELY(x) (!!(x))
 #endif
 
+/* Count leading zeros of a non-zero uint32_t (used by e_math.h, which falls
+ * back to portable code when this is not defined). */
+#if E_GNUC
+#  define E_CLZ32(x) __builtin_clz(x)
+#endif
+
 /* Alignment of a variable or struct, in bytes (power of two). */
 #if E_GNUC
 #  define E_ALIGNED(n) __attribute__((aligned(n)))
@@ -118,6 +124,16 @@ void e_assert_fail(const char *expr, const char *file, int line);
     (E_LIKELY(cond) ? (void)0 : e_assert_fail(#cond, __FILE__, __LINE__))
 #else
 #  define E_ASSERT(cond) ((void)0)
+#endif
+
+/* E_FAIL(msg): unconditional assertion failure with a message (a string
+ * literal), for "should never happen" branches. Debug builds only, like
+ * E_ASSERT. Unlike E_ASSERT(!"msg") it does not convert a string to a bool,
+ * so it stays clean with -Wstring-conversion. */
+#if defined(E_DEBUG)
+#  define E_FAIL(msg) e_assert_fail((msg), __FILE__, __LINE__)
+#else
+#  define E_FAIL(msg) ((void)0)
 #endif
 
 /* ------------------------------------------------------------------------- */
