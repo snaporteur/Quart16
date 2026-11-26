@@ -1,0 +1,15 @@
+# ramp: 8 m long (along +X, 4 cells), 4 m wide (Z, 2 cells), rising from 0 m at -X to 2 m
+# at +X, i.e. 0.5 m per cell like the stair cells under it. No bottom face.
+mtllib ramp.mtl
+o ramp
+v -4 0 -2
+v -4 0 2
+v 4 0 2
+v 4 0 -2
+v 4 2 2
+v 4 2 -2
+usemtl ramp
+f 1 2 5 6
+f 3 4 6 5
+f 2 3 5
+f 1 6 4

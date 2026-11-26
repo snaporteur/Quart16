@@ -1,0 +1,69 @@
+# tinyengine game manifest, read by compiler/ (cargo run --manifest-path compiler/Cargo.toml -- assets/ -o .).
+#
+# Conventions: metres, Y up, X east, Z south (Tiled column -> X, row -> Z).
+# Authored angles are degrees clockwise on the map view (like Tiled); 0 faces north (-Z).
+# Paths are relative to this directory; models live in models/, textures in textures/.
+
+# Tiled map: tile layers `height` (0.25 m steps), `ground` (index into [[ground]] below),
+# optional `flags` (E_CELL_* bits), object layer `instances` (properties `prefab`, `rot`, `y`).
+map = "maps/test.tmx"
+
+# Sky: the band clear colour and the colour of full fog.
+sky = "#8cb8e0"
+
+[sun]
+# Direction the sunlight travels (from the sun towards the ground); normalised by the compiler.
+direction = [-0.4, -1.0, -0.3]
+# Light of the faces turned away from the sun, 0..1.
+ambient = 0.35
+
+[spawn]
+# On the north-south road, facing the crossing (south). y defaults to the cell height.
+x = 31.0
+z = 24.0
+yaw = 180.0
+
+[player]
+prefab = "player"
+
+# Ground types, in the order of the `ground` layer values (0 is also the default).
+[[ground]]
+name = "road"
+texture = "road"
+
+[[ground]]
+name = "sidewalk"
+texture = "sidewalk"
+
+[[ground]]
+name = "grass"
+color = "#5b8c3a"
+
+[[ground]]
+name = "concrete"
+color = "#9a9893"
+
+# Prefabs: model = models/<name>.obj unless `model` is set. lod = [full, box, impostor]
+# maximum distances in metres (<= 32, the draw distance). box_lod defaults to "more than
+# 12 triangles". pivot = "bottom-center" (default) or "origin".
+[[prefab]]
+name = "building_a"
+lod = [16.0, 24.0, 32.0]
+
+[[prefab]]
+name = "building_b"
+lod = [16.0, 24.0, 32.0]
+
+[[prefab]]
+name = "ramp"
+lod = [20.0, 28.0, 32.0]
+
+[[prefab]]
+name = "player"
+lod = [12.0, 20.0, 32.0]
+
+# Budgets: the compiler fails when one is exceeded (CLI flags override them).
+[budget]
+flash_kb = 512
+max_tris_per_prefab = 256
+max_verts_per_prefab = 512

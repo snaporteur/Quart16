@@ -1,0 +1,19 @@
+# player: 0.5 x 1.8 x 0.3 m box. Models face -Z (north): the front face has its own colour.
+mtllib player.mtl
+o player
+v -0.25 0 -0.15
+v 0.25 0 -0.15
+v 0.25 0 0.15
+v -0.25 0 0.15
+v -0.25 1.8 -0.15
+v 0.25 1.8 -0.15
+v 0.25 1.8 0.15
+v -0.25 1.8 0.15
+usemtl body
+f 5 8 7 6
+f 1 2 3 4
+f 3 2 6 7
+f 1 4 8 5
+f 4 3 7 8
+usemtl front
+f 2 1 5 6
