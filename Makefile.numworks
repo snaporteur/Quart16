@@ -1,0 +1,87 @@
+# Makefile.numworks - NumWorks external app (.nwa) for tinyengine.
+#
+#   make -f Makefile.numworks          build platform/numworks/build/tinyengine.nwa
+#   make -f Makefile.numworks run      build, then install on a calculator over USB
+#   make -f Makefile.numworks check    also link a full .bin (catches missing symbols)
+#   make -f Makefile.numworks clean
+#
+# Needs arm-none-eabi-gcc and Node.js: the NumWorks SDK (eadk.h, the linker
+# scripts, the icon converter and the USB installer) is the npm package nwlink,
+# which npx downloads on first use. See platform/numworks/README.md.
+#
+# Adapted from NumWorks' epsilon-sample-app-c Makefile.
+
+Q ?= @
+CC := arm-none-eabi-gcc
+NWLINK_VERSION ?= 1.0.0
+NWLINK ?= npx --yes -- nwlink@$(NWLINK_VERSION)
+BUILD_DIR ?= platform/numworks/build
+APP ?= tinyengine
+ICON ?= platform/numworks/icon.png
+LINK_GC ?= 1
+LTO ?= 1
+
+# The engine (every src/*.c), the game, its data and this front-end.
+SRC := $(wildcard src/*.c) game.c data.c main_numworks.c
+OBJ := $(addprefix $(BUILD_DIR)/,$(SRC:.c=.o))
+
+# Device flags from nwlink: -mthumb -mcpu=cortex-m7 -mfloat-abi=hard
+# -mfpu=fpv5-sp-d16 -DPLATFORM_DEVICE=1 -I<eadk.h dir>, and the relocatable
+# link flags. Evaluated once, on first use, so "clean" never runs npx.
+# Override them on the command line to build without nwlink, e.g.
+#   make -f Makefile.numworks EADK_CFLAGS="-mthumb ... -I/path/to/eadk" <target>
+EADK_CFLAGS = $(eval EADK_CFLAGS := $$(shell $(NWLINK) eadk-cflags-device))$(EADK_CFLAGS)
+EADK_LDFLAGS = $(eval EADK_LDFLAGS := $$(shell $(NWLINK) eadk-ldflags-device))$(EADK_LDFLAGS)
+
+CFLAGS := -std=c99 -O2 -Wall -Wextra -ggdb
+CFLAGS += -DE_TARGET_NUMWORKS -Isrc -I.
+LDFLAGS := --specs=nano.specs
+
+ifeq ($(LINK_GC),1)
+CFLAGS += -fdata-sections -ffunction-sections
+LDFLAGS += -Wl,-e,main -Wl,-u,eadk_app_name -Wl,-u,eadk_app_icon -Wl,-u,eadk_api_level
+LDFLAGS += -Wl,--gc-sections
+endif
+
+ifeq ($(LTO),1)
+CFLAGS += -flto -fno-fat-lto-objects
+CFLAGS += -fwhole-program
+CFLAGS += -fvisibility=internal
+LDFLAGS += -flinker-output=nolto-rel
+endif
+
+.PHONY: build
+build: $(BUILD_DIR)/$(APP).nwa
+
+.PHONY: check
+check: $(BUILD_DIR)/$(APP).bin
+
+.PHONY: run
+run: $(BUILD_DIR)/$(APP).nwa
+	@echo "INSTALL $<"
+	$(Q)$(NWLINK) install-nwa $<
+
+$(BUILD_DIR)/$(APP).nwa: $(OBJ) $(BUILD_DIR)/icon.o
+	@echo "LD      $@"
+	$(Q)$(CC) $(CFLAGS) $(EADK_CFLAGS) $(LDFLAGS) $(EADK_LDFLAGS) $^ -o $@
+
+$(BUILD_DIR)/%.bin: $(BUILD_DIR)/%.nwa
+	@echo "BIN     $@"
+	$(Q)$(NWLINK) nwa-bin $< $@
+
+$(BUILD_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	@echo "CC      $<"
+	$(Q)$(CC) $(CFLAGS) $(EADK_CFLAGS) -MMD -MP -c $< -o $@
+
+$(BUILD_DIR)/icon.o: $(ICON)
+	@mkdir -p $(dir $@)
+	@echo "ICON    $<"
+	$(Q)$(NWLINK) png-icon-o $< $@
+
+.PHONY: clean
+clean:
+	@echo "CLEAN"
+	$(Q)rm -rf $(BUILD_DIR)
+
+-include $(OBJ:.o=.d)
