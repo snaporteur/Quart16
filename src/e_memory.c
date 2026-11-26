@@ -235,12 +235,12 @@ void e_pool_put(e_pool *pool, void *block)
     /* Only blocks already handed out ([0, fresh)) can come back. */
     if (pool->used == 0 || addr < start ||
         addr >= start + (uintptr_t)pool->fresh * pool->block_size) {
-        E_ASSERT(!"e_pool_put: pointer is not a block in use from this pool");
+        E_FAIL("e_pool_put: pointer is not a block in use from this pool");
         return;
     }
 #ifdef E_DEBUG
     if ((addr - start) % pool->block_size != 0) {
-        E_ASSERT(!"e_pool_put: pointer is not the start of a block");
+        E_FAIL("e_pool_put: pointer is not the start of a block");
         return;
     }
 #endif
@@ -276,7 +276,7 @@ void e_mem_seal(void)
     size_t top, pad, rest;
 
     if (e_mem_state.sealed || pers->base == NULL) {
-        E_ASSERT(!"e_mem_seal: heap already sealed or not initialised");
+        E_FAIL("e_mem_seal: heap already sealed or not initialised");
         return;
     }
 
