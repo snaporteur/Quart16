@@ -1,0 +1,6 @@
+build/
+compiler/target/
+*.g3a
+*.nwa
+.DS_Store
+.claude/worktrees/
