@@ -29,6 +29,9 @@
 #include "e_types.h"
 #include "e_config.h"
 #include "e_assets.h"
+#include "e_math.h"
+#include "e_camera.h"
+#include "e_world.h"
 
 /* ------------------------------------------------------------------------- */
 /* Input                                                                     */
@@ -104,6 +107,12 @@ typedef struct e_stats {
     uint32_t heap_persistent_peak;      /* high-water mark */
     uint32_t heap_frame_used;           /* per-frame arena, last frame */
     uint32_t heap_frame_peak;           /* high-water mark over all frames */
+
+    uint32_t tris_dropped;              /* triangles lost to a per-frame limit
+                                           (E_MAX_VERTS, E_MAX_TRIS,
+                                           E_MAX_BIN_ENTRIES, instances);
+                                           0 in a healthy frame */
+    uint32_t chunks_drawn;              /* active chunks inside the frustum */
 } e_stats;
 
 /* ------------------------------------------------------------------------- */
@@ -130,6 +139,31 @@ void e_render(e_engine *e, e_present_fn present, void *user);
 
 /* Statistics of the last frame. The pointer stays valid until the end. */
 const e_stats *e_get_stats(const e_engine *e);
+
+/* ------------------------------------------------------------------------- */
+/* Camera, world and drawing                                                 */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The camera e_render draws from (e_camera.h: position, yaw, pitch, no roll).
+ * The game moves it, typically in g_update; e_camera_look_at and
+ * e_camera_follow help. After e_init it is 6 m behind the spawn point (along
+ * spawn_yaw) and 3 m above it, looking at 1 m above the spawn point.
+ */
+e_camera *e_engine_camera(e_engine *e);
+
+/* The world of the game (e_world.h): cell queries, e_world_move_box,
+ * e_world_raycast. The engine updates its active chunks around the camera in
+ * e_render. */
+e_world *e_engine_world(e_engine *e);
+
+/*
+ * Draws prefab (an index into e_game_data.prefabs) at pos (world metres, the
+ * mesh pivot) turned by yaw, in the next e_render only: call it every frame,
+ * e.g. from g_update. At most E_MAX_DYNAMIC per frame (e_rendering.h); extra
+ * calls and invalid prefabs are ignored.
+ */
+void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw);
 
 /* ------------------------------------------------------------------------- */
 /* Hooks                                                                     */
