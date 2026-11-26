@@ -1,0 +1,271 @@
+//! Intermediate representation of a compiled game, independent of the C layout.
+//!
+//! Every value here is already quantized to the units the engine uses, so the C emitter
+//! (`emit_c.rs`) only has to lay the data out.
+//!
+//! # Conventions (the same as `src/e_assets.h`)
+//!
+//! * **Axes.** Right-handed, **+Y is up**, X east, Z south. The ground plane is X/Z. A Tiled
+//!   map is the view from above: Tiled column → world **+X**, Tiled row → world **+Z**.
+//!   Models face **-Z** (north; Blender's default OBJ export: forward -Z, up Y).
+//! * **Units.** Mesh vertices and chunk-local positions are metres in 8.8 fixed point (`i16`,
+//!   1 unit = 1/256 m, ±128 m). Radii, distances, world positions and directions are 16.16
+//!   (`e_fx`). Texture coordinates are texels in 12.4 fixed point.
+//! * **Grid.** A cell is [`CELL_SIZE_M`] wide; cell heights are in steps of
+//!   [`HEIGHT_STEP_M`]; a chunk is [`CHUNK_CELLS`]×[`CHUNK_CELLS`] cells.
+//! * **Angles.** Emitted angles are `e_angle` (65536 per turn), counter-clockwise seen from
+//!   above (+X towards -Z). Authored angles (Tiled `rot`, Tiled object rotation, manifest
+//!   `yaw`) are degrees **clockwise on the map view**, like Tiled itself, and are converted.
+//! * **Winding.** Front faces are counter-clockwise seen from outside (OBJ convention).
+
+use crate::color::Rgb;
+
+/// Size of one grid cell, in metres (`E_CELL_SIZE`).
+pub const CELL_SIZE_M: f64 = 2.0;
+/// One height step, in metres (`E_HEIGHT_STEP`).
+pub const HEIGHT_STEP_M: f64 = 0.25;
+/// Cells per chunk side (`E_CHUNK_CELLS`).
+pub const CHUNK_CELLS: usize = 16;
+/// Chunk side in metres.
+pub const CHUNK_SIZE_M: f64 = CELL_SIZE_M * CHUNK_CELLS as f64;
+/// Far plane (`E_DRAW_DISTANCE`): the last LOD distance may not exceed it.
+pub const DRAW_DISTANCE_M: f64 = 32.0;
+/// Entries of a palette (`E_PALETTE_SIZE`). Index 0 is reserved for transparency.
+pub const PALETTE_SIZE: usize = 256;
+/// Light and fog levels of the shade LUT (`E_LIGHT_LEVELS`, `E_FOG_LEVELS`).
+pub const LIGHT_LEVELS: usize = 8;
+pub const FOG_LEVELS: usize = 8;
+/// Fractional bits of texture coordinates (`E_UV_SHIFT`).
+pub const UV_SHIFT: u32 = 4;
+/// Largest mesh the engine accepts (`E_MESH_MAX_VERTS`, `E_MESH_MAX_FACES`).
+pub const MESH_MAX_VERTS: usize = 1024;
+pub const MESH_MAX_FACES: usize = 1024;
+/// Largest texture side, log2 (`E_TEXTURE_MAX_LOG2`).
+pub const TEXTURE_MAX_LOG2: u32 = 7;
+/// Palette index that marks a transparent texel.
+pub const TRANSPARENT_INDEX: u8 = 0;
+
+/// `E_FACE_HORIZONTAL`: the face is horizontal (normal within ~2.6° of ±Y), drawn as spans.
+pub const FACE_HORIZONTAL: u8 = 0x01;
+/// `E_TEX_TRANSPARENT`: texel index 0 is transparent.
+pub const TEX_TRANSPARENT: u8 = 0x01;
+/// `E_MAT_UNLIT`: always full light (OBJ `illum 0`).
+pub const MAT_UNLIT: u8 = 0x01;
+/// `E_NO_TEXTURE`.
+pub const NO_TEXTURE: u8 = 0xFF;
+/// Valid `e_cell.flags` bits (`E_CELL_SOLID | STAIR | NO_FLOOR | WATER`).
+pub const CELL_FLAGS_MASK: u8 = 0x0F;
+
+/// Converts metres to 8.8 fixed point, or `None` when out of the `i16` range.
+pub fn m_to_8_8(m: f64) -> Option<i16> {
+    let q = (m * 256.0).round();
+    if q < f64::from(i16::MIN) || q > f64::from(i16::MAX) { None } else { Some(q as i16) }
+}
+
+/// Converts a real number to 16.16 fixed point (saturating).
+pub fn to_fx(v: f64) -> i32 {
+    (v * 65536.0).round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
+}
+
+/// Converts authored degrees (clockwise on the map) to a counter-clockwise `e_angle`.
+pub fn map_degrees_to_angle(deg: f64) -> u16 {
+    ((-deg / 360.0 * 65536.0).round() as i64).rem_euclid(65536) as u16
+}
+
+/// Rotates (x, z) by an `e_angle` counter-clockwise seen from above (+X towards -Z).
+pub fn rotate_y(x: f64, z: f64, angle: u16) -> (f64, f64) {
+    let a = f64::from(angle) / 65536.0 * std::f64::consts::TAU;
+    (x * a.cos() + z * a.sin(), -x * a.sin() + z * a.cos())
+}
+
+#[derive(Debug, Clone)]
+pub struct IrTexture {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// Source pixels, RGBA8, row-major.
+    pub rgba: Vec<[u8; 4]>,
+    /// Palette indices, row-major (`v * width + u`), filled by the palette pass.
+    pub texels: Vec<u8>,
+    /// True when at least one texel is transparent (alpha < 128).
+    pub has_alpha: bool,
+    /// Mean colour of the opaque texels (for LOD boxes and distant shading).
+    pub average: Rgb,
+}
+
+impl IrTexture {
+    pub fn log2w(&self) -> u8 {
+        self.width.trailing_zeros() as u8
+    }
+    pub fn log2h(&self) -> u8 {
+        self.height.trailing_zeros() as u8
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MaterialKind {
+    Flat(Rgb),
+    /// Index into [`IrGame::textures`].
+    Texture(usize),
+}
+
+#[derive(Debug, Clone)]
+pub struct IrMaterial {
+    /// Name for comments only (first source that created it).
+    pub name: String,
+    pub kind: MaterialKind,
+    /// `MAT_*` flags.
+    pub flags: u8,
+    /// Palette index: the flat colour, or the texture's average colour. Set by the palette pass.
+    pub color: u8,
+}
+
+impl IrMaterial {
+    /// Colour before palettisation (flat colour or texture average).
+    pub fn source_color(&self, textures: &[IrTexture]) -> Rgb {
+        match self.kind {
+            MaterialKind::Flat(c) => c,
+            MaterialKind::Texture(t) => textures[t].average,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct IrFace {
+    pub v: [u16; 3],
+    /// Per-corner texture coordinates (u, v) in 12.4 texels, shifted by whole repeats so the
+    /// face's minimum lies in the first repeat. Zero for flat faces.
+    pub uv: [[i16; 2]; 3],
+    /// Index into [`IrGame::materials`].
+    pub material: u8,
+    /// Precomputed light, 0 (dark) to 255 (fully lit).
+    pub light: u8,
+    /// Unit normal × 127.
+    pub n: [i8; 3],
+    /// `FACE_*` flags.
+    pub flags: u8,
+    /// Triangle area in m² (not emitted).
+    pub area: f32,
+}
+
+#[derive(Debug, Clone)]
+pub struct IrMesh {
+    pub name: String,
+    pub verts: Vec<[i16; 3]>,
+    pub faces: Vec<IrFace>,
+    /// True when at least one face is textured (the UV array is emitted).
+    pub has_uvs: bool,
+    /// Bounding-sphere radius around `center`, 16.16 metres (rounded up).
+    pub radius: i32,
+    pub center: [i16; 3],
+    pub bmin: [i16; 3],
+    pub bmax: [i16; 3],
+}
+
+#[derive(Debug, Clone)]
+pub struct IrPrefab {
+    pub name: String,
+    /// Index into [`IrGame::meshes`] of the full mesh.
+    pub mesh_full: u16,
+    /// Index of the box LOD mesh, if any.
+    pub mesh_box: Option<u16>,
+    /// Max distance of the full, box and impostor levels (16.16 m).
+    pub lod_dist: [i32; 3],
+    /// Flat material with the area-weighted mean colour (box LOD and impostor).
+    pub impostor_material: u8,
+}
+
+#[derive(Debug, Clone)]
+pub struct IrGround {
+    pub name: String,
+    /// Material of the cell tops (and sides).
+    pub material: u8,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct IrCell {
+    /// Height in steps of [`HEIGHT_STEP_M`].
+    pub height: u8,
+    /// Material index of the cell top.
+    pub ground: u8,
+    /// `E_CELL_*` flags.
+    pub flags: u8,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IrInstance {
+    /// Index into [`IrGame::prefabs`].
+    pub prefab: u16,
+    /// Position relative to the chunk's minimum corner (Y = 0), 8.8 metres.
+    pub x: i16,
+    pub y: i16,
+    pub z: i16,
+    /// Counter-clockwise `e_angle`.
+    pub yaw: u16,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct IrChunk {
+    /// `CHUNK_CELLS²` cells, row-major: `cells[z * CHUNK_CELLS + x]`.
+    pub cells: Vec<IrCell>,
+    pub instances: Vec<IrInstance>,
+    /// Bounding box of the cells and the instances' bounding spheres, chunk space, 8.8 m.
+    pub bmin: [i16; 3],
+    pub bmax: [i16; 3],
+}
+
+#[derive(Debug, Clone)]
+pub struct IrMap {
+    /// Source size in cells (before padding).
+    pub src_width: u32,
+    pub src_height: u32,
+    /// Size in chunks.
+    pub cw: u16,
+    pub ch: u16,
+    /// Chunks, row-major: `chunks[cz * cw + cx]`.
+    pub chunks: Vec<IrChunk>,
+}
+
+impl IrMap {
+    /// Cell at world cell coordinates, or `None` outside the (padded) map.
+    pub fn cell(&self, x: i64, z: i64) -> Option<IrCell> {
+        let n = CHUNK_CELLS as i64;
+        if x < 0 || z < 0 || x >= i64::from(self.cw) * n || z >= i64::from(self.ch) * n {
+            return None;
+        }
+        let chunk = &self.chunks[((z / n) * i64::from(self.cw) + x / n) as usize];
+        Some(chunk.cells[((z % n) * n + x % n) as usize])
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct IrSpawn {
+    /// World position, 16.16 metres.
+    pub pos: [i32; 3],
+    /// Counter-clockwise `e_angle`, 0 = facing -Z.
+    pub yaw: u16,
+}
+
+#[derive(Debug, Clone)]
+pub struct IrGame {
+    pub sky: Rgb,
+    /// RGB565 palette, always [`PALETTE_SIZE`] entries; entry 0 is transparent (holds the sky).
+    pub palette: Vec<u16>,
+    /// Number of palette entries actually used (the rest are padding).
+    pub palette_used: usize,
+    /// `FOG_LEVELS × LIGHT_LEVELS × 256` RGB565 entries, see `palette::build_shade_lut`.
+    pub shade_lut: Vec<u16>,
+    /// Unit vector pointing towards the sun, 16.16.
+    pub sun_dir: [i32; 3],
+    /// Ambient light, 0–255.
+    pub ambient: u8,
+    pub textures: Vec<IrTexture>,
+    pub materials: Vec<IrMaterial>,
+    pub meshes: Vec<IrMesh>,
+    pub prefabs: Vec<IrPrefab>,
+    /// Ground types of the manifest (for `data.h` names; cells store the material).
+    pub grounds: Vec<IrGround>,
+    pub map: IrMap,
+    pub spawn: IrSpawn,
+    pub player_prefab: u16,
+}

@@ -1,0 +1,7 @@
+# building_b: concrete tower, walls textured with textures/sidewalk.png.
+newmtl wall_b
+Kd 1 1 1
+map_Kd sidewalk.png
+
+newmtl roof_b
+Kd 0.30 0.32 0.36

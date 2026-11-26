@@ -1,0 +1,787 @@
+//! C emitter: [`IrGame`] → `data.c` / `data.h`.
+//!
+//! This is the **only** module that knows the C layout of `src/e_assets.h`
+//! (`E_ASSETS_VERSION` [`ASSETS_VERSION`]). Every struct the generated code fills is described
+//! once in the field tables below (C field name and type, in declaration order). The tables
+//! drive:
+//! * the emitted designated initializers (`.field = value`), so a renamed or missing field
+//!   fails to compile instead of silently shifting data;
+//! * the `sizeof` model used by the budget report (32-bit targets: 4-byte pointers);
+//! * `E_STATIC_ASSERT`s written into `data.c` that check this model against the real C
+//!   layout, for 4- and 8-byte pointers. If `e_assets.h` changes and the tables do not, the
+//!   generated file stops compiling.
+//!
+//! # IR → C mapping
+//!
+//! | IR                         | C (`data.c`)                                              |
+//! |----------------------------|-----------------------------------------------------------|
+//! | `IrGame::palette` + LUT    | `s_palettes[1]` (`e_palette`), `s_shade[8*8*256]`         |
+//! | `IrTexture`                | `s_texN_texels[w*h]` + `s_textures[]` (`e_texture`)       |
+//! | `IrMaterial`               | `s_materials[]` (`e_material`, palette 0)                 |
+//! | `IrMesh`                   | `s_meshN_verts/faces/uvs` + `s_meshes[]` (`e_mesh`)       |
+//! | `IrPrefab`                 | `s_prefabs[]` (`e_prefab`, `mesh[]` point into `s_meshes`)|
+//! | `IrChunk::cells`           | `s_cells[256 * nchunks]`, chunk-major                     |
+//! | `IrChunk::instances`       | `s_instances[]`, grouped by chunk                         |
+//! | `IrChunk`                  | `s_chunks[]` (`e_chunk`, row-major `cz * cw + cx`)        |
+//! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
+//! | prefab/ground/player names | `DATA_*` macros in `data.h`                               |
+
+use std::collections::HashSet;
+use std::fmt::Write as _;
+
+use anyhow::{Result, bail};
+
+use crate::ir::{
+    CELL_SIZE_M, CHUNK_CELLS, FOG_LEVELS, HEIGHT_STEP_M, IrGame, IrMesh, LIGHT_LEVELS,
+    MaterialKind, PALETTE_SIZE, TEX_TRANSPARENT,
+};
+
+/// Value of `E_ASSETS_VERSION` this emitter writes for.
+pub const ASSETS_VERSION: u32 = 1;
+/// How `data.h` includes the contract header (`src/` is on the include path).
+pub const ASSETS_INCLUDE: &str = "e_assets.h";
+/// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
+pub const TARGET_PTR_SIZE: usize = 4;
+
+#[derive(Debug, Clone, Copy)]
+enum CType {
+    U8,
+    I8,
+    U16,
+    I16,
+    U32,
+    /// `e_fx`, 16.16 in an `int32_t`.
+    Fx,
+    /// `e_color`, RGB565 in a `uint16_t`.
+    Color,
+    /// `e_angle`, a `uint16_t`.
+    Angle,
+    Ptr,
+    Struct(&'static CStruct),
+    Array(&'static CType, usize),
+}
+
+impl CType {
+    /// `(sizeof, alignof)` for a given pointer size (pointers are naturally aligned).
+    const fn size_align(&self, ptr: usize) -> (usize, usize) {
+        match self {
+            CType::U8 | CType::I8 => (1, 1),
+            CType::U16 | CType::I16 | CType::Color | CType::Angle => (2, 2),
+            CType::U32 | CType::Fx => (4, 4),
+            CType::Ptr => (ptr, ptr),
+            CType::Struct(s) => s.layout(ptr),
+            CType::Array(e, n) => {
+                let (s, a) = e.size_align(ptr);
+                (s * *n, a)
+            }
+        }
+    }
+}
+
+#[derive(Debug)]
+struct CStruct {
+    name: &'static str,
+    /// Fields in declaration order. Fields named `pad*` are never initialized.
+    fields: &'static [(&'static str, CType)],
+}
+
+impl CStruct {
+    /// `(sizeof, alignof)` with the usual C layout rules.
+    const fn layout(&self, ptr: usize) -> (usize, usize) {
+        let (mut off, mut align) = (0usize, 1usize);
+        let mut i = 0;
+        while i < self.fields.len() {
+            let (s, a) = self.fields[i].1.size_align(ptr);
+            off = off.div_ceil(a) * a + s;
+            if a > align {
+                align = a;
+            }
+            i += 1;
+        }
+        (off.div_ceil(align) * align, align)
+    }
+
+    /// `sizeof` on the device targets.
+    const fn size(&self) -> usize {
+        self.layout(TARGET_PTR_SIZE).0
+    }
+
+    /// Designated initializer `{.a=1,.b=2}`; checks the values against the table.
+    fn init(&self, values: &[(&str, String)]) -> String {
+        self.init_sep(values, "{", ",", "}")
+    }
+
+    /// Same as [`CStruct::init`], one field per line.
+    fn init_pretty(&self, values: &[(&str, String)]) -> String {
+        self.init_sep(values, "{\n    ", ",\n    ", "\n}")
+    }
+
+    fn init_sep(&self, values: &[(&str, String)], open: &str, sep: &str, close: &str) -> String {
+        for (name, _) in values {
+            assert!(
+                self.fields.iter().any(|(f, _)| f == name),
+                "emit_c: {}.{} is not in the field table",
+                self.name,
+                name
+            );
+        }
+        let mut s = String::from(open);
+        let mut first = true;
+        for (field, _) in self.fields {
+            match values.iter().find(|(n, _)| n == field) {
+                Some((_, v)) => {
+                    if !first {
+                        s.push_str(sep);
+                    }
+                    first = false;
+                    let _ = write!(s, ".{field}={v}");
+                }
+                None => assert!(
+                    field.starts_with("pad"),
+                    "emit_c: {}.{} has no value",
+                    self.name,
+                    field
+                ),
+            }
+        }
+        s.push_str(close);
+        s
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Field tables: the C layout of src/e_assets.h (version 1). Keep them in sync with it.
+// ---------------------------------------------------------------------------------------------
+
+use CType::*;
+
+const E_VTX16: CStruct = CStruct { name: "e_vtx16", fields: &[("x", I16), ("y", I16), ("z", I16)] };
+const E_FACE: CStruct = CStruct {
+    name: "e_face",
+    fields: &[
+        ("v", Array(&U16, 3)),
+        ("material", U8),
+        ("light", U8),
+        ("n", Array(&I8, 3)),
+        ("flags", U8),
+    ],
+};
+const E_UV: CStruct = CStruct { name: "e_uv", fields: &[("u", I16), ("v", I16)] };
+const E_MESH: CStruct = CStruct {
+    name: "e_mesh",
+    fields: &[
+        ("verts", Ptr),
+        ("faces", Ptr),
+        ("uvs", Ptr),
+        ("nverts", U16),
+        ("nfaces", U16),
+        ("radius", Fx),
+        ("center", Struct(&E_VTX16)),
+        ("bbox_min", Struct(&E_VTX16)),
+        ("bbox_max", Struct(&E_VTX16)),
+    ],
+};
+const E_PALETTE: CStruct = CStruct {
+    name: "e_palette",
+    fields: &[("colors", Array(&Color, PALETTE_SIZE)), ("shade", Ptr)],
+};
+const E_TEXTURE: CStruct = CStruct {
+    name: "e_texture",
+    fields: &[("texels", Ptr), ("log2w", U8), ("log2h", U8), ("palette", U8), ("flags", U8)],
+};
+const E_MATERIAL: CStruct = CStruct {
+    name: "e_material",
+    fields: &[("palette", U8), ("color", U8), ("texture", U8), ("flags", U8)],
+};
+const E_PREFAB: CStruct = CStruct {
+    name: "e_prefab",
+    fields: &[
+        ("mesh", Array(&Ptr, 2)),
+        ("lod_dist", Array(&Fx, 3)),
+        ("impostor_material", U8),
+        ("impostor_texture", U8),
+        ("flags", U8),
+        ("pad", U8),
+    ],
+};
+const E_INSTANCE: CStruct = CStruct {
+    name: "e_instance",
+    fields: &[
+        ("prefab", U16),
+        ("x", I16),
+        ("y", I16),
+        ("z", I16),
+        ("yaw", Angle),
+        ("flags", U8),
+        ("pad", U8),
+    ],
+};
+const E_CELL: CStruct = CStruct {
+    name: "e_cell",
+    fields: &[("height", U8), ("ground", U8), ("flags", U8), ("pad", U8)],
+};
+const E_CHUNK: CStruct = CStruct {
+    name: "e_chunk",
+    fields: &[
+        ("cells", Ptr),
+        ("instances", Ptr),
+        ("packed", Ptr),
+        ("pvs", Ptr),
+        ("packed_size", U32),
+        ("ninstances", U16),
+        ("npvs", U16),
+        ("bbox_min", Struct(&E_VTX16)),
+        ("bbox_max", Struct(&E_VTX16)),
+        ("flags", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+const E_GAME_DATA: CStruct = CStruct {
+    name: "e_game_data",
+    fields: &[
+        ("version", U32),
+        ("palettes", Ptr),
+        ("textures", Ptr),
+        ("materials", Ptr),
+        ("meshes", Ptr),
+        ("prefabs", Ptr),
+        ("chunks", Ptr),
+        ("npalettes", U16),
+        ("ntextures", U16),
+        ("nmaterials", U16),
+        ("nmeshes", U16),
+        ("nprefabs", U16),
+        ("chunks_w", U16),
+        ("chunks_h", U16),
+        ("sky_color", Color),
+        ("ambient", U8),
+        ("pad", U8),
+        ("sun_dir", Array(&Fx, 3)),
+        ("spawn_pos", Array(&Fx, 3)),
+        ("spawn_yaw", Angle),
+        ("pad2", U16),
+    ],
+};
+
+/// Every struct of the contract, for the layout checks.
+const ALL_STRUCTS: [&CStruct; 12] = [
+    &E_VTX16,
+    &E_FACE,
+    &E_UV,
+    &E_MESH,
+    &E_PALETTE,
+    &E_TEXTURE,
+    &E_MATERIAL,
+    &E_PREFAB,
+    &E_INSTANCE,
+    &E_CELL,
+    &E_CHUNK,
+    &E_GAME_DATA,
+];
+
+// ---------------------------------------------------------------------------------------------
+// Sizes for the budget report.
+// ---------------------------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Sizes {
+    /// Vertices, faces, UVs and `e_mesh` headers.
+    pub meshes: usize,
+    /// Texels and `e_texture` headers.
+    pub textures: usize,
+    /// `e_palette` (base colours) and the shade LUT.
+    pub palettes: usize,
+    /// Cells, instances and `e_chunk` headers.
+    pub chunks: usize,
+    /// Materials, prefabs and `e_game_data`.
+    pub tables: usize,
+}
+
+impl Sizes {
+    pub fn total(&self) -> usize {
+        self.meshes + self.textures + self.palettes + self.chunks + self.tables
+    }
+}
+
+/// Flash bytes of one mesh (vertices, faces, UVs and its header) on the device targets.
+pub fn mesh_bytes(m: &IrMesh) -> usize {
+    m.verts.len() * E_VTX16.size()
+        + m.faces.len() * E_FACE.size()
+        + if m.has_uvs { 3 * m.faces.len() * E_UV.size() } else { 0 }
+        + E_MESH.size()
+}
+
+pub fn sizes(g: &IrGame) -> Sizes {
+    let ninst: usize = g.map.chunks.iter().map(|c| c.instances.len()).sum();
+    Sizes {
+        meshes: g.meshes.iter().map(mesh_bytes).sum(),
+        textures: g.textures.iter().map(|t| t.texels.len() + E_TEXTURE.size()).sum(),
+        palettes: E_PALETTE.size() + g.shade_lut.len() * 2,
+        chunks: g.map.chunks.len() * (CHUNK_CELLS * CHUNK_CELLS * E_CELL.size() + E_CHUNK.size())
+            + ninst * E_INSTANCE.size(),
+        tables: g.materials.len() * E_MATERIAL.size()
+            + g.prefabs.len() * E_PREFAB.size()
+            + E_GAME_DATA.size(),
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// IR → field values.
+// ---------------------------------------------------------------------------------------------
+
+fn vtx(v: [i16; 3]) -> String {
+    E_VTX16.init(&[("x", v[0].to_string()), ("y", v[1].to_string()), ("z", v[2].to_string())])
+}
+
+/// An `e_fx` literal with its value in metres as a comment.
+fn fx(v: i32) -> String {
+    format!("{v}/*{:.4}*/", f64::from(v) / 65536.0)
+}
+
+fn list<T: ToString>(v: &[T]) -> String {
+    let items: Vec<String> = v.iter().map(|x| x.to_string()).collect();
+    format!("{{{}}}", items.join(","))
+}
+
+fn ptr_or_null(cond: bool, expr: String) -> String {
+    if cond { expr } else { "NULL".into() }
+}
+
+fn comment(s: &str) -> String {
+    s.replace("*/", "* /")
+}
+
+/// Upper-case C identifier fragment for a macro name.
+fn macro_name(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_uppercase() } else { '_' })
+        .collect()
+}
+
+const HEADER: &str = "/*\n * GENERATED by tinyengine-compiler (compiler/) from assets/. Do not edit.\n \
+                      * Regenerate: cargo run --manifest-path compiler/Cargo.toml -- assets/ -o .\n */\n";
+
+/// `E_STATIC_ASSERT`s checking the emitter's struct model against the C layout.
+fn layout_checks(o: &mut String) {
+    let _ = writeln!(
+        o,
+        "/* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */"
+    );
+    for s in ALL_STRUCTS {
+        let (s4, s8) = (s.layout(4).0, s.layout(8).0);
+        let expected = if s4 == s8 {
+            s4.to_string()
+        } else {
+            format!(
+                "(sizeof(void *) == 4 ? {s4}u : sizeof(void *) == 8 ? {s8}u : sizeof({}))",
+                s.name
+            )
+        };
+        let _ = writeln!(
+            o,
+            "E_STATIC_ASSERT(sizeof({}) == {expected}, data_layout_{});",
+            s.name, s.name
+        );
+    }
+    o.push('\n');
+}
+
+/// Emits `data.c`.
+pub fn emit_data_c(g: &IrGame) -> String {
+    let mut o = String::new();
+    o.push_str(HEADER);
+    o.push_str("#include \"data.h\"\n\n");
+    let _ = writeln!(
+        o,
+        "#if E_ASSETS_VERSION != {ASSETS_VERSION}\n#error \"data.c was generated for \
+         E_ASSETS_VERSION {ASSETS_VERSION}: regenerate it with compiler/\"\n#endif\n"
+    );
+    layout_checks(&mut o);
+
+    // Palette and shade LUT.
+    let _ = writeln!(
+        o,
+        "/* Shade LUT: s_shade[((fog << {lb}) + light) * 256 + index], {FOG_LEVELS} fog x \
+         {LIGHT_LEVELS} light levels.\n * Light level l scales by (l + 1) / {LIGHT_LEVELS}; fog \
+         level f blends towards the sky by f / {}. */",
+        FOG_LEVELS - 1,
+        lb = LIGHT_LEVELS.trailing_zeros(),
+    );
+    hex_array(&mut o, "e_color", "s_shade", &g.shade_lut, 4, 16);
+    let _ = writeln!(
+        o,
+        "\n/* The shared palette, RGB565. Index 0 is transparent (it holds the sky colour). \
+         {} of {PALETTE_SIZE} entries used. */",
+        g.palette_used
+    );
+    let colors: Vec<String> = g.palette.iter().map(|c| format!("0x{c:04X}")).collect();
+    let colors: Vec<String> = colors.chunks(16).map(|l| l.join(",")).collect();
+    let pal = E_PALETTE.init_pretty(&[
+        ("colors", format!("{{\n        {}\n    }}", colors.join(",\n        "))),
+        ("shade", "s_shade".into()),
+    ]);
+    let _ = writeln!(o, "static const e_palette s_palettes[1] = {{\n{pal}\n}};");
+
+    // Textures.
+    for (i, t) in g.textures.iter().enumerate() {
+        let _ = writeln!(
+            o,
+            "\n/* texture {i}: {} ({}x{}), texels[(v << log2w) | u], rows top to bottom */",
+            comment(&t.name),
+            t.width,
+            t.height
+        );
+        hex_array(&mut o, "uint8_t", &format!("s_tex{i}_texels"), &t.texels, 2, 16);
+    }
+    if !g.textures.is_empty() {
+        let rows: Vec<String> = g
+            .textures
+            .iter()
+            .enumerate()
+            .map(|(i, t)| {
+                E_TEXTURE.init(&[
+                    ("texels", format!("s_tex{i}_texels")),
+                    ("log2w", t.log2w().to_string()),
+                    ("log2h", t.log2h().to_string()),
+                    ("palette", "0".into()),
+                    ("flags", if t.has_alpha { TEX_TRANSPARENT } else { 0 }.to_string()),
+                ])
+            })
+            .collect();
+        o.push('\n');
+        struct_array(&mut o, &E_TEXTURE, "s_textures", &rows, |i| comment(&g.textures[i].name));
+    }
+
+    // Materials.
+    let rows: Vec<String> = g
+        .materials
+        .iter()
+        .map(|m| {
+            let tex = match m.kind {
+                MaterialKind::Flat(_) => "E_NO_TEXTURE".to_string(),
+                MaterialKind::Texture(t) => t.to_string(),
+            };
+            E_MATERIAL.init(&[
+                ("palette", "0".into()),
+                ("color", m.color.to_string()),
+                ("texture", tex),
+                ("flags", m.flags.to_string()),
+            ])
+        })
+        .collect();
+    let _ = writeln!(
+        o,
+        "\n/* Materials: flat (texture E_NO_TEXTURE) or textured (color = average). */"
+    );
+    struct_array(&mut o, &E_MATERIAL, "s_materials", &rows, |i| {
+        let m = &g.materials[i];
+        match m.kind {
+            MaterialKind::Flat(c) => format!("{} {c}", comment(&m.name)),
+            MaterialKind::Texture(t) => {
+                format!("{} texture {}", comment(&m.name), comment(&g.textures[t].name))
+            }
+        }
+    });
+
+    // Meshes.
+    for (i, m) in g.meshes.iter().enumerate() {
+        let _ = writeln!(
+            o,
+            "\n/* mesh {i}: {}, {} verts, {} faces. Positions 8.8 m, pivot at the origin. */",
+            comment(&m.name),
+            m.verts.len(),
+            m.faces.len()
+        );
+        let verts: Vec<String> = m.verts.iter().map(|&v| vtx(v)).collect();
+        rows_array(&mut o, "e_vtx16", &format!("s_mesh{i}_verts"), &verts, 4);
+        let faces: Vec<String> = m
+            .faces
+            .iter()
+            .map(|f| {
+                E_FACE.init(&[
+                    ("v", list(&f.v)),
+                    ("material", f.material.to_string()),
+                    ("light", f.light.to_string()),
+                    ("n", list(&f.n)),
+                    ("flags", f.flags.to_string()),
+                ])
+            })
+            .collect();
+        rows_array(&mut o, "e_face", &format!("s_mesh{i}_faces"), &faces, 2);
+        if m.has_uvs {
+            let uvs: Vec<String> = m
+                .faces
+                .iter()
+                .flat_map(|f| f.uv.iter())
+                .map(|uv| E_UV.init(&[("u", uv[0].to_string()), ("v", uv[1].to_string())]))
+                .collect();
+            let _ = writeln!(o, "/* 3 per face, texels in 12.4 (0 for untextured faces) */");
+            rows_array(&mut o, "e_uv", &format!("s_mesh{i}_uvs"), &uvs, 6);
+        }
+    }
+    let rows: Vec<String> = g
+        .meshes
+        .iter()
+        .enumerate()
+        .map(|(i, m)| {
+            E_MESH.init(&[
+                ("verts", format!("s_mesh{i}_verts")),
+                ("faces", format!("s_mesh{i}_faces")),
+                ("uvs", ptr_or_null(m.has_uvs, format!("s_mesh{i}_uvs"))),
+                ("nverts", m.verts.len().to_string()),
+                ("nfaces", m.faces.len().to_string()),
+                ("radius", fx(m.radius)),
+                ("center", vtx(m.center)),
+                ("bbox_min", vtx(m.bmin)),
+                ("bbox_max", vtx(m.bmax)),
+            ])
+        })
+        .collect();
+    o.push('\n');
+    struct_array(&mut o, &E_MESH, "s_meshes", &rows, |i| comment(&g.meshes[i].name));
+
+    // Prefabs.
+    let rows: Vec<String> = g
+        .prefabs
+        .iter()
+        .map(|p| {
+            let full = format!("&s_meshes[{}]", p.mesh_full);
+            let boxm = p.mesh_box.map_or("NULL".to_string(), |b| format!("&s_meshes[{b}]"));
+            E_PREFAB.init(&[
+                ("mesh", format!("{{{full},{boxm}}}")),
+                ("lod_dist", format!("{{{}}}", p.lod_dist.map(fx).join(","))),
+                ("impostor_material", p.impostor_material.to_string()),
+                ("impostor_texture", "E_NO_TEXTURE".into()),
+                ("flags", "0".into()),
+            ])
+        })
+        .collect();
+    let _ =
+        writeln!(o, "\n/* Prefabs: mesh[full, box], lod_dist[full, box, impostor] in metres. */");
+    struct_array(&mut o, &E_PREFAB, "s_prefabs", &rows, |i| comment(&g.prefabs[i].name));
+
+    // Cells.
+    let n = CHUNK_CELLS * CHUNK_CELLS;
+    let _ = writeln!(
+        o,
+        "\n/* Cells, {n} per chunk, chunk after chunk; in a chunk cells[z * {CHUNK_CELLS} + x].\n * \
+         height in 0.25 m steps, ground = material, flags E_CELL_*. */"
+    );
+    let _ = writeln!(o, "static const e_cell s_cells[{}] = {{", g.map.chunks.len() * n);
+    let cw = usize::from(g.map.cw);
+    for (ci, c) in g.map.chunks.iter().enumerate() {
+        let _ = writeln!(o, "    /* chunk {ci} ({}, {}) */", ci % cw, ci / cw);
+        for row in c.cells.chunks(CHUNK_CELLS) {
+            let cells: Vec<String> = row
+                .iter()
+                .map(|cell| format!("{{{},{},{},0}}", cell.height, cell.ground, cell.flags))
+                .collect();
+            let _ = writeln!(o, "    {},", cells.join(","));
+        }
+    }
+    o.push_str("};\n");
+
+    // Instances.
+    let ninst: usize = g.map.chunks.iter().map(|c| c.instances.len()).sum();
+    if ninst > 0 {
+        let _ = writeln!(
+            o,
+            "\n/* Instances: x, y, z relative to the chunk's min corner (8.8 m); yaw: 65536 = one \
+             turn, counter-clockwise from above. */"
+        );
+        let _ = writeln!(o, "static const e_instance s_instances[{ninst}] = {{");
+        for (ci, c) in g.map.chunks.iter().enumerate() {
+            for i in &c.instances {
+                let v = E_INSTANCE.init(&[
+                    ("prefab", i.prefab.to_string()),
+                    ("x", i.x.to_string()),
+                    ("y", i.y.to_string()),
+                    ("z", i.z.to_string()),
+                    ("yaw", i.yaw.to_string()),
+                    ("flags", "0".into()),
+                ]);
+                let name = comment(&g.prefabs[usize::from(i.prefab)].name);
+                let _ = writeln!(o, "    {v}, /* chunk {ci}: {name} */");
+            }
+        }
+        o.push_str("};\n");
+    }
+
+    // Chunks.
+    let mut off = 0usize;
+    let rows: Vec<String> = g
+        .map
+        .chunks
+        .iter()
+        .enumerate()
+        .map(|(ci, c)| {
+            let s = E_CHUNK.init(&[
+                ("cells", format!("&s_cells[{}]", ci * n)),
+                ("instances", ptr_or_null(!c.instances.is_empty(), format!("&s_instances[{off}]"))),
+                ("packed", "NULL".into()),
+                ("pvs", "NULL".into()),
+                ("packed_size", "0".into()),
+                ("ninstances", c.instances.len().to_string()),
+                ("npvs", "0".into()),
+                ("bbox_min", vtx(c.bmin)),
+                ("bbox_max", vtx(c.bmax)),
+                ("flags", "0".into()),
+            ]);
+            off += c.instances.len();
+            s
+        })
+        .collect();
+    let _ = writeln!(
+        o,
+        "\n/* Chunks, row-major: chunks[cz * chunks_w + cx]. Boxes in chunk space, 8.8 m. */"
+    );
+    struct_array(&mut o, &E_CHUNK, "s_chunks", &rows, |i| format!("({}, {})", i % cw, i / cw));
+
+    // Root.
+    let s = &g.spawn;
+    let gd = E_GAME_DATA.init_pretty(&[
+        ("version", "E_ASSETS_VERSION".into()),
+        ("palettes", "s_palettes".into()),
+        ("textures", ptr_or_null(!g.textures.is_empty(), "s_textures".into())),
+        ("materials", "s_materials".into()),
+        ("meshes", "s_meshes".into()),
+        ("prefabs", ptr_or_null(!g.prefabs.is_empty(), "s_prefabs".into())),
+        ("chunks", "s_chunks".into()),
+        ("npalettes", "1".into()),
+        ("ntextures", g.textures.len().to_string()),
+        ("nmaterials", g.materials.len().to_string()),
+        ("nmeshes", g.meshes.len().to_string()),
+        ("nprefabs", g.prefabs.len().to_string()),
+        ("chunks_w", g.map.cw.to_string()),
+        ("chunks_h", g.map.ch.to_string()),
+        ("sky_color", format!("0x{:04X} /* {} */", g.sky.to_rgb565(), g.sky)),
+        ("ambient", g.ambient.to_string()),
+        ("sun_dir", format!("{{{}}}", g.sun_dir.map(fx).join(", "))),
+        ("spawn_pos", format!("{{{}}}", s.pos.map(fx).join(", "))),
+        ("spawn_yaw", s.yaw.to_string()),
+    ]);
+    let _ = writeln!(o, "\nconst e_game_data g_game_data = {gd};");
+    o
+}
+
+/// Emits `data.h`. Fails when two names map to the same macro.
+pub fn emit_data_h(g: &IrGame) -> Result<String> {
+    let mut o = String::new();
+    o.push_str(HEADER);
+    let _ = writeln!(o, "#ifndef DATA_H\n#define DATA_H\n\n#include \"{ASSETS_INCLUDE}\"\n");
+    let _ = writeln!(o, "/* Root of all game content, in flash. Pass it to e_init. */");
+    let _ = writeln!(o, "extern const e_game_data g_game_data;\n");
+    let _ = writeln!(
+        o,
+        "/* Map size in cells ({} m and {} m per cell and height step; source map {}x{}). */",
+        CELL_SIZE_M, HEIGHT_STEP_M, g.map.src_width, g.map.src_height
+    );
+    let _ = writeln!(o, "#define DATA_MAP_CELLS_W {}", usize::from(g.map.cw) * CHUNK_CELLS);
+    let _ = writeln!(o, "#define DATA_MAP_CELLS_H {}\n", usize::from(g.map.ch) * CHUNK_CELLS);
+
+    let mut seen = HashSet::new();
+    let mut define = |o: &mut String, m: String, v: String| -> Result<()> {
+        if !seen.insert(m.clone()) {
+            bail!("two asset names map to the same C macro {m}");
+        }
+        let _ = writeln!(o, "#define {m} {v}");
+        Ok(())
+    };
+    let _ = writeln!(o, "/* Prefab indices (e_game_data.prefabs). */");
+    for (i, p) in g.prefabs.iter().enumerate() {
+        define(&mut o, format!("DATA_PREFAB_{}", macro_name(&p.name)), i.to_string())?;
+    }
+    define(&mut o, "DATA_PREFAB_COUNT".into(), g.prefabs.len().to_string())?;
+    define(&mut o, "DATA_PLAYER_PREFAB".into(), g.player_prefab.to_string())?;
+    let _ = writeln!(o, "\n/* Material of each ground type (the e_cell.ground values). */");
+    for gr in &g.grounds {
+        define(&mut o, format!("DATA_GROUND_{}", macro_name(&gr.name)), gr.material.to_string())?;
+    }
+    let _ = writeln!(o, "\n#endif /* DATA_H */");
+    Ok(o)
+}
+
+fn hex_array<T: Into<u32> + Copy>(
+    o: &mut String,
+    ty: &str,
+    name: &str,
+    v: &[T],
+    digits: usize,
+    per_line: usize,
+) {
+    let _ = writeln!(o, "static const {ty} {name}[{}] = {{", v.len());
+    for line in v.chunks(per_line) {
+        let items: Vec<String> =
+            line.iter().map(|&x| format!("0x{:0digits$X}", x.into())).collect();
+        let _ = writeln!(o, "    {},", items.join(","));
+    }
+    o.push_str("};\n");
+}
+
+fn rows_array(o: &mut String, ty: &str, name: &str, rows: &[String], per_line: usize) {
+    let _ = writeln!(o, "static const {ty} {name}[{}] = {{", rows.len());
+    for line in rows.chunks(per_line) {
+        let _ = writeln!(o, "    {},", line.join(","));
+    }
+    o.push_str("};\n");
+}
+
+fn struct_array(
+    o: &mut String,
+    s: &CStruct,
+    name: &str,
+    rows: &[String],
+    label: impl Fn(usize) -> String,
+) {
+    let _ = writeln!(o, "static const {} {name}[{}] = {{", s.name, rows.len());
+    for (i, r) in rows.iter().enumerate() {
+        let _ = writeln!(o, "    {r}, /* {i}: {} */", label(i));
+    }
+    o.push_str("};\n");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn struct_sizes_match_the_e_assets_h_static_asserts() {
+        // Pinned by E_STATIC_ASSERT in e_assets.h.
+        assert_eq!(E_VTX16.size(), 6);
+        assert_eq!(E_FACE.size(), 12);
+        assert_eq!(E_UV.size(), 4);
+        assert_eq!(E_MATERIAL.size(), 4);
+        assert_eq!(E_INSTANCE.size(), 12);
+        assert_eq!(E_CELL.size(), 4);
+        // Pointer-dependent ones, 32-bit targets.
+        assert_eq!(E_MESH.size(), 40);
+        assert_eq!(E_PALETTE.size(), 516);
+        assert_eq!(E_TEXTURE.size(), 8);
+        assert_eq!(E_PREFAB.size(), 24);
+        assert_eq!(E_CHUNK.size(), 40);
+        assert_eq!(E_GAME_DATA.size(), 76);
+        // 64-bit desktop.
+        assert_eq!(E_MESH.layout(8).0, 56);
+        assert_eq!(E_CHUNK.layout(8).0, 56);
+        assert_eq!(E_GAME_DATA.layout(8).0, 104);
+    }
+
+    #[test]
+    fn init_orders_fields_and_skips_padding() {
+        let s =
+            E_CELL.init(&[("flags", "3".into()), ("height", "1".into()), ("ground", "2".into())]);
+        assert_eq!(s, "{.height=1,.ground=2,.flags=3}");
+    }
+
+    #[test]
+    #[should_panic(expected = "e_cell.color is not in the field table")]
+    fn init_rejects_unknown_fields() {
+        E_CELL.init(&[("color", "1".into())]);
+    }
+
+    #[test]
+    #[should_panic(expected = "e_cell.height has no value")]
+    fn init_rejects_missing_fields() {
+        E_CELL.init(&[("ground", "1".into()), ("flags", "0".into())]);
+    }
+}

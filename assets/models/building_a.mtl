@@ -1,0 +1,9 @@
+# building_a: flat-coloured office block.
+newmtl wall_a
+Kd 0.78 0.70 0.56
+
+newmtl roof_a
+Kd 0.36 0.36 0.40
+
+newmtl rooftop_a
+Kd 0.58 0.55 0.52
