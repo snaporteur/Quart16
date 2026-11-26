@@ -1,0 +1,329 @@
+/*
+ * main_numworks.c - NumWorks front-end (external app, EADK).
+ *
+ * Build: make -f Makefile.numworks (see platform/numworks/README.md).
+ *
+ * Screen. The display is 320x240 and the top 18 rows are the status bar, so
+ * the 320x222 engine frame goes right below it, at y 18..239. present_band()
+ * pushes each band straight to the display as one rectangle: there is no
+ * framebuffer in RAM. The status bar area shows the debug overlay instead:
+ *   fps, wall time per frame (ms), engine time per frame (ms), and the engine
+ *   heap peak / capacity (KB), averaged over the last half second.
+ *
+ * Keys:
+ *   arrows = D-pad    OK = A       Back = B     Shift = X    Alpha = Y
+ *   x,n,t = L         var = R      EXE = START  Toolbox = SELECT
+ *   Home = quit the app
+ *
+ * Time. EADK only has a millisecond clock (eadk_timing_millis), so
+ * e_platform_time_us() and every timing shown here have a 1 ms resolution.
+ * Cycles = microseconds * 216 (Cortex-M7 at 216 MHz).
+ */
+#include "e_engine.h"
+#include "data.h"
+
+#include <eadk.h>
+
+/* App metadata read by the NumWorks launcher (the icon comes from
+ * platform/numworks/icon.png, converted by nwlink into eadk_app_icon). */
+const char eadk_app_name[] __attribute__((section(".rodata.eadk_app_name"))) = "TinyEngine";
+const uint32_t eadk_api_level __attribute__((section(".rodata.eadk_api_level"))) = 0;
+
+#define STATUS_BAR_H   18
+#define VIEW_Y         STATUS_BAR_H     /* first screen row of the engine frame */
+
+E_STATIC_ASSERT(E_SCREEN_W == EADK_SCREEN_WIDTH, numworks_frame_is_screen_wide);
+E_STATIC_ASSERT(VIEW_Y + E_SCREEN_H <= EADK_SCREEN_HEIGHT, numworks_frame_fits_below_bar);
+
+#define OVERLAY_FG       eadk_color_white
+#define OVERLAY_BG       eadk_color_black
+#define OVERLAY_COLS     44               /* small font: 7 px per char */
+#define STATS_WINDOW_US  500000u          /* overlay refresh period */
+
+#define MAX_DT_US        100000u          /* clamp dt after a stall */
+
+/* ------------------------------------------------------------------------- */
+/* Time                                                                      */
+/* ------------------------------------------------------------------------- */
+
+uint32_t e_platform_time_us(void)
+{
+    /* Wraps at 2^32 us like the hook requires: (a * b) mod 2^32 is what the
+     * unsigned differences need. */
+    return (uint32_t)eadk_timing_millis() * 1000u;
+}
+
+/* Frame duration -> engine time step, in e_fx seconds. 4295 / 65536 is
+ * 65536 / 1e6 to 8 ppm, and MAX_DT_US * 4295 fits in 32 bits. */
+static e_fx frame_dt(uint32_t frame_us)
+{
+    if (frame_us == 0u) {
+        return E_FX_FRAC(1, 60);   /* a frame faster than the 1 ms clock */
+    }
+    if (frame_us > MAX_DT_US) {
+        frame_us = MAX_DT_US;
+    }
+    return (e_fx)((frame_us * 4295u) >> 16);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Text helpers (no printf)                                                  */
+/* ------------------------------------------------------------------------- */
+
+/* Writes v in decimal at p and returns the end; no terminator. */
+static char *put_u(char *p, uint32_t v)
+{
+    char digits[10];
+    int n = 0;
+
+    do {
+        digits[n++] = (char)('0' + v % 10u);
+        v /= 10u;
+    } while (v != 0u);
+    while (n > 0) {
+        *p++ = digits[--n];
+    }
+    return p;
+}
+
+/* Writes v10 / 10 with one decimal ("12.3"); no terminator. */
+static char *put_tenths(char *p, uint32_t v10)
+{
+    p = put_u(p, v10 / 10u);
+    *p++ = '.';
+    *p++ = (char)('0' + v10 % 10u);
+    return p;
+}
+
+static char *put_s(char *p, const char *s)
+{
+    while (*s != '\0') {
+        *p++ = *s++;
+    }
+    return p;
+}
+
+static void draw_text(const char *text, int x, int y, bool large, eadk_color_t fg)
+{
+    eadk_point_t at;
+
+    at.x = (uint16_t)x;
+    at.y = (uint16_t)y;
+    eadk_display_draw_string(text, at, large, fg, OVERLAY_BG);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Present: one band = one rectangle pushed to the display                   */
+/* ------------------------------------------------------------------------- */
+
+static void present_band(void *user, int y, int h, const e_color *pixels)
+{
+    eadk_rect_t rect;
+
+    (void)user;
+    rect.x = 0;
+    rect.y = (uint16_t)(VIEW_Y + y);
+    rect.width = E_SCREEN_W;
+    rect.height = (uint16_t)h;
+    /* e_color and eadk_color_t are both RGB565 in a uint16_t. */
+    eadk_display_push_rect(rect, pixels);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Input                                                                     */
+/* ------------------------------------------------------------------------- */
+
+static uint32_t buttons_from(eadk_keyboard_state_t keys)
+{
+    static const struct { eadk_key_t key; uint32_t button; } map[] = {
+        { eadk_key_up, E_BTN_UP },         { eadk_key_down, E_BTN_DOWN },
+        { eadk_key_left, E_BTN_LEFT },     { eadk_key_right, E_BTN_RIGHT },
+        { eadk_key_ok, E_BTN_A },          { eadk_key_back, E_BTN_B },
+        { eadk_key_shift, E_BTN_X },       { eadk_key_alpha, E_BTN_Y },
+        { eadk_key_xnt, E_BTN_L },         { eadk_key_var, E_BTN_R },
+        { eadk_key_exe, E_BTN_START },     { eadk_key_toolbox, E_BTN_SELECT },
+    };
+    uint32_t held = 0;
+    size_t i;
+
+    for (i = 0; i < sizeof(map) / sizeof(map[0]); ++i) {
+        if (eadk_keyboard_key_down(keys, map[i].key)) {
+            held |= map[i].button;
+        }
+    }
+    return held;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Overlay (in the status bar)                                               */
+/* ------------------------------------------------------------------------- */
+
+typedef struct {
+    uint32_t wall_us;     /* sums over the current window */
+    uint32_t frames;
+    uint32_t engine_us;
+} overlay;
+
+/* Accumulates one frame; returns 1 and fills `line` when the window is over. */
+static int overlay_add(overlay *o, uint32_t frame_us, const e_stats *st,
+                       char line[OVERLAY_COLS + 1])
+{
+    char text[96];   /* longest possible line, cut to OVERLAY_COLS below */
+    uint32_t heap_peak_kb;
+    char *p;
+    int i;
+
+    o->wall_us += frame_us;
+    o->frames += 1u;
+    o->engine_us += st->frame_us;
+    if (o->wall_us < STATS_WINDOW_US) {
+        return 0;
+    }
+
+    heap_peak_kb = (st->heap_persistent_peak + st->heap_frame_peak + 1023u) / 1024u;
+
+    /* "23.9fps 41.8ms eng 38.1ms heap 121/150K" */
+    p = text;
+    p = put_tenths(p, (uint32_t)(((uint64_t)o->frames * 10000000u) / o->wall_us));
+    p = put_s(p, "fps ");
+    p = put_tenths(p, o->wall_us / (o->frames * 100u));
+    p = put_s(p, "ms eng ");
+    p = put_tenths(p, o->engine_us / (o->frames * 100u));
+    p = put_s(p, "ms heap ");
+    p = put_u(p, heap_peak_kb);
+    *p++ = '/';
+    p = put_u(p, st->heap_capacity / 1024u);
+    *p++ = 'K';
+
+    /* Pad with spaces so a shorter line erases the end of the previous one. */
+    for (i = 0; i < OVERLAY_COLS; ++i) {
+        line[i] = (text + i < p) ? text[i] : ' ';
+    }
+    line[OVERLAY_COLS] = '\0';
+
+    o->wall_us = 0;
+    o->frames = 0;
+    o->engine_us = 0;
+    return 1;
+}
+
+static void clear_status_bar(void)
+{
+    eadk_rect_t bar;
+
+    bar.x = 0;
+    bar.y = 0;
+    bar.width = EADK_SCREEN_WIDTH;
+    bar.height = STATUS_BAR_H;
+    eadk_display_push_rect_uniform(bar, OVERLAY_BG);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Errors                                                                    */
+/* ------------------------------------------------------------------------- */
+
+static void show_message(const char *title, const char *line1, const char *line2,
+                         const char *footer)
+{
+    eadk_display_push_rect_uniform(eadk_screen_rect, OVERLAY_BG);
+    draw_text(title, 8, 8, true, eadk_color_red);
+    if (line1 != NULL) {
+        draw_text(line1, 8, 40, false, OVERLAY_FG);
+    }
+    if (line2 != NULL) {
+        draw_text(line2, 8, 60, false, OVERLAY_FG);
+    }
+    draw_text(footer, 8, 100, false, OVERLAY_FG);
+}
+
+void e_assert_fail(const char *expr, const char *file, int line)
+{
+    char where[64];
+    size_t n = 0;
+    char *p;
+
+    /* Keep the end of the path, which names the file (45 columns per line). */
+    while (file[n] != '\0') {
+        ++n;
+    }
+    if (n > 36u) {
+        file += n - 36u;
+    }
+    p = put_s(where, file);
+    *p++ = ':';
+    p = put_u(p, (uint32_t)line);
+    *p = '\0';
+
+    show_message("Assertion failed", expr, where,
+                 "The app is stopped: press Home or reset.");
+    for (;;) {
+        eadk_timing_msleep(100);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Main                                                                      */
+/* ------------------------------------------------------------------------- */
+
+int main(int argc, char *argv[])
+{
+    static overlay stats;
+    static char line[OVERLAY_COLS + 1];
+    e_engine *engine;
+    uint32_t prev_held;
+    uint32_t t_prev;
+
+    (void)argc;
+    (void)argv;
+
+    engine = e_init(&g_game_data);
+    if (engine == NULL) {
+        char text[48];
+        char *p = put_s(text, "data version ");
+        p = put_u(p, (uint32_t)g_game_data.version);
+        p = put_s(p, ", engine ");
+        p = put_u(p, (uint32_t)E_ASSETS_VERSION);
+        *p = '\0';
+        show_message("e_init failed", text, "(or the heap is too small)",
+                     "Press Back or Home to quit.");
+        for (;;) {
+            eadk_keyboard_state_t keys = eadk_keyboard_scan();
+            if (eadk_keyboard_key_down(keys, eadk_key_back) ||
+                eadk_keyboard_key_down(keys, eadk_key_home)) {
+                return 1;
+            }
+            eadk_timing_msleep(20);
+        }
+    }
+
+    clear_status_bar();
+    draw_text("tinyengine", 2, 2, false, OVERLAY_FG);
+    prev_held = buttons_from(eadk_keyboard_scan());   /* keys held at launch */
+    t_prev = e_platform_time_us();
+
+    for (;;) {
+        eadk_keyboard_state_t keys = eadk_keyboard_scan();
+        e_input input;
+        uint32_t t_now;
+        uint32_t frame_us;
+
+        if (eadk_keyboard_key_down(keys, eadk_key_home)) {
+            break;
+        }
+        input.held = buttons_from(keys);
+        input.pressed = input.held & ~prev_held;
+        prev_held = input.held;
+
+        t_now = e_platform_time_us();
+        frame_us = t_now - t_prev;
+        t_prev = t_now;
+
+        e_update(engine, &input, frame_dt(frame_us));
+        e_render(engine, present_band, NULL);
+
+        if (overlay_add(&stats, frame_us, e_get_stats(engine), line)) {
+            draw_text(line, 2, 2, false, OVERLAY_FG);
+        }
+    }
+    return 0;
+}
