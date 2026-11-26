@@ -1,0 +1,151 @@
+/*
+ * e_rendering.h - the frame pipeline (task T7): culling, transform, near
+ * clipping, binning, then the band loop and present.
+ *
+ * Internal to the engine: e_engine.c owns one e_renderer and calls it from
+ * e_render. The game reaches it only through e_engine.h (e_draw_prefab).
+ *
+ * ---------------------------------------------------------------------------
+ * One frame (e_renderer_frame)
+ * ---------------------------------------------------------------------------
+ * 1. Cull (E_STAGE_CULL). The active chunk set follows the camera
+ *    (e_world_update_active). A chunk is kept when its bounding box touches
+ *    the frustum (whose far plane is E_DRAW_DISTANCE). Its instances, and the
+ *    dynamic objects of e_draw_prefab, are kept when their bounding sphere
+ *    does; each gets a level of detail from the camera distance to the sphere
+ *    centre: the full mesh, the box mesh, an impostor (a box with the extents
+ *    of the full mesh in the prefab's impostor material) or nothing
+ *    (e_assets.h rules). At most E_MAX_INSTANCES_VISIBLE are kept.
+ *
+ * 2. Transform (E_STAGE_TRANSFORM). Everything is turned into screen
+ *    triangles in the per-frame arena:
+ *    - Grid surfaces, generated from the cells of the kept chunks:
+ *        tops: each row of a chunk is cut into runs of identical cells
+ *          (height, ground, NO_FLOOR), one polygon per run, skipped for
+ *          E_CELL_NO_FLOOR and when the camera is not above it. The long edges
+ *          of a run also get a vertex at every run boundary of the
+ *          neighbouring row, so that no vertex of a neighbour lies inside an
+ *          edge (no T-junction, hence no crack between rows);
+ *        sides: a vertical quad where two neighbouring cells differ in
+ *          height, facing the lower cell, in the higher cell's ground
+ *          material, flat; skipped when the higher cell is NO_FLOOR (its
+ *          instance mesh has its own walls) and when the camera is behind it.
+ *          Nothing is drawn against the outside of the map.
+ *    - Meshes: vertices are rotated camera-relative (view = Rview * (Ryaw p +
+ *      T - C), composed once per instance), projected lazily (only the ones a
+ *      kept triangle uses), shared between the faces of the mesh.
+ *    - Every triangle is clipped against the near plane Z = E_NEAR in view
+ *      space (e_clip_near) and backface-culled on the screen (both windings
+ *      are kept for E_FACE_DOUBLE_SIDED faces and for the grid, whose
+ *      visibility is decided analytically).
+ *    - Light: e_face.light for yaw 0, recomputed from the rotated normal and
+ *      sun_dir otherwise (ambient + (255 - ambient) * max(0, n.sun), the
+ *      compiler's formula); E_MAT_UNLIT is full light. Fog: from the depth Z,
+ *      E_FOG_START -> level 0 to E_DRAW_DISTANCE -> E_FOG_LEVELS - 1, rounded
+ *      (E_MAT_NO_FOG: level 0). Walls get one fog level per triangle (its
+ *      mean depth). Horizontal faces get it per screen row: a horizontal
+ *      plane has a constant depth along a row, so the rows where its fog level
+ *      changes are computed once per plane and the triangle is drawn once per
+ *      fog slice into a sub-band limited to those rows (pixel-exact, since the
+ *      rasterizer gives the same result whatever the band split).
+ *    - Horizontal faces (grid tops, E_FACE_HORIZONTAL faces) use the floor
+ *      rasterizer when their material is textured (exact perspective, texture
+ *      laid in world X/Z, one texture repeat per cell for a texture of any
+ *      size), and flat triangles otherwise. One e_floor setup per distinct
+ *      (plane height, texture width) per frame, cached (E_RENDER_MAX_PLANES).
+ *    - Binning: each triangle records the bands its rows cover.
+ *    Limits: E_MAX_VERTS screen vertices, E_MAX_TRIS triangles and
+ *    E_MAX_BIN_ENTRIES bin entries per frame. Past a limit, triangles are
+ *    dropped and counted in e_stats.tris_dropped; nothing overflows.
+ *
+ * 3. Bands (E_STAGE_RASTER, E_STAGE_PRESENT): for each band, top to bottom,
+ *    e_band_clear to the sky colour, draw its bin, call present.
+ *
+ * Memory: the band colour and depth buffers are persistent (allocated by
+ * e_renderer_init); everything else lives in the frame arena, which the
+ * caller resets before each frame:
+ *   screen vertices  E_MAX_VERTS * 20 B        = 40 KB
+ *   triangles        E_MAX_TRIS * 12 B         = 24 KB
+ *   bins             E_MAX_BIN_ENTRIES * 2 B   =  8 KB
+ *   kept instances   E_MAX_INSTANCES_VISIBLE * 24 B = 3 KB
+ *   plane cache      E_RENDER_MAX_PLANES * ~80 B    = 4 KB
+ *   mesh scratch     16 B per vertex of the mesh being transformed
+ */
+#ifndef E_RENDERING_H
+#define E_RENDERING_H
+
+#include "e_types.h"
+#include "e_config.h"
+#include "e_assets.h"
+#include "e_math.h"
+#include "e_memory.h"
+#include "e_raster.h"
+#include "e_camera.h"
+#include "e_world.h"
+#include "e_engine.h"
+
+/* Dynamic objects (e_draw_prefab) per frame. Belongs in e_config.h; it lives
+ * here until the owner of e_config.h moves it. RAM: 20 B each, persistent. */
+#ifndef E_MAX_DYNAMIC
+#  define E_MAX_DYNAMIC 16
+#endif
+
+/* Distinct horizontal planes (height, texture width) per frame. A horizontal
+ * face beyond that is drawn with one fog level for the whole triangle (and
+ * flat when textured). RAM: ~80 B each, per frame. */
+#define E_RENDER_MAX_PLANES 48
+
+/* One e_draw_prefab submission. */
+typedef struct e_dynamic {
+    e_vec3   pos;
+    uint16_t prefab;
+    e_angle  yaw;
+} e_dynamic;
+
+typedef struct e_renderer {
+    const e_game_data *data;
+    e_color  *band_color;           /* E_SCREEN_W * E_BAND_H, persistent */
+    uint16_t *band_depth;           /* E_SCREEN_W * E_BAND_H, persistent */
+    e_fx      fog_z[E_FOG_LEVELS];  /* fog_z[k]: depth where level k starts
+                                       (k >= 1); fog_z[0] = 0 */
+    uint8_t   light_top;            /* light of a face facing +Y */
+    uint8_t   light_side[4];        /* facing +X, -X, +Z, -Z */
+    uint8_t   pad[3];
+    uint32_t  ndynamic;
+    uint32_t  dynamic_dropped;      /* submissions beyond E_MAX_DYNAMIC */
+    e_dynamic dynamic[E_MAX_DYNAMIC];
+} e_renderer;
+
+/* Allocates the band buffers from `persistent` and precomputes the lighting
+ * and fog constants of the game. Returns 0 when the arena is full. */
+int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent);
+
+/* Queues a prefab for the next frame. Returns 0 (and counts it) when the
+ * queue is full or the prefab index is invalid. */
+int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
+
+/* Renders one frame (see above), then clears the dynamic queue. `frame` is
+ * the per-frame arena, already reset by the caller. Fills the render fields of
+ * *stats (stage_us[CULL..PRESENT], tris_*, verts_transformed,
+ * instances_drawn, chunks_drawn); the caller fills the others. */
+void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *frame,
+                      e_present_fn present, void *user, e_stats *stats);
+
+/* ---- Near-plane clipping (exposed for the tests) ------------------------- */
+
+/* A view-space vertex with its texture coordinates (16.16 texels). */
+typedef struct e_clipv {
+    e_vec3  p;
+    int32_t u, v;
+} e_clipv;
+
+/*
+ * Clips the triangle in[0..2] against Z >= E_NEAR (Sutherland-Hodgman).
+ * Writes 0, 3 or 4 vertices to out, in the winding order of the input, and
+ * returns their count. New vertices lie exactly on Z = E_NEAR; they are
+ * computed from the inside end of the edge, so two triangles that share an
+ * edge get the same point. 64-bit divisions: a cold path.
+ */
+int e_clip_near(const e_clipv in[3], e_clipv out[4]);
+
+#endif /* E_RENDERING_H */

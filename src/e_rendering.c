@@ -1,0 +1,988 @@
+/*
+ * e_rendering.c - the frame pipeline (task T7). The design is described in
+ * e_rendering.h; this file follows its three stages: cull, transform (grid
+ * surfaces, meshes, near clipping, binning) and bands.
+ *
+ * Fixed-point formats
+ *   world and view positions   e_fx (16.16 metres), view = camera-relative
+ *   screen vertices            e_rvert (28.4 pixels, invz = E_INVZ_K / Z)
+ *   texture coordinates        16.16 texels
+ */
+#include "e_rendering.h"
+
+#include <string.h>
+
+/* Index of a pipeline vertex that has not been projected yet, and of one that
+ * could not be (vertex buffer full). */
+#define R_IDX_UNSET 0xFFFFu
+#define R_IDX_FULL  0xFFFEu
+#define R_NO_PLANE  0xFFu
+#define R_FLAT_TEXW 0xFFu   /* plane key of untextured planes */
+
+/* Skirt: how far below its base a grid side or the bottom of a static
+ * instance mesh is extended. The ground in front hides the extension; it
+ * covers the one-pixel cracks of the T-junctions where a wall meets a ground
+ * polygon whose edge has more vertices than the wall's (a building's single
+ * bottom edge against one ground polygon per cell row). */
+#define R_SKIRT E_FX_FRAC(1, 8)
+
+E_STATIC_ASSERT(E_MAX_VERTS < R_IDX_FULL, vertex_indices_leave_room_for_markers);
+E_STATIC_ASSERT(E_RENDER_MAX_PLANES < R_NO_PLANE, plane_indices_fit_in_a_byte);
+E_STATIC_ASSERT(E_BAND_COUNT <= 16, band_range_fits_in_two_nibbles);
+E_STATIC_ASSERT(E_CHUNK_CELLS == 16, grid_masks_assume_16_cell_chunks);
+
+enum { R_FLAT = 0, R_TEX = 1, R_FLOOR = 2 };
+
+/* A kept triangle: 12 bytes, no pointers. */
+typedef struct r_tri {
+    uint16_t v[3];     /* screen vertices */
+    uint8_t  kind;     /* R_FLAT, R_TEX, R_FLOOR */
+    uint8_t  mat;      /* material index */
+    uint8_t  light;    /* light level, 0 .. E_LIGHT_LEVELS - 1 */
+    uint8_t  fog;      /* fog level of the whole triangle (unsliced cases) */
+    uint8_t  plane;    /* R_FLOOR: index into the plane cache */
+    uint8_t  bands;    /* first band (low nibble) and last band (high nibble) */
+} r_tri;
+
+/* A horizontal plane of the frame: its fog rows and its floor mapping. */
+typedef struct r_plane {
+    e_fx    y;
+    uint8_t texw;      /* log2 width of its texture, R_FLAT_TEXW when flat */
+    uint8_t sliced;    /* fog per row (a floor below the camera) */
+    uint8_t pad[2];
+    /* Fog level L covers the rows [rows[L + 1], rows[L]); rows[0] is +inf and
+     * rows[E_FOG_LEVELS] -inf. */
+    int32_t rows[E_FOG_LEVELS + 1];
+    e_floor floor;     /* textured planes only */
+} r_plane;
+
+/* A vertex being transformed: view-space position, screen vertex once used. */
+typedef struct r_pv {
+    e_vec3   p;
+    uint16_t idx;
+} r_pv;
+
+/* A kept instance. A NULL mesh never occurs; `impostor` replaces it with a box
+ * of its extents in material `mat`. */
+typedef struct r_inst {
+    const e_mesh *mesh;
+    e_vec3  pos;
+    e_fx    zfog;      /* view depth of the bounding sphere centre */
+    e_angle yaw;
+    uint8_t impostor;
+    uint8_t mat;
+    uint8_t skirt;     /* static instance: extend its bottom (R_SKIRT) */
+} r_inst;
+
+/* What a triangle is drawn with. */
+typedef struct r_attr {
+    uint8_t kind, mat, light, fog, plane, cull;
+    const e_uv *uv;    /* R_TEX: the face's 3 e_uv, else NULL */
+} r_attr;
+
+typedef struct r_ctx {
+    e_renderer *r;
+    const e_game_data *data;
+    const e_world *w;
+    e_arena *frame;
+    e_view view;
+
+    e_rvert *verts;
+    uint32_t nverts, vcap;
+    r_tri *tris;
+    uint32_t ntris, tcap;
+    uint32_t nbin;                 /* bin entries the kept triangles need */
+    r_plane *planes;
+    uint32_t nplanes, pcap, last_plane;
+    r_inst *inst;
+    uint32_t ninst, icap;
+
+    uint32_t submitted, dropped, transformed, chunks;
+} r_ctx;
+
+/* ------------------------------------------------------------------------- */
+/* Lighting and fog                                                          */
+/* ------------------------------------------------------------------------- */
+
+/* The compiler's light formula for a unit normal (16.16). */
+static uint8_t r_light(const e_game_data *d, e_fx nx, e_fx ny, e_fx nz)
+{
+    int64_t dot = ((int64_t)nx * d->sun_dir[0] + (int64_t)ny * d->sun_dir[1] +
+                   (int64_t)nz * d->sun_dir[2]) >> 16;
+    int32_t amb = d->ambient, l;
+    if (dot < 0) dot = 0;
+    if (dot > E_FX_ONE) dot = E_FX_ONE;
+    l = amb + (int32_t)(((int64_t)(255 - amb) * dot + E_FX_HALF) >> 16);
+    return (uint8_t)(l > 255 ? 255 : l);
+}
+
+static E_INLINE uint8_t r_light_level(const e_material *m, uint8_t light)
+{
+    return (m->flags & E_MAT_UNLIT) ? (uint8_t)(E_LIGHT_LEVELS - 1)
+                                    : (uint8_t)(light >> (8 - E_LIGHT_LEVELS_LOG2));
+}
+
+static E_INLINE uint8_t r_fog_level(const e_renderer *r, const e_material *m, e_fx z)
+{
+    uint8_t f = 0;
+    int k;
+    if (m->flags & E_MAT_NO_FOG) return 0;
+    for (k = 1; k < E_FOG_LEVELS; k++) f = (uint8_t)(f + (z >= r->fog_z[k]));
+    return f;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Init and submission                                                       */
+/* ------------------------------------------------------------------------- */
+
+int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
+{
+    int k;
+    memset(r, 0, sizeof(*r));
+    r->data = data;
+    r->band_color = E_ARENA_NEW(persistent, e_color, E_SCREEN_W * E_BAND_H);
+    r->band_depth = E_ARENA_NEW(persistent, uint16_t, E_SCREEN_W * E_BAND_H);
+    if (r->band_color == NULL || r->band_depth == NULL) return 0;
+
+    /* Fog level L at depth Z is round((L_max) * (Z - start) / (far - start)):
+     * level k starts at start + (k - 1/2) / L_max * (far - start). */
+    r->fog_z[0] = 0;
+    for (k = 1; k < E_FOG_LEVELS; k++) {
+        r->fog_z[k] = E_FOG_START +
+            (e_fx)(((int64_t)(E_DRAW_DISTANCE - E_FOG_START) * (2 * k - 1)) /
+                   (2 * (E_FOG_LEVELS - 1)));
+    }
+
+    r->light_top = r_light(data, 0, E_FX_ONE, 0);
+    r->light_side[0] = r_light(data, E_FX_ONE, 0, 0);
+    r->light_side[1] = r_light(data, -E_FX_ONE, 0, 0);
+    r->light_side[2] = r_light(data, 0, 0, E_FX_ONE);
+    r->light_side[3] = r_light(data, 0, 0, -E_FX_ONE);
+    return 1;
+}
+
+int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
+{
+    e_dynamic *d;
+    if (prefab >= r->data->nprefabs || r->ndynamic >= E_MAX_DYNAMIC) {
+        r->dynamic_dropped++;
+        return 0;
+    }
+    d = &r->dynamic[r->ndynamic++];
+    d->pos = pos;
+    d->prefab = prefab;
+    d->yaw = yaw;
+    return 1;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Near clipping                                                             */
+/* ------------------------------------------------------------------------- */
+
+/* The point of segment [i, o] on Z = E_NEAR, from the inside end i. */
+static void r_clip_point(e_clipv *out, const e_clipv *i, const e_clipv *o)
+{
+    int64_t num = (int64_t)E_NEAR - i->p.z;    /* <= 0 */
+    int64_t den = (int64_t)o->p.z - i->p.z;    /* < 0 */
+    out->p.x = i->p.x + (e_fx)(((int64_t)o->p.x - i->p.x) * num / den);
+    out->p.y = i->p.y + (e_fx)(((int64_t)o->p.y - i->p.y) * num / den);
+    out->p.z = E_NEAR;
+    out->u = (int32_t)((int64_t)i->u + ((int64_t)o->u - i->u) * num / den);
+    out->v = (int32_t)((int64_t)i->v + ((int64_t)o->v - i->v) * num / den);
+}
+
+int e_clip_near(const e_clipv in[3], e_clipv out[4])
+{
+    int n = 0, k;
+    for (k = 0; k < 3; k++) {
+        const e_clipv *a = &in[k], *b = &in[k == 2 ? 0 : k + 1];
+        int ain = a->p.z >= E_NEAR, bin = b->p.z >= E_NEAR;
+        if (ain) out[n++] = *a;
+        if (ain != bin) {
+            if (ain)
+                r_clip_point(&out[n++], a, b);
+            else
+                r_clip_point(&out[n++], b, a);
+        }
+    }
+    return n;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Triangle emission                                                         */
+/* ------------------------------------------------------------------------- */
+
+static uint16_t r_vert_new(r_ctx *c, e_vec3 p, int32_t u, int32_t v)
+{
+    e_rvert *o;
+    if (c->nverts >= c->vcap) return R_IDX_FULL;
+    o = &c->verts[c->nverts];
+    if (!e_view_project(&c->view, p, o)) return R_IDX_FULL;
+    o->u = u;
+    o->v = v;
+    return (uint16_t)c->nverts++;
+}
+
+static E_INLINE uint16_t r_vert_get(r_ctx *c, r_pv *pv)
+{
+    if (pv->idx == R_IDX_UNSET) pv->idx = r_vert_new(c, pv->p, 0, 0);
+    return pv->idx;
+}
+
+/* Keeps one screen triangle: zero-area / backface / off-screen rejection,
+ * band range, limits. */
+static void r_store(r_ctx *c, uint16_t i0, uint16_t i1, uint16_t i2, const r_attr *at,
+                    int cull)
+{
+    const e_rvert *a = &c->verts[i0], *b = &c->verts[i1], *d = &c->verts[i2];
+    int64_t area = (int64_t)(b->x - a->x) * (d->y - a->y) -
+                   (int64_t)(b->y - a->y) * (d->x - a->x);
+    int32_t xmin = a->x, xmax = a->x, ymin = a->y, ymax = a->y;
+    int32_t r0, r1, b0, b1;
+    r_tri *t;
+
+    if (area == 0 || (cull && area > 0)) return; /* front faces have area < 0 */
+    if (b->x < xmin) xmin = b->x;
+    if (b->x > xmax) xmax = b->x;
+    if (d->x < xmin) xmin = d->x;
+    if (d->x > xmax) xmax = d->x;
+    if (b->y < ymin) ymin = b->y;
+    if (b->y > ymax) ymax = b->y;
+    if (d->y < ymin) ymin = d->y;
+    if (d->y > ymax) ymax = d->y;
+    /* Covered pixels: [ceil(min - 0.5), ceil(max - 0.5)) on each axis. */
+    if (((xmax + 7) >> 4) <= 0 || ((xmin + 7) >> 4) >= E_SCREEN_W) return;
+    r0 = (ymin + 7) >> 4;
+    r1 = (ymax + 7) >> 4;
+    if (r0 < 0) r0 = 0;
+    if (r1 > E_SCREEN_H) r1 = E_SCREEN_H;
+    if (r0 >= r1) return;
+    b0 = r0 / E_BAND_H;
+    b1 = (r1 - 1) / E_BAND_H;
+
+    if (c->ntris >= c->tcap || c->nbin + (uint32_t)(b1 - b0 + 1) > E_MAX_BIN_ENTRIES) {
+        c->dropped++;
+        return;
+    }
+    c->nbin += (uint32_t)(b1 - b0 + 1);
+    t = &c->tris[c->ntris++];
+    t->v[0] = i0;
+    t->v[1] = i1;
+    t->v[2] = i2;
+    t->kind = at->kind;
+    t->mat = at->mat;
+    t->light = at->light;
+    t->fog = at->fog;
+    t->plane = at->plane;
+    t->bands = (uint8_t)(b0 | (b1 << 4));
+}
+
+/* One triangle in view space: near clipping, projection, store. */
+static void r_emit(r_ctx *c, r_pv *a, r_pv *b, r_pv *d, const r_attr *at)
+{
+    r_pv *pv[3];
+    uint16_t idx[4];
+    int inside = 0, n, k;
+
+    pv[0] = a;
+    pv[1] = b;
+    pv[2] = d;
+    c->submitted++;
+    for (k = 0; k < 3; k++) inside += pv[k]->p.z >= E_NEAR;
+    if (inside == 0) return;
+
+    if (inside == 3) {
+        for (k = 0; k < 3; k++) {
+            if (at->uv != NULL)
+                idx[k] = r_vert_new(c, pv[k]->p, (int32_t)at->uv[k].u * (1 << (16 - E_UV_SHIFT)),
+                                    (int32_t)at->uv[k].v * (1 << (16 - E_UV_SHIFT)));
+            else
+                idx[k] = r_vert_get(c, pv[k]);
+            if (idx[k] >= R_IDX_FULL) {
+                c->dropped++;
+                return;
+            }
+        }
+        r_store(c, idx[0], idx[1], idx[2], at, at->cull);
+        return;
+    }
+
+    {
+        e_clipv in[3], out[4];
+        for (k = 0; k < 3; k++) {
+            in[k].p = pv[k]->p;
+            in[k].u = at->uv ? (int32_t)at->uv[k].u * (1 << (16 - E_UV_SHIFT)) : 0;
+            in[k].v = at->uv ? (int32_t)at->uv[k].v * (1 << (16 - E_UV_SHIFT)) : 0;
+        }
+        n = e_clip_near(in, out);
+        if (n < 3) return;
+        for (k = 0; k < n; k++) {
+            idx[k] = r_vert_new(c, out[k].p, out[k].u, out[k].v);
+            if (idx[k] >= R_IDX_FULL) {
+                c->dropped++;
+                return;
+            }
+        }
+        if (at->cull) {
+            /* Every vertex is in front now, so the projection keeps the
+             * winding: cull on the polygon's signed area. */
+            int64_t area = 0;
+            for (k = 0; k < n; k++) {
+                const e_rvert *p = &c->verts[idx[k]], *q = &c->verts[idx[k + 1 < n ? k + 1 : 0]];
+                area += (int64_t)p->x * q->y - (int64_t)q->x * p->y;
+            }
+            if (area >= 0) return;
+        }
+        for (k = 1; k + 1 < n; k++) r_store(c, idx[0], idx[k], idx[k + 1], at, 0);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Horizontal planes                                                         */
+/* ------------------------------------------------------------------------- */
+
+/* The cached plane (y, texw), set up on first use; R_NO_PLANE when full. */
+static uint8_t r_plane_get(r_ctx *c, e_fx y, uint8_t texw)
+{
+    const e_view *v = &c->view;
+    r_plane *pl;
+    e_fx h;
+    uint32_t i;
+    int k;
+
+    if (c->last_plane < c->nplanes) {
+        pl = &c->planes[c->last_plane];
+        if (pl->y == y && pl->texw == texw) return (uint8_t)c->last_plane;
+    }
+    for (i = 0; i < c->nplanes; i++) {
+        if (c->planes[i].y == y && c->planes[i].texw == texw) {
+            c->last_plane = i;
+            return (uint8_t)i;
+        }
+    }
+    if (c->nplanes >= c->pcap) return R_NO_PLANE;
+
+    pl = &c->planes[c->nplanes];
+    memset(pl, 0, sizeof(*pl));
+    pl->y = y;
+    pl->texw = texw;
+    h = e_fxsub_sat(v->pos.y, y);
+    pl->sliced = h > 0;
+    pl->rows[0] = INT32_MAX;
+    pl->rows[E_FOG_LEVELS] = INT32_MIN;
+    if (pl->sliced) {
+        /* Row y (centre y + 0.5) sees the plane at depth Z = h / D(y), with
+         * D(y) = up.y * (y + 0.5 - cy) / focal - fwd.y (e_raster.c). The rows
+         * at depth >= fog_z[k] are y + 0.5 <= Y_k with
+         *     Y_k = cy + focal * (h / fog_z[k] + fwd.y) / up.y,
+         * i.e. y < floor(Y_k + 0.5). up.y >= cos(E_CAMERA_PITCH_MAX) > 0. */
+        for (k = 1; k < E_FOG_LEVELS; k++) {
+            int64_t dk = ((int64_t)h << 16) / c->r->fog_z[k];               /* 16.16 */
+            int64_t yk = v->cy + (((dk + v->fwd.y) * v->focal) / v->up.y);  /* 16.16 */
+            int64_t row = (yk + E_FX_HALF) >> 16;
+            if (row < -1) row = -1;
+            if (row > E_SCREEN_H + 1) row = E_SCREEN_H + 1;
+            pl->rows[k] = (int32_t)row;
+        }
+    }
+    if (texw != R_FLAT_TEXW) {
+        /* One texture repeat per cell: 2^texw texels per E_CELL_SIZE. */
+        e_fx tpu = (e_fx)(((int64_t)E_FX_ONE << texw) * E_FX_ONE / E_CELL_SIZE);
+        e_raster_floor_setup(&pl->floor, &v->floor_cam, y, tpu, 0, 0);
+    }
+    c->last_plane = c->nplanes;
+    return (uint8_t)c->nplanes++;
+}
+
+/* Attributes of a horizontal face of material m at height y. */
+static void r_floor_attr(r_ctx *c, r_attr *at, uint8_t mat, uint8_t light, e_fx y, e_fx zmean)
+{
+    const e_material *m = &c->data->materials[mat];
+    uint8_t texw = R_FLAT_TEXW;
+    if (m->texture != E_NO_TEXTURE) texw = c->data->textures[m->texture].log2w;
+    at->mat = mat;
+    at->light = r_light_level(m, light);
+    at->fog = r_fog_level(c->r, m, zmean);
+    at->plane = r_plane_get(c, y, texw);
+    at->kind = at->plane == R_NO_PLANE ? R_FLAT : R_FLOOR;
+    at->uv = NULL;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Grid surfaces                                                             */
+/* ------------------------------------------------------------------------- */
+
+/* The 16 cells of map row gz inside chunk column ccx, or NULL off the map. */
+static const e_cell *r_row(const e_world *w, int ccx, int gz)
+{
+    const e_chunk *ch;
+    if (ccx < 0 || ccx >= w->chunks_w || gz < 0 || gz >= w->cells_h) return NULL;
+    ch = &w->data->chunks[(gz >> 4) * w->chunks_w + ccx];
+    if (ch->cells == NULL) return NULL; /* compressed: not in version 1 */
+    return ch->cells + ((gz & 15) << 4);
+}
+
+static E_INLINE uint32_t r_cell_key(const e_cell *c)
+{
+    return (uint32_t)c->height | ((uint32_t)c->ground << 8) |
+           ((uint32_t)(c->flags & E_CELL_NO_FLOOR) << 16);
+}
+
+/* Run boundaries of a row: bit i set when a run starts at cell i (0..16);
+ * bits 0 and 16 always (the chunk edges). */
+static uint32_t r_row_breaks(const e_cell *row)
+{
+    uint32_t m = 1u | (1u << 16);
+    int i;
+    if (row == NULL) return m;
+    for (i = 1; i < 16; i++) {
+        if (r_cell_key(&row[i - 1]) != r_cell_key(&row[i])) m |= 1u << i;
+    }
+    return m;
+}
+
+static E_INLINE void r_pv_world(r_ctx *c, r_pv *pv, e_fx x, e_fx y, e_fx z)
+{
+    pv->p = e_mat3_mul_vec(&c->view.rot, e_v3(x - c->view.pos.x, y - c->view.pos.y,
+                                               z - c->view.pos.z));
+    pv->idx = R_IDX_UNSET;
+    c->transformed++;
+}
+
+static E_INLINE e_fx r_mean_z(const r_pv *a, const r_pv *b, const r_pv *d)
+{
+    return (e_fx)(((int64_t)a->p.z + b->p.z + d->p.z) / 3);
+}
+
+/* Top of the run [a, b) of row gz (chunk origin gx0), with a vertex at every
+ * bit of mask_n on its north edge and of mask_s on its south edge. */
+static void r_grid_top(r_ctx *c, int gx0, int gz, int a, int b, const e_cell *cell,
+                       uint32_t mask_n, uint32_t mask_s)
+{
+    r_pv pn[17], ps[17];
+    int xn[17], xs[17];
+    int nn = 0, ns = 0, i, j;
+    e_fx y = e_cell_top(cell);
+    e_fx z0 = (e_fx)gz << E_CELL_SHIFT, z1 = z0 + E_CELL_SIZE;
+    r_attr at;
+
+    if (c->view.pos.y <= y) return; /* a top is only seen from above */
+    if (!e_view_box_visible(&c->view, e_v3((e_fx)(gx0 + a) << E_CELL_SHIFT, y, z0),
+                            e_v3((e_fx)(gx0 + b) << E_CELL_SHIFT, y, z1)))
+        return;
+
+    for (i = a; i <= b; i++) {
+        e_fx x = (e_fx)(gx0 + i) << E_CELL_SHIFT;
+        if ((mask_n >> i) & 1u) {
+            xn[nn] = i;
+            r_pv_world(c, &pn[nn++], x, y, z0);
+        }
+        if ((mask_s >> i) & 1u) {
+            xs[ns] = i;
+            r_pv_world(c, &ps[ns++], x, y, z1);
+        }
+    }
+
+    at.cull = 0;
+    i = 0;
+    j = 0;
+    while (i < nn - 1 || j < ns - 1) {
+        r_pv *p0, *p1, *p2;
+        if (j == ns - 1 || (i < nn - 1 && xn[i + 1] <= xs[j + 1])) {
+            p0 = &pn[i];
+            p1 = &pn[i + 1];
+            p2 = &ps[j];
+            i++;
+        } else {
+            p0 = &pn[i];
+            p1 = &ps[j + 1];
+            p2 = &ps[j];
+            j++;
+        }
+        r_floor_attr(c, &at, cell->ground, c->r->light_top, y, r_mean_z(p0, p1, p2));
+        r_emit(c, p0, p1, p2, &at);
+    }
+}
+
+/* A vertical quad from (xa, za) to (xb, zb) between heights lo and hi, in the
+ * ground material of `hi_cell`, with light dir (index into light_side). */
+static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e_fx hi,
+                        const e_cell *hi_cell, int dir)
+{
+    const e_material *m = &c->data->materials[hi_cell->ground];
+    r_pv p[4];
+    r_attr at;
+    e_vec3 bmin = e_v3(e_fxmin(xa, xb), lo, e_fxmin(za, zb));
+    e_vec3 bmax = e_v3(e_fxmax(xa, xb), hi, e_fxmax(za, zb));
+
+    if (!e_view_box_visible(&c->view, bmin, bmax)) return;
+    lo -= R_SKIRT;
+    r_pv_world(c, &p[0], xa, lo, za);
+    r_pv_world(c, &p[1], xb, lo, zb);
+    r_pv_world(c, &p[2], xb, hi, zb);
+    r_pv_world(c, &p[3], xa, hi, za);
+    at.kind = R_FLAT;
+    at.mat = hi_cell->ground;
+    at.light = r_light_level(m, c->r->light_side[dir]);
+    at.plane = R_NO_PLANE;
+    at.cull = 0;
+    at.uv = NULL;
+    /* One fog level for the quad (two would show its diagonal). */
+    at.fog = r_fog_level(c->r, m, (e_fx)(((int64_t)p[0].p.z + p[1].p.z + p[2].p.z + p[3].p.z) >> 2));
+    r_emit(c, &p[0], &p[1], &p[2], &at);
+    r_emit(c, &p[0], &p[2], &p[3], &at);
+}
+
+/* All the grid surfaces of chunk (ccx, ccz). */
+static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
+{
+    const e_world *w = c->w;
+    const e_view *v = &c->view;
+    int gx0 = ccx * E_CHUNK_CELLS, gz0 = ccz * E_CHUNK_CELLS;
+    const e_cell *rowp = r_row(w, ccx, gz0 - 1);
+    const e_cell *row = r_row(w, ccx, gz0);
+    uint32_t mp = r_row_breaks(rowp), mc = r_row_breaks(row), mn;
+    int z;
+
+    for (z = 0; z < E_CHUNK_CELLS; z++) {
+        int gz = gz0 + z;
+        const e_cell *rown = r_row(w, ccx, gz + 1);
+        const e_cell *roww = r_row(w, ccx - 1, gz);
+        e_fx zl = (e_fx)gz << E_CELL_SHIFT;
+        int a, b;
+        mn = r_row_breaks(rown);
+        if (row == NULL) break;
+
+        /* Tops, one per run. */
+        for (a = 0; a < 16; a = b) {
+            for (b = a + 1; !((mc >> b) & 1u); b++) {
+            }
+            if (!(row[a].flags & E_CELL_NO_FLOOR))
+                r_grid_top(c, gx0, gz, a, b, &row[a], mp | mc, mn | mc);
+        }
+
+        /* Sides facing north or south, on the line between rows gz - 1, gz. */
+        if (rowp != NULL) {
+            uint32_t mu = mp | mc;
+            for (a = 0; a < 16; a = b) {
+                const e_cell *ca, *cb;
+                for (b = a + 1; !((mu >> b) & 1u); b++) {
+                }
+                ca = &rowp[a];
+                cb = &row[a];
+                if (ca->height == cb->height) continue;
+                if (ca->height > cb->height) {
+                    /* north cell higher: the face looks south (+Z) */
+                    if ((ca->flags & E_CELL_NO_FLOOR) || v->pos.z <= zl) continue;
+                    r_grid_side(c, (e_fx)(gx0 + a) << E_CELL_SHIFT, zl,
+                                (e_fx)(gx0 + b) << E_CELL_SHIFT, zl, e_cell_top(cb),
+                                e_cell_top(ca), ca, 2);
+                } else {
+                    if ((cb->flags & E_CELL_NO_FLOOR) || v->pos.z >= zl) continue;
+                    r_grid_side(c, (e_fx)(gx0 + b) << E_CELL_SHIFT, zl,
+                                (e_fx)(gx0 + a) << E_CELL_SHIFT, zl, e_cell_top(ca),
+                                e_cell_top(cb), cb, 3);
+                }
+            }
+        }
+
+        /* Sides facing east or west, at the run boundaries of row gz. */
+        for (a = 0; a < 16; a++) {
+            const e_cell *ca, *cb;
+            e_fx xl;
+            if (!((mc >> a) & 1u)) continue;
+            if (a == 0) {
+                if (roww == NULL) continue; /* map edge */
+                ca = &roww[15];
+            } else {
+                ca = &row[a - 1];
+            }
+            cb = &row[a];
+            if (ca->height == cb->height) continue;
+            xl = (e_fx)(gx0 + a) << E_CELL_SHIFT;
+            if (ca->height > cb->height) {
+                /* west cell higher: the face looks east (+X) */
+                if ((ca->flags & E_CELL_NO_FLOOR) || v->pos.x <= xl) continue;
+                r_grid_side(c, xl, zl + E_CELL_SIZE, xl, zl, e_cell_top(cb), e_cell_top(ca),
+                            ca, 0);
+            } else {
+                if ((cb->flags & E_CELL_NO_FLOOR) || v->pos.x >= xl) continue;
+                r_grid_side(c, xl, zl, xl, zl + E_CELL_SIZE, e_cell_top(ca), e_cell_top(cb),
+                            cb, 1);
+            }
+        }
+
+        rowp = row;
+        row = rown;
+        mp = mc;
+        mc = mn;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Meshes                                                                    */
+/* ------------------------------------------------------------------------- */
+
+/* Mesh m at pos turned by yaw. Every face gets the fog level of depth zfog:
+ * one level per instance, so that the faces of a box do not show a patchwork
+ * of levels (horizontal faces still get theirs per row). */
+static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_fx zfog, int skirt)
+{
+    const e_game_data *d = c->data;
+    e_mat3 ry = e_mat3_rot_y(yaw);
+    e_mat3 mv = e_mat3_mul(&c->view.rot, &ry);
+    e_vec3 t = e_view_from_world(&c->view, pos);
+    e_fx sy = ry.m[0][2], cy = ry.m[0][0];
+    size_t mark = e_arena_mark(c->frame);
+    r_pv *pv = E_ARENA_NEW(c->frame, r_pv, m->nverts);
+    uint32_t i;
+
+    if (pv == NULL) {
+        c->submitted += m->nfaces;
+        c->dropped += m->nfaces;
+        return;
+    }
+    for (i = 0; i < m->nverts; i++) {
+        const e_vtx16 *q = &m->verts[i];
+        e_vec3 p = e_v3(E_VTX_TO_FX(q->x), E_VTX_TO_FX(q->y), E_VTX_TO_FX(q->z));
+        if (skirt && q->y <= m->bbox_min.y) p.y -= R_SKIRT;
+        pv[i].p = e_vec3_add(e_mat3_mul_vec(&mv, p), t);
+        pv[i].idx = R_IDX_UNSET;
+    }
+    c->transformed += m->nverts;
+
+    for (i = 0; i < m->nfaces; i++) {
+        const e_face *f = &m->faces[i];
+        const e_material *mat = &d->materials[f->material];
+        r_pv *a = &pv[f->v[0]], *b = &pv[f->v[1]], *e = &pv[f->v[2]];
+        uint8_t light = f->light;
+        r_attr at;
+
+        if (yaw != 0) {
+            /* Rotate the normal by Ry(yaw) and relight it. */
+            e_fx nx = (e_fx)f->n[0] * 516, ny = (e_fx)f->n[1] * 516, nz = (e_fx)f->n[2] * 516;
+            light = r_light(d, e_fxmul(cy, nx) + e_fxmul(sy, nz), ny,
+                            e_fxmul(cy, nz) - e_fxmul(sy, nx));
+        }
+        if (f->flags & E_FACE_HORIZONTAL) {
+            r_floor_attr(c, &at, f->material, light,
+                         pos.y + E_VTX_TO_FX(m->verts[f->v[0]].y), zfog);
+        } else {
+            at.mat = f->material;
+            at.light = r_light_level(mat, light);
+            at.fog = r_fog_level(c->r, mat, zfog);
+            at.plane = R_NO_PLANE;
+            if (mat->texture != E_NO_TEXTURE && m->uvs != NULL) {
+                at.kind = R_TEX;
+                at.uv = &m->uvs[3 * i];
+            } else {
+                at.kind = R_FLAT;
+                at.uv = NULL;
+            }
+        }
+        at.cull = !(f->flags & E_FACE_DOUBLE_SIDED);
+        r_emit(c, a, b, e, &at);
+    }
+    e_arena_reset_to(c->frame, mark);
+}
+
+/* Faces of a box, counter-clockwise from outside, over the corners
+ * 0 (x0,y0,z0) 1 (x1,y0,z0) 2 (x1,y0,z1) 3 (x0,y0,z1) and 4..7 the same at y1.
+ * No bottom. */
+static const uint8_t r_box_faces[10][3] = {
+    { 7, 6, 5 }, { 7, 5, 4 },   /* top, +Y */
+    { 2, 1, 5 }, { 2, 5, 6 },   /* +X */
+    { 0, 3, 7 }, { 0, 7, 4 },   /* -X */
+    { 3, 2, 6 }, { 3, 6, 7 },   /* +Z */
+    { 1, 0, 4 }, { 1, 4, 5 },   /* -Z */
+};
+static const int8_t r_box_normals[5][3] = {
+    { 0, 127, 0 }, { 127, 0, 0 }, { -127, 0, 0 }, { 0, 0, 127 }, { 0, 0, -127 },
+};
+
+/* The impostor of mesh m: a box of its extents in material mat. */
+static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_angle yaw,
+                       e_fx zfog, int skirt)
+{
+    e_vtx16 vt[8];
+    e_face fc[10];
+    e_mesh box;
+    int k;
+    for (k = 0; k < 8; k++) {
+        vt[k].x = (k == 1 || k == 2 || k == 5 || k == 6) ? m->bbox_max.x : m->bbox_min.x;
+        vt[k].y = k >= 4 ? m->bbox_max.y : m->bbox_min.y;
+        vt[k].z = (k == 2 || k == 3 || k == 6 || k == 7) ? m->bbox_max.z : m->bbox_min.z;
+    }
+    for (k = 0; k < 10; k++) {
+        const int8_t *n = r_box_normals[k >> 1];
+        fc[k].v[0] = r_box_faces[k][0];
+        fc[k].v[1] = r_box_faces[k][1];
+        fc[k].v[2] = r_box_faces[k][2];
+        fc[k].material = mat;
+        fc[k].n[0] = n[0];
+        fc[k].n[1] = n[1];
+        fc[k].n[2] = n[2];
+        fc[k].light = r_light(c->data, (e_fx)n[0] * 516, (e_fx)n[1] * 516, (e_fx)n[2] * 516);
+        fc[k].flags = k < 2 ? E_FACE_HORIZONTAL : 0;
+    }
+    memset(&box, 0, sizeof(box));
+    box.verts = vt;
+    box.faces = fc;
+    box.nverts = 8;
+    box.nfaces = 10;
+    box.bbox_min = m->bbox_min;
+    r_mesh(c, &box, pos, yaw, zfog, skirt);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Culling                                                                   */
+/* ------------------------------------------------------------------------- */
+
+static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, int skirt)
+{
+    const e_prefab *pf;
+    const e_mesh *m0;
+    e_vec3 ctr, rel;
+    e_fx sy, cy, dist;
+    r_inst *ri;
+
+    if (prefab >= c->data->nprefabs) return;
+    pf = &c->data->prefabs[prefab];
+    m0 = pf->mesh[E_LOD_FULL];
+    if (m0 == NULL) return;
+    sy = e_sin(yaw);
+    cy = e_cos(yaw);
+    ctr = e_v3(E_VTX_TO_FX(m0->center.x), E_VTX_TO_FX(m0->center.y), E_VTX_TO_FX(m0->center.z));
+    ctr = e_v3(pos.x + e_fxmul(cy, ctr.x) + e_fxmul(sy, ctr.z), pos.y + ctr.y,
+               pos.z + e_fxmul(cy, ctr.z) - e_fxmul(sy, ctr.x));
+    if (!e_view_sphere_visible(&c->view, ctr, m0->radius)) return;
+    rel = e_vec3_sub(ctr, c->view.pos);
+    dist = e_vec3_length(rel);
+    if (c->ninst >= c->icap) {
+        c->dropped++;
+        return;
+    }
+    ri = &c->inst[c->ninst];
+    ri->pos = pos;
+    ri->zfog = e_vec3_dot(rel, c->view.fwd);
+    ri->yaw = yaw;
+    ri->impostor = 0;
+    ri->skirt = (uint8_t)skirt;
+    ri->mat = pf->impostor_material;
+    if (dist < pf->lod_dist[E_LOD_FULL]) {
+        ri->mesh = m0;
+    } else if (pf->mesh[E_LOD_BOX] != NULL && dist < pf->lod_dist[E_LOD_BOX]) {
+        ri->mesh = pf->mesh[E_LOD_BOX];
+    } else if (dist < pf->lod_dist[E_LOD_IMPOSTOR]) {
+        ri->mesh = m0;
+        ri->impostor = 1;
+    } else {
+        return;
+    }
+    c->ninst++;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Bands                                                                     */
+/* ------------------------------------------------------------------------- */
+
+static void r_draw_floor(const r_ctx *c, const e_band *b, const r_tri *t,
+                         const e_material *mat, const e_rvert *v0, const e_rvert *v1,
+                         const e_rvert *v2)
+{
+    const e_game_data *d = c->data;
+    const r_plane *pl = &c->planes[t->plane];
+    const e_texture *tex = mat->texture != E_NO_TEXTURE ? &d->textures[mat->texture] : NULL;
+    const e_palette *pal = &d->palettes[tex ? tex->palette : mat->palette];
+    int32_t ymin = v0->y, ymax = v0->y, ra, rb;
+    int lv;
+
+    if (!pl->sliced || (mat->flags & E_MAT_NO_FOG)) {
+        const e_color *lut = e_palette_row(pal, t->fog, t->light);
+        if (tex)
+            e_raster_tri_floor(b, v0, v1, v2, &pl->floor, tex, lut);
+        else
+            e_raster_tri_flat(b, v0, v1, v2, lut[mat->color]);
+        return;
+    }
+    if (v1->y < ymin) ymin = v1->y;
+    if (v1->y > ymax) ymax = v1->y;
+    if (v2->y < ymin) ymin = v2->y;
+    if (v2->y > ymax) ymax = v2->y;
+    ra = (ymin + 7) >> 4;
+    rb = (ymax + 7) >> 4;
+    if (ra < b->y0) ra = b->y0;
+    if (rb > b->y0 + b->h) rb = b->y0 + b->h;
+    for (lv = E_FOG_LEVELS - 1; lv >= 0 && ra < rb; lv--) {
+        int32_t lo = pl->rows[lv + 1] > ra ? pl->rows[lv + 1] : ra;
+        int32_t hi = pl->rows[lv] < rb ? pl->rows[lv] : rb;
+        e_band sb;
+        const e_color *lut;
+        if (lo >= hi) continue;
+        sb.color = b->color + (size_t)(lo - b->y0) * E_SCREEN_W;
+        sb.depth = b->depth + (size_t)(lo - b->y0) * E_SCREEN_W;
+        sb.y0 = lo;
+        sb.h = hi - lo;
+        lut = e_palette_row(pal, (unsigned)lv, t->light);
+        if (tex)
+            e_raster_tri_floor(&sb, v0, v1, v2, &pl->floor, tex, lut);
+        else
+            e_raster_tri_flat(&sb, v0, v1, v2, lut[mat->color]);
+    }
+}
+
+static void r_draw(const r_ctx *c, const e_band *b, const r_tri *t)
+{
+    const e_game_data *d = c->data;
+    const e_material *mat = &d->materials[t->mat];
+    const e_rvert *v0 = &c->verts[t->v[0]], *v1 = &c->verts[t->v[1]], *v2 = &c->verts[t->v[2]];
+    switch (t->kind) {
+    case R_TEX: {
+        const e_texture *tex = &d->textures[mat->texture];
+        e_raster_tri_tex(b, v0, v1, v2, tex,
+                         e_palette_row(&d->palettes[tex->palette], t->fog, t->light));
+        break;
+    }
+    case R_FLOOR:
+        r_draw_floor(c, b, t, mat, v0, v1, v2);
+        break;
+    default:
+        e_raster_tri_flat(b, v0, v1, v2,
+                          e_palette_row(&d->palettes[mat->palette], t->fog, t->light)[mat->color]);
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* The frame                                                                 */
+/* ------------------------------------------------------------------------- */
+
+void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *frame,
+                      e_present_fn present, void *user, e_stats *st)
+{
+    r_ctx c;
+    uint32_t t0, t1, t2, raster_us = 0, present_us = 0, i;
+    uint32_t count[E_BAND_COUNT], start[E_BAND_COUNT];
+    uint16_t *bins;
+    int band;
+
+    t0 = e_platform_time_us();
+    memset(&c, 0, sizeof(c));
+    c.r = r;
+    c.data = r->data;
+    c.w = w;
+    c.frame = frame;
+    e_view_setup(&c.view, cam);
+
+    c.inst = E_ARENA_NEW(frame, r_inst, E_MAX_INSTANCES_VISIBLE);
+    c.verts = E_ARENA_NEW(frame, e_rvert, E_MAX_VERTS);
+    c.tris = E_ARENA_NEW(frame, r_tri, E_MAX_TRIS);
+    c.planes = E_ARENA_NEW(frame, r_plane, E_RENDER_MAX_PLANES);
+    if (c.inst && c.verts && c.tris && c.planes) {
+        c.icap = E_MAX_INSTANCES_VISIBLE;
+        c.vcap = E_MAX_VERTS;
+        c.tcap = E_MAX_TRIS;
+        c.pcap = E_RENDER_MAX_PLANES;
+    }
+
+    /* ---- 1. Cull ---- */
+    {
+        uint8_t visible[E_MAX_ACTIVE_CHUNKS];
+        uint32_t n;
+        e_world_update_active(w, cam->pos.x, cam->pos.z);
+        n = e_world_active_count(w);
+        for (i = 0; i < n; i++) {
+            int cx, cz;
+            const e_chunk *ch = e_world_active_chunk(w, i, &cx, &cz);
+            e_fx ox = (e_fx)cx << E_CHUNK_SHIFT, oz = (e_fx)cz << E_CHUNK_SHIFT;
+            uint32_t k;
+            visible[i] = (uint8_t)e_view_box_visible(
+                &c.view,
+                e_v3(ox + E_VTX_TO_FX(ch->bbox_min.x), E_VTX_TO_FX(ch->bbox_min.y),
+                     oz + E_VTX_TO_FX(ch->bbox_min.z)),
+                e_v3(ox + E_VTX_TO_FX(ch->bbox_max.x), E_VTX_TO_FX(ch->bbox_max.y),
+                     oz + E_VTX_TO_FX(ch->bbox_max.z)));
+            if (!visible[i]) continue;
+            c.chunks++;
+            for (k = 0; k < ch->ninstances; k++) {
+                const e_instance *in = &ch->instances[k];
+                r_cull_instance(&c, in->prefab,
+                                e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
+                                     oz + E_VTX_TO_FX(in->z)),
+                                in->yaw, 1);
+            }
+        }
+        for (i = 0; i < r->ndynamic; i++)
+            r_cull_instance(&c, r->dynamic[i].prefab, r->dynamic[i].pos, r->dynamic[i].yaw, 0);
+        t1 = e_platform_time_us();
+
+        /* ---- 2. Transform ---- */
+        for (i = 0; i < n; i++) {
+            int cx, cz;
+            if (!visible[i]) continue;
+            (void)e_world_active_chunk(w, i, &cx, &cz);
+            r_grid_chunk(&c, cx, cz);
+        }
+    }
+    for (i = 0; i < c.ninst; i++) {
+        const r_inst *ri = &c.inst[i];
+        if (ri->impostor)
+            r_impostor(&c, ri->mesh, ri->mat, ri->pos, ri->yaw, ri->zfog, ri->skirt);
+        else
+            r_mesh(&c, ri->mesh, ri->pos, ri->yaw, ri->zfog, ri->skirt);
+    }
+
+    /* Binning: counting sort of the triangles by band. */
+    memset(count, 0, sizeof(count));
+    for (i = 0; i < c.ntris; i++) {
+        int b0 = c.tris[i].bands & 15, b1 = c.tris[i].bands >> 4;
+        for (band = b0; band <= b1; band++) count[band]++;
+    }
+    bins = E_ARENA_NEW(frame, uint16_t, c.nbin > 0 ? c.nbin : 1);
+    {
+        uint32_t s = 0;
+        for (band = 0; band < E_BAND_COUNT; band++) {
+            start[band] = s;
+            s += count[band];
+        }
+    }
+    if (bins != NULL) {
+        uint32_t fill[E_BAND_COUNT];
+        memcpy(fill, start, sizeof(fill));
+        for (i = 0; i < c.ntris; i++) {
+            int b0 = c.tris[i].bands & 15, b1 = c.tris[i].bands >> 4;
+            for (band = b0; band <= b1; band++) bins[fill[band]++] = (uint16_t)i;
+        }
+    } else {
+        memset(count, 0, sizeof(count));
+    }
+    t2 = e_platform_time_us();
+
+    /* ---- 3. Bands ---- */
+    for (band = 0; band < E_BAND_COUNT; band++) {
+        e_band b;
+        uint32_t ta = e_platform_time_us(), tb, k;
+        b.color = r->band_color;
+        b.depth = r->band_depth;
+        b.y0 = band * E_BAND_H;
+        b.h = E_BAND_H;
+        e_band_clear(&b, r->data->sky_color);
+        for (k = 0; k < count[band]; k++) r_draw(&c, &b, &c.tris[bins[start[band] + k]]);
+        tb = e_platform_time_us();
+        present(user, b.y0, E_BAND_H, b.color);
+        raster_us += tb - ta;
+        present_us += e_platform_time_us() - tb;
+    }
+
+    st->stage_us[E_STAGE_CULL] = t1 - t0;
+    st->stage_us[E_STAGE_TRANSFORM] = t2 - t1;
+    st->stage_us[E_STAGE_RASTER] = raster_us;
+    st->stage_us[E_STAGE_PRESENT] = present_us;
+    st->tris_submitted = c.submitted;
+    st->tris_drawn = c.ntris;
+    st->tris_dropped = c.dropped;
+    st->verts_transformed = c.transformed;
+    st->instances_drawn = c.ninst;
+    st->chunks_drawn = c.chunks;
+    r->ndynamic = 0;
+}
