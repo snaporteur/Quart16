@@ -5,8 +5,9 @@
  *
  * Runs on the small test city (tests/small/data.c) through e_init / e_update
  * / e_render, with the whole game built in by inclusion (game_unity.h), like
- * test_game.c. g_vehicle.c and g_ai.c are still the T11 stubs here: no car,
- * no brain, so only the controllers of this file move characters.
+ * test_game.c. No test here spawns a car (tests/test_vehicle.c does) and
+ * g_ai.c is still the T11 stub: no brain, so only the controllers of this
+ * file move characters.
  */
 #include "e_test.h"
 #include "e_engine.h"
@@ -107,8 +108,7 @@ E_TEST(init_makes_the_player_a_pooled_character)
     E_CHECK_EQ_INT(p->heading, g_game_data.spawn_yaw);
     E_CHECK(g_character_get(-1) == NULL && g_character_get(G_MAX_CHARACTERS) == NULL);
 
-    /* The stubs: no car can exist, no brain spawns anyone. */
-    E_CHECK_EQ_INT(g_vehicle_spawn(e, p->body.x, p->body.z, 0, 0), -1);
+    /* The game starts with no car, and no brain spawns anyone. */
     E_CHECK_EQ_INT(g_vehicle_count(), 0);
     run(e, G_BTN_USE, 1);   /* "use" with no car around: still on foot */
     run(e, 0, 2 * FPS);
