@@ -94,7 +94,7 @@ E_TEST(graph_is_present)
     /* The new prefabs and ground macros. */
     E_CHECK_EQ_INT(DATA_PREFAB_PEDESTRIAN, 7);
     E_CHECK_EQ_INT(DATA_PREFAB_CAR, 8);
-    E_CHECK_EQ_INT(DATA_PREFAB_COUNT, 9);
+    E_CHECK(DATA_PREFAB_COUNT >= 9); /* later prefabs are appended (M6: 14) */
     E_CHECK(DATA_GROUND_SIDEWALK != DATA_GROUND_ROAD);
 }
 
