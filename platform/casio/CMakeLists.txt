@@ -28,12 +28,15 @@ option(TINYENGINE_LIBPROF "Use the separate libprof (gint <= 2.11)" OFF)
 
 set(ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../..")
 
-# The engine (every src/*.c, globbed like the root CMakeLists), the game, its
-# data and the Casio front-end.
+# The engine (every src/*.c, globbed like the root CMakeLists), the game
+# (game.c and every g_*.c module, globbed too), its data and the Casio
+# front-end.
 file(GLOB ENGINE_SOURCES CONFIGURE_DEPENDS "${ROOT}/src/*.c")
+file(GLOB GAME_MODULES CONFIGURE_DEPENDS "${ROOT}/g_*.c")
 set(SOURCES
     ${ENGINE_SOURCES}
     "${ROOT}/game.c"
+    ${GAME_MODULES}
     "${ROOT}/data.c"
     "${ROOT}/main_casio.c"
 )

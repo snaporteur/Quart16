@@ -35,8 +35,9 @@ LINK_GC ?= 1
 LTO ?= 0
 OPT ?= -O2
 
-# The engine (every src/*.c), the game, its data and this front-end.
-SRC := $(wildcard src/*.c) game.c data.c main_numworks.c
+# The engine (every src/*.c), the game (game.c and every g_*.c module), its
+# data and this front-end.
+SRC := $(wildcard src/*.c) game.c $(wildcard g_*.c) data.c main_numworks.c
 OBJ := $(addprefix $(BUILD_DIR)/,$(SRC:.c=.o))
 
 # Device flags from nwlink: -mthumb -mcpu=cortex-m7 -mfloat-abi=hard
