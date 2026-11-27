@@ -104,7 +104,23 @@ pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compil
             lib.material(MaterialKind::Flat(mean), 0, &format!("{} impostor", p.name))?;
 
         let want_box = p.box_lod.unwrap_or(full.faces.len() > BOX_LOD_MIN_TRIS);
-        let box_mesh = if want_box {
+        let box_mesh = if let Some(file) = &p.lod_model {
+            // An authored box LOD mesh (manifest `lod_model`), placed by its OBJ origin.
+            let path = assets_dir.join("models").join(file);
+            if !path.is_file() {
+                bail!("prefab {:?}: lod_model {} not found", p.name, path.display());
+            }
+            let m = mesh::load_obj(&path, &format!("{} lod", p.name), &mut lib, &light, pivot)
+                .with_context(|| format!("prefab {:?}: lod_model", p.name))?;
+            if (0..3).any(|k| m.bmin[k] < full.bmin[k] || m.bmax[k] > full.bmax[k]) {
+                bail!(
+                    "prefab {:?}: lod_model {file} goes outside the full mesh's bounding box \
+                     (the engine culls and picks the LOD with the full mesh's bounds)",
+                    p.name
+                );
+            }
+            Some(m)
+        } else if want_box {
             mesh::box_mesh(&format!("{} box", p.name), full.bmin, full.bmax, impostor, &light)?
         } else {
             None

@@ -1,0 +1,7 @@
+# streetlamp: flat colours; the light is unlit (illum 0).
+newmtl pole
+Kd 0.25 0.25 0.27
+
+newmtl light
+Kd 1.00 0.92 0.70
+illum 0

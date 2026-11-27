@@ -172,13 +172,33 @@ fn sample_tsx() -> String {
     .to_string()
 }
 
+/// A map object as written to the `instances` layer: prefab name, position in Tiled pixels
+/// (4 px per metre, so 8 px per cell), `rot` in quarter turns clockwise on the map view
+/// (0 = the model's -Z faces north). Every object gets `y = 0.25` (the kerb height).
+struct MapObject {
+    prefab: &'static str,
+    px: u32,
+    pz: u32,
+    rot: u32,
+}
+
+impl From<&Placed> for MapObject {
+    /// A building or ramp stands at the centre of its footprint.
+    fn from(p: &Placed) -> Self {
+        Self {
+            prefab: p.prefab,
+            px: (p.x.0 + p.x.1 + 1) * 4,
+            pz: (p.z.0 + p.z.1 + 1) * 4,
+            rot: p.rot,
+        }
+    }
+}
+
 /// A square `n` x `n` map: `cell(x, z)` gives (height, ground, flags), `placed` the instances.
-fn tmx(n: u32, cell: impl Fn(u32, u32) -> (u32, u32, u32), placed: &[Placed]) -> String {
+fn tmx(n: u32, cell: impl Fn(u32, u32) -> (u32, u32, u32), placed: &[MapObject]) -> String {
     let mut objects = String::new();
     for (i, p) in placed.iter().enumerate() {
-        // Centre of the footprint in Tiled pixels (4 px per metre).
-        let px = (p.x.0 + p.x.1 + 1) * 4;
-        let pz = (p.z.0 + p.z.1 + 1) * 4;
+        let (px, pz) = (p.px, p.pz);
         objects.push_str(&format!(
             "  <object id=\"{}\" name=\"{}\" x=\"{px}\" y=\"{pz}\">\n   <properties>\n    \
              <property name=\"prefab\" value=\"{}\"/>\n    \
@@ -222,7 +242,8 @@ fn tmx(n: u32, cell: impl Fn(u32, u32) -> (u32, u32, u32), placed: &[Placed]) ->
 }
 
 fn sample_tmx() -> String {
-    tmx(N, cell, &PLACED)
+    let objects: Vec<MapObject> = PLACED.iter().map(MapObject::from).collect();
+    tmx(N, cell, &objects)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -400,9 +421,88 @@ fn city() -> City {
     c
 }
 
+// ---------------------------------------------------------------------------------------------
+// Street lamps (prefab `streetlamp`, pole at the model origin, arm towards -Z at rot 0).
+//
+// Placement rules, applied to every cell of the finished city:
+//   - a lamp stands on a kerb cell: a plain sidewalk cell (height KERB, no flags, so never a
+//     ramp, a stair, a park lawn or platform, a road or a building) whose neighbour in one
+//     direction (the lamp's facing, its arm over the road) is a plain road cell;
+//   - the kerb runs straight: the LAMP_CLEAR cells on each side along the kerb are kerb cells
+//     facing the same way, which keeps lamps 3 cells (6 m) away from block corners;
+//   - the road in front is a plain segment, not a junction mouth or a crossing: crossing it
+//     (at most 8 cells) ends on a non-road cell (or the map edge), and so do the LAMP_CLEAR
+//     cells on each side of that far kerb (a road joining from the far side would be road);
+//   - spacing: along a kerb line lamps stand every LAMP_SPACING cells (16 m) on a global grid,
+//     shifted by half a step on the south and east kerbs (lamps facing south or east), so the
+//     two sides of a road alternate;
+//   - the pole stands LAMP_INSET_PX (0.5 m) from the kerb edge, so the 1.5 m arm reaches 1 m
+//     over the road. Lamps are instances: they never collide (collisions come from the grid
+//     only), so characters and cars pass through them.
+// ---------------------------------------------------------------------------------------------
+
+/// Cells between two lamps along a kerb (16 m).
+const LAMP_SPACING: u32 = 8;
+/// Straight kerb required on each side of a lamp, and clear far kerb across the road (cells).
+const LAMP_CLEAR: u32 = 3;
+/// Distance of the pole from the kerb edge, in Tiled pixels (2 px = 0.5 m).
+const LAMP_INSET_PX: u32 = 2;
+/// Facing directions as (dx, dz), indexed by the Tiled `rot` quarter turn: north (-Z), east,
+/// south, west.
+const DIRS: [(i32, i32); 4] = [(0, -1), (1, 0), (0, 1), (-1, 0)];
+
+/// The street lamps of a city: one [`MapObject`] per lamp, ordered by (z, x, rot).
+fn city_lamps(cells: &[(u32, u32, u32)]) -> Vec<MapObject> {
+    let at = |x: i32, z: i32| -> Option<(u32, u32, u32)> {
+        let n = CITY_N as i32;
+        ((0..n).contains(&x) && (0..n).contains(&z)).then(|| cells[(z * n + x) as usize])
+    };
+    let is_road = |x: i32, z: i32| at(x, z) == Some((0, ROAD, 0));
+    let kerb = |x: i32, z: i32, k: usize| {
+        at(x, z) == Some((KERB, SIDEWALK, 0)) && is_road(x + DIRS[k].0, z + DIRS[k].1)
+    };
+    let mut lamps = Vec::new();
+    for z in 0..CITY_N as i32 {
+        for x in 0..CITY_N as i32 {
+            for (k, &(dx, dz)) in DIRS.iter().enumerate() {
+                // Global spacing grid along the kerb, shifted on the south and east kerbs.
+                let along = if dx == 0 { x } else { z } as u32;
+                let phase = if k == 1 || k == 2 { LAMP_SPACING / 2 } else { 0 };
+                if along % LAMP_SPACING != phase || !kerb(x, z, k) {
+                    continue;
+                }
+                let (lx, lz) = (dz, dx); // along the kerb
+                let c = LAMP_CLEAR as i32;
+                if !(1..=c)
+                    .all(|i| kerb(x + lx * i, z + lz * i, k) && kerb(x - lx * i, z - lz * i, k))
+                {
+                    continue;
+                }
+                // Across the road: the far kerb, and LAMP_CLEAR cells on each side of it.
+                let mut d = 1;
+                while d <= 8 && is_road(x + dx * d, z + dz * d) {
+                    d += 1;
+                }
+                let (fx, fz) = (x + dx * d, z + dz * d);
+                if d > 8 || (-c..=c).any(|i| is_road(fx + lx * i, fz + lz * i)) {
+                    continue;
+                }
+                // Pole near the kerb edge of the cell (cell centre + 1 m - inset towards the road).
+                let shift = 4 - LAMP_INSET_PX;
+                let px = (x as u32 * 8 + 4).wrapping_add_signed(dx * shift as i32);
+                let pz = (z as u32 * 8 + 4).wrapping_add_signed(dz * shift as i32);
+                lamps.push(MapObject { prefab: "streetlamp", px, pz, rot: k as u32 });
+            }
+        }
+    }
+    lamps
+}
+
 fn city_tmx() -> String {
     let c = city();
-    tmx(CITY_N, |x, z| c.cells[(z * CITY_N + x) as usize], &c.placed)
+    let mut objects: Vec<MapObject> = c.placed.iter().map(MapObject::from).collect();
+    objects.extend(city_lamps(&c.cells));
+    tmx(CITY_N, |x, z| c.cells[(z * CITY_N + x) as usize], &objects)
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -494,6 +594,228 @@ fn living_models() -> [(&'static str, String); 4] {
     ]
 }
 
+// ---------------------------------------------------------------------------------------------
+// M6 props: corpse, weapons, bullet impact, street lamp. Flat-shaded axis-aligned boxes, with
+// the pivot at the OBJ origin (`pivot = "origin"` in game.toml) where the game needs it.
+// ---------------------------------------------------------------------------------------------
+
+/// Faces of an axis-aligned box, in the vertex order of [`box_obj`].
+#[derive(Clone, Copy, PartialEq)]
+enum Side {
+    PosX,
+    NegX,
+    PosZ,
+    NegZ,
+    Top,
+    Bottom,
+}
+
+const ALL_SIDES: [Side; 6] =
+    [Side::PosX, Side::NegX, Side::PosZ, Side::NegZ, Side::Top, Side::Bottom];
+
+/// A small OBJ writer for models made of boxes: each box gets its 8 corners and the chosen
+/// faces (counter-clockwise seen from outside) in one material.
+struct ObjBuilder {
+    name: &'static str,
+    header: String,
+    verts: String,
+    faces: String,
+    nverts: u32,
+}
+
+impl ObjBuilder {
+    fn new(name: &'static str, header: &str) -> Self {
+        Self {
+            name,
+            header: header.to_string(),
+            verts: String::new(),
+            faces: String::new(),
+            nverts: 0,
+        }
+    }
+
+    /// The box `lo..hi` (metres) with the faces `sides`, in material `mtl`.
+    fn cuboid(&mut self, mtl: &str, lo: [f64; 3], hi: [f64; 3], sides: &[Side]) -> &mut Self {
+        let b = self.nverts;
+        for (y, zs) in
+            [(lo[1], [lo[2], lo[2], hi[2], hi[2]]), (hi[1], [lo[2], lo[2], hi[2], hi[2]])]
+        {
+            for (x, z) in [lo[0], hi[0], hi[0], lo[0]].into_iter().zip(zs) {
+                self.verts.push_str(&format!("v {x} {y} {z}\n"));
+            }
+        }
+        self.nverts += 8;
+        self.faces.push_str(&format!("usemtl {mtl}\n"));
+        for &s in sides {
+            let q = match s {
+                Side::PosX => [3, 2, 6, 7],
+                Side::NegX => [1, 4, 8, 5],
+                Side::PosZ => [4, 3, 7, 8],
+                Side::NegZ => [2, 1, 5, 6],
+                Side::Top => [5, 8, 7, 6],
+                Side::Bottom => [1, 2, 3, 4],
+            };
+            let q = q.map(|i| i + b);
+            self.faces.push_str(&format!("f {} {} {} {}\n", q[0], q[1], q[2], q[3]));
+        }
+        self
+    }
+
+    fn build(&self) -> String {
+        format!(
+            "{}# Generated by compiler/tests/gen_sample_assets.rs. Faces counter-clockwise seen \
+             from outside.\nmtllib {n}.mtl\no {n}\n{}{}",
+            self.header,
+            self.verts,
+            self.faces,
+            n = self.name
+        )
+    }
+}
+
+/// An MTL file of flat colours: (name, Kd, unlit). Unlit materials get `illum 0`, which the
+/// compiler turns into `E_MAT_UNLIT` (always full light, still fogged).
+fn flat_mtl(header: &str, mats: &[(&str, [f32; 3], bool)]) -> String {
+    let mut s = header.to_string();
+    for (i, (name, kd, unlit)) in mats.iter().enumerate() {
+        if i > 0 {
+            s.push('\n');
+        }
+        s.push_str(&format!("newmtl {name}\nKd {:.2} {:.2} {:.2}\n", kd[0], kd[1], kd[2]));
+        if *unlit {
+            s.push_str("illum 0\n");
+        }
+    }
+    s
+}
+
+/// The characters' red and the lighter colour of their front (face) side.
+const CHAR_RED: [f32; 3] = [0.80, 0.15, 0.12];
+const CHAR_FACE: [f32; 3] = [0.95, 0.80, 0.60];
+/// Gun metal.
+const GUN_GREY: [f32; 3] = [0.20, 0.20, 0.22];
+/// Street lamp pole and arm, and the pale warm lamp head.
+const LAMP_GREY: [f32; 3] = [0.25, 0.25, 0.27];
+const LAMP_LIGHT: [f32; 3] = [1.00, 0.92, 0.70];
+
+/// A corpse: the character's red box (0.5 m wide) lying flat, 0.35 m high and 1.8 m long. The
+/// pivot (origin) is the bottom centre of the feet end, and the body lies along -Z: placed at
+/// a dead character's position with its yaw, the head lands where it was facing. The head
+/// end (the last 0.3 m: top, sides and end face) has the lighter face colour. 16 triangles,
+/// no bottom.
+fn corpse_obj() -> String {
+    use Side::*;
+    ObjBuilder::new(
+        "corpse",
+        "# corpse: 0.5 x 0.35 x 1.8 m (X x Y x Z). Pivot at the bottom centre of the feet end; \
+         the body lies along -Z, head end (lighter) at z = -1.8.\n",
+    )
+    .cuboid("body", [-0.25, 0.0, -1.5], [0.25, 0.35, 0.0], &[PosX, NegX, PosZ, Top])
+    .cuboid("head", [-0.25, 0.0, -1.8], [0.25, 0.35, -1.5], &[PosX, NegX, NegZ, Top])
+    .build()
+}
+
+/// A pistol: a 0.08 x 0.15 x 0.25 m box. The pivot (origin) is the grip, where the hand
+/// holds it: centred in X and Y, 0.05 m in front of the rear face; the barrel points to -Z.
+fn pistol_obj() -> String {
+    ObjBuilder::new(
+        "pistol",
+        "# pistol: 0.08 x 0.15 x 0.25 m. Pivot at the grip (centred in X and Y, 0.05 m from the \
+         back); barrel towards -Z.\n",
+    )
+    .cuboid("metal", [-0.04, -0.075, -0.2], [0.04, 0.075, 0.05], &ALL_SIDES)
+    .build()
+}
+
+/// A rifle: a 0.08 x 0.18 x 0.9 m box. The pivot (origin) is the grip, a third of the way
+/// from the back (0.3 m), centred in X and Y; the barrel points to -Z.
+fn rifle_obj() -> String {
+    ObjBuilder::new(
+        "rifle",
+        "# rifle: 0.08 x 0.18 x 0.9 m. Pivot at the grip (centred in X and Y, 0.3 m from the \
+         back); barrel towards -Z.\n",
+    )
+    .cuboid("metal", [-0.04, -0.09, -0.6], [0.04, 0.09, 0.3], &ALL_SIDES)
+    .build()
+}
+
+/// A bullet impact marker: a 0.15 m cube centred on the origin (`pivot = "origin"`), bright
+/// yellow-orange and unlit so it reads on any wall.
+fn impact_obj() -> String {
+    ObjBuilder::new("impact", "# impact: 0.15 m cube centred on the origin (the hit point).\n")
+        .cuboid("spark", [-0.075, -0.075, -0.075], [0.075, 0.075, 0.075], &ALL_SIDES)
+        .build()
+}
+
+/// Street lamp, full mesh: a 0.12 m square pole 4.46 m high at the origin (the pivot, on the
+/// ground), a 0.08 m arm from the pole towards -Z up to z = -1.5 m, and under its end a
+/// 0.3 x 0.14 x 0.4 m lamp head whose sides and bottom are the unlit pale warm light (its top
+/// is the grey hood). 32 triangles.
+fn streetlamp_obj() -> String {
+    use Side::*;
+    ObjBuilder::new(
+        "streetlamp",
+        "# streetlamp: pole 0.12 x 4.46 m at the origin (pivot on the ground), arm towards -Z \
+         reaching z = -1.5 m, lamp head under its end.\n",
+    )
+    .cuboid("pole", [-0.06, 0.0, -0.06], [0.06, 4.46, 0.06], &[PosX, NegX, PosZ, NegZ, Top])
+    .cuboid("pole", [-0.04, 4.38, -1.5], [0.04, 4.46, -0.06], &[PosX, NegX, NegZ, Top, Bottom])
+    .cuboid("pole", [-0.15, 4.24, -1.5], [0.15, 4.38, -1.1], &[Top])
+    .cuboid("light", [-0.15, 4.24, -1.5], [0.15, 4.38, -1.1], &[PosX, NegX, PosZ, NegZ, Bottom])
+    .build()
+}
+
+/// Street lamp, far mesh (`lod_model`, drawn from 10 m to the draw distance instead of the
+/// lamp's bounding box): the pole's four sides, and the arm and head merged into one bar
+/// (sides grey, end and bottom light) inside the full mesh's bounds. 16 triangles.
+fn streetlamp_far_obj() -> String {
+    use Side::*;
+    ObjBuilder::new(
+        "streetlamp_far",
+        "# streetlamp_far: the far LOD of streetlamp (lod_model in game.toml), same origin.\n",
+    )
+    .cuboid("pole", [-0.06, 0.0, -0.06], [0.06, 4.46, 0.06], &[PosX, NegX, PosZ, NegZ])
+    .cuboid("pole", [-0.08, 4.26, -1.5], [0.08, 4.46, -0.06], &[PosX, NegX])
+    .cuboid("light", [-0.08, 4.26, -1.5], [0.08, 4.46, -0.06], &[NegZ, Bottom])
+    .build()
+}
+
+/// (path under assets/, contents) of the generated M6 props.
+fn m6_models() -> Vec<(&'static str, String)> {
+    let lamp_mtl = |name: &str| {
+        flat_mtl(
+            &format!("# {name}: flat colours; the light is unlit (illum 0).\n"),
+            &[("pole", LAMP_GREY, false), ("light", LAMP_LIGHT, true)],
+        )
+    };
+    vec![
+        ("models/corpse.obj", corpse_obj()),
+        (
+            "models/corpse.mtl",
+            flat_mtl(
+                "# corpse: flat colours, the characters' red and face colour.\n",
+                &[("body", CHAR_RED, false), ("head", CHAR_FACE, false)],
+            ),
+        ),
+        ("models/pistol.obj", pistol_obj()),
+        ("models/pistol.mtl", flat_mtl("# pistol: flat colour.\n", &[("metal", GUN_GREY, false)])),
+        ("models/rifle.obj", rifle_obj()),
+        ("models/rifle.mtl", flat_mtl("# rifle: flat colour.\n", &[("metal", GUN_GREY, false)])),
+        ("models/impact.obj", impact_obj()),
+        (
+            "models/impact.mtl",
+            flat_mtl(
+                "# impact: unlit (illum 0) flat colour.\n",
+                &[("spark", [1.0, 0.7, 0.15], true)],
+            ),
+        ),
+        ("models/streetlamp.obj", streetlamp_obj()),
+        ("models/streetlamp.mtl", lamp_mtl("streetlamp")),
+        ("models/streetlamp_far.obj", streetlamp_far_obj()),
+        ("models/streetlamp_far.mtl", lamp_mtl("streetlamp_far")),
+    ]
+}
+
 #[test]
 #[ignore = "writes into assets/; run explicitly to regenerate the sample assets"]
 fn generate_sample_assets() {
@@ -508,7 +830,7 @@ fn generate_sample_assets() {
         std::fs::write(a.join(format!("models/{name}.obj")), box_obj(name, sx, h, sz)).unwrap();
         std::fs::write(a.join(format!("models/{name}.mtl")), box_mtl(name, wall, roof)).unwrap();
     }
-    for (path, text) in living_models() {
+    for (path, text) in living_models().into_iter().chain(m6_models()) {
         std::fs::write(a.join(path), text).unwrap();
     }
 }
@@ -524,8 +846,68 @@ fn sample_map_is_up_to_date() {
         assert_eq!(read(&format!("models/{name}.obj")), box_obj(name, sx, h, sz));
         assert_eq!(read(&format!("models/{name}.mtl")), box_mtl(name, wall, roof));
     }
-    for (path, text) in living_models() {
+    for (path, text) in living_models().into_iter().chain(m6_models()) {
         assert_eq!(read(path), text, "regenerate with --ignored");
+    }
+}
+
+/// The street lamps of the city follow the placement rules: on a plain kerb cell next to a
+/// road cell, arm (rot) towards that road, the kerb straight and the road in front a plain
+/// segment (no junction mouth or crossing), at least 12 m from the next lamp on the same
+/// kerb line, and the two sides of a road alternate.
+#[test]
+fn city_lamps_follow_the_placement_rules() {
+    let c = city();
+    let lamps = city_lamps(&c.cells);
+    let at = |x: i32, z: i32| {
+        let n = CITY_N as i32;
+        ((0..n).contains(&x) && (0..n).contains(&z)).then(|| c.cells[(z * n + x) as usize])
+    };
+    let road = |x: i32, z: i32| at(x, z) == Some((0, ROAD, 0));
+    assert!((100..300).contains(&lamps.len()), "{} lamps", lamps.len());
+    for l in &lamps {
+        assert_eq!(l.prefab, "streetlamp");
+        let (x, z) = ((l.px / 8) as i32, (l.pz / 8) as i32);
+        let (dx, dz) = DIRS[l.rot as usize];
+        let at_lamp = format!("lamp at cell ({x}, {z}) rot {}", l.rot);
+        // On a plain sidewalk cell (not a ramp, stair, park, road or building).
+        assert_eq!(at(x, z), Some((KERB, SIDEWALK, 0)), "{at_lamp}");
+        // The arm faces the road: the next cell that way is road, and so is the cell under
+        // the arm's end (1.5 m from the pole, which stands 0.5 m from the kerb edge).
+        assert!(road(x + dx, z + dz), "{at_lamp}: arm towards the road");
+        let (tx, tz) = (l.px as i32 + dx * 6, l.pz as i32 + dz * 6); // 1.5 m = 6 px
+        assert!(road(tx.div_euclid(8), tz.div_euclid(8)), "{at_lamp}: arm end over the road");
+        // Not at a block corner: the kerb cells on both sides are sidewalk with road in front.
+        let (lx, lz) = (dz, dx);
+        for s in [-1, 1] {
+            let (sx, sz) = (x + lx * s, z + lz * s);
+            assert_eq!(at(sx, sz), Some((KERB, SIDEWALK, 0)), "{at_lamp}: next to a corner");
+            assert!(road(sx + dx, sz + dz), "{at_lamp}: next to a corner");
+        }
+        // Not facing a junction mouth: across the 4-cell road, the far side is not road.
+        assert!((1..=4).all(|d| road(x + dx * d, z + dz * d)), "{at_lamp}: road width");
+        for s in -1..=1 {
+            let (fx, fz) = (x + dx * 5 + lx * s, z + dz * 5 + lz * s);
+            assert!(!road(fx, fz), "{at_lamp}: faces a junction mouth");
+        }
+    }
+    // Same kerb line (same facing and same row or column): at least 12 m (6 cells) apart.
+    let line = |l: &MapObject| if l.rot.is_multiple_of(2) { (l.pz, l.px) } else { (l.px, l.pz) };
+    for (i, a) in lamps.iter().enumerate() {
+        for b in &lamps[i + 1..] {
+            let (la, lb) = (line(a), line(b));
+            if a.rot == b.rot && la.0 == lb.0 {
+                assert!(la.1.abs_diff(lb.1) >= 6 * 8, "lamps too close: {la:?} {lb:?}");
+            }
+        }
+    }
+    // Both sides of the roads are lit, and they alternate (the two grids differ by 8 m).
+    for rot in 0..4 {
+        assert!(lamps.iter().filter(|l| l.rot == rot).count() > 10, "rot {rot}");
+    }
+    for l in &lamps {
+        let phase = if l.rot == 1 || l.rot == 2 { LAMP_SPACING / 2 } else { 0 };
+        assert_eq!((line(l).1 / 8) % LAMP_SPACING, phase);
     }
 }
 

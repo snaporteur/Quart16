@@ -24,7 +24,12 @@ extern const e_game_data g_game_data;
 #define DATA_PREFAB_BLOCK_LOW 6
 #define DATA_PREFAB_PEDESTRIAN 7
 #define DATA_PREFAB_CAR 8
-#define DATA_PREFAB_COUNT 9
+#define DATA_PREFAB_CORPSE 9
+#define DATA_PREFAB_PISTOL 10
+#define DATA_PREFAB_RIFLE 11
+#define DATA_PREFAB_IMPACT 12
+#define DATA_PREFAB_STREETLAMP 13
+#define DATA_PREFAB_COUNT 14
 #define DATA_PLAYER_PREFAB 3
 
 /* Ground types: the e_cell.ground value (a material index) of the cells of each [[ground]]
