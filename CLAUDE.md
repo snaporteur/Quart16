@@ -17,7 +17,9 @@ header opens with a comment describing its module.
 - **Done and merged into `develop` and `main`:**
   - M0–M2 and M4 (T0–T9): engine, compiler, open world;
   - M5 (T11–T14): generic characters, cars, road graph, pedestrian and traffic AI;
-  - the NumWorks emulator and the device RAM fix.
+  - the NumWorks emulator and the device RAM fix;
+  - M6: fog settings in game.toml, weapons (pistol, rifle), health and death, crushing by
+    cars, alerts and fleeing, player respawn, corpse/weapon/impact props, 150 street lamps.
 - **Not verified on hardware:**
   - the NumWorks build fits the device RAM but its fps were never measured on the calculator;
   - the Casio build was never compiled, because the fxSDK is not installed on the dev Mac.
@@ -27,7 +29,10 @@ header opens with a comment describing its module.
   - AI cars respawn often (`G_AI_HIDDEN_LIMIT`, `G_AI_DESPAWN_DIST`);
   - the NE map edge shows the void;
   - the PVS gains only ~7%;
-  - the draw distance is 26 m with the 3×3 chunk window.
+  - the draw distance is 26 m with the 3×3 chunk window;
+  - NumWorks RAM margin is ~4.1 KB (`make -f Makefile.numworks size`);
+  - owner's ideas not started: HUD, police and wanted level, pickups, night mode, cutting
+    geometry past the fog end.
 
 ## Targets and hard constraints
 
@@ -87,7 +92,11 @@ header opens with a comment describing its module.
 - **Fog** is set in `[fog]` of `assets/game.toml` (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 4. `e_assets.h` is the contract with `compiler/`:
+- **Assets version** is `E_ASSETS_VERSION` 4.
+- **Combat (M6):** characters have `health` (100), `weapon`, `ammo[2]`; X fires, SELECT
+  switches weapons (and respawns in debug mode). Hitscan with auto-aim (`g_weapon.c`); a car
+  above 3 m/s hurts and above 6 m/s kills; the dead lie as the `corpse` prefab, ignore intents,
+  and a dead player respawns after 3 s with its weapons. `e_assets.h` is the contract with `compiler/`:
   change both together and bump the version.
 
 ## Layout
@@ -135,10 +144,12 @@ docs/devices.md Device setup, the hardware checklist and the measured device num
   |---|---|
   | Walk / drive | arrows |
   | Run | A [Z] |
+  | Fire (hold) | X [A] |
+  | Next weapon (hands, pistol, rifle) | SELECT [Backspace] |
   | Jump | B [X] |
   | Use: enter / leave a car | Y [S] |
   | Orbit the camera | L/R [Q/W] |
-  | Respawn | SELECT [Backspace] |
+  | Respawn | SELECT in debug mode |
   | Debug free camera | START [Enter] |
 
 - **Pools** are static arrays addressed by index, never by pointer across frames. Characters,
