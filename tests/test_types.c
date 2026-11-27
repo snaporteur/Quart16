@@ -187,14 +187,25 @@ E_TEST(config_and_asset_constants)
 
 E_TEST(palette_row_indexing)
 {
-    static e_color lut[E_SHADE_ROWS * E_PALETTE_SIZE];
+    /* A packed LUT of 10-colour rows where the last fog level shares one row. */
+    static e_color lut[E_SHADE_ROWS * 10];
+    static uint16_t rows[E_SHADE_ROWS];
     e_palette pal;
+    int k;
     memset(&pal, 0, sizeof(pal));
+    for (k = 0; k < E_SHADE_ROWS; k++) {
+        int unique = (E_FOG_LEVELS - 1) * E_LIGHT_LEVELS;
+        rows[k] = (uint16_t)((k < unique ? k : unique) * 10);
+    }
     pal.shade = lut;
+    pal.rows = rows;
+    pal.ncolors = 10;
     E_CHECK(e_palette_row(&pal, 0, 0) == lut);
-    E_CHECK(e_palette_row(&pal, 0, 1) == lut + 256);
-    E_CHECK(e_palette_row(&pal, 1, 0) == lut + E_LIGHT_LEVELS * 256);
-    E_CHECK(e_palette_row(&pal, E_FOG_LEVELS - 1, E_LIGHT_LEVELS - 1) ==
-            lut + (E_SHADE_ROWS - 1) * 256);
+    E_CHECK(e_palette_row(&pal, 0, 1) == lut + 10);
+    E_CHECK(e_palette_row(&pal, 1, 0) == lut + E_LIGHT_LEVELS * 10);
+    E_CHECK(e_palette_row(&pal, E_FOG_LEVELS - 1, 0) ==
+            e_palette_row(&pal, E_FOG_LEVELS - 1, E_LIGHT_LEVELS - 1));
+    E_CHECK(e_palette_row(&pal, E_FOG_LEVELS - 1, 3) ==
+            lut + (E_FOG_LEVELS - 1) * E_LIGHT_LEVELS * 10);
     E_EXPECT_ASSERT(e_palette_row(&pal, E_FOG_LEVELS, 0));
 }

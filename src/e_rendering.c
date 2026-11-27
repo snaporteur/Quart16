@@ -26,6 +26,15 @@
  * bottom edge against one ground polygon per cell row). */
 #define R_SKIRT E_FX_FRAC(1, 8)
 
+/* North and south grid sides are cut into pieces of R_SIDE_PIECE cells (at
+ * the chunk-local x multiple of it), the bits of R_SIDE_SPLIT. */
+#define R_SIDE_PIECE 2
+#define R_SIDE_SPLIT 0x5554u   /* bits 2, 4, ..., 14 */
+
+/* The smallest view depth of an on-screen point per metre of distance from the
+ * camera (e_config.h): 9/11, rounded down. */
+#define R_DEPTH_PER_DISTANCE E_FX_FRAC(E_FRUSTUM_CORNER_DEN, E_FRUSTUM_CORNER_NUM)
+
 E_STATIC_ASSERT(E_MAX_VERTS < R_IDX_FULL, vertex_indices_leave_room_for_markers);
 E_STATIC_ASSERT(E_RENDER_MAX_PLANES < R_NO_PLANE, plane_indices_fit_in_a_byte);
 E_STATIC_ASSERT(E_BAND_COUNT <= 16, band_range_fits_in_two_nibbles);
@@ -140,6 +149,7 @@ int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
     int k;
     memset(r, 0, sizeof(*r));
     r->data = data;
+    r->use_pvs = 1;
     r->band_color = E_ARENA_NEW(persistent, e_color, E_SCREEN_W * E_BAND_H);
     r->band_depth = E_ARENA_NEW(persistent, uint16_t, E_SCREEN_W * E_BAND_H);
     if (r->band_color == NULL || r->band_depth == NULL) return 0;
@@ -428,6 +438,17 @@ static E_INLINE uint32_t r_cell_key(const e_cell *c)
            ((uint32_t)(c->flags & E_CELL_NO_FLOOR) << 16);
 }
 
+/* Bits i (0..15) of the cells of `row` higher than the same cell of `other`
+ * (0 when either row is off the map). */
+static uint32_t r_higher(const e_cell *row, const e_cell *other)
+{
+    uint32_t m = 0;
+    int i;
+    if (row == NULL || other == NULL) return 0;
+    for (i = 0; i < 16; i++) m |= (uint32_t)(row[i].height > other[i].height) << i;
+    return m;
+}
+
 /* Run boundaries of a row: bit i set when a run starts at cell i (0..16);
  * bits 0 and 16 always (the chunk edges). */
 static uint32_t r_row_breaks(const e_cell *row)
@@ -515,7 +536,19 @@ static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e
     e_vec3 bmin = e_v3(e_fxmin(xa, xb), lo, e_fxmin(za, zb));
     e_vec3 bmax = e_v3(e_fxmax(xa, xb), hi, e_fxmax(za, zb));
 
+    e_fx zfog;
+
     if (!e_view_box_visible(&c->view, bmin, bmax)) return;
+    {
+        /* Fog depth: the mean depth of the corners, but at least the smallest
+         * depth any on-screen point of the quad can have (its horizontal
+         * distance is at least the Chebyshev distance of the camera to the
+         * segment): a long quad with corners off-screen gets no less fog than
+         * its visible part, which reaches full fog before the window edge. */
+        e_fx dx = e_fxmax(0, e_fxmax(bmin.x - c->view.pos.x, c->view.pos.x - bmax.x));
+        e_fx dz = e_fxmax(0, e_fxmax(bmin.z - c->view.pos.z, c->view.pos.z - bmax.z));
+        zfog = e_fxmul(e_fxmax(dx, dz), R_DEPTH_PER_DISTANCE);
+    }
     lo -= R_SKIRT;
     r_pv_world(c, &p[0], xa, lo, za);
     r_pv_world(c, &p[1], xb, lo, zb);
@@ -528,7 +561,8 @@ static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e
     at.cull = 0;
     at.uv = NULL;
     /* One fog level for the quad (two would show its diagonal). */
-    at.fog = r_fog_level(c->r, m, (e_fx)(((int64_t)p[0].p.z + p[1].p.z + p[2].p.z + p[3].p.z) >> 2));
+    zfog = e_fxmax(zfog, (e_fx)(((int64_t)p[0].p.z + p[1].p.z + p[2].p.z + p[3].p.z) >> 2));
+    at.fog = r_fog_level(c->r, m, zfog);
     r_emit(c, &p[0], &p[1], &p[2], &at);
     r_emit(c, &p[0], &p[2], &p[3], &at);
 }
@@ -553,17 +587,25 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
         mn = r_row_breaks(rown);
         if (row == NULL) break;
 
-        /* Tops, one per run. */
-        for (a = 0; a < 16; a = b) {
-            for (b = a + 1; !((mc >> b) & 1u); b++) {
+        /* Tops, one per run. An edge above a north or south side also gets the
+         * vertices where that side is split (R_SIDE_SPLIT), so that the side's
+         * top edge meets it without a T-junction. */
+        {
+            uint32_t hn = r_higher(row, rowp) & R_SIDE_SPLIT;
+            uint32_t hs = r_higher(row, rown) & R_SIDE_SPLIT;
+            for (a = 0; a < 16; a = b) {
+                for (b = a + 1; !((mc >> b) & 1u); b++) {
+                }
+                if (!(row[a].flags & E_CELL_NO_FLOOR))
+                    r_grid_top(c, gx0, gz, a, b, &row[a], mp | mc | hn, mn | mc | hs);
             }
-            if (!(row[a].flags & E_CELL_NO_FLOOR))
-                r_grid_top(c, gx0, gz, a, b, &row[a], mp | mc, mn | mc);
         }
 
-        /* Sides facing north or south, on the line between rows gz - 1, gz. */
+        /* Sides facing north or south, on the line between rows gz - 1, gz,
+         * one quad per piece of at most R_SIDE_PIECE cells: each piece gets its
+         * own fog level (a long kerb would otherwise be fogged as a whole). */
         if (rowp != NULL) {
-            uint32_t mu = mp | mc;
+            uint32_t mu = mp | mc | R_SIDE_SPLIT;
             for (a = 0; a < 16; a = b) {
                 const e_cell *ca, *cb;
                 for (b = a + 1; !((mu >> b) & 1u); b++) {
@@ -738,12 +780,16 @@ static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_ang
 /* Culling                                                                   */
 /* ------------------------------------------------------------------------- */
 
-static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, int skirt)
+/* Culls and picks the LOD of an instance. zmin: a lower bound of the depth of
+ * any on-screen point of its chunk (0 for a dynamic object). */
+static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, int skirt,
+                            e_fx zmin)
 {
     const e_prefab *pf;
     const e_mesh *m0;
-    e_vec3 ctr, rel;
-    e_fx sy, cy, dist;
+    const e_vec3 *f = &c->view.fwd;
+    e_vec3 ctr;
+    e_fx sy, cy, dist, fx, fz;
     r_inst *ri;
 
     if (prefab >= c->data->nprefabs) return;
@@ -756,15 +802,26 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
     ctr = e_v3(pos.x + e_fxmul(cy, ctr.x) + e_fxmul(sy, ctr.z), pos.y + ctr.y,
                pos.z + e_fxmul(cy, ctr.z) - e_fxmul(sy, ctr.x));
     if (!e_view_sphere_visible(&c->view, ctr, m0->radius)) return;
-    rel = e_vec3_sub(ctr, c->view.pos);
-    dist = e_vec3_length(rel);
+    /* LOD and fog depth (e_assets.h): the smallest view depth of the mesh's
+     * bounding box, at least zmin. The box corner nearest along the view axis
+     * is found per axis: in mesh space the view axis is (fx, fwd.y, fz). Since
+     * the instance is dropped only once this depth reaches the last LOD
+     * distance (the draw distance, full fog), it never pops out. */
+    fx = e_fxmul(cy, f->x) - e_fxmul(sy, f->z);
+    fz = e_fxmul(sy, f->x) + e_fxmul(cy, f->z);
+    dist = e_vec3_dot(e_vec3_sub(pos, c->view.pos), *f) +
+           e_fxmin(e_fxmul(E_VTX_TO_FX(m0->bbox_min.x), fx), e_fxmul(E_VTX_TO_FX(m0->bbox_max.x), fx)) +
+           e_fxmin(e_fxmul(E_VTX_TO_FX(m0->bbox_min.y), f->y),
+                   e_fxmul(E_VTX_TO_FX(m0->bbox_max.y), f->y)) +
+           e_fxmin(e_fxmul(E_VTX_TO_FX(m0->bbox_min.z), fz), e_fxmul(E_VTX_TO_FX(m0->bbox_max.z), fz));
+    dist = e_fxmax(dist, zmin);
     if (c->ninst >= c->icap) {
         c->dropped++;
         return;
     }
     ri = &c->inst[c->ninst];
     ri->pos = pos;
-    ri->zfog = e_vec3_dot(rel, c->view.fwd);
+    ri->zfog = dist;
     ri->yaw = yaw;
     ri->impostor = 0;
     ri->skirt = (uint8_t)skirt;
@@ -780,6 +837,25 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
         return;
     }
     c->ninst++;
+}
+
+/* The PVS mask of the camera (e_assets.h), or all ones when the PVS does not
+ * apply: disabled, camera outside the map or above E_PVS_EYE_MAX, no PVS. */
+static uint32_t r_pvs_mask(const e_renderer *r, const e_world *w, e_vec3 p)
+{
+    const e_chunk *ch;
+    int gx, gz, level;
+    if (!r->use_pvs || p.y > E_PVS_EYE_MAX || p.x < 0 || p.z < 0 || p.x >= w->size_x ||
+        p.z >= w->size_z)
+        return 0xFFFFFFFFu;
+    gx = (int)(p.x >> E_CELL_SHIFT);
+    gz = (int)(p.z >> E_CELL_SHIFT);
+    ch = &w->data->chunks[(gz >> 4) * w->chunks_w + (gx >> 4)];
+    if (ch->pvs == NULL || ch->npvs != E_PVS_MASKS) return 0xFFFFFFFFu;
+    level = p.y > E_PVS_EYE_LOW;
+    return ch->pvs[(level * E_PVS_REGIONS_SIDE + (gz & 15) / E_PVS_REGION_CELLS) *
+                       E_PVS_REGIONS_SIDE +
+                   (gx & 15) / E_PVS_REGION_CELLS];
 }
 
 /* ------------------------------------------------------------------------- */
@@ -888,7 +964,9 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     /* ---- 1. Cull ---- */
     {
         uint8_t visible[E_MAX_ACTIVE_CHUNKS];
-        uint32_t n;
+        uint32_t n, mask = r_pvs_mask(r, w, cam->pos);
+        int ccx = (int)(cam->pos.x >> E_CHUNK_SHIFT), ccz = (int)(cam->pos.z >> E_CHUNK_SHIFT);
+        r->pvs_culled = 0;
         e_world_update_active(w, cam->pos.x, cam->pos.z);
         n = e_world_active_count(w);
         for (i = 0; i < n; i++) {
@@ -896,6 +974,8 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
             const e_chunk *ch = e_world_active_chunk(w, i, &cx, &cz);
             e_fx ox = (e_fx)cx << E_CHUNK_SHIFT, oz = (e_fx)cz << E_CHUNK_SHIFT;
             uint32_t k;
+            int bit = (cz - ccz + E_ACTIVE_CHUNKS_SIDE / 2) * E_ACTIVE_CHUNKS_SIDE +
+                      (cx - ccx + E_ACTIVE_CHUNKS_SIDE / 2);
             visible[i] = (uint8_t)e_view_box_visible(
                 &c.view,
                 e_v3(ox + E_VTX_TO_FX(ch->bbox_min.x), E_VTX_TO_FX(ch->bbox_min.y),
@@ -903,17 +983,32 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
                 e_v3(ox + E_VTX_TO_FX(ch->bbox_max.x), E_VTX_TO_FX(ch->bbox_max.y),
                      oz + E_VTX_TO_FX(ch->bbox_max.z)));
             if (!visible[i]) continue;
+            /* The mask (when there is one) covers exactly the window centred on
+             * the camera's chunk, which is the active set inside the map. */
+            if (mask != 0xFFFFFFFFu && !((mask >> bit) & 1u)) {
+                visible[i] = 0;
+                r->pvs_culled++;
+                continue;
+            }
             c.chunks++;
-            for (k = 0; k < ch->ninstances; k++) {
-                const e_instance *in = &ch->instances[k];
-                r_cull_instance(&c, in->prefab,
-                                e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
-                                     oz + E_VTX_TO_FX(in->z)),
-                                in->yaw, 1);
+            {
+                /* Every on-screen point of the chunk is at least this deep: 9/11
+                 * of the camera's Chebyshev distance to the chunk square. Once
+                 * the chunk leaves the window (32 m) it is 26 m: full fog. */
+                e_fx dx = e_fxmax(0, e_fxmax(ox - cam->pos.x, cam->pos.x - (ox + E_CHUNK_SIZE)));
+                e_fx dz = e_fxmax(0, e_fxmax(oz - cam->pos.z, cam->pos.z - (oz + E_CHUNK_SIZE)));
+                e_fx zmin = e_fxmul(e_fxmax(dx, dz), R_DEPTH_PER_DISTANCE);
+                for (k = 0; k < ch->ninstances; k++) {
+                    const e_instance *in = &ch->instances[k];
+                    r_cull_instance(&c, in->prefab,
+                                    e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
+                                         oz + E_VTX_TO_FX(in->z)),
+                                    in->yaw, 1, zmin);
+                }
             }
         }
         for (i = 0; i < r->ndynamic; i++)
-            r_cull_instance(&c, r->dynamic[i].prefab, r->dynamic[i].pos, r->dynamic[i].yaw, 0);
+            r_cull_instance(&c, r->dynamic[i].prefab, r->dynamic[i].pos, r->dynamic[i].yaw, 0, 0);
         t1 = e_platform_time_us();
 
         /* ---- 2. Transform ---- */

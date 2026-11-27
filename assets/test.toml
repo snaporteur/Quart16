@@ -1,0 +1,11 @@
+# The small test map (2 x 2 chunks), compiled into tests/small/ for the C tests:
+#   cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o tests/small
+# Everything else (prefabs, grounds, sky, sun) comes from game.toml.
+extends = "game.toml"
+map = "maps/test.tmx"
+
+[spawn]
+# On the north-south road, facing the crossing (south).
+x = 31.0
+z = 24.0
+yaw = 180.0

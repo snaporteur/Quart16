@@ -10,12 +10,18 @@
  * ---------------------------------------------------------------------------
  * 1. Cull (E_STAGE_CULL). The active chunk set follows the camera
  *    (e_world_update_active). A chunk is kept when its bounding box touches
- *    the frustum (whose far plane is E_DRAW_DISTANCE). Its instances, and the
+ *    the frustum (whose far plane is E_DRAW_DISTANCE) and, while the camera
+ *    is inside the map and not above E_PVS_EYE_MAX, when the PVS mask of the
+ *    camera's eye region has it (e_assets.h; r->use_pvs turns this off, and
+ *    r->pvs_culled counts the chunks it skipped). Its instances, and the
  *    dynamic objects of e_draw_prefab, are kept when their bounding sphere
- *    does; each gets a level of detail from the camera distance to the sphere
- *    centre: the full mesh, the box mesh, an impostor (a box with the extents
- *    of the full mesh in the prefab's impostor material) or nothing
- *    (e_assets.h rules). At most E_MAX_INSTANCES_VISIBLE are kept.
+ *    does; each gets a level of detail from its LOD depth (e_assets.h: the
+ *    nearest depth of its bounding box, at least 9/11 of the camera's
+ *    Chebyshev distance to its chunk): the full mesh, the box mesh, an
+ *    impostor (a box with the extents of the full mesh in the prefab's
+ *    impostor material) or nothing. At most E_MAX_INSTANCES_VISIBLE are kept.
+ *    The same depth gives the instance its single fog level, so an instance
+ *    is in full fog before it is dropped or its chunk leaves the window.
  *
  * 2. Transform (E_STAGE_TRANSFORM). Everything is turned into screen
  *    triangles in the per-frame arena:
@@ -30,7 +36,9 @@
  *          height, facing the lower cell, in the higher cell's ground
  *          material, flat; skipped when the higher cell is NO_FLOOR (its
  *          instance mesh has its own walls) and when the camera is behind it.
- *          Nothing is drawn against the outside of the map.
+ *          Nothing is drawn against the outside of the map. North and south
+ *          sides are cut into 2-cell pieces (the top above them gets the
+ *          matching vertices), so that each piece gets its own fog level.
  *    - Meshes: vertices are rotated camera-relative (view = Rview * (Ryaw p +
  *      T - C), composed once per instance), projected lazily (only the ones a
  *      kept triangle uses), shared between the faces of the mesh.
@@ -42,8 +50,11 @@
  *      sun_dir otherwise (ambient + (255 - ambient) * max(0, n.sun), the
  *      compiler's formula); E_MAT_UNLIT is full light. Fog: from the depth Z,
  *      E_FOG_START -> level 0 to E_DRAW_DISTANCE -> E_FOG_LEVELS - 1, rounded
- *      (E_MAT_NO_FOG: level 0). Walls get one fog level per triangle (its
- *      mean depth). Horizontal faces get it per screen row: a horizontal
+ *      (E_MAT_NO_FOG: level 0). Mesh faces get the level of their
+ *      instance's LOD depth; grid sides the mean depth of their corners, at
+ *      least 9/11 of the camera's Chebyshev distance to the side (a bound of
+ *      the depth of its on-screen points). Horizontal faces get it per screen
+ *      row: a horizontal
  *      plane has a constant depth along a row, so the rows where its fog level
  *      changes are computed once per plane and the triangle is drawn once per
  *      fog slice into a sub-band limited to those rows (pixel-exact, since the
@@ -84,12 +95,6 @@
 #include "e_world.h"
 #include "e_engine.h"
 
-/* Dynamic objects (e_draw_prefab) per frame. Belongs in e_config.h; it lives
- * here until the owner of e_config.h moves it. RAM: 20 B each, persistent. */
-#ifndef E_MAX_DYNAMIC
-#  define E_MAX_DYNAMIC 16
-#endif
-
 /* Distinct horizontal planes (height, texture width) per frame. A horizontal
  * face beyond that is drawn with one fog level for the whole triangle (and
  * flat when textured). RAM: ~80 B each, per frame. */
@@ -104,6 +109,12 @@ typedef struct e_dynamic {
 
 typedef struct e_renderer {
     const e_game_data *data;
+    uint8_t   use_pvs;              /* 1 (default): skip the chunks the PVS
+                                       hides; 0 draws every active chunk in
+                                       the frustum (tests, debugging) */
+    uint8_t   pad0[3];
+    uint32_t  pvs_culled;           /* chunks of the last frame skipped by the
+                                       PVS (they were in the frustum) */
     e_color  *band_color;           /* E_SCREEN_W * E_BAND_H, persistent */
     uint16_t *band_depth;           /* E_SCREEN_W * E_BAND_H, persistent */
     e_fx      fog_z[E_FOG_LEVELS];  /* fog_z[k]: depth where level k starts

@@ -7,14 +7,15 @@ use anyhow::{Context, Result, bail};
 
 use crate::color::Rgb;
 use crate::ir::{
-    CELL_SIZE_M, HEIGHT_STEP_M, IrGame, IrGround, IrMesh, IrPrefab, IrSpawn, MaterialKind,
-    map_degrees_to_angle, to_fx,
+    CELL_SIZE_M, DRAW_DISTANCE_M, HEIGHT_STEP_M, IrGame, IrGround, IrMesh, IrPrefab, IrSpawn,
+    MaterialKind, map_degrees_to_angle, to_fx,
 };
 use crate::library::Library;
 use crate::manifest::{Manifest, PivotSetting};
 use crate::map::{self, Sphere};
 use crate::mesh::{self, Lighting, Pivot};
 use crate::palette;
+use crate::pvs;
 
 /// Full meshes with at most this many triangles get no box LOD by default.
 pub const BOX_LOD_MIN_TRIS: usize = 12;
@@ -23,11 +24,22 @@ pub struct Compiled {
     pub game: IrGame,
     pub manifest: Manifest,
     pub warnings: Vec<String>,
+    /// PVS statistics (all zero when the manifest disables the PVS).
+    pub pvs: pvs::PvsStats,
 }
+
+/// Default manifest file name in the assets directory.
+pub const DEFAULT_MANIFEST: &str = "game.toml";
 
 /// Loads, validates and quantizes everything under `assets_dir` (which holds `game.toml`).
 pub fn compile(assets_dir: &Path) -> Result<Compiled> {
-    let manifest = Manifest::load(&assets_dir.join("game.toml"))?;
+    compile_manifest(assets_dir, DEFAULT_MANIFEST)
+}
+
+/// Same as [`compile`] with another manifest of `assets_dir` (e.g. one that `extends` the
+/// game's with another map).
+pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compiled> {
+    let manifest = Manifest::load(&assets_dir.join(manifest_name))?;
     let sky = Rgb::parse_hex(&manifest.sky).context("game.toml: sky")?;
     let mut lib = Library::new(assets_dir.join("textures"));
     let light = Lighting::new(manifest.sun.direction, manifest.sun.ambient);
@@ -122,11 +134,34 @@ pub fn compile(assets_dir: &Path) -> Result<Compiled> {
         prefab_spheres: &spheres,
         ground_materials: &ground_materials,
     };
-    let map = map::load_tmx(&assets_dir.join(&manifest.map), &map_ctx, &mut lib.warnings)?;
+    let mut map = map::load_tmx(&assets_dir.join(&manifest.map), &map_ctx, &mut lib.warnings)?;
+    for p in &manifest.prefabs {
+        if p.lod[2] < DRAW_DISTANCE_M {
+            lib.warnings.push(format!(
+                "prefab {:?}: its last LOD depth {} m is below the draw distance \
+                 {DRAW_DISTANCE_M} m, so it vanishes before full fog (pop-out)",
+                p.name, p.lod[2]
+            ));
+        }
+    }
+
+    // Potentially visible sets.
+    let pvs_stats = if manifest.pvs {
+        let boxes: Vec<pvs::PrefabBox> = prefabs
+            .iter()
+            .map(|p| {
+                let m = &meshes[usize::from(p.mesh_full)];
+                (m.bmin.map(|v| f64::from(v) / 256.0), m.bmax.map(|v| f64::from(v) / 256.0))
+            })
+            .collect();
+        pvs::compute(&mut map, &boxes)
+    } else {
+        pvs::PvsStats::default()
+    };
 
     // Palette, texels, material colours, shade LUT.
     let (pal565, used) = palette::palettize(&mut lib.textures, &mut lib.materials, sky)?;
-    let shade_lut = palette::build_shade_lut(&pal565, sky);
+    let shade_lut = palette::build_shade_lut(&pal565, used, sky);
 
     // Unused textures are not emitted; say so.
     if let Ok(rd) = std::fs::read_dir(assets_dir.join("textures")) {
@@ -170,5 +205,5 @@ pub fn compile(assets_dir: &Path) -> Result<Compiled> {
         spawn,
         player_prefab: prefab_index[&manifest.player.prefab],
     };
-    Ok(Compiled { game, manifest, warnings: lib.warnings })
+    Ok(Compiled { game, manifest, warnings: lib.warnings, pvs: pvs_stats })
 }

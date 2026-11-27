@@ -41,7 +41,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 1u
+#define E_ASSETS_VERSION 2u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -118,35 +118,45 @@ typedef struct e_mesh {
 
 /*
  * Light and fog are applied with a lookup table per palette. For every light
- * level l, fog level f and palette index i, the table gives the final RGB565
- * colour:
- *     shade[((f << E_LIGHT_LEVELS_LOG2) + l) * 256 + i]
+ * level l, fog level f and palette index i, the final RGB565 colour is
+ *     e_palette_row(pal, f, l)[i]
  * Light level 0 is the darkest (ambient only), E_LIGHT_LEVELS - 1 is full
  * light. Fog level 0 is no fog, E_FOG_LEVELS - 1 is the sky colour of
  * e_game_data (fog level f blends towards it by f / (E_FOG_LEVELS - 1)).
- * Size: E_FOG_LEVELS * E_LIGHT_LEVELS * 256 * 2 B = 32 KB of flash per palette.
- * A rasterizer picks one 256-entry row per face (or per span) with
- * e_palette_row() and then maps texel indices through it.
+ *
+ * The table is packed (version 2): a row only holds the `ncolors` entries the
+ * game uses (every texel and material colour index is below ncolors), and
+ * `rows` gives, for each of the E_SHADE_ROWS (fog, light) pairs, the offset of
+ * its row in `shade`, so identical rows (all the light levels of the last fog
+ * level are the sky colour) are stored once. Flash: about
+ * E_SHADE_ROWS * ncolors * 2 B plus E_SHADE_ROWS * 2 B of offsets.
+ * A rasterizer picks one row per face (or per span) with e_palette_row() and
+ * then maps texel indices through it; the row pointer is all e_raster sees.
  */
 #define E_LIGHT_LEVELS_LOG2 3
 #define E_LIGHT_LEVELS      (1 << E_LIGHT_LEVELS_LOG2)   /* 8 */
-#define E_FOG_LEVELS_LOG2   3
-#define E_FOG_LEVELS        (1 << E_FOG_LEVELS_LOG2)     /* 8 */
+#define E_FOG_LEVELS_LOG2   4
+#define E_FOG_LEVELS        (1 << E_FOG_LEVELS_LOG2)     /* 16 */
 #define E_PALETTE_SIZE      256
 #define E_SHADE_ROWS        (E_LIGHT_LEVELS * E_FOG_LEVELS)
 
 typedef struct e_palette {
-    e_color        colors[E_PALETTE_SIZE]; /* base colours: full light, no fog */
-    const e_color *shade;                  /* E_SHADE_ROWS * E_PALETTE_SIZE
-                                              entries, layout above */
+    e_color         colors[E_PALETTE_SIZE]; /* base colours: full light, no fog */
+    const e_color  *shade;                  /* packed rows of ncolors entries */
+    const uint16_t *rows;                   /* E_SHADE_ROWS offsets into shade,
+                                               index (fog << E_LIGHT_LEVELS_LOG2)
+                                               + light */
+    uint16_t        ncolors;                /* entries per row, 1-256 */
+    uint16_t        pad;
 } e_palette;
 
-/* The 256-entry LUT row of a palette for one fog level and one light level. */
+/* The LUT row of a palette for one fog level and one light level: valid for
+ * the indices below pal->ncolors. */
 static E_INLINE const e_color *e_palette_row(const e_palette *pal, unsigned fog,
                                              unsigned light)
 {
     E_ASSERT(fog < E_FOG_LEVELS && light < E_LIGHT_LEVELS);
-    return pal->shade + ((((size_t)fog << E_LIGHT_LEVELS_LOG2) + light) << 8);
+    return pal->shade + pal->rows[(fog << E_LIGHT_LEVELS_LOG2) + light];
 }
 
 /* e_texture.flags */
@@ -204,11 +214,19 @@ enum {
 #define E_LOD_MESHES 2
 
 /*
- * A placeable model with its levels of detail. At distance d from the camera
- * the engine uses the first level L with d < lod_dist[L] whose mesh exists
- * (mesh[E_LOD_BOX] may be NULL, and then the box level is skipped). Beyond
- * lod_dist[E_LOD_IMPOSTOR] the instance is not drawn. Distances increase and
- * the last one is at most E_DRAW_DISTANCE.
+ * A placeable model with its levels of detail. The engine measures an instance
+ * by its LOD depth d: the smallest view depth of the full mesh's bounding box
+ * (as placed), raised for map instances to E_FRUSTUM_CORNER_DEN /
+ * E_FRUSTUM_CORNER_NUM (9/11) of the camera's horizontal Chebyshev distance to
+ * the instance's chunk (a lower bound of the depth of any on-screen point of
+ * that chunk, which reaches the draw distance when the chunk leaves the active
+ * window). It uses the first level L with
+ * d < lod_dist[L] whose mesh exists (mesh[E_LOD_BOX] may be NULL, and then the
+ * box level is skipped). Beyond lod_dist[E_LOD_IMPOSTOR] the instance is not
+ * drawn. The same d gives the instance its fog level, so with
+ * lod_dist[E_LOD_IMPOSTOR] == E_DRAW_DISTANCE an instance only disappears once
+ * it is in full fog (no pop-in). Distances increase and the last one is at most
+ * E_DRAW_DISTANCE.
  */
 typedef struct e_prefab {
     const e_mesh *mesh[E_LOD_MESHES]; /* [E_LOD_FULL] never NULL */
@@ -270,7 +288,24 @@ typedef struct e_cell {
 
 /* e_chunk.flags */
 #define E_CHUNK_COMPRESSED 0x01u /* cells and instances are in `packed`
-                                    (reserved: version 1 never compresses) */
+                                    (reserved: never emitted, see e_world.h) */
+
+/*
+ * Potentially visible sets (PVS). chunk->pvs holds E_PVS_MASKS masks, laid out
+ * [eye level][region z][region x] (e_config.h: E_PVS_LEVELS levels,
+ * E_PVS_REGIONS_SIDE^2 eye regions of E_PVS_REGION_CELLS^2 cells). The mask of
+ * a region and a level has bit (dz + 1) * E_ACTIVE_CHUNKS_SIDE + (dx + 1) set
+ * when the chunk (cx + dx, cz + dz) of the active window may show at least one
+ * pixel to a camera inside that region, at a height up to the level's
+ * (E_PVS_EYE_LOW, E_PVS_EYE_MAX), within the draw distance; the chunk's own bit
+ * is always set. While the camera is inside the map and not above
+ * E_PVS_EYE_MAX, the engine draws only the active chunks of the mask of the
+ * camera's region at the lowest level that covers its height. pvs == NULL
+ * (npvs == 0) means "everything is potentially visible".
+ * The compiler's algorithm is described in compiler/src/pvs.rs. It assumes
+ * that SOLID cells are opaque up to their top (the meshes that draw them fill
+ * their footprint) and that the camera is never inside a SOLID column.
+ */
 
 /*
  * A 16 x 16 cell piece of the map. Chunk (cx, cz) covers world X in
@@ -283,12 +318,11 @@ typedef struct e_chunk {
                                      compressed */
     const e_instance *instances;  /* ninstances instances (NULL if none) */
     const uint8_t    *packed;     /* compressed payload, or NULL */
-    const uint16_t   *pvs;        /* reserved for T9: indices of the chunks
-                                     potentially visible from this one
-                                     (into e_game_data.chunks); NULL = no PVS */
+    const uint16_t   *pvs;        /* E_PVS_MASKS visibility masks (above), or
+                                     NULL: no PVS, draw every active chunk */
     uint32_t packed_size;         /* bytes of `packed`, 0 when uncompressed */
     uint16_t ninstances;
-    uint16_t npvs;                /* entries of `pvs` */
+    uint16_t npvs;                /* entries of `pvs`: E_PVS_MASKS or 0 */
     e_vtx16  bbox_min;            /* bounding box of the cells and the
                                      instances, chunk space, 8.8 metres */
     e_vtx16  bbox_max;

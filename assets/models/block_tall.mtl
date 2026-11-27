@@ -1,0 +1,6 @@
+# block_tall: flat colours.
+newmtl wall
+Kd 0.44 0.50 0.58
+
+newmtl roof
+Kd 0.23 0.24 0.27

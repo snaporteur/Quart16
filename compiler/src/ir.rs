@@ -28,13 +28,22 @@ pub const HEIGHT_STEP_M: f64 = 0.25;
 pub const CHUNK_CELLS: usize = 16;
 /// Chunk side in metres.
 pub const CHUNK_SIZE_M: f64 = CELL_SIZE_M * CHUNK_CELLS as f64;
-/// Far plane (`E_DRAW_DISTANCE`): the last LOD distance may not exceed it.
-pub const DRAW_DISTANCE_M: f64 = 32.0;
+/// Far plane and full-fog depth (`E_DRAW_DISTANCE`): the last LOD distance may not exceed it.
+pub const DRAW_DISTANCE_M: f64 = 26.0;
+/// Largest distance / depth ratio of an on-screen point (`E_FRUSTUM_CORNER_NUM / _DEN`).
+pub const FRUSTUM_CORNER_RATIO: f64 = 11.0 / 9.0;
+/// Camera heights of the PVS eye levels (`E_PVS_EYE_LOW`, `E_PVS_EYE_MAX`): level L covers
+/// cameras from the ground up to `PVS_EYE_HEIGHTS_M[L]` metres.
+pub const PVS_EYE_HEIGHTS_M: [f64; 2] = [5.0, 10.0];
+/// Side of a PVS eye region in cells (`E_PVS_REGION_CELLS`).
+pub const PVS_REGION_CELLS: usize = 4;
+/// Side of the active chunk window around the camera's chunk (`E_ACTIVE_CHUNKS_SIDE`).
+pub const ACTIVE_CHUNKS_SIDE: usize = 3;
 /// Entries of a palette (`E_PALETTE_SIZE`). Index 0 is reserved for transparency.
 pub const PALETTE_SIZE: usize = 256;
 /// Light and fog levels of the shade LUT (`E_LIGHT_LEVELS`, `E_FOG_LEVELS`).
 pub const LIGHT_LEVELS: usize = 8;
-pub const FOG_LEVELS: usize = 8;
+pub const FOG_LEVELS: usize = 16;
 /// Fractional bits of texture coordinates (`E_UV_SHIFT`).
 pub const UV_SHIFT: u32 = 4;
 /// Largest mesh the engine accepts (`E_MESH_MAX_VERTS`, `E_MESH_MAX_FACES`).
@@ -212,6 +221,9 @@ pub struct IrChunk {
     /// Bounding box of the cells and the instances' bounding spheres, chunk space, 8.8 m.
     pub bmin: [i16; 3],
     pub bmax: [i16; 3],
+    /// Potentially visible sets: `pvs::PVS_MASKS` masks of the active window, see
+    /// `pvs.rs`. Empty when no PVS was computed (emitted as `NULL`).
+    pub pvs: Vec<u16>,
 }
 
 #[derive(Debug, Clone)]
@@ -253,8 +265,8 @@ pub struct IrGame {
     pub palette: Vec<u16>,
     /// Number of palette entries actually used (the rest are padding).
     pub palette_used: usize,
-    /// `FOG_LEVELS × LIGHT_LEVELS × 256` RGB565 entries, see `palette::build_shade_lut`.
-    pub shade_lut: Vec<u16>,
+    /// The packed light × fog LUT, see `palette::build_shade_lut`.
+    pub shade_lut: crate::palette::ShadeLut,
     /// Unit vector pointing towards the sun, 16.16.
     pub sun_dir: [i32; 3],
     /// Ambient light, 0–255.

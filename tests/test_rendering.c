@@ -11,7 +11,7 @@
 #include "e_rendering.h"
 
 /* The generated sample data is not linked into the tests: build it here. */
-#include "../data.c"
+#include "small/data.c"
 
 #include <math.h>
 
@@ -439,4 +439,61 @@ E_TEST(camera_inside_a_building_and_outside_the_map)
         E_CHECK_EQ_INT(log.calls, E_BAND_COUNT);
         E_CHECK_EQ_INT(s->tris_dropped, 0);
     }
+}
+
+/* The small map tiled into a 4 x 4 chunk map (128 m) and a 32 x 32 one (1 km,
+ * 64 times larger): from the same view of the same tile neighbourhood, the
+ * engine uses exactly the same RAM and draws exactly the same pixels, so no
+ * state grows with the map size or depends on the absolute position. */
+static e_chunk g_tiles[32 * 32];
+static e_color g_ref_frame[E_SCREEN_W * E_SCREEN_H];
+
+static const e_stats *render_tiled(int side, int tx, int tz, present_log *log)
+{
+    static e_game_data d;
+    e_engine *e;
+    e_camera *cam;
+    int i;
+    d = g_game_data;
+    for (i = 0; i < side * side; i++) {
+        g_tiles[i] = g_game_data.chunks[((i / side) % 2) * 2 + (i % side) % 2];
+        g_tiles[i].pvs = NULL;
+        g_tiles[i].npvs = 0;
+    }
+    d.chunks = g_tiles;
+    d.chunks_w = d.chunks_h = (uint16_t)side;
+    e = e_init(&d);
+    if (e == NULL) return NULL;
+    cam = e_engine_camera(e);
+    /* Over the crossroads of tile (tx, tz) (64 m per tile), looking north-west. */
+    cam->pos = e_v3(FX(tx * 64 + 34), FX(4), FX(tz * 64 + 34));
+    e_camera_look_at(cam, e_v3(FX(tx * 64 + 20), FX(1), FX(tz * 64 + 20)));
+    return render_once(e, log);
+}
+
+E_TEST(ram_does_not_depend_on_the_map_size)
+{
+    present_log log;
+    const e_stats *s;
+    uint32_t persistent, peak, tris;
+    s = render_tiled(4, 1, 1, &log);
+    E_REQUIRE(s != NULL);
+    persistent = s->heap_persistent_used;
+    peak = s->heap_frame_peak;
+    tris = s->tris_drawn;
+    memcpy(g_ref_frame, g_frame, sizeof(g_frame));
+    printf("  128 m map: heap persistent %u + frame peak %u, %u tris\n", persistent, peak, tris);
+
+    s = render_tiled(32, 13, 9, &log);
+    E_REQUIRE(s != NULL);
+    printf("  1 km map:  heap persistent %u + frame peak %u, %u tris\n", s->heap_persistent_used,
+           s->heap_frame_peak, s->tris_drawn);
+    E_CHECK_EQ_INT(s->heap_persistent_used, persistent);
+    E_CHECK_EQ_INT(s->heap_frame_peak, peak);
+    E_CHECK_EQ_INT(s->tris_drawn, tris);
+    E_CHECK(memcmp(g_ref_frame, g_frame, sizeof(g_frame)) == 0);
+    /* And the small map itself: the same persistent RAM. */
+    s = render_view(&g_game_data, NULL, NULL, 0, &log);
+    E_REQUIRE(s != NULL);
+    E_CHECK_EQ_INT(s->heap_persistent_used, persistent);
 }

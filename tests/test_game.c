@@ -17,7 +17,7 @@
 #include "e_test.h"
 #include "e_engine.h"
 
-#include "../data.c"
+#include "small/data.c"
 #include "../game.c"
 
 #include <math.h>
@@ -38,6 +38,7 @@ typedef struct sim_log {
     long cam_too_close;    /* camera closer than 0.9 m to the head */
     long bad_bands;
     double min_cam_dist;
+    unsigned long tris_sum, tris_max, peak; /* tris drawn, heap frame peak */
 } sim_log;
 
 static sim_log g_log;
@@ -134,6 +135,9 @@ static void step_dt(e_engine *e, uint32_t held, e_fx dt)
     e_render(e, present_band, &next_y);
     if (next_y != E_SCREEN_H) g_log.bad_bands++;
     if (e_get_stats(e)->tris_dropped != 0) g_log.dropped++;
+    g_log.tris_sum += e_get_stats(e)->tris_drawn;
+    if (e_get_stats(e)->tris_drawn > g_log.tris_max) g_log.tris_max = e_get_stats(e)->tris_drawn;
+    if (e_get_stats(e)->heap_frame_peak > g_log.peak) g_log.peak = e_get_stats(e)->heap_frame_peak;
     check_camera(e);
     g_log.frames++;
 }
@@ -538,8 +542,10 @@ E_TEST(city_tour_keeps_the_camera_out_of_walls)
             }
         }
     }
-    printf("  tour: %ld frames, closest camera %.2f m from the head\n", g_log.frames,
-           g_log.min_cam_dist);
+    printf("  tour: %ld frames, closest camera %.2f m from the head; tris drawn mean %.0f max %lu; "
+           "heap persistent %u + frame peak %lu\n",
+           g_log.frames, g_log.min_cam_dist, (double)g_log.tris_sum / (double)g_log.frames,
+           g_log.tris_max, e_get_stats(e)->heap_persistent_used, g_log.peak);
     E_CHECK(s->frames > 3000);
     check_log();
 }

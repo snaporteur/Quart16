@@ -11,6 +11,9 @@ use tinyengine_compiler::{compile, report, write_outputs};
 struct Cli {
     /// Assets directory (holds game.toml, models/, textures/, maps/).
     assets_dir: PathBuf,
+    /// Manifest file in the assets directory.
+    #[arg(long, default_value = compile::DEFAULT_MANIFEST)]
+    manifest: String,
     /// Output directory for data.c and data.h.
     #[arg(short, long, default_value = ".")]
     out: PathBuf,
@@ -29,7 +32,7 @@ struct Cli {
 }
 
 fn run(cli: &Cli) -> anyhow::Result<()> {
-    let c = compile::compile(&cli.assets_dir)?;
+    let c = compile::compile_manifest(&cli.assets_dir, &cli.manifest)?;
     for w in &c.warnings {
         eprintln!("warning: {w}");
     }
@@ -41,6 +44,9 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
     };
     if cli.report {
         print!("{}", report::report(&c.game, &limits));
+        if c.manifest.pvs {
+            println!("{}", report::pvs_line(&c.pvs));
+        }
     }
     report::check(&c.game, &limits)?;
     write_outputs(&c.game, &cli.out)?;

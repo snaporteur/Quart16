@@ -15,13 +15,14 @@
 //!
 //! | IR                         | C (`data.c`)                                              |
 //! |----------------------------|-----------------------------------------------------------|
-//! | `IrGame::palette` + LUT    | `s_palettes[1]` (`e_palette`), `s_shade[8*8*256]`         |
+//! | `IrGame::palette` + LUT    | `s_palettes[1]` (`e_palette`), `s_shade[]`, `s_shade_rows` |
 //! | `IrTexture`                | `s_texN_texels[w*h]` + `s_textures[]` (`e_texture`)       |
 //! | `IrMaterial`               | `s_materials[]` (`e_material`, palette 0)                 |
 //! | `IrMesh`                   | `s_meshN_verts/faces/uvs` + `s_meshes[]` (`e_mesh`)       |
 //! | `IrPrefab`                 | `s_prefabs[]` (`e_prefab`, `mesh[]` point into `s_meshes`)|
 //! | `IrChunk::cells`           | `s_cells[256 * nchunks]`, chunk-major                     |
 //! | `IrChunk::instances`       | `s_instances[]`, grouped by chunk                         |
+//! | `IrChunk::pvs`             | `s_pvs[]`, grouped by chunk                               |
 //! | `IrChunk`                  | `s_chunks[]` (`e_chunk`, row-major `cz * cw + cx`)        |
 //! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
 //! | prefab/ground/player names | `DATA_*` macros in `data.h`                               |
@@ -37,7 +38,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 1;
+pub const ASSETS_VERSION: u32 = 2;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -183,7 +184,13 @@ const E_MESH: CStruct = CStruct {
 };
 const E_PALETTE: CStruct = CStruct {
     name: "e_palette",
-    fields: &[("colors", Array(&Color, PALETTE_SIZE)), ("shade", Ptr)],
+    fields: &[
+        ("colors", Array(&Color, PALETTE_SIZE)),
+        ("shade", Ptr),
+        ("rows", Ptr),
+        ("ncolors", U16),
+        ("pad", U16),
+    ],
 };
 const E_TEXTURE: CStruct = CStruct {
     name: "e_texture",
@@ -293,13 +300,15 @@ pub struct Sizes {
     pub palettes: usize,
     /// Cells, instances and `e_chunk` headers.
     pub chunks: usize,
+    /// PVS index lists.
+    pub pvs: usize,
     /// Materials, prefabs and `e_game_data`.
     pub tables: usize,
 }
 
 impl Sizes {
     pub fn total(&self) -> usize {
-        self.meshes + self.textures + self.palettes + self.chunks + self.tables
+        self.meshes + self.textures + self.palettes + self.chunks + self.pvs + self.tables
     }
 }
 
@@ -316,9 +325,10 @@ pub fn sizes(g: &IrGame) -> Sizes {
     Sizes {
         meshes: g.meshes.iter().map(mesh_bytes).sum(),
         textures: g.textures.iter().map(|t| t.texels.len() + E_TEXTURE.size()).sum(),
-        palettes: E_PALETTE.size() + g.shade_lut.len() * 2,
+        palettes: E_PALETTE.size() + (g.shade_lut.shade.len() + g.shade_lut.rows.len()) * 2,
         chunks: g.map.chunks.len() * (CHUNK_CELLS * CHUNK_CELLS * E_CELL.size() + E_CHUNK.size())
             + ninst * E_INSTANCE.size(),
+        pvs: g.map.chunks.iter().map(|c| c.pvs.len() * 2).sum(),
         tables: g.materials.len() * E_MATERIAL.size()
             + g.prefabs.len() * E_PREFAB.size()
             + E_GAME_DATA.size(),
@@ -399,15 +409,21 @@ pub fn emit_data_c(g: &IrGame) -> String {
     layout_checks(&mut o);
 
     // Palette and shade LUT.
+    let lut = &g.shade_lut;
     let _ = writeln!(
         o,
-        "/* Shade LUT: s_shade[((fog << {lb}) + light) * 256 + index], {FOG_LEVELS} fog x \
+        "/* Shade LUT: {} rows of {} colours (the palette entries in use), deduplicated.\n * Row \
+         (fog << {lb}) + light starts at s_shade[s_shade_rows[row]]; {FOG_LEVELS} fog x \
          {LIGHT_LEVELS} light levels.\n * Light level l scales by (l + 1) / {LIGHT_LEVELS}; fog \
          level f blends towards the sky by f / {}. */",
+        lut.shade.len() / lut.ncolors,
+        lut.ncolors,
         FOG_LEVELS - 1,
         lb = LIGHT_LEVELS.trailing_zeros(),
     );
-    hex_array(&mut o, "e_color", "s_shade", &g.shade_lut, 4, 16);
+    hex_array(&mut o, "e_color", "s_shade", &lut.shade, 4, 16);
+    let rows: Vec<String> = lut.rows.iter().map(|r| r.to_string()).collect();
+    rows_array(&mut o, "uint16_t", "s_shade_rows", &rows, LIGHT_LEVELS);
     let _ = writeln!(
         o,
         "\n/* The shared palette, RGB565. Index 0 is transparent (it holds the sky colour). \
@@ -419,6 +435,8 @@ pub fn emit_data_c(g: &IrGame) -> String {
     let pal = E_PALETTE.init_pretty(&[
         ("colors", format!("{{\n        {}\n    }}", colors.join(",\n        "))),
         ("shade", "s_shade".into()),
+        ("rows", "s_shade_rows".into()),
+        ("ncolors", lut.ncolors.to_string()),
     ]);
     let _ = writeln!(o, "static const e_palette s_palettes[1] = {{\n{pal}\n}};");
 
@@ -607,8 +625,29 @@ pub fn emit_data_c(g: &IrGame) -> String {
         o.push_str("};\n");
     }
 
+    // PVS.
+    let npvs: usize = g.map.chunks.iter().map(|c| c.pvs.len()).sum();
+    if npvs > 0 {
+        let _ = writeln!(
+            o,
+            "\n/* Potentially visible sets (compiler/src/pvs.rs): per chunk, {} masks \
+             [eye level][region z][region x];\n * bit (dz + 1) * 3 + dx + 1 is the chunk (cx + \
+             dx, cz + dz). */",
+            crate::pvs::PVS_MASKS
+        );
+        let _ = writeln!(o, "static const uint16_t s_pvs[{npvs}] = {{");
+        for (ci, c) in g.map.chunks.iter().enumerate() {
+            if !c.pvs.is_empty() {
+                let items: Vec<String> = c.pvs.iter().map(|v| format!("0x{v:03X}")).collect();
+                let _ = writeln!(o, "    /* {ci} */ {},", items.join(","));
+            }
+        }
+        o.push_str("};\n");
+    }
+
     // Chunks.
     let mut off = 0usize;
+    let mut pvs_off = 0usize;
     let rows: Vec<String> = g
         .map
         .chunks
@@ -619,15 +658,16 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ("cells", format!("&s_cells[{}]", ci * n)),
                 ("instances", ptr_or_null(!c.instances.is_empty(), format!("&s_instances[{off}]"))),
                 ("packed", "NULL".into()),
-                ("pvs", "NULL".into()),
+                ("pvs", ptr_or_null(!c.pvs.is_empty(), format!("&s_pvs[{pvs_off}]"))),
                 ("packed_size", "0".into()),
                 ("ninstances", c.instances.len().to_string()),
-                ("npvs", "0".into()),
+                ("npvs", c.pvs.len().to_string()),
                 ("bbox_min", vtx(c.bmin)),
                 ("bbox_max", vtx(c.bmax)),
                 ("flags", "0".into()),
             ]);
             off += c.instances.len();
+            pvs_off += c.pvs.len();
             s
         })
         .collect();
@@ -755,7 +795,7 @@ mod tests {
         assert_eq!(E_CELL.size(), 4);
         // Pointer-dependent ones, 32-bit targets.
         assert_eq!(E_MESH.size(), 40);
-        assert_eq!(E_PALETTE.size(), 516);
+        assert_eq!(E_PALETTE.size(), 524);
         assert_eq!(E_TEXTURE.size(), 8);
         assert_eq!(E_PREFAB.size(), 24);
         assert_eq!(E_CHUNK.size(), 40);

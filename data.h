@@ -10,16 +10,19 @@
 /* Root of all game content, in flash. Pass it to e_init. */
 extern const e_game_data g_game_data;
 
-/* Map size in cells (2 m and 0.25 m per cell and height step; source map 32x32). */
-#define DATA_MAP_CELLS_W 32
-#define DATA_MAP_CELLS_H 32
+/* Map size in cells (2 m and 0.25 m per cell and height step; source map 128x128). */
+#define DATA_MAP_CELLS_W 128
+#define DATA_MAP_CELLS_H 128
 
 /* Prefab indices (e_game_data.prefabs). */
 #define DATA_PREFAB_BUILDING_A 0
 #define DATA_PREFAB_BUILDING_B 1
 #define DATA_PREFAB_RAMP 2
 #define DATA_PREFAB_PLAYER 3
-#define DATA_PREFAB_COUNT 4
+#define DATA_PREFAB_BLOCK_TALL 4
+#define DATA_PREFAB_BLOCK_LONG 5
+#define DATA_PREFAB_BLOCK_LOW 6
+#define DATA_PREFAB_COUNT 7
 #define DATA_PLAYER_PREFAB 3
 
 /* Material of each ground type (the e_cell.ground values). */

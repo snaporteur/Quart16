@@ -37,8 +37,11 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
         "palettes",
         s.palettes,
         format!(
-            "1 palette, 256 colours ({} used) + shade LUT {FOG_LEVELS}x{LIGHT_LEVELS}x256",
-            g.palette_used
+            "1 palette, 256 colours ({} used) + shade LUT {FOG_LEVELS}x{LIGHT_LEVELS} rows \
+             ({} unique) x {}",
+            g.palette_used,
+            g.shade_lut.shade.len() / g.shade_lut.ncolors,
+            g.shade_lut.ncolors
         ),
     );
     row(
@@ -51,6 +54,7 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
             g.map.chunks.len() * 256
         ),
     );
+    row("pvs", s.pvs, format!("{} visibility masks (64 B per chunk)", s.pvs / 2));
     row(
         "tables",
         s.tables,
@@ -96,6 +100,20 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
         limits.max_tris_per_prefab, limits.max_verts_per_prefab
     );
     o
+}
+
+/// One line per PVS eye level: how many neighbour chunks the masks cull.
+pub fn pvs_line(s: &crate::pvs::PvsStats) -> String {
+    let mut lines = Vec::new();
+    for (l, h) in crate::ir::PVS_EYE_HEIGHTS_M.iter().enumerate() {
+        let (c, v) = (s.candidates[l], s.visible[l]);
+        let culled = if c == 0 { 0.0 } else { 100.0 * (c - v) as f64 / c as f64 };
+        lines.push(format!(
+            "PVS, eyes up to {h} m: {v} of {c} (eye region, neighbour chunk) pairs potentially \
+             visible, {culled:.0}% culled"
+        ));
+    }
+    lines.join("\n")
 }
 
 /// Fails with every exceeded budget listed.

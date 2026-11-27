@@ -1,8 +1,9 @@
-//! Compiles the committed sample assets (`assets/`) and checks the result.
+//! Compiles the committed sample assets (`assets/`) and checks the result: the small test
+//! map (`test.toml`) and the city (`game.toml`).
 
 use std::path::PathBuf;
 
-use tinyengine_compiler::compile::{Compiled, compile};
+use tinyengine_compiler::compile::{Compiled, compile, compile_manifest};
 use tinyengine_compiler::ir::{FACE_HORIZONTAL, IrGame};
 use tinyengine_compiler::{emit_c, report};
 
@@ -10,8 +11,9 @@ fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../assets")
 }
 
+/// The small test map.
 fn sample() -> Compiled {
-    compile(&assets()).expect("the sample assets compile")
+    compile_manifest(&assets(), "test.toml").expect("the sample assets compile")
 }
 
 fn prefab<'a>(g: &'a IrGame, name: &str) -> &'a tinyengine_compiler::ir::IrPrefab {
@@ -24,7 +26,10 @@ fn sample_compiles_without_warnings() {
     assert!(c.warnings.is_empty(), "{:?}", c.warnings);
     let g = &c.game;
     let names: Vec<&str> = g.prefabs.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(names, ["building_a", "building_b", "ramp", "player"]);
+    assert_eq!(
+        names,
+        ["building_a", "building_b", "ramp", "player", "block_tall", "block_long", "block_low"]
+    );
     assert_eq!((g.map.cw, g.map.ch), (2, 2));
     assert_eq!(g.textures.len(), 2);
     // Only building_a has more than 12 triangles, so only it gets a box LOD.
@@ -89,11 +94,12 @@ fn emitted_c_matches_the_contract_shape() {
     for needle in [
         "#include \"data.h\"",
         "static const e_palette s_palettes[1]",
-        "static const e_color s_shade[16384]",
+        "static const uint16_t s_shade_rows[128]",
+        "static const uint16_t s_pvs[128]",
         "const e_game_data g_game_data = {",
         ".version=E_ASSETS_VERSION",
         ".impostor_texture=E_NO_TEXTURE",
-        ".packed=NULL,.pvs=NULL",
+        ".packed=NULL,.pvs=&s_pvs[0]",
     ] {
         assert!(c.contains(needle), "data.c lacks {needle:?}");
     }
@@ -122,4 +128,33 @@ fn exceeded_budgets_fail_with_every_reason() {
     assert!(err.contains("prefab \"building_a\": 20 triangles > max_tris_per_prefab 10"), "{err}");
     assert!(err.contains("prefab \"player\": 12 triangles"), "{err}");
     assert!(!err.contains("\"building_b\""), "{err}");
+}
+
+#[test]
+fn city_compiles_with_a_pvs() {
+    let c = compile(&assets()).expect("the city compiles");
+    assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+    let g = &c.game;
+    assert_eq!((g.map.cw, g.map.ch), (8, 8));
+    // Same prefabs and grounds as the small map, so the same data.h macros.
+    assert_eq!(g.prefabs.len(), 7);
+    assert_eq!(g.player_prefab, 3);
+    // 32 masks per chunk; every mask holds its own chunk, and the PVS culls something.
+    let n = tinyengine_compiler::pvs::PVS_MASKS;
+    for ch in &g.map.chunks {
+        assert_eq!(ch.pvs.len(), n);
+        assert!(ch.pvs.iter().all(|&m| m & (1 << 4) != 0));
+    }
+    for l in 0..2 {
+        assert!(c.pvs.visible[l] * 10 < c.pvs.candidates[l] * 9, "{:?}", c.pvs);
+    }
+    // The low eyes see no more than the high ones.
+    assert!(c.pvs.visible[0] <= c.pvs.visible[1]);
+    // The packed LUT is far below the 32 KB of a full 8 x 8 x 256 table.
+    let lut = &g.shade_lut;
+    assert_eq!(lut.ncolors, g.palette_used);
+    assert!(lut.shade.len() * 2 < 16 * 1024);
+    // Flash: well within the budget.
+    let total = emit_c::sizes(g).total();
+    assert!(total < 128 * 1024, "{total} bytes");
 }
