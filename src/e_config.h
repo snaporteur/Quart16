@@ -80,7 +80,10 @@
 #if defined(E_TARGET_CASIO)
 #  define E_HEAP_SIZE (200u * 1024u)       /* 204 800 B */
 #else
-#  define E_HEAP_SIZE (150u * 1024u)       /* 153 600 B (NumWorks, desktop) */
+/* NumWorks: the firmware gives external apps 149 080 B of RAM (read from a
+ * calculator on Epsilon 22.2.8), for .data + .bss; the stack is the OS's.
+ * 140 KB leaves ~5.5 KB for the rest of .bss and for later firmwares. */
+#  define E_HEAP_SIZE (140u * 1024u)       /* 143 360 B (NumWorks, desktop) */
 #endif
 
 /* Alignment of every heap allocation unless asked otherwise, in bytes. */

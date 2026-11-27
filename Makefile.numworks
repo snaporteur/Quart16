@@ -2,7 +2,8 @@
 # EADK emulator that runs the same front-end on the Mac.
 #
 # Device (arm-none-eabi-gcc + nwlink):
-#   make -f Makefile.numworks          build platform/numworks/build/tinyengine.nwa
+#   make -f Makefile.numworks          build platform/numworks/build/tinyengine.nwa and
+#                                      link it against the real device RAM (NW_RAM_*)
 #   make -f Makefile.numworks check    also link the final .bin (catches missing symbols)
 #   make -f Makefile.numworks size     link the final ELF and print its section sizes
 #   make -f Makefile.numworks run      build, then install on a calculator over USB
@@ -34,6 +35,14 @@ LINK_GC ?= 1
 # owner's calculator. LTO=1 builds, but has never been run on a device.
 LTO ?= 0
 OPT ?= -O2
+# External-app RAM of the calculator, read over USB from Epsilon 22.2.8
+# (externalAppsRamStart/End). nwlink links against 256 KB by default and only
+# relinks against the real range at install time, so an app whose .bss does not
+# fit builds fine and then fails to install ("linker.ld:61 cannot move location
+# counter backwards"). Linking the .bin with the real range catches it here.
+NW_RAM_START ?= 0x240129A8
+NW_RAM_LENGTH ?= 149080
+NWLINK_LINK_FLAGS ?= --ram-start $(NW_RAM_START) --ram-length $(NW_RAM_LENGTH)
 
 # The engine (every src/*.c), the game (game.c and every g_*.c module), its
 # data and this front-end.
@@ -66,7 +75,7 @@ LDFLAGS += -flinker-output=nolto-rel
 endif
 
 .PHONY: build
-build: $(BUILD_DIR)/$(APP).nwa
+build: $(BUILD_DIR)/$(APP).nwa $(BUILD_DIR)/$(APP).bin
 
 .PHONY: check
 check: $(BUILD_DIR)/$(APP).bin
@@ -74,9 +83,7 @@ check: $(BUILD_DIR)/$(APP).bin
 .PHONY: elf
 elf: $(BUILD_DIR)/$(APP).elf
 
-# RAM = .data + .bss (.heap is what nwlink leaves free up to the end of the
-# external-app RAM it links against; the real limit is read from the
-# calculator at install time).
+# RAM = .data + .bss; .heap is what is left free up to NW_RAM_LENGTH.
 .PHONY: size
 size: $(BUILD_DIR)/$(APP).elf
 	$(Q)$(SIZE) -A $< | grep -E '^(section|\.text|\.rodata|\.data|\.bss|\.heap|\.rodata\.eadk)'
@@ -92,11 +99,11 @@ $(BUILD_DIR)/$(APP).nwa: $(OBJ) $(BUILD_DIR)/icon.o
 
 $(BUILD_DIR)/%.bin: $(BUILD_DIR)/%.nwa
 	@echo "BIN     $@"
-	$(Q)$(NWLINK) nwa-bin $< $@
+	$(Q)$(NWLINK) nwa-bin $(NWLINK_LINK_FLAGS) $< $@
 
 $(BUILD_DIR)/%.elf: $(BUILD_DIR)/%.nwa
 	@echo "ELF     $@"
-	$(Q)$(NWLINK) nwa-elf $< $@
+	$(Q)$(NWLINK) nwa-elf $(NWLINK_LINK_FLAGS) $< $@
 
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
