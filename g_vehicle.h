@@ -65,11 +65,12 @@
  * point (body.y), G_VEH_CAM_DIST away, behind the car's heading, with the
  * same elevation, lag and wall handling as on foot. T13 may tune the values;
  * game.c only uses the names. */
-/* T13: 8.5 m behind and a focus 2.4 m up (on foot: 4.5 m, 1.6 m): at the 15
- * degree elevation the camera sits ~4.6 m above the road, the car in the
- * lower third of the screen and a whole 8 m crossing ahead in view. */
-#define G_VEH_CAM_DIST    E_FX_FRAC(17, 2)
-#define G_VEH_CAM_HEIGHT  E_FX_FRAC(12, 5)
+/* T13: 10 m behind and a focus 3 m up (on foot: 4.5 m and 1.6 m). At the
+ * 15 degree elevation the camera sits ~5.6 m above the road: the whole car
+ * shows in the lower third of the screen, with ~16 m of road ahead of it
+ * before the 26 m draw distance (tuned on frames of the city). */
+#define G_VEH_CAM_DIST    E_FX(10)
+#define G_VEH_CAM_HEIGHT  E_FX(3)
 
 /* ------------------------------------------------------------------------- */
 /* Physics (T13; g_vehicle.c has the details of one step)                    */
