@@ -73,6 +73,8 @@ int g_character_spawn(e_engine *e, e_fx x, e_fx z, e_angle heading, uint8_t ctrl
         ch->default_ctrl = ctrl;
         ch->vehicle = -1;
         ch->prefab = DATA_PREFAB_PLAYER;
+        ch->health = G_CHAR_MAX_HEALTH;
+        ch->last_attacker = -1;
         g_character_place(e, ch, x, z, heading);
         return i;
     }
@@ -186,6 +188,12 @@ g_intent g_intent_from_input(const e_input *in)
     if (in->pressed & G_BTN_USE) {
         it.buttons |= G_INTENT_USE;
     }
+    if (in->held & G_BTN_FIRE) {
+        it.buttons |= G_INTENT_FIRE;
+    }
+    if (in->pressed & G_BTN_NEXT_WEAPON) {
+        it.buttons |= G_INTENT_NEXT_WEAPON;
+    }
     return it;
 }
 
@@ -203,4 +211,38 @@ void g_characters_draw(e_engine *e)
                           ch->heading);
         }
     }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Health and death (M6 contract: the minimal rules; T16 completes them)     */
+/* ------------------------------------------------------------------------- */
+
+int g_character_damage(e_engine *e, int victim, int amount, int attacker)
+{
+    g_character *ch = g_character_get(victim);
+    if (!g_character_alive(ch) || amount <= 0) {
+        return 0;
+    }
+    ch->last_attacker = (int8_t)attacker;
+    if (amount >= ch->health) {
+        g_character_kill(e, victim, attacker);
+        return 1;
+    }
+    ch->health = (uint8_t)(ch->health - amount);
+    return 0;
+}
+
+void g_character_kill(e_engine *e, int victim, int attacker)
+{
+    g_character *ch = g_character_get(victim);
+    (void)e;
+    if (!g_character_alive(ch)) {
+        return;
+    }
+    ch->flags = (uint8_t)(ch->flags | G_CHAR_DEAD);
+    ch->health = 0;
+    ch->last_attacker = (int8_t)attacker;
+    ch->speed = 0;
+    ch->dead_time = 0;
+    memset(&ch->intent, 0, sizeof(ch->intent));
 }

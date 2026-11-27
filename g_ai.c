@@ -1197,3 +1197,12 @@ void g_ai_update(e_engine *e, e_fx dt)
         thought += g_ai_think_slot(e, slot);
     }
 }
+
+/* M6 contract stub: T16 makes the pedestrians within radius flee. */
+void g_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius)
+{
+    (void)e;
+    (void)x;
+    (void)z;
+    (void)radius;
+}
