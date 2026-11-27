@@ -24,6 +24,7 @@
 //! | `IrChunk::instances`       | `s_instances[]`, grouped by chunk                         |
 //! | `IrChunk::pvs`             | `s_pvs[]`, grouped by chunk                               |
 //! | `IrChunk`                  | `s_chunks[]` (`e_chunk`, row-major `cz * cw + cx`)        |
+//! | `IrRoads`                  | `s_road_nodes[]`, `s_road_lanes[]`, `s_roads` (`e_road_graph`) |
 //! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
 //! | prefab/ground/player names | `DATA_*` macros in `data.h`                               |
 
@@ -38,7 +39,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 2;
+pub const ASSETS_VERSION: u32 = 3;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -151,7 +152,7 @@ impl CStruct {
 }
 
 // ---------------------------------------------------------------------------------------------
-// Field tables: the C layout of src/e_assets.h (version 1). Keep them in sync with it.
+// Field tables: the C layout of src/e_assets.h (version 3). Keep them in sync with it.
 // ---------------------------------------------------------------------------------------------
 
 use CType::*;
@@ -243,6 +244,40 @@ const E_CHUNK: CStruct = CStruct {
         ("pad", Array(&U8, 3)),
     ],
 };
+const E_ROAD_NODE: CStruct = CStruct {
+    name: "e_road_node",
+    fields: &[
+        ("x", U16),
+        ("z", U16),
+        ("hx", U16),
+        ("hz", U16),
+        ("first_lane", U16),
+        ("nout", U8),
+        ("flags", U8),
+    ],
+};
+const E_ROAD_LANE: CStruct = CStruct {
+    name: "e_road_lane",
+    fields: &[
+        ("x0", U16),
+        ("z0", U16),
+        ("x1", U16),
+        ("z1", U16),
+        ("length", U16),
+        ("heading", Angle),
+        ("dx", I16),
+        ("dz", I16),
+        ("from", U16),
+        ("to", U16),
+        ("reverse", U16),
+        ("width", U8),
+        ("flags", U8),
+    ],
+};
+const E_ROAD_GRAPH: CStruct = CStruct {
+    name: "e_road_graph",
+    fields: &[("nodes", Ptr), ("lanes", Ptr), ("nnodes", U16), ("nlanes", U16)],
+};
 const E_GAME_DATA: CStruct = CStruct {
     name: "e_game_data",
     fields: &[
@@ -267,11 +302,12 @@ const E_GAME_DATA: CStruct = CStruct {
         ("spawn_pos", Array(&Fx, 3)),
         ("spawn_yaw", Angle),
         ("pad2", U16),
+        ("roads", Ptr),
     ],
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 12] = [
+const ALL_STRUCTS: [&CStruct; 15] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -283,6 +319,9 @@ const ALL_STRUCTS: [&CStruct; 12] = [
     &E_INSTANCE,
     &E_CELL,
     &E_CHUNK,
+    &E_ROAD_NODE,
+    &E_ROAD_LANE,
+    &E_ROAD_GRAPH,
     &E_GAME_DATA,
 ];
 
@@ -304,11 +343,30 @@ pub struct Sizes {
     pub pvs: usize,
     /// Materials, prefabs and `e_game_data`.
     pub tables: usize,
+    /// Road graph: nodes, lanes and the `e_road_graph` header.
+    pub roads: usize,
 }
 
 impl Sizes {
     pub fn total(&self) -> usize {
-        self.meshes + self.textures + self.palettes + self.chunks + self.pvs + self.tables
+        self.meshes
+            + self.textures
+            + self.palettes
+            + self.chunks
+            + self.pvs
+            + self.tables
+            + self.roads
+    }
+}
+
+/// Flash bytes of the road graph on the device targets (0 when it is empty).
+pub fn roads_bytes(r: &crate::roads::IrRoads) -> usize {
+    if r.nodes.is_empty() {
+        0
+    } else {
+        r.nodes.len() * E_ROAD_NODE.size()
+            + r.lanes.len() * E_ROAD_LANE.size()
+            + E_ROAD_GRAPH.size()
     }
 }
 
@@ -332,6 +390,7 @@ pub fn sizes(g: &IrGame) -> Sizes {
         tables: g.materials.len() * E_MATERIAL.size()
             + g.prefabs.len() * E_PREFAB.size()
             + E_GAME_DATA.size(),
+        roads: roads_bytes(&g.roads),
     }
 }
 
@@ -677,6 +736,74 @@ pub fn emit_data_c(g: &IrGame) -> String {
     );
     struct_array(&mut o, &E_CHUNK, "s_chunks", &rows, |i| format!("({}, {})", i % cw, i / cw));
 
+    // Road graph.
+    let r = &g.roads;
+    let has_roads = !r.nodes.is_empty();
+    if has_roads {
+        let _ = writeln!(
+            o,
+            "\n/* Road graph (compiler/src/roads.rs): {} nodes, {} lanes, {} component(s). \
+             Positions in 1/16 m,\n * directions Q14, right-hand traffic. A node's outgoing \
+             lanes are lanes[first_lane .. first_lane + nout). */",
+            r.nodes.len(),
+            r.lanes.len(),
+            r.components.len()
+        );
+        let rows: Vec<String> = r
+            .nodes
+            .iter()
+            .map(|n| {
+                E_ROAD_NODE.init(&[
+                    ("x", n.x.to_string()),
+                    ("z", n.z.to_string()),
+                    ("hx", n.hx.to_string()),
+                    ("hz", n.hz.to_string()),
+                    ("first_lane", n.first_lane.to_string()),
+                    ("nout", n.nout.to_string()),
+                    ("flags", n.flags.to_string()),
+                ])
+            })
+            .collect();
+        struct_array(&mut o, &E_ROAD_NODE, "s_road_nodes", &rows, |i| {
+            let n = &r.nodes[i];
+            let kind =
+                if n.flags & crate::roads::NODE_DEAD_END != 0 { "dead end" } else { "junction" };
+            format!("({:.1}, {:.1}) m, {kind}", f64::from(n.x) / 16.0, f64::from(n.z) / 16.0)
+        });
+        let rows: Vec<String> = r
+            .lanes
+            .iter()
+            .map(|l| {
+                E_ROAD_LANE.init(&[
+                    ("x0", l.x0.to_string()),
+                    ("z0", l.z0.to_string()),
+                    ("x1", l.x1.to_string()),
+                    ("z1", l.z1.to_string()),
+                    ("length", l.length.to_string()),
+                    ("heading", format!("0x{:04X}", l.heading)),
+                    ("dx", l.dx.to_string()),
+                    ("dz", l.dz.to_string()),
+                    ("from", l.from.to_string()),
+                    ("to", l.to.to_string()),
+                    ("reverse", l.reverse.to_string()),
+                    ("width", l.width.to_string()),
+                    ("flags", "0".into()),
+                ])
+            })
+            .collect();
+        struct_array(&mut o, &E_ROAD_LANE, "s_road_lanes", &rows, |i| {
+            let l = &r.lanes[i];
+            format!("node {} -> {}, {:.1} m", l.from, l.to, f64::from(l.length) / 16.0)
+        });
+        let graph = E_ROAD_GRAPH.init(&[
+            ("nodes", "s_road_nodes".into()),
+            ("lanes", "s_road_lanes".into()),
+            ("nnodes", r.nodes.len().to_string()),
+            ("nlanes", r.lanes.len().to_string()),
+        ]);
+        let _ = writeln!(o, "static const e_road_graph s_roads = {graph};");
+    }
+
     // Root.
     let s = &g.spawn;
     let gd = E_GAME_DATA.init_pretty(&[
@@ -699,6 +826,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
         ("sun_dir", format!("{{{}}}", g.sun_dir.map(fx).join(", "))),
         ("spawn_pos", format!("{{{}}}", s.pos.map(fx).join(", "))),
         ("spawn_yaw", s.yaw.to_string()),
+        ("roads", ptr_or_null(has_roads, "&s_roads".into())),
     ]);
     let _ = writeln!(o, "\nconst e_game_data g_game_data = {gd};");
     o
@@ -733,10 +861,20 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     }
     define(&mut o, "DATA_PREFAB_COUNT".into(), g.prefabs.len().to_string())?;
     define(&mut o, "DATA_PLAYER_PREFAB".into(), g.player_prefab.to_string())?;
-    let _ = writeln!(o, "\n/* Material of each ground type (the e_cell.ground values). */");
+    let _ = writeln!(
+        o,
+        "\n/* Ground types: the e_cell.ground value (a material index) of the cells of each \
+         [[ground]]\n * of the manifest, e.g. cell->ground == DATA_GROUND_SIDEWALK. */"
+    );
     for gr in &g.grounds {
         define(&mut o, format!("DATA_GROUND_{}", macro_name(&gr.name)), gr.material.to_string())?;
     }
+    let _ = writeln!(
+        o,
+        "\n/* Road graph size (g_game_data.roads, NULL when both are 0; see e_roads.h). */"
+    );
+    define(&mut o, "DATA_ROAD_NODE_COUNT".into(), g.roads.nodes.len().to_string())?;
+    define(&mut o, "DATA_ROAD_LANE_COUNT".into(), g.roads.lanes.len().to_string())?;
     let _ = writeln!(o, "\n#endif /* DATA_H */");
     Ok(o)
 }
@@ -799,11 +937,15 @@ mod tests {
         assert_eq!(E_TEXTURE.size(), 8);
         assert_eq!(E_PREFAB.size(), 24);
         assert_eq!(E_CHUNK.size(), 40);
-        assert_eq!(E_GAME_DATA.size(), 76);
+        assert_eq!(E_GAME_DATA.size(), 80);
+        assert_eq!(E_ROAD_NODE.size(), 12);
+        assert_eq!(E_ROAD_LANE.size(), 24);
+        assert_eq!(E_ROAD_GRAPH.size(), 12);
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 56);
-        assert_eq!(E_GAME_DATA.layout(8).0, 104);
+        assert_eq!(E_GAME_DATA.layout(8).0, 112);
+        assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
     }
 
     #[test]

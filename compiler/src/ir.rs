@@ -278,6 +278,8 @@ pub struct IrGame {
     /// Ground types of the manifest (for `data.h` names; cells store the material).
     pub grounds: Vec<IrGround>,
     pub map: IrMap,
+    /// Road graph (`roads.rs`); empty when the map has no road or the manifest disables it.
+    pub roads: crate::roads::IrRoads,
     pub spawn: IrSpawn,
     pub player_prefab: u16,
 }

@@ -16,6 +16,7 @@ use crate::map::{self, Sphere};
 use crate::mesh::{self, Lighting, Pivot};
 use crate::palette;
 use crate::pvs;
+use crate::roads;
 
 /// Full meshes with at most this many triangles get no box LOD by default.
 pub const BOX_LOD_MIN_TRIS: usize = 12;
@@ -27,6 +28,9 @@ pub struct Compiled {
     /// PVS statistics (all zero when the manifest disables the PVS).
     pub pvs: pvs::PvsStats,
 }
+
+/// Name of the ground whose cells make the road graph.
+pub const ROAD_GROUND: &str = "road";
 
 /// Default manifest file name in the assets directory.
 pub const DEFAULT_MANIFEST: &str = "game.toml";
@@ -145,6 +149,23 @@ pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compil
         }
     }
 
+    // Road graph, from the cells of the ground named `road`.
+    let road_material = grounds.iter().find(|g| g.name == ROAD_GROUND).map(|g| g.material);
+    if let Some(m) = road_material
+        && let Some(other) = grounds.iter().find(|g| g.material == m && g.name != ROAD_GROUND)
+    {
+        bail!(
+            "game.toml: ground {:?} has the same material as {ROAD_GROUND:?}, so the road \
+             graph cannot tell their cells apart; give it another colour or texture",
+            other.name
+        );
+    }
+    let roads = if manifest.roads {
+        roads::build(&map, road_material).with_context(|| format!("map {}", manifest.map))?
+    } else {
+        roads::IrRoads::default()
+    };
+
     // Potentially visible sets.
     let pvs_stats = if manifest.pvs {
         let boxes: Vec<pvs::PrefabBox> = prefabs
@@ -202,6 +223,7 @@ pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compil
         prefabs,
         grounds,
         map,
+        roads,
         spawn,
         player_prefab: prefab_index[&manifest.player.prefab],
     };

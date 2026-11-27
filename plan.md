@@ -153,7 +153,7 @@ space.
 
 ### 3.6 Asset formats (`e_assets.h`, summary)
 
-`src/e_assets.h` is the authoritative, commented definition (version `E_ASSETS_VERSION` 2).
+`src/e_assets.h` is the authoritative, commented definition (version `E_ASSETS_VERSION` 3).
 World axes are right-handed, Y up, X east, Z south (Tiled column → X, row → Z); faces are
 counter-clockwise seen from outside; yaw is an `e_angle`, counter-clockwise seen from above.
 
@@ -173,9 +173,33 @@ typedef struct { uint16_t prefab; int16_t x, y, z; e_angle yaw; uint8_t flags, p
 typedef struct { const e_cell *cells; const e_instance *instances; const uint8_t *packed;
                  const uint16_t *pvs; /* per-region masks */ uint16_t ninstances, npvs;
                  e_vtx16 bbox_min, bbox_max; uint8_t flags; … } e_chunk;
+typedef struct { uint16_t x, z, hx, hz;   /* centre, half extents: 1/16 m */
+                 uint16_t first_lane; uint8_t nout, flags; } e_road_node;  // 12 B
+typedef struct { uint16_t x0, z0, x1, z1, length; e_angle heading; int16_t dx, dz; /* Q14 */
+                 uint16_t from, to, reverse; uint8_t width, flags; } e_road_lane; // 24 B
+typedef struct { const e_road_node *nodes; const e_road_lane *lanes;
+                 uint16_t nnodes, nlanes; } e_road_graph;
 typedef struct { uint32_t version; /* palettes, textures, materials, meshes, prefabs,
-                 chunks + counts, chunks_w/h, sky_color, ambient, sun_dir, spawn */ } e_game_data;
+                 chunks + counts, chunks_w/h, sky_color, ambient, sun_dir, spawn */
+                 const e_road_graph *roads; /* or NULL */ } e_game_data;
 ```
+
+Version 3 adds the **road graph** (task T12), compiled from the cells of the ground named
+`road` (`compiler/src/roads.rs`, manifest option `roads`, default true) and read through
+`src/e_roads.h`:
+- nodes are junction rectangles (crossings, T junctions, corners) and dead ends (the U-turn
+  square at the end of a road);
+- each road segment between two nodes has one straight lane per direction, a quarter of the
+  road width to the right of the centre line (right-hand traffic);
+- a lane runs from the edge of its start node to the edge of its end node, so the straight
+  line from the end of a lane to the start of any lane leaving its end node crosses only that
+  node's area, which is all road;
+- nodes are sorted by (z, x), lanes by (start node, heading): the lanes leaving a node are
+  contiguous, and a node with a single exit is a dead end (`E_ROAD_NODE_DEAD_END`, U-turn);
+- positions are `uint16_t` in 1/16 m, directions Q14; about 4 KB of flash for the city.
+
+`data.h` also names every ground type (`DATA_GROUND_<NAME>`, the `e_cell.ground` value) and
+the graph size (`DATA_ROAD_NODE_COUNT`, `DATA_ROAD_LANE_COUNT`).
 
 The details were fixed in task T0. After that, any change goes through task T0's owner, or a
 change to `e_assets.h` plus the compiler in a single pull request.

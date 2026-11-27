@@ -15,6 +15,10 @@ pub struct Manifest {
     /// Compute the per-chunk potentially visible sets (default true).
     #[serde(default = "default_true")]
     pub pvs: bool,
+    /// Build the road graph from the cells whose ground is named `road` (default true; see
+    /// `roads.rs`). A map without road cells gets an empty graph either way.
+    #[serde(default = "default_true")]
+    pub roads: bool,
     /// Sky colour `#rrggbb`: band clear colour and fog target.
     pub sky: String,
     #[serde(default)]
