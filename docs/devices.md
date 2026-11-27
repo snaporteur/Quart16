@@ -48,8 +48,9 @@ Setup, key maps and the overlay are described in
   - `make -f Makefile.numworks` runs nwlink 1.0.0 for real (icon, relocatable link) and
     produces the `.nwa`; `check` links the `.bin` and `size` the final ELF (`nwlink nwa-elf`).
     The whole build is clean with `-Werror -Wpedantic -Wconversion -Wsign-conversion`.
-  - Device RAM, from `arm-none-eabi-size` on the final ELF: `.data` 0 B, `.bss` 153 776 B
-    (the 153 600 B engine heap, the game state, the overlay). The stack is the OS's; the
+  - Device RAM, from `arm-none-eabi-size` on the final ELF: `.data` 0 B, `.bss` 143 536 B
+    (the 143 360 B engine heap, the game state, the overlay), linked against the calculator's
+    real external-app RAM (149 080 B on Epsilon 22.2.8): 5 544 B left. The stack is the OS's; the
     deepest engine call chain uses about 3 KB of it (`-fstack-usage`).
   - `main_numworks.c` runs on the EADK emulator (`make -f Makefile.numworks sim-shots`): the
     city renders below the status bar, the overlay shows, the player walks, turns and runs,
@@ -84,8 +85,10 @@ NumWorks:
    overlay line without overflowing (the small font is assumed to be 7 px wide).
 4. Keys: each mapping, Home quits. Whether the OS itself also handles Home in an external
    app is unknown; the app checks it either way.
-5. RAM: the engine heap (`E_HEAP_SIZE`, 150 KB, 153 776 B of `.bss` in all) plus the stack
-   fits in what Epsilon gives an external app. nwlink links against 256 KB when it builds and
-   relinks against the calculator's own range when it installs: an install error about the
-   RAM region means it does not fit.
+5. RAM: Epsilon 22.2.8 gives external apps 149 080 B (0x240129A8–0x24037000, read over
+   USB). nwlink links against 256 KB when it builds and relinks against the calculator's own
+   range when it installs, so an app that does not fit fails only then, with
+   `linker.ld:61 cannot move location counter backwards` (the 150 KB heap did). The Makefile
+   now links the `.bin` against `NW_RAM_START`/`NW_RAM_LENGTH` so `make` fails first; update
+   them if a firmware changes the range. The heap is 140 KB (143 536 B of `.bss` in all).
 6. Speed: the real fps and `eng` time on the overlay (the emulator's are the Mac's).
