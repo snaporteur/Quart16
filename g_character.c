@@ -21,14 +21,6 @@ static g_character g_ch_pool[G_MAX_CHARACTERS];
  * (bits 10 and up) are used, so the fraction of a tick carries over. */
 static uint32_t g_ch_clock;
 
-/* The corpse prefab of T15; until then, the standing prefab sunk into the
- * floor (see g_characters_draw). */
-#ifdef DATA_PREFAB_CORPSE
-#define G_CH_HAVE_CORPSE 1
-#else
-#define G_CH_HAVE_CORPSE 0
-#endif
-
 /* ------------------------------------------------------------------------- */
 /* Pool                                                                      */
 /* ------------------------------------------------------------------------- */
@@ -223,19 +215,13 @@ void g_characters_draw(e_engine *e)
     int i;
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
         const g_character *ch = &g_ch_pool[i];
-        uint16_t prefab = ch->prefab;
-        e_fx y = ch->body.y;
         if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) != G_CHAR_ACTIVE) {
             continue;
         }
-        if (ch->flags & G_CHAR_DEAD) {
-#if G_CH_HAVE_CORPSE
-            prefab = DATA_PREFAB_CORPSE;
-#else
-            y -= G_CHAR_HEIGHT - G_CHAR_CORPSE_HEIGHT;
-#endif
-        }
-        e_draw_prefab(e, prefab, e_v3(ch->body.x, y, ch->body.z), ch->heading);
+        /* The corpse prefab's pivot is at its feet end, the head towards -Z
+         * (forward at heading 0): it lies head first along the heading. */
+        e_draw_prefab(e, (ch->flags & G_CHAR_DEAD) ? (uint16_t)DATA_PREFAB_CORPSE : ch->prefab,
+                      e_v3(ch->body.x, ch->body.y, ch->body.z), ch->heading);
     }
 }
 

@@ -633,6 +633,7 @@ static int g_ai_path_locate(const g_ai_path *p, e_fx x, e_fx z, e_fx *s)
 {
     e_fx best = E_FX_MAX, base = 0;
     int i, seg = 0;
+    *s = 0;     /* every distance saturated (out of range): the path start */
     for (i = 0; i < 3; i++) {
         e_fx t = e_fxmul(x - p->kx[i], p->dir[i].x) + e_fxmul(z - p->kz[i], p->dir[i].y);
         e_fx d2;

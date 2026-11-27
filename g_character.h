@@ -252,11 +252,9 @@ static E_INLINE int g_character_alive(const g_character *ch)
 /* A duration in seconds (e_fx, >= 0) in dead_time ticks. */
 #define G_CHAR_DEAD_TICKS(sec_fx) ((uint32_t)(sec_fx) >> (E_FX_SHIFT - 6))
 
-/* Height of the corpse prefab (T15: the red box lying flat, 0.5 x 0.35 x
- * 1.8 m). Without DATA_PREFAB_CORPSE the fallback drawing sinks the standing
- * character prefab into the floor so that only this much of it shows. */
-#define G_CHAR_CORPSE_HEIGHT E_FX_FRAC(7, 20)
-/* Length of the corpse along its heading (head side), from the feet. */
+/* Length of the corpse prefab (DATA_PREFAB_CORPSE, T15: the red box lying
+ * flat, 0.5 x 0.35 x 1.8 m, pivot at the feet end) along its heading, from
+ * the feet to the head. g_character_kill keeps it out of walls. */
 #define G_CHAR_CORPSE_LENGTH E_FX_FRAC(9, 5)
 
 /*
@@ -309,9 +307,8 @@ void g_characters_tick(e_fx dt);
 /* Queues every active character that is not in a vehicle for e_render
  * (e_draw_prefab, one dynamic object each): the living ones standing with
  * their prefab, the dead ones lying with the corpse prefab
- * (DATA_PREFAB_CORPSE, T15) at their feet, turned by their heading; until
- * the data has it, their own prefab sunk into the floor so that only
- * G_CHAR_CORPSE_HEIGHT of it shows. */
+ * (DATA_PREFAB_CORPSE, T15) at their feet, turned by their heading (the
+ * head G_CHAR_CORPSE_LENGTH ahead). */
 void g_characters_draw(e_engine *e);
 
 #endif /* G_CHARACTER_H */
