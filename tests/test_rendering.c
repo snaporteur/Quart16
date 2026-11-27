@@ -1,0 +1,499 @@
+/*
+ * test_rendering.c - the frame pipeline (task T7): near clipping, and e_init /
+ * e_render on the sample city of data.c.
+ *
+ * Set E_TEST_PPM_DIR to a directory to also save the rendered views as PPM
+ * images (city_default.ppm, ...), for looking at them:
+ *     E_TEST_PPM_DIR=/tmp ./build/test_rendering
+ */
+#include "e_test.h"
+#include "e_engine.h"
+#include "e_rendering.h"
+
+/* The generated sample data is not linked into the tests: build it here. */
+#include "small/data.c"
+
+#include <math.h>
+
+E_TEST_GAME_STUBS()
+
+#define FX(d) ((e_fx)floor((d) * 65536.0 + 0.5))
+#define TO_D(x) ((double)(x) / 65536.0)
+
+/* ------------------------------------------------------------------------- */
+/* Near clipping                                                             */
+/* ------------------------------------------------------------------------- */
+
+static e_clipv cv(double x, double y, double z, double u, double v)
+{
+    e_clipv c;
+    c.p = e_v3(FX(x), FX(y), FX(z));
+    c.u = FX(u);
+    c.v = FX(v);
+    return c;
+}
+
+/* Area of a polygon of view-space points projected on the X/Z plane. */
+static double poly_area_xz(const e_clipv *p, int n)
+{
+    double a = 0;
+    int k;
+    for (k = 0; k < n; k++) {
+        const e_clipv *q = &p[(k + 1) % n];
+        a += TO_D(p[k].p.x) * TO_D(q->p.z) - TO_D(q->p.x) * TO_D(p[k].p.z);
+    }
+    return a / 2;
+}
+
+E_TEST(clip_near_counts)
+{
+    e_clipv in[3], out[4];
+    in[0] = cv(0, 0, 5, 0, 0);
+    in[1] = cv(1, 0, 6, 0, 0);
+    in[2] = cv(0, 1, 7, 0, 0);
+    E_CHECK_EQ_INT(e_clip_near(in, out), 3); /* all in front */
+    in[0] = cv(0, 0, -1, 0, 0);
+    in[1] = cv(1, 0, -2, 0, 0);
+    in[2] = cv(0, 1, 0.2, 0, 0);
+    E_CHECK_EQ_INT(e_clip_near(in, out), 0); /* all behind */
+    in[2] = cv(0, 1, 3, 0, 0);
+    E_CHECK_EQ_INT(e_clip_near(in, out), 3); /* one in front */
+    in[1] = cv(1, 0, 4, 0, 0);
+    E_CHECK_EQ_INT(e_clip_near(in, out), 4); /* two in front */
+    /* Exactly on the near plane counts as in front. */
+    in[0] = cv(0, 0, 0.25, 0, 0);
+    E_CHECK_EQ_INT(e_clip_near(in, out), 3);
+}
+
+E_TEST(clip_near_keeps_the_front_part)
+{
+    /* Floor triangles (Y = -1.5) crossing the near plane, area checked
+     * against the exact clipped polygon (a half-plane cut of a triangle). */
+    static const double tris[][3][2] = {
+        { { -2, -1 }, { 3, 3 }, { -1, 4 } },
+        { { -2, 6 }, { 0.1, -3 }, { 2, 6 } },
+        { { 0, -5 }, { 4, 0.3 }, { -4, 0.3 } },
+        { { -10, 0.24 }, { 10, 0.26 }, { 0, 20 } },
+    };
+    unsigned t;
+    for (t = 0; t < E_ARRAY_COUNT(tris); t++) {
+        e_clipv in[3], out[4];
+        double ref[8][2], area_ref = 0;
+        int n, k, m = 0;
+        for (k = 0; k < 3; k++) in[k] = cv(tris[t][k][0], -1.5, tris[t][k][1], k * 8.0, 0);
+        n = e_clip_near(in, out);
+        E_REQUIRE(n >= 3);
+        for (k = 0; k < n; k++) {
+            E_CHECK(out[k].p.z >= E_NEAR);
+            E_CHECK_EQ_INT(out[k].p.y, FX(-1.5));
+        }
+        /* Reference clip with doubles. */
+        for (k = 0; k < 3; k++) {
+            const double *a = tris[t][k], *b = tris[t][(k + 1) % 3];
+            int ain = a[1] >= 0.25, bin = b[1] >= 0.25;
+            if (ain) {
+                ref[m][0] = a[0];
+                ref[m][1] = a[1];
+                m++;
+            }
+            if (ain != bin) {
+                double s = (0.25 - a[1]) / (b[1] - a[1]);
+                ref[m][0] = a[0] + (b[0] - a[0]) * s;
+                ref[m][1] = 0.25;
+                m++;
+            }
+        }
+        E_CHECK_EQ_INT(n, m);
+        for (k = 0; k < m; k++) {
+            const double *q = ref[(k + 1) % m];
+            area_ref += ref[k][0] * q[1] - q[0] * ref[k][1];
+        }
+        area_ref /= 2;
+        E_CHECK_NEAR(poly_area_xz(out, n), area_ref, 1e-3 + fabs(area_ref) * 1e-4);
+        /* Same winding as the input. */
+        E_CHECK((poly_area_xz(out, n) > 0) == (poly_area_xz(in, 3) > 0));
+    }
+}
+
+E_TEST(clip_near_interpolates_uv)
+{
+    e_clipv in[3], out[4];
+    int n, k, found = 0;
+    in[0] = cv(0, 0, -0.75, 0, 0);
+    in[1] = cv(0, 0, 1.25, 32, 16);
+    in[2] = cv(1, 0, 1.25, 32, 16);
+    n = e_clip_near(in, out);
+    E_REQUIRE(n == 4);
+    for (k = 0; k < n; k++) {
+        if (out[k].p.z == E_NEAR && out[k].p.x == 0) {
+            /* half way from z = -0.75 to z = 1.25 */
+            E_CHECK_NEAR(TO_D(out[k].u), 16.0, 1e-3);
+            E_CHECK_NEAR(TO_D(out[k].v), 8.0, 1e-3);
+            found = 1;
+        }
+    }
+    E_CHECK(found);
+}
+
+E_TEST(clip_near_shared_edge_is_watertight)
+{
+    /* Two triangles sharing the edge A-B that crosses the near plane, given
+     * in opposite directions: both must cut it at the same point. */
+    e_clipv t1[3], t2[3], o1[4], o2[4];
+    int n1, n2, i, j, shared = 0;
+    e_clipv a = cv(0.3, -1.2, -0.7, 0, 0), b = cv(-0.9, -1.1, 3.3, 5, 5);
+    t1[0] = a;
+    t1[1] = b;
+    t1[2] = cv(2, -1, 2, 0, 0);
+    t2[0] = b;
+    t2[1] = a;
+    t2[2] = cv(-3, -1.4, 1, 0, 0);
+    n1 = e_clip_near(t1, o1);
+    n2 = e_clip_near(t2, o2);
+    for (i = 0; i < n1; i++)
+        for (j = 0; j < n2; j++)
+            if (o1[i].p.z == E_NEAR && o2[j].p.z == E_NEAR && o1[i].p.x == o2[j].p.x &&
+                o1[i].p.y == o2[j].p.y)
+                shared++;
+    E_CHECK_EQ_INT(shared, 1);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Frames of the sample city                                                 */
+/* ------------------------------------------------------------------------- */
+
+static e_color g_frame[E_SCREEN_W * E_SCREEN_H];
+
+/* Clear colour of the hole checks: the frame is rendered again with the sky
+ * (the band clear colour) set to magenta. Full fog keeps the real sky colour
+ * (it comes from the shade LUT), so a magenta pixel is one that no triangle
+ * covered: a hole when it is surrounded by geometry. */
+#define HOLE_SKY E_RGB(255, 0, 255)
+
+
+typedef struct present_log {
+    int calls;
+    int next_y;
+    int bad;
+} present_log;
+
+static void present_band(void *user, int y, int h, const e_color *pixels)
+{
+    present_log *log = (present_log *)user;
+    if (y != log->next_y || h != E_BAND_H || y + h > E_SCREEN_H) log->bad++;
+    else memcpy(g_frame + (size_t)y * E_SCREEN_W, pixels, sizeof(e_color) * E_SCREEN_W * (size_t)h);
+    log->next_y = y + h;
+    log->calls++;
+}
+
+static void write_ppm(const char *name)
+{
+    const char *dir = getenv("E_TEST_PPM_DIR");
+    char path[1024];
+    FILE *f;
+    int i;
+    if (dir == NULL) return;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    f = fopen(path, "wb");
+    if (f == NULL) return;
+    fprintf(f, "P6\n%d %d\n255\n", E_SCREEN_W, E_SCREEN_H);
+    for (i = 0; i < E_SCREEN_W * E_SCREEN_H; i++) {
+        unsigned char rgb[3];
+        rgb[0] = E_COLOR_R8(g_frame[i]);
+        rgb[1] = E_COLOR_G8(g_frame[i]);
+        rgb[2] = E_COLOR_B8(g_frame[i]);
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+}
+
+static const e_stats *render_once(e_engine *e, present_log *log)
+{
+    memset(log, 0, sizeof(*log));
+    e_render(e, present_band, log);
+    return e_get_stats(e);
+}
+
+/* Renders the view from pos towards target (with the player box at the spawn
+ * point when `player`) on data d, into g_frame. */
+static const e_stats *render_view(const e_game_data *d, const double pos[3],
+                                  const double target[3], int player, present_log *log)
+{
+    e_engine *e = e_init(d);
+    e_camera *cam;
+    if (e == NULL) return NULL;
+    cam = e_engine_camera(e);
+    if (pos != NULL) {
+        cam->pos = e_v3(FX(pos[0]), FX(pos[1]), FX(pos[2]));
+        e_camera_look_at(cam, e_v3(FX(target[0]), FX(target[1]), FX(target[2])));
+    }
+    if (player) {
+        e_draw_prefab(e, DATA_PLAYER_PREFAB,
+                      e_v3(d->spawn_pos[0], d->spawn_pos[1], d->spawn_pos[2]), d->spawn_yaw);
+    }
+    return render_once(e, log);
+}
+
+/* g_game_data with a magenta clear colour, for the hole checks. */
+static e_game_data hole_data(void)
+{
+    e_game_data d = g_game_data;
+    d.sky_color = HOLE_SKY;
+    return d;
+}
+
+static void print_stats(const char *what, const e_stats *s)
+{
+    printf("  %-12s tris submitted %u drawn %u dropped %u, verts %u, instances %u, "
+           "chunks %u, heap persistent %u + frame peak %u of %u\n",
+           what, s->tris_submitted, s->tris_drawn, s->tris_dropped, s->verts_transformed,
+           s->instances_drawn, s->chunks_drawn, s->heap_persistent_used, s->heap_frame_peak,
+           s->heap_capacity);
+}
+
+/* Pixels of rows [y0, y1) that are exactly the sky colour. */
+static int sky_pixels(int y0, int y1)
+{
+    int n = 0, i;
+    for (i = y0 * E_SCREEN_W; i < y1 * E_SCREEN_W; i++) n += g_frame[i] == g_game_data.sky_color;
+    return n;
+}
+
+/* Holes: clear-colour pixels with covered pixels on both sides,
+ * horizontally or vertically (a crack between triangles). Neighbours in full
+ * fog do not count: beyond the far plane the ground is culled per polygon, so
+ * its outline is ragged there, but it is the sky colour on both sides. */
+static int covered(e_color c)
+{
+    return c != HOLE_SKY && c != g_game_data.sky_color;
+}
+
+static int hole_pixels(void)
+{
+    const e_color sky = HOLE_SKY;
+    int n = 0, x, y;
+    for (y = 1; y < E_SCREEN_H - 1; y++) {
+        for (x = 1; x < E_SCREEN_W - 1; x++) {
+            const e_color *p = &g_frame[y * E_SCREEN_W + x];
+            if (*p != sky) continue;
+            if ((covered(p[-1]) && covered(p[1])) ||
+                (covered(p[-E_SCREEN_W]) && covered(p[E_SCREEN_W]))) {
+                if (n < 8) fprintf(stderr, "    hole at (%d, %d)\n", x, y);
+                n++;
+            }
+        }
+    }
+    return n;
+}
+
+E_TEST(init_rejects_bad_data)
+{
+    e_game_data bad = g_game_data;
+    bad.version = E_ASSETS_VERSION + 1;
+    E_CHECK(e_init(NULL) == NULL);
+    E_CHECK(e_init(&bad) == NULL);
+}
+
+E_TEST(render_default_view)
+{
+    e_engine *e = e_init(&g_game_data);
+    present_log log;
+    const e_stats *s;
+    const e_camera *cam;
+    int i;
+
+    E_REQUIRE(e != NULL);
+    cam = e_engine_camera(e);
+    /* Behind the spawn point (31, 0, 24), heading south: 6 m north, 3 m up. */
+    E_CHECK_NEAR(TO_D(cam->pos.x), 31.0, 1e-3);
+    E_CHECK_NEAR(TO_D(cam->pos.y), 3.0, 1e-3);
+    E_CHECK_NEAR(TO_D(cam->pos.z), 18.0, 1e-3);
+    E_CHECK((int16_t)cam->pitch < 0);
+    E_CHECK(e_engine_world(e)->data == &g_game_data);
+
+    s = e_get_stats(e);
+    E_CHECK_EQ_INT(s->heap_capacity, E_HEAP_SIZE);
+    E_CHECK(s->heap_persistent_used >= 2u * 2u * E_SCREEN_W * E_BAND_H);
+
+    for (i = 0; i < 3; i++) {
+        s = render_once(e, &log);
+        E_CHECK_EQ_INT(log.calls, E_BAND_COUNT);
+        E_CHECK_EQ_INT(log.bad, 0);
+    }
+    write_ppm("city_default.ppm");
+    print_stats("default", s);
+    E_CHECK_EQ_INT(s->frame, 3);
+    E_CHECK(s->tris_drawn > 100);
+    E_CHECK(s->tris_drawn <= s->tris_submitted);
+    E_CHECK_EQ_INT(s->tris_dropped, 0);
+    E_CHECK(s->heap_persistent_used + s->heap_frame_peak <= s->heap_capacity);
+    /* Margin: at least 16 KB of the heap is never touched. */
+    E_CHECK(s->heap_persistent_used + s->heap_frame_peak + 16384u <= s->heap_capacity);
+    /* The sky is at the top, the ground covers the lower part. */
+    E_CHECK(sky_pixels(0, 10) > 0);
+    E_CHECK_EQ_INT(sky_pixels(80, E_SCREEN_H), 0);
+    {
+        /* No crack anywhere (same view, magenta clear colour). */
+        e_game_data hd = hole_data();
+        E_REQUIRE(render_view(&hd, NULL, NULL, 0, &log) != NULL);
+        E_CHECK_EQ_INT(hole_pixels(), 0);
+    }
+}
+
+typedef struct view_case {
+    const char *name;
+    double pos[3], target[3];
+} view_case;
+
+E_TEST(render_other_views)
+{
+    static const view_case views[] = {
+        /* Over the crossroads, looking north-west at building_a (far: box LOD). */
+        { "city_crossroads.ppm", { 34, 4, 34 }, { 20, 1, 20 } },
+        /* High above the crossroads, looking south-east at building_a,
+         * building_b and the ramp of the south-east chunk. */
+        { "city_high.ppm", { 30, 16, 30 }, { 46, 0, 50 } },
+        /* Low, on the north sidewalk of the east-west street, looking west. */
+        { "city_street.ppm", { 60, 1.6, 27 }, { 40, 1.2, 27 } },
+        /* At the foot of the ramp (x 42-50, z 48-52), looking up it, close
+         * enough for its faces to cross the near plane. */
+        { "city_ramp.ppm", { 41.5, 0.8, 50.3 }, { 50, 2.5, 50 } },
+        /* Next to building_b of chunk 2 (x 16-22, z 52-58), looking at its
+         * textured walls from 5 m. */
+        { "city_building.ppm", { 24, 3, 62 }, { 19, 5, 55 } },
+    };
+    e_game_data hd = hole_data();
+    unsigned k;
+    for (k = 0; k < E_ARRAY_COUNT(views); k++) {
+        present_log log;
+        const e_stats *s;
+        /* With the player box at the spawn point, as the game will draw it. */
+        s = render_view(&g_game_data, views[k].pos, views[k].target, 1, &log);
+        E_REQUIRE(s != NULL);
+        write_ppm(views[k].name);
+        print_stats(views[k].name, s);
+        E_CHECK_EQ_INT(log.calls, E_BAND_COUNT);
+        E_CHECK_EQ_INT(log.bad, 0);
+        E_CHECK(s->tris_drawn > 0);
+        E_CHECK_EQ_INT(s->tris_dropped, 0);
+        E_CHECK(s->heap_persistent_used + s->heap_frame_peak + 16384u <= s->heap_capacity);
+        E_REQUIRE(render_view(&hd, views[k].pos, views[k].target, 1, &log) != NULL);
+        {
+            char name[64];
+            snprintf(name, sizeof(name), "holes_%s", views[k].name);
+            write_ppm(name);
+        }
+        E_CHECK_EQ_INT(hole_pixels(), 0);
+    }
+}
+
+E_TEST(dynamic_objects_last_one_frame)
+{
+    e_engine *e = e_init(&g_game_data);
+    present_log log;
+    const e_stats *s;
+    e_camera *cam;
+    uint32_t base;
+    int i;
+    E_REQUIRE(e != NULL);
+    cam = e_engine_camera(e);
+    s = render_once(e, &log);
+    base = s->instances_drawn;
+
+    /* The player box right in front of the camera. */
+    e_draw_prefab(e, DATA_PLAYER_PREFAB, e_v3(FX(31), 0, FX(24)), 0);
+    s = render_once(e, &log);
+    E_CHECK_EQ_INT(s->instances_drawn, base + 1);
+    s = render_once(e, &log);
+    E_CHECK_EQ_INT(s->instances_drawn, base); /* cleared after the frame */
+
+    /* Invalid prefabs and submissions beyond E_MAX_DYNAMIC are ignored. */
+    e_draw_prefab(e, 9999, cam->pos, 0);
+    for (i = 0; i < E_MAX_DYNAMIC + 5; i++)
+        e_draw_prefab(e, DATA_PLAYER_PREFAB, e_v3(FX(31), 0, FX(24 + 0.1 * i)), 0);
+    s = render_once(e, &log);
+    E_CHECK_EQ_INT(s->instances_drawn, base + E_MAX_DYNAMIC);
+}
+
+E_TEST(camera_inside_a_building_and_outside_the_map)
+{
+    /* Odd placements must not crash or overflow. */
+    static const double places[][4] = {
+        { 12, 4, 12, 0 },      /* inside building_a */
+        { -20, 5, -20, 135 },  /* outside the map, looking at it */
+        { 31, 0.3, 24, 90 },   /* at ground level */
+        { 31, 60, 24, 0 },     /* very high */
+    };
+    unsigned k;
+    for (k = 0; k < E_ARRAY_COUNT(places); k++) {
+        e_engine *e = e_init(&g_game_data);
+        present_log log;
+        const e_stats *s;
+        e_camera *cam;
+        E_REQUIRE(e != NULL);
+        cam = e_engine_camera(e);
+        cam->pos = e_v3(FX(places[k][0]), FX(places[k][1]), FX(places[k][2]));
+        cam->yaw = (e_angle)(int)(places[k][3] * 65536 / 360);
+        cam->pitch = E_ANGLE_DEG(-20);
+        s = render_once(e, &log);
+        E_CHECK_EQ_INT(log.calls, E_BAND_COUNT);
+        E_CHECK_EQ_INT(s->tris_dropped, 0);
+    }
+}
+
+/* The small map tiled into a 4 x 4 chunk map (128 m) and a 32 x 32 one (1 km,
+ * 64 times larger): from the same view of the same tile neighbourhood, the
+ * engine uses exactly the same RAM and draws exactly the same pixels, so no
+ * state grows with the map size or depends on the absolute position. */
+static e_chunk g_tiles[32 * 32];
+static e_color g_ref_frame[E_SCREEN_W * E_SCREEN_H];
+
+static const e_stats *render_tiled(int side, int tx, int tz, present_log *log)
+{
+    static e_game_data d;
+    e_engine *e;
+    e_camera *cam;
+    int i;
+    d = g_game_data;
+    for (i = 0; i < side * side; i++) {
+        g_tiles[i] = g_game_data.chunks[((i / side) % 2) * 2 + (i % side) % 2];
+        g_tiles[i].pvs = NULL;
+        g_tiles[i].npvs = 0;
+    }
+    d.chunks = g_tiles;
+    d.chunks_w = d.chunks_h = (uint16_t)side;
+    e = e_init(&d);
+    if (e == NULL) return NULL;
+    cam = e_engine_camera(e);
+    /* Over the crossroads of tile (tx, tz) (64 m per tile), looking north-west. */
+    cam->pos = e_v3(FX(tx * 64 + 34), FX(4), FX(tz * 64 + 34));
+    e_camera_look_at(cam, e_v3(FX(tx * 64 + 20), FX(1), FX(tz * 64 + 20)));
+    return render_once(e, log);
+}
+
+E_TEST(ram_does_not_depend_on_the_map_size)
+{
+    present_log log;
+    const e_stats *s;
+    uint32_t persistent, peak, tris;
+    s = render_tiled(4, 1, 1, &log);
+    E_REQUIRE(s != NULL);
+    persistent = s->heap_persistent_used;
+    peak = s->heap_frame_peak;
+    tris = s->tris_drawn;
+    memcpy(g_ref_frame, g_frame, sizeof(g_frame));
+    printf("  128 m map: heap persistent %u + frame peak %u, %u tris\n", persistent, peak, tris);
+
+    s = render_tiled(32, 13, 9, &log);
+    E_REQUIRE(s != NULL);
+    printf("  1 km map:  heap persistent %u + frame peak %u, %u tris\n", s->heap_persistent_used,
+           s->heap_frame_peak, s->tris_drawn);
+    E_CHECK_EQ_INT(s->heap_persistent_used, persistent);
+    E_CHECK_EQ_INT(s->heap_frame_peak, peak);
+    E_CHECK_EQ_INT(s->tris_drawn, tris);
+    E_CHECK(memcmp(g_ref_frame, g_frame, sizeof(g_frame)) == 0);
+    /* And the small map itself: the same persistent RAM. */
+    s = render_view(&g_game_data, NULL, NULL, 0, &log);
+    E_REQUIRE(s != NULL);
+    E_CHECK_EQ_INT(s->heap_persistent_used, persistent);
+}

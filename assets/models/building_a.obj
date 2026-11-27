@@ -1,0 +1,35 @@
+# building_a: 8 x 9 x 8 m block (4 x 4 cells) with a 3 x 1.5 x 3 m rooftop structure.
+# Axes: Y up, X east, Z south; faces counter-clockwise seen from outside. No bottom faces.
+# The compiler moves the pivot to the bottom centre (it already is).
+mtllib building_a.mtl
+o block
+v -4 0 -4
+v 4 0 -4
+v 4 0 4
+v -4 0 4
+v -4 9 -4
+v 4 9 -4
+v 4 9 4
+v -4 9 4
+usemtl wall_a
+f 3 2 6 7
+f 1 4 8 5
+f 4 3 7 8
+f 2 1 5 6
+usemtl roof_a
+f 5 8 7 6
+o rooftop
+v -1.5 9 -1.5
+v 1.5 9 -1.5
+v 1.5 9 1.5
+v -1.5 9 1.5
+v -1.5 10.5 -1.5
+v 1.5 10.5 -1.5
+v 1.5 10.5 1.5
+v -1.5 10.5 1.5
+usemtl rooftop_a
+f 11 10 14 15
+f 9 12 16 13
+f 12 11 15 16
+f 10 9 13 14
+f 13 16 15 14

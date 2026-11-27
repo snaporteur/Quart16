@@ -1,0 +1,6 @@
+# block_low: flat colours.
+newmtl wall
+Kd 0.55 0.55 0.48
+
+newmtl roof
+Kd 0.33 0.34 0.36

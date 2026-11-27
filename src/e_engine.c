@@ -1,0 +1,138 @@
+/*
+ * e_engine.c - engine entry points and the engine state (tasks T0, T2, T7).
+ *
+ * Everything lives in the engine heap (e_memory.h):
+ *   - e_init starts the heap, allocates the engine state and the renderer's
+ *     band buffers from the persistent arena, sets up the world and the
+ *     default camera, calls g_init, then seals the heap: the rest of it
+ *     becomes the frame arena;
+ *   - e_render empties the frame arena and runs the pipeline of
+ *     e_rendering.h, which takes all its per-frame memory from it.
+ * e_init can be called again (tests do): it restarts the heap, so every
+ * pointer of the previous engine becomes invalid.
+ */
+#include "e_engine.h"
+#include "e_memory.h"
+#include "e_rendering.h"
+
+#include <string.h>
+
+/* Internal engine state. */
+struct e_engine {
+    const e_game_data *data;
+    e_stats    stats;
+    e_input    input;       /* input of the last e_update */
+    e_fx       time;        /* seconds since e_init, wraps after 9 hours */
+    e_camera   camera;
+    e_world    world;
+    e_renderer renderer;
+};
+
+/* Default camera: behind the spawn point, see e_engine_camera. */
+#define E_DEFAULT_CAM_TARGET_Y E_FX(1)
+#define E_DEFAULT_CAM_DISTANCE E_FX(6)
+#define E_DEFAULT_CAM_HEIGHT   E_FX(2)
+
+static void e_engine_heap_stats(e_engine *e)
+{
+    e_mem_stats ms;
+    e_mem_get_stats(&ms);
+    e->stats.heap_capacity = (uint32_t)ms.heap_size;
+    e->stats.heap_persistent_used = (uint32_t)ms.persistent_used;
+    e->stats.heap_persistent_peak = (uint32_t)ms.persistent_used; /* bump only */
+    e->stats.heap_frame_used = (uint32_t)ms.frame_used;
+    e->stats.heap_frame_peak = (uint32_t)ms.frame_high;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Lifecycle                                                                 */
+/* ------------------------------------------------------------------------- */
+
+e_engine *e_init(const e_game_data *data)
+{
+    e_engine *e;
+    e_vec3 spawn;
+
+    if (data == NULL || data->version != E_ASSETS_VERSION) {
+        return NULL;
+    }
+
+    e_mem_init();
+    e = E_ARENA_NEW(e_mem_persistent(), e_engine, 1);
+    if (e == NULL) {
+        return NULL;
+    }
+    memset(e, 0, sizeof(*e));
+    e->data = data;
+    if (!e_renderer_init(&e->renderer, data, e_mem_persistent())) {
+        return NULL;
+    }
+    e_world_init(&e->world, data);
+
+    spawn = e_v3(data->spawn_pos[0], data->spawn_pos[1] + E_DEFAULT_CAM_TARGET_Y,
+                 data->spawn_pos[2]);
+    e_camera_follow(&e->camera, spawn, data->spawn_yaw, E_DEFAULT_CAM_DISTANCE,
+                    E_DEFAULT_CAM_HEIGHT);
+    e_world_update_active(&e->world, e->camera.pos.x, e->camera.pos.z);
+
+    g_init(e);
+    e_mem_seal();
+    e_engine_heap_stats(e);
+    return e;
+}
+
+void e_update(e_engine *e, const e_input *in, e_fx dt)
+{
+    uint32_t t0;
+
+    E_ASSERT(e != NULL && in != NULL);
+    t0 = e_platform_time_us();
+
+    e->input = *in;
+    e->time += dt;
+    g_update(e, in, dt);
+
+    e->stats.stage_us[E_STAGE_UPDATE] = e_platform_time_us() - t0;
+}
+
+void e_render(e_engine *e, e_present_fn present, void *user)
+{
+    uint32_t k, total = 0;
+
+    E_ASSERT(e != NULL && present != NULL);
+    e_mem_frame_reset();
+    e_renderer_frame(&e->renderer, &e->camera, &e->world, e_mem_frame(), present, user,
+                     &e->stats);
+    for (k = 0; k < E_STAGE_COUNT; k++) total += e->stats.stage_us[k];
+    e->stats.frame_us = total;
+    e->stats.frame++;
+    e_engine_heap_stats(e);
+}
+
+const e_stats *e_get_stats(const e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return &e->stats;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Camera, world and drawing                                                 */
+/* ------------------------------------------------------------------------- */
+
+e_camera *e_engine_camera(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return &e->camera;
+}
+
+e_world *e_engine_world(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return &e->world;
+}
+
+void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw)
+{
+    E_ASSERT(e != NULL);
+    (void)e_renderer_submit(&e->renderer, prefab, pos, yaw);
+}
