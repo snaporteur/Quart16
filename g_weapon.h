@@ -25,7 +25,13 @@
  * - Feedback (no animation): the weapon prefab is drawn in the player's hand;
  *   each shot leaves an impact marker (the `impact` prefab) at the hit point
  *   for G_WPN_IMPACT_TIME, at most G_WPN_MAX_IMPACTS at once (oldest
- *   replaced).
+ *   replaced): on the chest of a character hit (on the shooter's side of its
+ *   body), just in front of a wall hit; a shot that reaches def->range
+ *   leaves none.
+ * - Timing: g_weapon_update converts dt into G_WPN_TICK units and carries
+ *   the remainder to the next frame, and a cooldown that ends inside a frame
+ *   credits the extra ticks to the next one, so the fire rates are exact on
+ *   average at any frame rate (at most one shot per character per frame).
  *
  * Fixed point everywhere (no float), static state only, no heap. File-local
  * names in g_weapon.c use the g_wpn_ prefix (tests build every module as one
@@ -106,5 +112,24 @@ int g_weapon_fire(e_engine *e, int shooter);
 /* Queues the weapon in the hand of every living character on foot that holds
  * one, and the impact markers (e_draw_prefab). */
 void g_weapon_draw(e_engine *e);
+
+/* ------------------------------------------------------------------------- */
+/* Inspection (T17, additive): tests, tools                                  */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * Where the weapon prefab of character `ch` is drawn (its pivot, the grip):
+ * 0.3 m to the right of the body centre, 0.25 m forward, G_WPN_MUZZLE_Y above
+ * the feet, all turned by ch->heading (right of heading 0 = +X, east). Called
+ * by g_weapon_draw; tests check the side.
+ */
+e_vec3 g_weapon_hand_pos(const g_character *ch);
+
+/*
+ * Impact marker slot `i` (0 .. G_WPN_MAX_IMPACTS - 1): returns 1 and stores
+ * its world position in *pos (when not NULL) while it is shown, 0 for a free
+ * or expired slot. Read-only view of g_weapon.c's ring, for tests and tools.
+ */
+int g_weapon_impact(int i, e_vec3 *pos);
 
 #endif /* G_WEAPON_H */
