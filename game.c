@@ -32,7 +32,9 @@
  *   4. Clearance. The position is pushed 0.3 m away from the sides of
  *      neighbouring cells whose top is above it (so the near plane does not
  *      cut into a wall the ray grazed) and kept G_CAM_FLOOR_GAP above the
- *      floor under it.
+ *      floor under it, unless that floor is more than G_CAM_MAX_RISE above
+ *      the focus: then the camera is pulled in towards the focus until it is
+ *      not (it never climbs onto a roof the ray missed).
  *   5. It looks at G_CAM_LOOK_UP above the focus: slightly down at the head.
  */
 #include "game.h"
@@ -46,6 +48,12 @@
 
 /* Lateral clearance kept between the camera and a wall. */
 #define G_CAM_CLEARANCE E_FX_FRAC(3, 10)
+
+/* Highest floor (plus G_CAM_FLOOR_GAP) the camera may be lifted onto, above
+ * the focus: the top of the orbit (G_CAM_DIST straight up). A floor above that
+ * pulls the camera in by G_CAM_PULL_STEP until it is not. */
+#define G_CAM_MAX_RISE  G_CAM_DIST
+#define G_CAM_PULL_STEP E_FX_FRAC(1, 4)
 
 static g_state g_s;
 
@@ -116,6 +124,12 @@ static e_vec3 g_orbit_dir(e_angle yaw, e_angle elev)
     return e_v3(-e_fxmul(f.x, ce), se, -e_fxmul(f.z, ce));
 }
 
+/* The orbit point at distance d from the focus along the unit direction dir. */
+static e_vec3 g_cam_point(e_vec3 dir, e_fx d)
+{
+    return e_vec3_add(g_s.cam_focus, e_vec3_scale(dir, d));
+}
+
 /* Free distance from `from` along the unit direction dir, up to len: the
  * raycast hit distance minus the wall margin (may be negative). */
 static e_fx g_free_dist(const e_world *w, e_vec3 from, e_vec3 dir, e_fx len)
@@ -159,22 +173,43 @@ static void g_push_out(const e_world *w, e_vec3 *p)
 /* Player                                                                    */
 /* ------------------------------------------------------------------------- */
 
-static void g_spawn(e_engine *e)
+/* Clamps v into [lo, hi]. */
+static e_fx g_clamp(e_fx v, e_fx lo, e_fx hi)
 {
-    const e_game_data *d = e_engine_world(e)->data;
-    e_world *w = e_engine_world(e);
+    return e_fxmin(e_fxmax(v, lo), hi);
+}
 
-    g_s.body.x = d->spawn_pos[0];
-    g_s.body.z = d->spawn_pos[2];
-    g_s.body.half_w = G_PLAYER_HALF_W;
+void g_place(e_engine *e, e_fx x, e_fx z, e_angle heading)
+{
+    const e_world *w = e_engine_world(e);
+    const e_fx r = G_PLAYER_HALF_W;
+
+    /* A footprint that straddles a wall would stand on top of it (the floor
+     * under a box is its highest cell): keep it inside the cell of its centre
+     * instead, against the wall. Cells are 2 m, the footprint 0.5 m. */
+    if (e_world_floor_under(w, x, z, r) > e_world_height_at(w, x, z) + E_STEP_MAX) {
+        e_fx cell_x0 = x & ~(E_CELL_SIZE - 1);
+        e_fx cell_z0 = z & ~(E_CELL_SIZE - 1);
+        x = g_clamp(x, cell_x0 + r, cell_x0 + E_CELL_SIZE - r);
+        z = g_clamp(z, cell_z0 + r, cell_z0 + E_CELL_SIZE - r);
+    }
+    g_s.body.x = x;
+    g_s.body.z = z;
+    g_s.body.half_w = r;
     g_s.body.height = G_PLAYER_HEIGHT;
-    g_s.body.y = e_world_floor_under(w, g_s.body.x, g_s.body.z, G_PLAYER_HALF_W);
+    g_s.body.y = e_world_floor_under(w, x, z, r);
     g_s.body.vy = 0;
     g_s.body.on_ground = 1;
-    g_s.heading = d->spawn_yaw;
+    g_s.heading = heading;
     g_s.speed = 0;
     g_s.cam_orbit = 0;
     g_s.cam_snap = 1;
+}
+
+static void g_spawn(e_engine *e)
+{
+    const e_game_data *d = e_engine_world(e)->data;
+    g_place(e, d->spawn_pos[0], d->spawn_pos[2], d->spawn_yaw);
 }
 
 static void g_player_update(e_engine *e, const e_input *in, e_fx dt)
@@ -219,7 +254,7 @@ static void g_camera_follow(e_engine *e, const e_input *in, e_fx dt)
     e_vec3 head = g_head();
     e_vec3 dir, pos;
     e_angle want_elev = g_cam_elevations[0];
-    e_fx best = E_FX_MIN, free_d, min_d;
+    e_fx best = E_FX_MIN, free_d, min_d, floor_y;
     int snap = g_s.cam_snap;
     unsigned i;
 
@@ -278,10 +313,20 @@ static void g_camera_follow(e_engine *e, const e_input *in, e_fx dt)
         g_s.cam_dist = g_towards(g_s.cam_dist, free_d, g_lag(G_RATE_DIST, dt));
     }
 
-    /* 4. Clearance from walls and floor. */
-    pos = e_vec3_add(g_s.cam_focus, e_vec3_scale(dir, g_s.cam_dist));
+    /* 4. Clearance from walls and floor. A floor far above the focus means
+     * the point is over a column the raycast did not stop at: lifting the
+     * camera onto it would put it on a roof, looking at the sky. Pull it in
+     * towards the focus instead, until the floor under it is reachable. */
+    pos = g_cam_point(dir, g_s.cam_dist);
     g_push_out(w, &pos);
-    pos.y = e_fxmax(pos.y, e_world_height_at(w, pos.x, pos.z) + G_CAM_FLOOR_GAP);
+    floor_y = e_world_height_at(w, pos.x, pos.z) + G_CAM_FLOOR_GAP;
+    while (floor_y > g_s.cam_focus.y + G_CAM_MAX_RISE && g_s.cam_dist > 0) {
+        g_s.cam_dist = e_fxmax(g_s.cam_dist - G_CAM_PULL_STEP, 0);
+        pos = g_cam_point(dir, g_s.cam_dist);
+        g_push_out(w, &pos);
+        floor_y = e_world_height_at(w, pos.x, pos.z) + G_CAM_FLOOR_GAP;
+    }
+    pos.y = e_fxmax(pos.y, floor_y);
 
     /* 5. Look slightly down at the head. */
     cam->pos = pos;

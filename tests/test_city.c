@@ -415,3 +415,61 @@ E_TEST(drive_across_the_city)
     /* A crossing costs no more than an ordinary frame (generous: host timing). */
     E_CHECK(t_cross / (double)n_cross < 2.0 * t_other / (double)n_other + 200.0);
 }
+
+/* The camera never ends up on a roof. The owner saw it on top of the 20 m
+ * building north of the street at z = 44..48 (cell (66, 22)): a player put at
+ * (132, 44) facing south straddles the building's south wall, so the floor
+ * under its footprint is the roof (20.25 m) and the camera sat at ~23 m looking
+ * at the sky. g_place keeps that footprint in the street, and the follow camera
+ * stays within its orbit of the head everywhere in the city. */
+E_TEST(camera_never_climbs_onto_a_roof)
+{
+    e_engine *e = e_init(&g_game_data);
+    g_state *s = g_get_state();
+    const e_world *w;
+    const e_camera *cam;
+    e_input in;
+    double worst = -1e9;
+    long spots = 0, high = 0, in_wall = 0;
+    int i, q;
+    E_REQUIRE(e != NULL);
+    w = e_engine_world(e);
+    cam = e_engine_camera(e);
+    memset(&in, 0, sizeof(in));
+
+    /* The reported spot: the player stands in the street, against the wall. */
+    g_place(e, FX(132), FX(44), deg_to_angle(180));
+    for (i = 0; i < 30; i++) e_update(e, &in, DT);
+    E_CHECK(s->body.y < E_FX(1));
+    E_CHECK_NEAR(TO_D(s->body.z), 44.25, 0.01);
+    E_CHECK(cam->pos.y <= s->body.y + G_PLAYER_HEAD + G_CAM_DIST + G_CAM_FLOOR_GAP);
+    E_CHECK(cam->pos.y > e_world_height_at(w, cam->pos.x, cam->pos.z));
+
+    /* Every street spot of the map (3 m grid, 8 headings), at 10 fps (the
+     * dt clamp of the device front-ends) with the lag on: walk 1 s, stop. */
+    for (q = 0; q < 8; q++) {
+        double x, z;
+        for (z = 1; z < 256; z += 3) {
+            for (x = 1; x < 256; x += 3) {
+                e_fx head;
+                if (e_world_floor_under(w, FX(x), FX(z), G_PLAYER_HALF_W) > E_FX(3)) continue;
+                g_place(e, FX(x), FX(z), (e_angle)(q * 8192));
+                for (i = 0; i < 15; i++) {
+                    in.held = i < 10 ? E_BTN_UP : 0;
+                    e_update(e, &in, E_FX_FRAC(1, 10));
+                    head = s->body.y + G_PLAYER_HEAD;
+                    if (TO_D(cam->pos.y - head) > worst) worst = TO_D(cam->pos.y - head);
+                    if (cam->pos.y > head + G_CAM_DIST + G_CAM_FLOOR_GAP) high++;
+                    if (e_cell_top(e_world_cell_at_pos(w, cam->pos.x, cam->pos.z)) >= cam->pos.y)
+                        in_wall++;
+                }
+                spots++;
+            }
+        }
+    }
+    printf("  roof sweep: %ld spots x 15 frames, camera at most %.2f m above the head\n", spots,
+           worst);
+    E_CHECK(spots > 1000);
+    E_CHECK_EQ_INT(high, 0);
+    E_CHECK_EQ_INT(in_wall, 0);
+}
