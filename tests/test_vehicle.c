@@ -64,9 +64,12 @@ static void run(e_engine *e, uint32_t held, int frames)
     for (i = 0; i < frames; i++) frame(e, held);
 }
 
+/* The AI (T14) is off: no spawned traffic, no brain, only this file moves
+ * cars and characters (tests/test_ai.c tests the AI with real cars). */
 static e_engine *start(void)
 {
     g_prev_held = 0;
+    g_ai_set_enabled(0);
     return e_init(&g_game_data);
 }
 
