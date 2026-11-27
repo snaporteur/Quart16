@@ -68,7 +68,7 @@
  *   band colour + depth          47 360 B  persistent
  *   transformed vertices         16-32 KB  per frame (E_MAX_VERTS * 8-16 B)
  *   triangle list + band bins    ~24 KB    per frame
- *   active chunks                 4-12 KB  pool
+ *   active chunks                 ~110 B   (in the engine state)
  *   visible instances             ~2 KB    per frame
  *   engine + game state           ~4 KB    persistent
  *   total                       ~100-125 KB
@@ -138,22 +138,58 @@
 /* Gravity used by e_world_move_box, in m/s^2. */
 #define E_GRAVITY E_FX_FRAC(981, 100)
 
-/* Draw distance (far plane), 32 m = one chunk. Fog reaches the sky colour
- * here, which hides the far plane. */
-#define E_DRAW_DISTANCE E_FX(32)
+/*
+ * Draw distance: the far plane of the frustum, as a view depth (Z), and the
+ * depth where fog reaches the sky colour (the last fog level starts half a
+ * level before it), so nothing pops in or out at the far plane.
+ * It is bounded by the active chunk window: a point at depth Z on screen is at
+ * most E_FRUSTUM_CORNER_NUM / E_FRUSTUM_CORNER_DEN * Z from the camera (the
+ * frustum corner, sqrt(1 + tan^2(30) + (111 / 277.1)^2) = 1.2222 for a 60 degree
+ * horizontal FOV at 320x222), and every point less than
+ * (E_ACTIVE_CHUNKS_SIDE / 2) * E_CHUNK_SIZE = 32 m away is in the window. So
+ * 26 m is the largest depth whose geometry never enters or leaves the window
+ * while it is not in full fog (checked below).
+ */
+#define E_DRAW_DISTANCE E_FX(26)
 
-/* Distance where fog starts. */
-#define E_FOG_START E_FX(16)
+/* 11/9 >= 1.2222: the largest distance / depth ratio of an on-screen point.
+ * Must be revised with E_FOV or the screen aspect. */
+#define E_FRUSTUM_CORNER_NUM 11
+#define E_FRUSTUM_CORNER_DEN 9
+
+/* Depth where fog starts (fog level 0 before it). */
+#define E_FOG_START E_FX(12)
 
 /*
  * Active chunks: a square of E_ACTIVE_CHUNKS_SIDE^2 chunks around the camera
- * (3 x 3 = 9). A disc of radius E_DRAW_DISTANCE spans at most
- * 2 * E_DRAW_DISTANCE / E_CHUNK_SIZE + 1 chunks per axis (checked below).
- * RAM: ~16 B per entry (pointers, coordinates) = ~150 B; ~1.1 KB per entry
- * more once chunks are compressed and need a decompressed copy (T9).
+ * (3 x 3 = 9), re-centred when the camera enters another chunk. Nothing else
+ * of the world is held in RAM, so the engine RAM does not depend on the map
+ * size. RAM: ~12 B per entry (pointers, coordinates) = ~110 B. Chunks are
+ * never compressed (see e_world.h), so there is no decompression cache.
  */
 #define E_ACTIVE_CHUNKS_SIDE 3
 #define E_MAX_ACTIVE_CHUNKS  (E_ACTIVE_CHUNKS_SIDE * E_ACTIVE_CHUNKS_SIDE)
+
+/*
+ * Potentially visible sets (e_assets.h, compiler/src/pvs.rs). A chunk is cut
+ * into E_PVS_REGIONS_SIDE^2 eye regions of E_PVS_REGION_CELLS^2 cells (8 m),
+ * and each region has one mask of the active window per eye level: level 0
+ * is valid for cameras up to E_PVS_EYE_LOW (world Y), level 1 up to
+ * E_PVS_EYE_MAX. Above that (a free debug camera) the renderer ignores the
+ * PVS. The follow camera of game.c is ~2.8 m above the feet, up to ~6 m when
+ * a wall pushes it up, and the highest floor of the sample city is 2.25 m.
+ * Flash: E_PVS_MASKS * 2 B = 64 B per chunk. The compiler uses the same
+ * values (compiler/src/ir.rs).
+ */
+#define E_PVS_EYE_LOW       E_FX(5)
+#define E_PVS_EYE_MAX       E_FX(10)
+#define E_PVS_LEVELS        2
+#define E_PVS_REGION_CELLS  4
+#define E_PVS_REGIONS_SIDE  (E_CHUNK_CELLS / E_PVS_REGION_CELLS)
+#define E_PVS_MASKS         (E_PVS_LEVELS * E_PVS_REGIONS_SIDE * E_PVS_REGIONS_SIDE)
+
+/* Dynamic objects (e_draw_prefab) per frame. RAM: 20 B each, persistent. */
+#define E_MAX_DYNAMIC 16
 
 /* Near plane: 0.25 m. A bigger value gives more 1/z depth precision and less
  * clipping; the third-person camera never gets closer to a wall than this. */
@@ -170,7 +206,12 @@ E_STATIC_ASSERT(E_SCREEN_H % E_BAND_H == 0, band_height_divides_screen_height);
 E_STATIC_ASSERT(E_MAX_VERTS <= 65535, vertex_indices_fit_in_uint16);
 E_STATIC_ASSERT(E_MAX_TRIS <= 65535, triangle_indices_fit_in_uint16);
 E_STATIC_ASSERT(E_MESH_MAX_VERTS <= E_MAX_VERTS, a_mesh_fits_in_the_vertex_buffer);
-E_STATIC_ASSERT(2 * E_DRAW_DISTANCE <= (E_ACTIVE_CHUNKS_SIDE - 1) * E_CHUNK_SIZE,
+E_STATIC_ASSERT(E_ACTIVE_CHUNKS_SIDE % 2 == 1, active_window_is_centred);
+E_STATIC_ASSERT(E_MAX_ACTIVE_CHUNKS <= 16, pvs_masks_hold_the_window);
+E_STATIC_ASSERT(E_CHUNK_CELLS % E_PVS_REGION_CELLS == 0, pvs_regions_tile_a_chunk);
+E_STATIC_ASSERT(E_PVS_EYE_LOW < E_PVS_EYE_MAX, pvs_levels_increase);
+E_STATIC_ASSERT((int64_t)E_DRAW_DISTANCE * E_FRUSTUM_CORNER_NUM <=
+                    (int64_t)(E_ACTIVE_CHUNKS_SIDE / 2) * E_CHUNK_SIZE * E_FRUSTUM_CORNER_DEN,
                 active_chunks_cover_the_draw_distance);
 E_STATIC_ASSERT(E_FOG_START < E_DRAW_DISTANCE, fog_starts_before_the_far_plane);
 E_STATIC_ASSERT(E_NEAR > 0 && E_NEAR < E_DRAW_DISTANCE, near_plane_is_valid);

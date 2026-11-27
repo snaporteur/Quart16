@@ -12,6 +12,9 @@ use crate::ir::DRAW_DISTANCE_M;
 pub struct Manifest {
     /// Tiled map, relative to the assets directory.
     pub map: String,
+    /// Compute the per-chunk potentially visible sets (default true).
+    #[serde(default = "default_true")]
+    pub pvs: bool,
     /// Sky colour `#rrggbb`: band clear colour and fog target.
     pub sky: String,
     #[serde(default)]
@@ -79,8 +82,9 @@ pub struct Prefab {
     pub name: String,
     /// OBJ file relative to `models/`; defaults to `<name>.obj`.
     pub model: Option<String>,
-    /// `[full, box, impostor]` maximum distances in metres (increasing, the last one at most
-    /// the draw distance). Beyond the last one the instance is hidden.
+    /// `[full, box, impostor]` maximum LOD depths in metres (increasing, the last one at most
+    /// the draw distance; e_assets.h defines the LOD depth). Beyond the last one the instance
+    /// is hidden, so a last value below the draw distance makes it pop out before full fog.
     #[serde(default = "default_lod")]
     pub lod: [f64; 3],
     /// Generate a box LOD mesh. Default: only when the full mesh has more than 12 triangles.
@@ -121,6 +125,9 @@ impl Default for Budget {
     }
 }
 
+fn default_true() -> bool {
+    true
+}
 fn default_sun_dir() -> [f64; 3] {
     [-0.4, -1.0, -0.3]
 }
@@ -141,13 +148,36 @@ fn default_max_verts() -> u32 {
 }
 
 impl Manifest {
+    /// Loads a manifest. A manifest may start from another one with
+    /// `extends = "other.toml"` (relative to its directory): its top-level keys then replace
+    /// those of the other one (whole tables and arrays, no deep merge).
     pub fn load(path: &Path) -> Result<Self> {
-        let text = std::fs::read_to_string(path)
-            .with_context(|| format!("cannot read {}", path.display()))?;
-        let m: Manifest = toml::from_str(&text)
-            .with_context(|| format!("invalid manifest {}", path.display()))?;
+        let table = Self::load_table(path, 0)?;
+        let m: Manifest =
+            table.try_into().with_context(|| format!("invalid manifest {}", path.display()))?;
         m.validate().with_context(|| format!("invalid manifest {}", path.display()))?;
         Ok(m)
+    }
+
+    fn load_table(path: &Path, depth: u32) -> Result<toml::Table> {
+        if depth > 8 {
+            bail!("manifest {}: `extends` nests too deep", path.display());
+        }
+        let text = std::fs::read_to_string(path)
+            .with_context(|| format!("cannot read {}", path.display()))?;
+        let mut table: toml::Table = toml::from_str(&text)
+            .with_context(|| format!("invalid manifest {}", path.display()))?;
+        match table.remove("extends") {
+            None => Ok(table),
+            Some(toml::Value::String(base)) => {
+                let dir = path.parent().unwrap_or(Path::new("."));
+                let mut merged = Self::load_table(&dir.join(&base), depth + 1)
+                    .with_context(|| format!("manifest {} extends {base:?}", path.display()))?;
+                merged.extend(table);
+                Ok(merged)
+            }
+            Some(_) => bail!("manifest {}: `extends` must be a file name", path.display()),
+        }
     }
 
     fn validate(&self) -> Result<()> {

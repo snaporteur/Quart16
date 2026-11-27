@@ -173,8 +173,10 @@ E_TEST(frustum_spheres)
     E_CHECK(e_view_sphere_visible(&v, e_v3(0, 0, FX(-10)), FX(1)));
     E_CHECK(!e_view_sphere_visible(&v, e_v3(0, 0, FX(10)), FX(1)));     /* behind */
     E_CHECK(e_view_sphere_visible(&v, e_v3(0, 0, FX(0.5)), FX(1)));     /* around the camera */
+    /* The far plane is at E_DRAW_DISTANCE (26 m). */
     E_CHECK(!e_view_sphere_visible(&v, e_v3(0, 0, FX(-40)), FX(1)));    /* beyond the far plane */
-    E_CHECK(e_view_sphere_visible(&v, e_v3(0, 0, FX(-32.5)), FX(1)));   /* crossing it */
+    E_CHECK(!e_view_sphere_visible(&v, e_v3(0, 0, -E_DRAW_DISTANCE - FX(1.5)), FX(1)));
+    E_CHECK(e_view_sphere_visible(&v, e_v3(0, 0, -E_DRAW_DISTANCE - FX(0.5)), FX(1))); /* crossing it */
     /* Left of the 30 degree half-angle at 10 m: tan(30) * 10 = 5.77. */
     E_CHECK(!e_view_sphere_visible(&v, e_v3(FX(-8), 0, FX(-10)), FX(1)));
     E_CHECK(e_view_sphere_visible(&v, e_v3(FX(-6.5), 0, FX(-10)), FX(1)));

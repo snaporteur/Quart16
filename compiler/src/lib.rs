@@ -14,6 +14,7 @@ pub mod manifest;
 pub mod map;
 pub mod mesh;
 pub mod palette;
+pub mod pvs;
 pub mod report;
 pub mod texture;
 

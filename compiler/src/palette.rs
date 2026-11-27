@@ -5,11 +5,14 @@
 //!   sky colour, so drawing it by mistake looks like the background.
 //! * Flat material colours are fixed entries (exact, after RGB565 rounding). The remaining
 //!   entries come from a weighted median cut over the opaque texels of the used textures.
-//! * The shade LUT (`e_palette.shade`) has `FOG_LEVELS × LIGHT_LEVELS` (8 × 8) rows of 256
-//!   RGB565 colours: `lut[((fog << 3) + light) * 256 + index]`. Light level `l` scales the
-//!   colour by `(l + 1) / 8` (the last level is the palette colour itself); fog level `f` then
-//!   blends toward the sky by `f / 7` (level 0 has no fog, level 7 is pure sky). A face's
-//!   0–255 light maps to level `light >> 5`.
+//! * The shade LUT (`e_palette.shade` / `rows`) has `FOG_LEVELS × LIGHT_LEVELS` (16 × 8) rows,
+//!   row `(fog << 3) + light`. Light level `l` scales the colour by `(l + 1) / 8` (the last
+//!   level is the palette colour itself); fog level `f` then blends toward the sky by
+//!   `f / 15` (level 0 has no fog, level 15 is pure sky). A face's 0–255 light maps to level
+//!   `light >> 5`.
+//! * The LUT is packed: a row only holds the palette entries in use (`palette_used`, every
+//!   texel and material index is below it), and identical rows are stored once (the 8 light
+//!   levels of the last fog level are all the sky). `rows[r]` is the offset of row `r`.
 
 use std::collections::HashMap;
 
@@ -200,20 +203,48 @@ pub fn palettize(
     Ok((out, used_entries))
 }
 
-/// Builds the shade LUT (see the module documentation for the layout).
-pub fn build_shade_lut(palette: &[u16], sky: Rgb) -> Vec<u16> {
+/// The packed shade LUT: the rows (deduplicated, `ncolors` entries each) and, for each of
+/// the `FOG_LEVELS × LIGHT_LEVELS` rows, its offset in `shade`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShadeLut {
+    pub shade: Vec<u16>,
+    pub rows: Vec<u16>,
+    pub ncolors: usize,
+}
+
+impl ShadeLut {
+    /// Row `(fog, light)` as a slice of `ncolors` colours.
+    pub fn row(&self, fog: usize, light: usize) -> &[u16] {
+        let o = usize::from(self.rows[fog * LIGHT_LEVELS + light]);
+        &self.shade[o..o + self.ncolors]
+    }
+}
+
+/// Builds the shade LUT for the first `ncolors` entries of `palette` (see the module
+/// documentation for the layout).
+pub fn build_shade_lut(palette: &[u16], ncolors: usize, sky: Rgb) -> ShadeLut {
     let (nl, nf) = (LIGHT_LEVELS, FOG_LEVELS);
-    let mut lut = Vec::with_capacity(nl * nf * palette.len());
+    let ncolors = ncolors.clamp(1, palette.len());
+    let mut shade: Vec<u16> = Vec::new();
+    let mut rows = Vec::with_capacity(nl * nf);
+    let mut seen: HashMap<Vec<u16>, u16> = HashMap::new();
     for f in 0..nf {
         let t = if nf > 1 { f as f32 / (nf - 1) as f32 } else { 0.0 };
         for l in 0..nl {
             let k = (l + 1) as f32 / nl as f32;
-            for &p in palette {
-                lut.push(Rgb::from_rgb565(p).shade(k, sky, t).to_rgb565());
-            }
+            let row: Vec<u16> = palette[..ncolors]
+                .iter()
+                .map(|&p| Rgb::from_rgb565(p).shade(k, sky, t).to_rgb565())
+                .collect();
+            let off = *seen.entry(row.clone()).or_insert_with(|| {
+                let o = shade.len() as u16;
+                shade.extend_from_slice(&row);
+                o
+            });
+            rows.push(off);
         }
     }
-    lut
+    ShadeLut { shade, rows, ncolors }
 }
 
 #[cfg(test)]
@@ -301,28 +332,34 @@ mod tests {
         let pal: Vec<u16> =
             (0..PALETTE_SIZE).map(|i| Rgb::new(i as u8, 255 - i as u8, 64).to_rgb565()).collect();
         let sky = Rgb::new(0, 0, 255);
-        let lut = build_shade_lut(&pal, sky);
-        assert_eq!(lut.len(), 8 * 8 * 256);
-        // The e_palette_row() layout of e_assets.h.
-        let at = |f: usize, l: usize, i: usize| lut[((f << 3) + l) * 256 + i];
+        let lut = build_shade_lut(&pal, 210, sky);
+        assert_eq!(lut.rows.len(), FOG_LEVELS * LIGHT_LEVELS);
+        assert_eq!(lut.ncolors, 210);
+        let last = FOG_LEVELS - 1;
         // Brightest level without fog is the palette itself.
-        for (i, &p) in pal.iter().enumerate() {
-            assert_eq!(at(0, 7, i), p);
+        for (i, &p) in pal[..210].iter().enumerate() {
+            assert_eq!(lut.row(0, 7)[i], p);
         }
         // Darkest level is 1/8 of the colour.
         let c = Rgb::from_rgb565(pal[200]);
-        assert_eq!(at(0, 0, 200), c.shade(1.0 / 8.0, sky, 0.0).to_rgb565());
-        // Fog level 7 is pure sky whatever the light; level 3 is in between.
-        assert_eq!(at(7, 0, 42), sky.to_rgb565());
-        assert_eq!(at(7, 7, 7), sky.to_rgb565());
-        assert_eq!(at(3, 7, 200), c.shade(1.0, sky, 3.0 / 7.0).to_rgb565());
+        assert_eq!(lut.row(0, 0)[200], c.shade(1.0 / 8.0, sky, 0.0).to_rgb565());
+        // The last fog level is pure sky whatever the light, stored once; level 6 is between.
+        assert_eq!(lut.row(last, 0)[42], sky.to_rgb565());
+        assert_eq!(lut.row(last, 7)[7], sky.to_rgb565());
+        for l in 1..LIGHT_LEVELS {
+            assert_eq!(lut.rows[last * LIGHT_LEVELS + l], lut.rows[last * LIGHT_LEVELS]);
+        }
+        let t = 6.0 / last as f32;
+        assert_eq!(lut.row(6, 7)[200], c.shade(1.0, sky, t).to_rgb565());
+        // Every other row is distinct here: (FOG_LEVELS - 1) * 8 + 1 rows of 210 colours.
+        assert_eq!(lut.shade.len(), ((FOG_LEVELS - 1) * LIGHT_LEVELS + 1) * 210);
         // Brightness grows with the light level.
         let lum = |v: u16| {
             let c = Rgb::from_rgb565(v);
             u32::from(c.r) + u32::from(c.g) + u32::from(c.b)
         };
         for l in 1..8 {
-            assert!(lum(at(0, l, 100)) >= lum(at(0, l - 1, 100)));
+            assert!(lum(lut.row(0, l)[100]) >= lum(lut.row(0, l - 1)[100]));
         }
     }
 }

@@ -93,7 +93,11 @@ typedef struct e_body {
 
 /* Sets up a world reading `data` in place. The active set starts empty: call
  * e_world_update_active before rendering. The map must be uncompressed
- * (version 1) and at most 1023 chunks per side (so metres fit in e_fx). */
+ * (chunk compression, E_CHUNK_COMPRESSED, is not implemented: the 256 m sample
+ * city takes 70 KB of cells and instances in flash, and a decompression cache
+ * for the 9 active chunks plus the neighbour rows the renderer and the
+ * collisions read would cost 10+ KB of RAM, the scarcer resource)
+ * and at most 1023 chunks per side (so metres fit in e_fx). */
 void e_world_init(e_world *w, const e_game_data *data);
 
 /* ---- Cells --------------------------------------------------------------- */
