@@ -189,6 +189,7 @@ change to `e_assets.h` plus the compiler in a single pull request.
 | **M2 — Walkable city** | A Tiled map compiled into data.c; the box walks, climbs stairs and collides; the third-person camera follows |
 | **M3 — On device** | M2 runs on the Casio and the NumWorks; fps and RAM measured; budgets met or a list of gaps |
 | **M4 — Open world** | Chunk streaming, LOD and impostors, fog, PVS |
+| **M5 — Living city** | Pedestrians walk the sidewalks, cars drive the roads, the player can take any car and drive it, and the playable character can be swapped |
 
 ## 5. Task breakdown for agents
 
@@ -370,6 +371,117 @@ change to `e_assets.h` plus the compiler in a single pull request.
   - add the half-horizontal-resolution fallback if it is still needed.
 - **Done when:** M3 works: ~24 fps on the Casio and ≤ 200 KB of RAM measured, or a written list
   of the remaining gaps.
+
+### 5.3b Living city (M5): characters, vehicles, traffic
+
+#### Design
+- **The art stays simple.** Every character is a red box and every vehicle is a blue box, with
+  no animation.
+  - Prefabs: `player` (existing, red), `pedestrian` (red, the same size) and `car` (blue,
+    about 1.8 × 1.4 × 4.2 m, fewer than 30 triangles).
+  - The compiler generates them like the city blocks.
+- **Game code is split into `g_*` modules**, all in the repository root next to `game.c`. Each
+  module is a `.c` and `.h` pair, each owned by one task:
+
+  | Module | Holds |
+  |---|---|
+  | `game.c/.h` | `g_init`/`g_update`, the order of the frame, the follow camera, the debug overlay |
+  | `g_character.c/.h` | the generic character |
+  | `g_vehicle.c/.h` | car physics, entering and leaving a car, the driving camera parameters |
+  | `g_ai.c/.h` | the pedestrian and driver "brains", and the spawner |
+
+- **One generic character type, `g_character`**, is used for the player, the pedestrians and the
+  story characters:
+  - its body (`e_body`), heading, speed, prefab, flags, the vehicle it sits in (or none), and a
+    controller kind (`G_CTRL_PLAYER`, `G_CTRL_PEDESTRIAN`, `G_CTRL_SCRIPT`, `G_CTRL_NONE`) with a
+    small brain state;
+  - every frame a controller produces a **`g_intent`** (move −1..1, turn −1..1, run, jump, use);
+    one function, `g_character_step`, applies an intent to a character, whatever produced it;
+  - **the player is whichever character `g_state.player` points to.** `g_set_player(index)`
+    gives the controls to another character, and the previous one goes back to its own
+    controller. That is how story characters become playable;
+  - `G_CHAR_PERSISTENT` (story characters) keeps the spawner from despawning a character.
+- **Vehicles (`g_vehicle`)** are driven by the same `g_intent`:
+  - move is throttle or brake, turn is steering, and use is "leave the car";
+  - so the player's input and the AI drivers go through one code path;
+  - the physics is arcade: a bicycle model in fixed point, with collisions against the cell grid
+    through the public `e_world` queries, and circle tests against characters and other cars;
+  - a character next to a car that presses `use` gets in. A pedestrian driver gets thrown out,
+    GTA style. While the player drives, the camera follows the car further back.
+- **Roads:** the compiler derives a road graph from the `road` cells. It is right-hand traffic,
+  stored in flash, and adds no RAM:
+  - nodes are intersections and dead ends;
+  - each road segment gets one lane per direction;
+  - the engine reads it through `src/e_roads.h` (nearest lane, a point and heading along a lane,
+    the next lane at a node);
+  - `E_ASSETS_VERSION` goes to 3.
+- **Pedestrians** need no graph. They walk on cells whose ground is the sidewalk (index
+  `DATA_GROUND_SIDEWALK`, emitted by the compiler in `data.h`), turn at corners and edges, and
+  flee from a car or the player that comes close.
+- **Spawner:** fixed pools, `G_MAX_CHARACTERS` (12) and `G_MAX_VEHICLES` (8), in `game.h`.
+  - Pedestrians and cars appear in the active chunks, out of view and more than ~18 m away.
+  - They disappear past `E_DRAW_DISTANCE` plus a margin, or when off-screen too long.
+  - Each AI thinks a few times per second, one slot per frame in round robin; between two
+    decisions it only integrates its movement.
+- **Budgets:**
+  - RAM: at most ~1.5 KB for every pool together, all static, no heap.
+  - CPU: on the host, AI plus vehicles plus the spawner cost under 10% of the frame.
+  - `E_MAX_DYNAMIC` rises to 24 (12 characters + 8 cars + margin).
+
+#### T11 — Game modules and the generic character (contract first)
+- **Owns:**
+  - `game.c/.h`, `g_character.c/.h`, and the contract headers `g_vehicle.h` and `g_ai.h`, with
+    stub `.c` files;
+  - `CMakeLists.txt` (build every `g_*.c` with `game.c`), `Makefile.numworks`, the Casio build
+    file list, `tests/check_no_float.cmake` (also scan `g_*`);
+  - `E_MAX_DYNAMIC` in `src/e_config.h`, `tests/test_game.c` and the CLAUDE.md layout.
+- **Does:**
+  - splits `game.c` without changing behaviour;
+  - writes `g_character` and `g_intent`, the character pool, `g_set_player`, and the player
+    controller (input → intent);
+  - writes the full, commented `g_vehicle.h` and `g_ai.h` APIs, with stubs that compile and do
+    nothing, so T13 and T14 can start in parallel.
+- **Done when:** the game plays exactly as before, the player is a `g_character`, and a test
+  swaps the player to a second character and moves it.
+
+#### T12 — Road graph and the new prefabs (compiler + engine)
+- **Owns:** `compiler/`, `assets/` (car and pedestrian boxes, game.toml and test.toml),
+  `src/e_assets.h` (version 3), the new `src/e_roads.h/.c`, the generated `data.c/.h`,
+  `tests/small/`, `tests/test_roads.c`, plan.md §3.6.
+- **Does:**
+  - the road graph pass with a report (nodes, lanes, flash bytes);
+  - `DATA_GROUND_<NAME>` defines in `data.h`;
+  - the `e_roads` queries;
+  - lanes are checked: every lane stays on road cells and every node has an exit, except for
+    dead ends with U-turns.
+- **Done when:** `cargo test` and ctest pass, the city graph is in the report, and a test drives
+  a point along 200 random lane transitions without leaving the road.
+
+#### T13 — Vehicles and driving (needs T11's contract)
+- **Owns:** `g_vehicle.c` (and only additive changes to `g_vehicle.h`), `tests/test_vehicle.c`.
+- **Does:**
+  - car physics and grid collisions;
+  - entering and leaving a car;
+  - pulling a driver out;
+  - the driving camera values used by `game.c`.
+- **Done when:**
+  - tests cover acceleration, braking, steering, a wall hit and entering and leaving;
+  - a screenshot shows the player driving in the city.
+
+#### T14 — Pedestrian and traffic AI, spawner (needs T11's contract, uses T12 and T13)
+- **Owns:** `g_ai.c` (and only additive changes to `g_ai.h`), `tests/test_ai.c`.
+- **Does:**
+  - the pedestrian brain, the driver brain (follow lanes, keep a gap, choose at nodes) and the
+    spawner;
+  - while T12 or T13 are not merged, it works against their headers and merges last.
+- **Done when:**
+  - a 2-minute scripted drive shows pedestrians and traffic with no character stuck in a wall
+    and no car leaving the road;
+  - the pools never overflow;
+  - the CPU cost is measured.
+
+**Waves:** T11 and T12 in parallel, then T13 and T14 in parallel, then integration (merge order
+T12, T11, T13, T14).
 
 ### 5.4 Suggested agent setup
 
