@@ -38,8 +38,7 @@
  *     and documented by T14, here, without changing the struct sizes.
  *
  * Status (T14): implemented in g_ai.c, on the road graph of src/e_roads.h
- * (T12). Cars appear once g_vehicle.c (T13) makes g_vehicle_spawn and
- * g_vehicle_try_enter work; until then only pedestrians spawn.
+ * (T12) and the cars of g_vehicle.c (T13).
  *
  * ---------------------------------------------------------------------------
  * Pedestrian brain (g_character.brain, ctrl == G_CTRL_PEDESTRIAN, on foot)
@@ -91,15 +90,23 @@
  * lock until it faces back, then the reverse lane. It slows down and stops behind a car
  * or a character on foot in a corridor ahead of it. The brain only writes
  * the driver's intent (move = throttle / brake, turn = steering); the car
- * physics is g_vehicle.c's. A car the player took is not AI any more: its
- * driver's ctrl is G_CTRL_PLAYER and the brain is not called.
+ * physics is g_vehicle.c's: move > 0 asks for a fraction of G_VEH_MAX_SPEED
+ * (the wanted speed / 14 m/s), move < 0 brakes, proportionally to the
+ * speed to lose so that an intent held until the next decision never turns
+ * into reverse. A car the player took is not AI any more: its driver's ctrl
+ * is G_CTRL_PLAYER and the brain is not called. The driver character's own
+ * g_brain is zeroed at every decision while it drives, so that, thrown out
+ * of its car (g_vehicle_try_enter does not touch the brain), it decides
+ * again at once as a pedestrian (it runs from the car, then walks back to
+ * the sidewalk).
  *
  * ---------------------------------------------------------------------------
  * Spawner (inside g_ai_update, every G_AI_SPAWN_PERIOD frames)
  * ---------------------------------------------------------------------------
  *   - Distances are horizontal, from the engine camera.
  *   - Despawns AI pedestrians (ctrl G_CTRL_PEDESTRIAN on foot) and AI cars
- *     (not G_VEH_PERSISTENT, no driver or an AI driver) farther than
+ *     (neither G_VEH_PERSISTENT nor G_VEH_LAST_DRIVEN, no driver or an AI
+ *     driver) farther than
  *     G_AI_DESPAWN_DIST, or hidden (outside the view frustum and farther
  *     than G_AI_SPAWN_MIN_DIST) for G_AI_HIDDEN_LIMIT spawner runs.
  *     g_character_can_despawn is always checked: persistent characters, the
@@ -115,7 +122,7 @@
  *     rest, up to G_AI_PEDESTRIANS; once a car has spawned, the pedestrian
  *     target drops so that G_AI_CARS drivers fit (extra pedestrians are
  *     despawned when hidden). With 12 characters that is 6 pedestrians and
- *     4 cars, or 8 pedestrians while there are no cars (T13 stubs).
+ *     4 cars, or 8 pedestrians while no car could spawn yet.
  *
  * ---------------------------------------------------------------------------
  * Thinking budget

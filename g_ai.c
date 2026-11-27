@@ -671,8 +671,21 @@ static e_fx g_ai_obstacles(const g_vehicle *v, e_fx limit)
  * think (a few tenths of a second) it never pushes the car into reverse. */
 static e_fx g_ai_stop_move(const g_vehicle *v)
 {
-    return v->speed > E_FX_FRAC(1, 10) ? -e_fxmin(e_fxmul(v->speed, E_FX_FRAC(2, 5)), E_FX_ONE)
-                                       : 0;
+    /* Braking at 12 m/s^2 * |move| for ~0.25 s takes 0.6 * speed off. */
+    return v->speed > E_FX_FRAC(1, 5) ? -e_fxmin(e_fxmul(v->speed, E_FX_FRAC(1, 5)), E_FX_ONE)
+                                      : 0;
+}
+
+/* The move that keeps the car at `want` m/s: move > 0 asks g_vehicle_step
+ * for a fraction of G_VEH_MAX_SPEED (it accelerates up to it, or coasts
+ * down to it); a car well above `want` brakes. */
+static e_fx g_ai_speed_move(const g_vehicle *v, e_fx want)
+{
+    e_fx over = v->speed - want;
+    if (over > E_FX(1)) {
+        return -e_fxmin(e_fxmul(over, E_FX_FRAC(1, 5)), E_FX_ONE);
+    }
+    return g_clamp(e_fxdiv(want, G_VEH_MAX_SPEED), 0, E_FX_ONE);
 }
 
 /* Brake to a stop (never into reverse). */
@@ -710,18 +723,20 @@ static int g_ai_uturn(const e_world *w, g_vehicle *v, g_intent *it, e_angle from
             br->timer = 1;
         } else {
             it->turn = E_FX_ONE;
-            it->move = g_clamp(e_fxmul(E_FX(2) - v->speed, E_FX_HALF), -E_FX_ONE, E_FX_ONE);
+            it->move = g_ai_speed_move(v, G_AI_CAR_UTURN_SPEED);
             return 1;
         }
     }
     if (!g_ai_road_at(w, v, -reach)) {
         br->timer = 0;      /* the back is at the edge: forward again */
         it->turn = E_FX_ONE;
-        it->move = v->speed < -E_FX_FRAC(1, 5) ? E_FX_ONE : E_FX_HALF;
+        it->move = g_ai_speed_move(v, G_AI_CAR_UTURN_SPEED);
         return 1;
     }
     it->turn = -E_FX_ONE;
-    it->move = v->speed > E_FX_FRAC(1, 5) ? -E_FX_ONE : -E_FX_FRAC(3, 5);
+    /* Brake, then reverse at |move| * G_VEH_MAX_REVERSE. */
+    it->move = v->speed > E_FX_FRAC(1, 5) ? -E_FX_ONE
+                                          : -e_fxdiv(G_AI_CAR_UTURN_SPEED, G_VEH_MAX_REVERSE);
     return 1;
 }
 
@@ -736,7 +751,7 @@ void g_ai_drive(e_engine *e, g_vehicle *v, g_character *driver)
     e_road_turn_kind turn;
 
     /* The character's own brain restarts when it gets out. */
-    driver->brain.mode = G_AI_PED_NEW;
+    memset(&driver->brain, 0, sizeof(driver->brain));
 
     if (br->mode == G_AI_DRV_NEW || br->mode == G_AI_DRV_LOST || br->lane == G_LANE_NONE ||
         (int)br->lane >= e_road_lane_count(d)) {
@@ -831,10 +846,7 @@ void g_ai_drive(e_engine *e, g_vehicle *v, g_character *driver)
     if (limit < E_FX(1)) {
         it->move = g_ai_stop_move(v);
     } else {
-        it->move = g_clamp(e_fxmul(limit - v->speed, E_FX_HALF), -E_FX_ONE, E_FX_ONE);
-        if (v->speed <= 0 && it->move < 0) {
-            it->move = 0;
-        }
+        it->move = g_ai_speed_move(v, limit);
     }
 
     /* Stuck: wants to go, does not move. */
@@ -864,7 +876,7 @@ typedef struct g_ai_census {
 static int g_ai_owned_car(const g_vehicle *v)
 {
     const g_character *d;
-    if ((v->flags & (G_VEH_ACTIVE | G_VEH_PERSISTENT)) != G_VEH_ACTIVE) {
+    if ((v->flags & (G_VEH_ACTIVE | G_VEH_PERSISTENT | G_VEH_LAST_DRIVEN)) != G_VEH_ACTIVE) {
         return 0;
     }
     d = g_character_get(v->driver);

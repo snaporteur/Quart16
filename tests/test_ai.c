@@ -2,13 +2,10 @@
  * test_ai.c - the pedestrian and driver brains and the spawner of g_ai.c
  * (task T14), on the 256 m city of data.c (sidewalks, the road graph).
  *
- * The whole game is built in by inclusion (game_unity.h), like test_city.c.
- * Until T13 lands, g_vehicle.c is a stub: g_vehicle_spawn fails and
- * g_vehicle_step does nothing. The tests that need cars place them by hand
- * in the vehicle pool ("fake cars": the slot fields written directly) and,
- * for the driving test, move them with a tiny kinematic model of their own.
- * The brains only ever see the g_vehicle.h fields, so this is what they get
- * from the real module too.
+ * The whole game is built in by inclusion (game_unity.h), like test_city.c,
+ * with the real g_vehicle.c of T13. The driver tests that run with the AI
+ * off (g_ai_set_enabled) step their cars themselves: g_ai_drive 4 times per
+ * second and g_vehicle_step every frame (drive_frame).
  *
  * Set E_TEST_PPM_DIR to a directory to save frames as PPM images (ai_*.ppm):
  *     E_TEST_PPM_DIR=/tmp ./build/test_ai
@@ -137,78 +134,38 @@ static int spawn_walker(e_engine *e, e_fx x, e_fx z, uint8_t flags)
     return i;
 }
 
-/* A car written straight into the pool (the T13 stub cannot spawn one). */
-static g_vehicle *fake_car(int slot, e_fx x, e_fx z, e_angle heading, e_fx speed)
+/* A real car (g_vehicle_spawn) at (x, z), rolling at `speed`. Returns its
+ * index (required to succeed). */
+static int car(e_engine *e, e_fx x, e_fx z, e_angle heading, e_fx speed, uint8_t flags)
 {
-    g_vehicle *v = g_vehicle_get(slot);
-    memset(v, 0, sizeof(*v));
-    v->flags = G_VEH_ACTIVE | G_VEH_PERSISTENT;
-    v->body.x = x;
-    v->body.z = z;
-    v->body.half_w = G_VEH_HALF_W;
-    v->body.height = G_VEH_HEIGHT;
-    v->body.on_ground = 1;
-    v->heading = heading;
-    v->speed = speed;
-    v->prefab = DATA_PREFAB_CAR;
-    v->driver = -1;
-    v->brain.lane = G_LANE_NONE;
-    v->brain.next_lane = G_LANE_NONE;
-    return v;
+    int vi = g_vehicle_spawn(e, x, z, heading, flags);
+    E_REQUIRE(vi >= 0);
+    g_vehicle_get(vi)->speed = speed;
+    return vi;
 }
 
-/* Puts an AI driver character into a fake car. */
-static g_character *fake_driver(e_engine *e, int slot)
+/* A new AI driver character that gets into car vi through
+ * g_vehicle_try_enter, as the spawner does. */
+static g_character *driver_for(e_engine *e, int vi)
 {
-    g_vehicle *v = g_vehicle_get(slot);
+    g_vehicle *v = g_vehicle_get(vi);
     int ci = g_character_spawn(e, v->body.x, v->body.z, v->heading, G_CTRL_PEDESTRIAN, 0);
-    g_character *ch;
-    if (ci < 0) return NULL;
-    ch = g_character_get(ci);
-    ch->flags |= G_CHAR_IN_VEHICLE;
-    ch->vehicle = (int8_t)slot;
-    v->driver = (int8_t)ci;
-    v->flags = G_VEH_ACTIVE;
-    return ch;
+    E_REQUIRE(ci >= 0);
+    g_character_get(ci)->prefab = DATA_PREFAB_PEDESTRIAN;
+    E_REQUIRE(g_vehicle_try_enter(e, ci) == vi);
+    return g_character_get(ci);
 }
 
-static void remove_fake_car(int slot)
+/* One frame of an AI car driven outside g_update (the AI is off in those
+ * tests): a decision every 6 frames (4 per second, as the round robin
+ * with a dozen brains at 24 fps), the real g_vehicle_step every frame. */
+static void drive_frame(e_engine *e, int vi, int f)
 {
-    g_vehicle *v = g_vehicle_get(slot);
+    g_vehicle *v = g_vehicle_get(vi);
     g_character *d = g_character_get(v->driver);
-    if (d != NULL) {
-        d->flags = (uint8_t)(d->flags & ~G_CHAR_IN_VEHICLE);
-        d->vehicle = -1;
-        g_character_remove(v->driver);
-    }
-    memset(v, 0, sizeof(*v));
-    v->driver = -1;
-    v->brain.lane = G_LANE_NONE;
-    v->brain.next_lane = G_LANE_NONE;
-}
-
-/* A car stepped by a tiny kinematic model (what g_vehicle_step will do,
- * roughly): steering eased, a turning radius of 5 m at full lock, 3 m/s^2
- * throttle, 8 m/s^2 brake, then reverse (2 m/s^2, at most 3 m/s). */
-static void kinematic_step(g_vehicle *v, const g_intent *in, double dt)
-{
-    double steer = TO_D(v->steer), speed = TO_D(v->speed);
-    double want = TO_D(in->turn), move = TO_D(in->move);
-    double yaw = (double)v->heading / 65536.0 * 2 * 3.14159265358979;
-    steer += (want - steer) * (dt * 6 > 1 ? 1 : dt * 6);
-    if (move >= 0 && speed >= 0) speed += move * 3 * dt;
-    else if (move >= 0) speed += move * 8 * dt;          /* braking a reverse */
-    else if (speed > 0) speed += move * 8 * dt;          /* braking */
-    else speed += move * 2 * dt;                         /* reverse */
-    if (move < 0 && speed < -3) speed = -3;
-    if (move >= 0 && speed < 0 && speed + 8 * dt > 0 && move > 0) speed = 0;
-    speed -= speed * 0.05 * dt;
-    yaw += speed * steer / 5.0 * dt;
-    v->body.x += FX(-sin(yaw) * speed * dt);
-    v->body.z += FX(-cos(yaw) * speed * dt);
-    v->heading = (e_angle)(int32_t)floor(yaw / (2 * 3.14159265358979) * 65536.0 + 0.5);
-    v->speed = FX(speed);
-    v->steer = FX(steer);
+    static const g_intent none = { 0, 0, 0, { 0, 0, 0 } };
+    if (d != NULL && f % 6 == 0) g_ai_drive(e, v, d);
+    g_vehicle_step(e, v, d != NULL ? &d->intent : &none, DT);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -281,7 +238,7 @@ E_TEST(pedestrian_flees_from_a_car_and_the_player)
     g_character *ch;
     e_fx x, z;
     double d0, d1;
-    int i, ran = 0;
+    int i, vi, ran = 0;
     E_REQUIRE(e != NULL);
     find_sidewalk(e, 120, 100, &x, &z);
     i = spawn_walker(e, x, z, 0);
@@ -291,13 +248,13 @@ E_TEST(pedestrian_flees_from_a_car_and_the_player)
     E_CHECK(ch->brain.mode != G_AI_PED_FLEE);
 
     /* A car 3 m away, standing. */
-    fake_car(0, ch->body.x + FX(3), ch->body.z, 0, 0);
-    d0 = dist(ch->body.x, ch->body.z, g_vehicle_get(0)->body.x, g_vehicle_get(0)->body.z);
+    vi = car(e, ch->body.x + FX(3), ch->body.z, 0, 0, G_VEH_PERSISTENT);
+    d0 = dist(ch->body.x, ch->body.z, g_vehicle_get(vi)->body.x, g_vehicle_get(vi)->body.z);
     for (i = 0; i < FPS; i++) {
         frame(e, 0);
         ran |= (ch->intent.buttons & G_INTENT_RUN) != 0;
     }
-    d1 = dist(ch->body.x, ch->body.z, g_vehicle_get(0)->body.x, g_vehicle_get(0)->body.z);
+    d1 = dist(ch->body.x, ch->body.z, g_vehicle_get(vi)->body.x, g_vehicle_get(vi)->body.z);
     printf("  car: %.2f m -> %.2f m after 1 s, mode %d, speed %.2f m/s\n", d0, d1,
            ch->brain.mode, TO_D(ch->speed));
     E_CHECK_EQ_INT(ch->brain.mode, G_AI_PED_FLEE);
@@ -306,7 +263,7 @@ E_TEST(pedestrian_flees_from_a_car_and_the_player)
     E_CHECK(on_sidewalk(e, ch));
 
     /* Car gone: calm again within the flee time and a think. */
-    remove_fake_car(0);
+    g_vehicle_remove(e, vi);
     run(e, 0, 5 * FPS);
     E_CHECK(ch->brain.mode != G_AI_PED_FLEE);
     E_CHECK(!(ch->intent.buttons & G_INTENT_RUN));
@@ -385,7 +342,7 @@ E_TEST(spawner_limits_and_distances)
         for (i = 0; i < G_MAX_CHARACTERS; i++) {
             const g_character *ch = g_character_get(i);
             int active = (ch->flags & G_CHAR_ACTIVE) != 0;
-            if (active && !was_active[i]) {
+            if (active && !was_active[i] && g_ai_is_walker(ch)) {
                 double d = dist(ch->body.x, ch->body.z, view.pos.x, view.pos.z);
                 spawned++;
                 if (d < TO_D(G_AI_SPAWN_MIN_DIST) - 0.01 || d > TO_D(G_AI_SPAWN_MAX_DIST) + 0.01 ||
@@ -396,7 +353,7 @@ E_TEST(spawner_limits_and_distances)
                 }
             }
             if (!active && was_active[i]) despawned++;
-            was_active[i] = active;
+            was_active[i] = active && g_ai_is_walker(ch);
             if (g_ai_owned_walker(ch)) walkers++;
         }
         if (walkers > max_walkers) max_walkers = walkers;
@@ -410,28 +367,48 @@ E_TEST(spawner_limits_and_distances)
     E_CHECK_EQ_INT(bad_place, 0);
 }
 
-/* With the stub vehicle module no car spawns, and nothing breaks; the
- * despawn never takes a car the player drives or a persistent one. */
+/* A lane point at least `min_d` metres from (x, z). */
+static void far_lane_point(e_fx x, e_fx z, double min_d, e_fx *ox, e_fx *oz, e_angle *h)
+{
+    int i;
+    for (i = 0; i < e_road_lane_count(&g_game_data); i++) {
+        e_fx len = e_road_lane_length(&g_game_data, i);
+        e_road_lane_point(&g_game_data, i, len / 2, ox, oz, h);
+        if (dist(*ox, *oz, x, z) > min_d) return;
+    }
+}
+
+/* The despawn never takes a persistent car, the car the player drives, nor
+ * the one the player left last (G_VEH_LAST_DRIVEN), however far. */
 E_TEST(spawner_keeps_player_and_persistent_cars)
 {
     e_engine *e = start(99, 1);
     g_character *p;
+    int pi, far_car, own;
+    e_fx x, z;
+    e_angle h;
     E_REQUIRE(e != NULL);
     p = g_player();
-    /* A persistent car 100 m away and the player in a (fake) car. */
-    fake_car(1, FX(40), FX(40), 0, 0);
-    fake_car(2, p->body.x, p->body.z, p->heading, 0);
-    g_vehicle_get(2)->flags = G_VEH_ACTIVE;            /* not persistent */
-    g_vehicle_get(2)->driver = (int8_t)g_get_state()->player;
-    p->flags |= G_CHAR_IN_VEHICLE;
-    p->vehicle = 2;
+    pi = g_get_state()->player;
+    far_lane_point(p->body.x, p->body.z, 80, &x, &z, &h);
+    far_car = car(e, x, z, h, 0, G_VEH_PERSISTENT);
+    own = car(e, p->body.x, p->body.z, p->heading, 0, 0);
+    E_REQUIRE(g_vehicle_try_enter(e, pi) == own);
     run(e, 0, 30 * FPS);
-    E_CHECK(g_vehicle_get(1)->flags & G_VEH_ACTIVE);
-    E_CHECK(g_vehicle_get(2)->flags & G_VEH_ACTIVE);
-    E_CHECK(p->flags & G_CHAR_ACTIVE);
-    E_CHECK_EQ_INT(g_vehicle_get(2)->driver, g_get_state()->player);
+    E_CHECK(g_vehicle_get(far_car)->flags & G_VEH_ACTIVE);
+    E_CHECK(g_vehicle_get(own)->flags & G_VEH_ACTIVE);
+    E_CHECK_EQ_INT(g_vehicle_get(own)->driver, pi);
     /* The player's car was never driven by the AI. */
-    E_CHECK_EQ_INT(g_vehicle_get(2)->brain.mode, G_AI_DRV_NEW);
+    E_CHECK_EQ_INT(g_vehicle_get(own)->brain.mode, G_AI_DRV_NEW);
+
+    /* Out of the car, then 80 m away: the car stays. */
+    g_vehicle_exit(e, own);
+    E_CHECK(g_vehicle_get(own)->flags & G_VEH_LAST_DRIVEN);
+    g_place(e, x, z, h);
+    run(e, 0, 40 * FPS);
+    E_CHECK(g_vehicle_get(own)->flags & G_VEH_ACTIVE);
+    E_CHECK(g_vehicle_get(far_car)->flags & G_VEH_ACTIVE);
+    E_CHECK(p->flags & G_CHAR_ACTIVE);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -460,15 +437,15 @@ E_TEST(driver_intents_on_a_straight_lane)
     g_character *d;
     e_fx x, z, ox, oz;
     e_angle h;
-    int ped;
+    int ped, vi, other;
     E_REQUIRE(e != NULL);
     e_road_lane_info_get(&g_game_data, lane, &info);
     printf("  lane %d: %.1f m, heading %u\n", lane, TO_D(info.length), (unsigned)info.heading);
     E_REQUIRE(info.length > E_FX(40));
     e_road_lane_point(&g_game_data, lane, E_FX(5), &x, &z, &h);
-    v = fake_car(0, x, z, h, 0);
-    d = fake_driver(e, 0);
-    E_REQUIRE(d != NULL);
+    vi = car(e, x, z, h, 0, 0);
+    v = g_vehicle_get(vi);
+    d = driver_for(e, vi);
 
     g_ai_drive(e, v, d);
     E_CHECK_EQ_INT(v->brain.mode, G_AI_DRV_LANE);
@@ -494,43 +471,44 @@ E_TEST(driver_intents_on_a_straight_lane)
     E_CHECK(d->intent.turn < -E_FX_FRAC(1, 2));
     v->heading = h;
 
-    /* At cruise speed: hold. */
+    /* At cruise speed: ask for the cruise speed (move > 0 is a fraction of
+     * the top speed for g_vehicle_step). */
     v->speed = G_AI_CAR_CRUISE;
     g_ai_drive(e, v, d);
-    E_CHECK(e_fxabs(d->intent.move) < E_FX_FRAC(1, 10));
+    E_CHECK_EQ_INT(d->intent.move, e_fxdiv(G_AI_CAR_CRUISE, G_VEH_MAX_SPEED));
 
     /* A stopped car 9 m ahead in the lane: brake. 30 m ahead: no brake. */
     e_road_lane_point(&g_game_data, lane, E_FX(14), &ox, &oz, NULL);
-    fake_car(1, ox, oz, h, 0);
+    other = car(e, ox, oz, h, 0, 0);
     v->speed = E_FX(6);
     g_ai_drive(e, v, d);
-    E_CHECK_EQ_INT(d->intent.move, -E_FX_ONE);
+    E_CHECK(d->intent.move < 0);
     e_road_lane_point(&g_game_data, lane, E_FX(35), &ox, &oz, NULL);
-    g_vehicle_get(1)->body.x = ox;
-    g_vehicle_get(1)->body.z = oz;
+    g_vehicle_get(other)->body.x = ox;
+    g_vehicle_get(other)->body.z = oz;
     g_ai_drive(e, v, d);
     E_CHECK(d->intent.move >= 0);
     /* A car in the other lane (4 m to the left), 9 m ahead: no brake. */
     e_road_lane_point(&g_game_data, lane, E_FX(14), &ox, &oz, NULL);
-    g_vehicle_get(1)->body.x = ox + 4 * info.dz;
-    g_vehicle_get(1)->body.z = oz - 4 * info.dx;
+    g_vehicle_get(other)->body.x = ox + 4 * info.dz;
+    g_vehicle_get(other)->body.z = oz - 4 * info.dx;
     g_ai_drive(e, v, d);
     E_CHECK(d->intent.move >= 0);
-    remove_fake_car(1);
+    g_vehicle_remove(e, other);
 
     /* A pedestrian 5 m ahead: brake; stopped: no reverse. */
     e_road_lane_point(&g_game_data, lane, E_FX(10), &ox, &oz, NULL);
     ped = g_character_spawn(e, ox, oz, 0, G_CTRL_SCRIPT, 0);
     E_REQUIRE(ped >= 0);
     g_ai_drive(e, v, d);
-    E_CHECK_EQ_INT(d->intent.move, -E_FX_ONE);
+    E_CHECK(d->intent.move < 0);
     v->speed = 0;
     g_ai_drive(e, v, d);
     E_CHECK_EQ_INT(d->intent.move, 0);
     g_character_remove(ped);
 }
 
-/* Driving with the kinematic model for 3 minutes (8 seeds): the car follows
+/* Driving with the real g_vehicle_step for 3 minutes (8 seeds): the car follows
  * lanes through many nodes (random exits, left and right turns, three-point
  * turns at dead ends), never leaves the road cells, and is slow in turns. */
 E_TEST(driver_follows_lanes_through_nodes)
@@ -542,16 +520,14 @@ E_TEST(driver_follows_lanes_through_nodes)
         e_fx x, z;
         e_angle h;
         g_vehicle *v;
-        g_character *d;
-        int f, off = 0, lanes = 0, last = -1, prev_mode = 0;
+        int f, vi, off = 0, lanes = 0, last = -1, prev_mode = 0;
         E_REQUIRE(e != NULL);
         e_road_lane_point(&g_game_data, lane, E_FX(2), &x, &z, &h);
-        v = fake_car(0, x, z, h, 0);
-        d = fake_driver(e, 0);
-        E_REQUIRE(d != NULL);
+        vi = car(e, x, z, h, 0, 0);
+        v = g_vehicle_get(vi);
+        driver_for(e, vi);
         for (f = 0; f < 180 * FPS; f++) {
-            if (f % 6 == 0) g_ai_drive(e, v, d);    /* 4 thinks per second */
-            kinematic_step(v, &d->intent, 1.0 / FPS);
+            drive_frame(e, vi, f);
             if (cell_ground(e, v->body.x, v->body.z) != DATA_GROUND_ROAD) {
                 if (off == 0) {
                     e_road_lane_info a, b;
@@ -599,20 +575,21 @@ E_TEST(driver_stops_behind_a_car)
     e_fx x, z, lx, lz;
     e_angle h;
     g_vehicle *v;
-    g_character *d;
-    int f;
+    int f, vi, lead;
     double gap;
     E_REQUIRE(e != NULL);
     e_road_lane_point(&g_game_data, lane, E_FX(2), &x, &z, &h);
     e_road_lane_point(&g_game_data, lane, E_FX(35), &lx, &lz, NULL);
-    v = fake_car(0, x, z, h, 0);
-    d = fake_driver(e, 0);
-    fake_car(1, lx, lz, h, 0);
-    E_REQUIRE(d != NULL);
+    vi = car(e, x, z, h, 0, 0);
+    v = g_vehicle_get(vi);
+    driver_for(e, vi);
+    lead = car(e, lx, lz, h, 0, 0);
     for (f = 0; f < 15 * FPS; f++) {
-        if (f % 6 == 0) g_ai_drive(e, v, d);
-        kinematic_step(v, &d->intent, 1.0 / FPS);
+        drive_frame(e, vi, f);
+        drive_frame(e, lead, f);
     }
+    lx = g_vehicle_get(lead)->body.x;
+    lz = g_vehicle_get(lead)->body.z;
     gap = dist(v->body.x, v->body.z, lx, lz) - 2 * TO_D(G_VEH_HALF_L);
     printf("  stopped %.2f m behind (bumper to bumper), speed %.2f\n", gap, TO_D(v->speed));
     E_CHECK(gap > 0.5 && gap < 6.0);
@@ -622,6 +599,143 @@ E_TEST(driver_stops_behind_a_car)
 /* ------------------------------------------------------------------------- */
 /* Scripted run                                                              */
 /* ------------------------------------------------------------------------- */
+
+/* 3 minutes of the whole game (spawner, round robin, real cars), the player
+ * standing on a sidewalk corner and looking along a road: cars spawn with
+ * AI drivers, never leave the road, none stays stuck for more than 30 s,
+ * and the pools stay within their budgets. Writes ai_traffic_*.ppm. */
+E_TEST(traffic_three_minutes)
+{
+    e_engine *e = start(4242, 1);
+    e_fx sx[G_MAX_VEHICLES], sz[G_MAX_VEHICLES], x, z;
+    int still[G_MAX_VEHICLES], was[G_MAX_VEHICLES];
+    int f, i, off = 0, spawned = 0, max_cars = 0, worst_still = 0, max_chars = 0, shot = 0;
+    E_REQUIRE(e != NULL);
+    memset(still, 0, sizeof(still));
+    memset(was, 0, sizeof(was));
+    find_sidewalk(e, 125, 103, &x, &z);
+    g_place(e, x, z, E_ANGLE_3QUARTER);     /* facing east, along the road */
+    for (f = 0; f < 180 * FPS; f++) {
+        int cars = 0;
+        frame(e, 0);
+        if (g_character_count() > max_chars) max_chars = g_character_count();
+        E_REQUIRE(g_character_count() <= G_MAX_CHARACTERS - G_AI_FREE_CHARS);
+        for (i = 0; i < G_MAX_VEHICLES; i++) {
+            const g_vehicle *v = g_vehicle_get(i);
+            int ai = g_ai_ai_driver(v) != NULL;
+            if (!ai) {
+                was[i] = 0;
+                continue;
+            }
+            cars++;
+            if (!was[i]) {
+                spawned++;
+                still[i] = 0;
+                sx[i] = v->body.x;
+                sz[i] = v->body.z;
+            }
+            was[i] = 1;
+            if (cell_ground(e, v->body.x, v->body.z) != DATA_GROUND_ROAD) {
+                if (off == 0) printf("  car %d off the road at %.1f %.1f, mode %d\n", i,
+                                     TO_D(v->body.x), TO_D(v->body.z), v->brain.mode);
+                off++;
+            }
+            if (f % FPS == 0) {
+                if (dist(v->body.x, v->body.z, sx[i], sz[i]) < 1.0) {
+                    if (++still[i] > worst_still) worst_still = still[i];
+                } else {
+                    still[i] = 0;
+                }
+                sx[i] = v->body.x;
+                sz[i] = v->body.z;
+            }
+        }
+        if (cars > max_cars) max_cars = cars;
+        E_REQUIRE(cars <= G_AI_CARS);
+        if (f > 30 * FPS && !shot) {
+            /* The first frame after 30 s with an AI car in view, within 16 m. */
+            e_view view;
+            e_view_setup(&view, e_engine_camera(e));
+            for (i = 0; i < G_MAX_VEHICLES; i++) {
+                const g_vehicle *v = g_vehicle_get(i);
+                if (g_ai_ai_driver(v) != NULL && dist(v->body.x, v->body.z, x, z) < 16 &&
+                    e_view_sphere_visible(&view, e_v3(v->body.x, v->body.y, v->body.z), E_FX(1))) {
+                    write_ppm("ai_traffic_near.ppm");
+                    shot = 1;
+                    break;
+                }
+            }
+        }
+        if (f == 150 * FPS) write_ppm("ai_traffic_150s.ppm");
+    }
+    printf("  %d AI cars spawned, at most %d at once, %d frames off the road, longest "
+           "standstill %d s, at most %d characters\n",
+           spawned, max_cars, off, worst_still, max_chars);
+    E_CHECK(spawned >= G_AI_CARS);
+    E_CHECK(max_cars >= 3);
+    E_CHECK_EQ_INT(off, 0);
+    E_CHECK(worst_still <= 30);
+}
+
+/* The player takes a car from its AI driver: the driver is thrown out, its
+ * brain starts again, it runs from the car and gets back to the sidewalk;
+ * the AI stops driving the car, which now obeys the player. */
+E_TEST(stealing_a_car_from_an_ai_driver)
+{
+    e_engine *e = start(8, 1);
+    g_character *p = g_player(), *d;
+    g_vehicle *v;
+    e_fx x, z;
+    e_angle h;
+    int vi, di, f, back = -1, fled = 0;
+    uint16_t lane;
+    E_REQUIRE(e != NULL);
+    e_road_lane_point(&g_game_data, long_lane(), E_FX(6), &x, &z, &h);
+    {
+        /* The player 6 m to the right of the lane (on the sidewalk side),
+         * so that the spawner keeps the car. */
+        e_vec3 fw = e_yaw_forward(h);
+        g_place(e, x - e_fxmul(fw.z, E_FX(6)), z + e_fxmul(fw.x, E_FX(6)), h);
+        run(e, 0, 1);
+    }
+    vi = car(e, x, z, h, 0, 0);
+    v = g_vehicle_get(vi);
+    d = driver_for(e, vi);
+    di = g_character_index(d);
+    run(e, 0, 2 * FPS);
+    E_CHECK(v->brain.mode == G_AI_DRV_LANE || v->brain.mode == G_AI_DRV_NODE);
+    E_CHECK(v->speed > E_FX(2));
+
+    /* The player appears next to the car and presses "use". */
+    {
+        e_vec3 fw = e_yaw_forward(v->heading);
+        g_place(e, v->body.x + e_fxmul(fw.z, E_FX(2)), v->body.z - e_fxmul(fw.x, E_FX(2)),
+                v->heading);
+    }
+    frame(e, G_BTN_USE);
+    E_REQUIRE(p->flags & G_CHAR_IN_VEHICLE);
+    E_CHECK_EQ_INT(p->vehicle, vi);
+    E_CHECK_EQ_INT(v->driver, g_get_state()->player);
+    E_CHECK(!(d->flags & G_CHAR_IN_VEHICLE));
+    E_CHECK_EQ_INT(d->ctrl, G_CTRL_PEDESTRIAN);
+    lane = v->brain.lane;
+    for (f = 0; f < 8 * FPS; f++) {
+        frame(e, 0);
+        fled |= d->brain.mode == G_AI_PED_FLEE;
+        if (back < 0 && on_sidewalk(e, d)) back = f;
+    }
+    printf("  thrown-out driver: fled %d, on the sidewalk after %.2f s, mode %d\n", fled,
+           (double)back / FPS, d->brain.mode);
+    E_CHECK(d->flags & G_CHAR_ACTIVE);
+    E_CHECK_EQ_INT(g_character_index(d), di);
+    E_CHECK(fled);
+    E_CHECK(back >= 0);
+    E_CHECK(on_sidewalk(e, d));
+    /* The car stopped under the player's zero input, the AI left it alone. */
+    E_CHECK(e_fxabs(v->speed) < E_FX_FRAC(1, 2));
+    E_CHECK_EQ_INT(v->brain.lane, lane);
+    E_CHECK(v->flags & G_VEH_ACTIVE);
+}
 
 /* 2 minutes of the game at 24 fps, the player walking around: no AI
  * pedestrian is stuck against a wall (wants to walk, does not move) for
@@ -709,8 +823,7 @@ E_TEST(cost_with_full_pools)
                                        E_FX(20), &along);
         if (lane < 0) continue;
         e_road_lane_point(&g_game_data, lane, along, &x, &z, &h);
-        fake_car(4 + i, x, z, h, E_FX(5));
-        fake_driver(e, 4 + i);
+        driver_for(e, car(e, x, z, h, E_FX(5), 0));
     }
     printf("  pool: %d characters, %d pedestrians placed\n", g_character_count(), n);
     E_CHECK(g_character_count() >= 11);
