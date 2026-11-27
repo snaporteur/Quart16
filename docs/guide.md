@@ -20,7 +20,8 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | Tune car handling | `G_VEH_MAX_SPEED`, `G_VEH_ACCEL`, `G_VEH_BRAKE`, `G_VEH_TURN_RADIUS`… in `g_vehicle.h` | rebuild |
 | Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_ai.h` | rebuild |
 | Change the pool sizes (characters, cars) | `G_MAX_CHARACTERS` in `g_character.h`, `G_MAX_VEHICLES` in `g_vehicle.h` | check `E_MAX_DYNAMIC` (`src/e_config.h`), the 1.5 KB assert in `game.c`, and `make -f Makefile.numworks size` (RAM) |
-| Tune weapons (damage, fire rate, range, auto-aim cone, ammo) | the def table in `g_weapon.c`, constants in `g_weapon.h` | rebuild |
+| Tune weapons (damage, fire rate, range, auto-aim cone, ammo) | `g_wpn_defs` in `g_weapon.c` (one commented row per weapon: damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_MUZZLE_Y`, `G_WPN_ALARM_RADIUS`, `G_WPN_MAX_IMPACTS`, `G_WPN_IMPACT_TIME`, `G_WPN_START_*_AMMO` in `g_weapon.h` | rebuild, run `test_weapon` |
+| Change the auto-aim candidates, or where impacts and the weapon in hand sit | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_RIGHT`/`_FORWARD`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
 | Change health and death rules, or the respawn delay | `G_CHAR_MAX_HEALTH` in `g_character.h`, `g_character_damage`/`kill` in `g_character.c`, `G_PLAYER_RESPAWN_TIME` in `game.h` | rebuild |
 
 ### Content and controls
@@ -29,7 +30,10 @@ Each `.h` file opens with a comment that explains its module: read that before t
 |---|---|---|
 | Change the controls | `G_BTN_*` in `game.h`; input → intent in `g_intent_from_input` (`g_character.c`); the desktop keys in `main.c` (key table); NumWorks keys in `main_numworks.c`; the controls comment in `game.h` | rebuild |
 | Edit the city layout (heights, grounds, walls, objects) | `assets/maps/city.tmx` in Tiled, **or** the generator `compiler/tests/gen_sample_assets.rs` (it rewrites city.tmx; the generator is the source of truth today) | regenerate. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions |
-| Add a 3D model (prefab) | `assets/models/<name>.obj/.mtl`, plus a `[[prefab]]` **at the end** of `assets/game.toml` (keeps indices) | regenerate; use it in C as `DATA_PREFAB_<NAME>` |
+| Add a 3D model (prefab) | `assets/models/<name>.obj/.mtl`, plus a `[[prefab]]` **at the end** of `assets/game.toml` (keeps indices). For a thin model whose bounding box looks wrong from afar, set `lod_model = "x.obj"` (needs `pivot = "origin"`) | regenerate; use it in C as `DATA_PREFAB_<NAME>` |
+| Change the corpse, weapon, impact or lamp models | `corpse_obj`, `pistol_obj`, `rifle_obj`, `impact_obj`, `streetlamp_obj` / `streetlamp_far_obj` in `compiler/tests/gen_sample_assets.rs` (pivots documented in `assets/game.toml`: everything faces −Z at yaw 0) | regenerate assets (`--ignored`), then data; C uses `DATA_PREFAB_CORPSE`/`PISTOL`/`RIFLE`/`IMPACT`/`STREETLAMP` |
+| Change the street lamp placement (spacing, inset, rules) | `LAMP_SPACING`, `LAMP_CLEAR`, `LAMP_INSET_PX` and `city_lamps()` in `compiler/tests/gen_sample_assets.rs` | regenerate assets (`--ignored`), then data. Lamps are instances: no collision |
+| Make a material unlit (glows in the shade) | `illum 0` in its `.mtl` (`E_MAT_UNLIT`; there is no no-fog convention) | regenerate |
 | Add a ground type | `[[ground]]` at the end of `assets/game.toml` | regenerate; the macro is `DATA_GROUND_<NAME>` |
 | Change the RAM heap size | `E_HEAP_SIZE` in `src/e_config.h` | NumWorks has only ~149 KB in all: run `make -f Makefile.numworks size` |
 | Change the draw distance | `E_DRAW_DISTANCE` in `src/e_config.h`, `DRAW_DISTANCE_M` in `compiler/src/ir.rs` (keep them equal) | it is bounded by the 3×3 chunk window (see the comment); the LOD lists in game.toml end at it |
@@ -68,7 +72,7 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | `g_character.*` | the generic character (player, pedestrians, story); intents; pool; health and death | `g_character_spawn`, `g_character_step`, `g_set_player`, `g_intent_from_input`, `g_character_damage`, `g_character_kill`, `g_characters_draw` |
 | `g_vehicle.*` | cars: physics, grid collisions (probe points), pushing or crushing characters, enter/exit/steal | `g_vehicle_spawn`, `g_vehicle_step`, `g_vehicle_try_enter`, `g_vehicle_exit`, `g_vehicle_draw` |
 | `g_ai.*` | pedestrian brain (sidewalks, flee), driver brain (lanes, junctions, U-turns), spawner, alerts | `g_ai_update`, `g_ai_think`, `g_ai_drive`, `g_ai_alert` |
-| `g_weapon.*` | pistol and rifle: hitscan, auto-aim, impact markers, weapon in hand | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw` |
+| `g_weapon.*` | pistol and rifle: hitscan, auto-aim (cone test without division, ≤ 2 raycasts per shot), fire-rate tick accumulator, impact ring, weapon in hand | `g_weapon_update`, `g_weapon_fire`, `g_wpn_find_target`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw`, `g_weapon_hand_pos`, `g_weapon_impact` |
 
 **How a frame flows** (details in `game.h`):
 1. input becomes the player's intent;
@@ -84,7 +88,7 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | File | Role |
 |---|---|
 | `main.rs` | CLI (`assets/ -o <dir> [--manifest x.toml] [--report]`) |
-| `manifest.rs` | `game.toml` schema and validation (`[fog]`, `[sun]`, `[spawn]`, `[[prefab]]`, `[[ground]]`, `[budget]`, `extends`) |
+| `manifest.rs` | `game.toml` schema and validation (`[fog]`, `[sun]`, `[spawn]`, `[[prefab]]` with `lod`, `pivot`, `box_lod`, `lod_model`, `[[ground]]`, `[budget]`, `extends`) |
 | `compile.rs` | the pipeline: manifest → library → map → roads → PVS → palette/LUT → `IrGame` |
 | `ir.rs` | the intermediate representation and the shared constants (`DRAW_DISTANCE_M`, …) |
 | `library.rs`, `mesh.rs`, `texture.rs` | OBJ/MTL loading, mesh quantization and lighting, PNG textures |
@@ -94,7 +98,7 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | `palette.rs`, `color.rs` | shared palette, light × fog shade LUT (blends to the fog colour) |
 | `emit_c.rs` | writes `data.c`/`data.h`; `ASSETS_VERSION`; the C struct layouts (keep them in sync with `e_assets.h`) |
 | `report.rs` | the `--report` budget table |
-| `tests/gen_sample_assets.rs` | generates the models, textures, `test.tmx` and `city.tmx` (`cargo test … --test gen_sample_assets -- --ignored`) |
+| `tests/gen_sample_assets.rs` | generates the models (boxes, car, M6 props, street lamps), textures, `test.tmx` and `city.tmx` with its street lamps (`cargo test … --test gen_sample_assets -- --ignored`) |
 | `tests/sample_assets.rs` | integration tests on both maps |
 
 Regenerate after any asset or compiler change:
@@ -122,7 +126,9 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 | `test_vehicle` (+ `_city`) | car physics, collisions, enter/exit |
 | `test_ai` | pedestrians, drivers, spawner (on the city) |
 | `test_city`, `test_roads_city` | the big map: views, roof camera, lanes |
-| `test_death`, `test_weapon` | M6 (when merged) |
+| `test_weapon` | weapons on the small map: give/next, fire rate, auto-aim, walls, impacts, hand position (`E_TEST_PPM_DIR` → `weapon_*.ppm`) |
+| `test_lamps_city` | the M6 props and the city's street lamps (placement, unlit light, props frame) |
+| `test_death` | M6 deaths, crushing, respawn (when T16 is merged) |
 
 Helpers:
 - `E_TEST_PPM_DIR=<dir>` writes the frames as PPM;
