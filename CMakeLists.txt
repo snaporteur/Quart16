@@ -8,7 +8,9 @@
 #   tinyengine_core      static library: every src/*.c (globbed, so new engine
 #                        files need no CMake change); E_DEBUG in Debug builds
 #   tinyengine_core_dbg  the same sources, always built with E_DEBUG, for tests
-#   tinyengine_game      object library: game.c + data.c (desktop executable only)
+#   tinyengine_game      object library: game.c, every g_*.c (globbed) and data.c
+#                        (desktop executable only; the tests build the game
+#                        modules by inclusion, see tests/game_unity.h)
 #   tinyengine           the raylib desktop executable (E_TARGET=desktop only)
 #   test_*               one executable per tests/test_*.c, registered in CTest
 #   no_float_in_src      CTest check that device code has no floating point
@@ -54,7 +56,7 @@ endfunction()
 file(GLOB E_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
 file(GLOB E_CORE_HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h")
 
-# Device code (src/, game.c, data.c): optional stricter conversion warnings.
+# Device code (src/, game.c, g_*.c, data.c): optional stricter conversion warnings.
 function(e_setup_device_target target)
     e_setup_target(${target})
     if(E_STRICT_CONVERSION AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
@@ -77,7 +79,9 @@ target_compile_definitions(tinyengine_core PUBLIC $<$<CONFIG:Debug>:E_DEBUG=1>)
 # An object library, so its objects are always linked: the engine calls
 # g_init / g_update, and an archive could be skipped by an order-dependent
 # linker before those references appear.
-add_library(tinyengine_game OBJECT game.c data.c game.h data.h)
+file(GLOB E_GAME_MODULES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/g_*.c"
+                                           "${CMAKE_CURRENT_SOURCE_DIR}/g_*.h")
+add_library(tinyengine_game OBJECT game.c data.c game.h data.h ${E_GAME_MODULES})
 target_include_directories(tinyengine_game PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(tinyengine_game PUBLIC tinyengine_core)
 e_setup_device_target(tinyengine_game)

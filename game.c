@@ -1,16 +1,20 @@
 /*
- * game.c - gameplay (task T8): the player box, tank controls, gravity and
- * stairs through e_world_move_box, and a GTA III-like third-person camera.
+ * game.c - gameplay (task T8, split by T11): g_init / g_update and the frame
+ * order of game.h, the player (which character of the pool it is), and a
+ * GTA III-like third-person camera. The character movement is in
+ * g_character.c, the cars in g_vehicle.c, the brains in g_ai.c.
  *
  * Same rules as src/: C99, fixed point only (no float), no heap allocation.
- * The controls are listed in game.h.
+ * The controls and the frame order are listed in game.h.
  *
  * ---------------------------------------------------------------------------
  * The follow camera (g_camera_follow)
  * ---------------------------------------------------------------------------
- * The camera orbits a focus point at the player's head, `cam_dist` metres
- * away, behind the heading by `cam_yaw` and above it by the elevation angle
- * `cam_elev`. Every update:
+ * The camera orbits a focus point at the player's head (or above the car the
+ * player drives), `cam_dist` metres away, behind the heading by `cam_yaw` and
+ * above it by the elevation angle `cam_elev`. The full distance is
+ * G_CAM_DIST on foot and G_VEH_CAM_DIST while driving (the "target" below).
+ * Every update:
  *   1. Lag. The focus eases towards the head and cam_yaw towards
  *      heading + orbit offset, each by the factor k = r dt / (1 + r dt) (an
  *      implicit Euler step of an exponential decay of rate r: stable for any dt
@@ -27,18 +31,19 @@
  *      entering the wall.
  *   3. Distance. Along the chosen direction the free distance is the raycast
  *      hit distance minus G_CAM_WALL_MARGIN (E_NEAR + 0.1 m), capped at
- *      G_CAM_DIST. The camera distance snaps in to it at once and eases back
+ *      the full distance. The camera distance snaps in to it at once and eases back
  *      out, so it never goes past a wall.
  *   4. Clearance. The position is pushed 0.3 m away from the sides of
  *      neighbouring cells whose top is above it (so the near plane does not
  *      cut into a wall the ray grazed) and kept G_CAM_FLOOR_GAP above the
- *      floor under it, unless that floor is more than G_CAM_MAX_RISE above
+ *      floor under it, unless that floor is more than the full distance above
  *      the focus: then the camera is pulled in towards the focus until it is
  *      not (it never climbs onto a roof the ray missed).
  *   5. It looks at G_CAM_LOOK_UP above the focus: slightly down at the head.
  */
 #include "game.h"
-#include "data.h"
+
+#include <string.h>
 
 /* Lag rates (1/s) of the follow camera. */
 #define G_RATE_FOCUS   E_FX(10)
@@ -49,11 +54,21 @@
 /* Lateral clearance kept between the camera and a wall. */
 #define G_CAM_CLEARANCE E_FX_FRAC(3, 10)
 
-/* Highest floor (plus G_CAM_FLOOR_GAP) the camera may be lifted onto, above
- * the focus: the top of the orbit (G_CAM_DIST straight up). A floor above that
- * pulls the camera in by G_CAM_PULL_STEP until it is not. */
-#define G_CAM_MAX_RISE  G_CAM_DIST
+/* A floor (plus G_CAM_FLOOR_GAP) higher above the focus than the full camera
+ * distance (the top of the orbit) pulls the camera in by G_CAM_PULL_STEP
+ * until it is not. */
 #define G_CAM_PULL_STEP E_FX_FRAC(1, 4)
+
+/* Budgets of the living city (plan.md 5.3b). Every character and car can be
+ * queued for drawing in one frame; indices fit in the int8_t fields; the
+ * pools and the game state, all static, take at most 1.5 KB (12 x 64 B +
+ * 8 x 56 B + 32 B = 1248 B with 4-byte alignment). */
+E_STATIC_ASSERT(G_MAX_CHARACTERS + G_MAX_VEHICLES <= E_MAX_DYNAMIC,
+                every_character_and_car_can_be_drawn);
+E_STATIC_ASSERT(G_MAX_CHARACTERS <= 127 && G_MAX_VEHICLES <= 127, pool_indices_fit_in_int8);
+E_STATIC_ASSERT(sizeof(g_character) * G_MAX_CHARACTERS + sizeof(g_vehicle) * G_MAX_VEHICLES +
+                    sizeof(g_state) <= 1536,
+                living_city_pools_fit_in_1_5_kb);
 
 static g_state g_s;
 
@@ -61,9 +76,21 @@ static const e_angle g_cam_elevations[] = {
     G_CAM_ELEV, E_ANGLE_DEG(35), E_ANGLE_DEG(55), E_ANGLE_DEG(75), E_ANGLE_DEG(88)
 };
 
+/* What the follow camera orbits this frame. */
+typedef struct g_cam_target {
+    e_vec3  head;       /* the point the focus eases towards */
+    e_angle heading;    /* the camera sits behind it (plus the orbit offset) */
+    e_fx    dist;       /* full distance from the focus */
+} g_cam_target;
+
 g_state *g_get_state(void)
 {
     return &g_s;
+}
+
+g_character *g_player(void)
+{
+    return g_character_get(g_s.player);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -81,38 +108,31 @@ static int g_axis(const e_input *in, uint32_t plus, uint32_t minus)
     return g_held(in, plus) - g_held(in, minus);
 }
 
-/* rate * dt for a rate in angle units per second. */
-static int32_t g_angle_step(int32_t rate, e_fx dt)
+/* The car the player drives, or NULL on foot. */
+static g_vehicle *g_player_vehicle(void)
 {
-    return (int32_t)(((int64_t)rate * dt) >> E_FX_SHIFT);
-}
-
-/* Fraction of the way to cover this update for an exponential lag of rate r:
- * r dt / (1 + r dt), in [0, 1). One division per call, a few per frame. */
-static e_fx g_lag(e_fx rate, e_fx dt)
-{
-    e_fx x = e_fxmul(rate, dt);
-    if (x <= 0) {
-        return 0;
+    const g_character *p = g_player();
+    if (!(p->flags & G_CHAR_IN_VEHICLE)) {
+        return NULL;
     }
-    return e_fxdiv(x, E_FX_ONE + x);
+    return g_vehicle_get(p->vehicle);
 }
 
-static e_fx g_towards(e_fx a, e_fx b, e_fx k)
+static g_cam_target g_camera_target(void)
 {
-    return a + e_fxmul(b - a, k);
-}
-
-/* Eases angle a towards b along the shortest way. */
-static e_angle g_angle_towards(e_angle a, e_angle b, e_fx k)
-{
-    int32_t d = (int16_t)(e_angle)(b - a);
-    return (e_angle)(a + (e_angle)(int32_t)(((int64_t)d * k) >> E_FX_SHIFT));
-}
-
-static e_vec3 g_head(void)
-{
-    return e_v3(g_s.body.x, g_s.body.y + G_PLAYER_HEAD, g_s.body.z);
+    const g_character *p = g_player();
+    const g_vehicle *v = g_player_vehicle();
+    g_cam_target t;
+    if (v != NULL) {
+        t.head = e_v3(v->body.x, v->body.y + G_VEH_CAM_HEIGHT, v->body.z);
+        t.heading = v->heading;
+        t.dist = G_VEH_CAM_DIST;
+    } else {
+        t.head = e_v3(p->body.x, p->body.y + G_PLAYER_HEAD, p->body.z);
+        t.heading = p->heading;
+        t.dist = G_CAM_DIST;
+    }
+    return t;
 }
 
 /* Unit direction from the focus to the camera for an orbit yaw and elevation:
@@ -173,35 +193,13 @@ static void g_push_out(const e_world *w, e_vec3 *p)
 /* Player                                                                    */
 /* ------------------------------------------------------------------------- */
 
-/* Clamps v into [lo, hi]. */
-static e_fx g_clamp(e_fx v, e_fx lo, e_fx hi)
-{
-    return e_fxmin(e_fxmax(v, lo), hi);
-}
-
 void g_place(e_engine *e, e_fx x, e_fx z, e_angle heading)
 {
-    const e_world *w = e_engine_world(e);
-    const e_fx r = G_PLAYER_HALF_W;
-
-    /* A footprint that straddles a wall would stand on top of it (the floor
-     * under a box is its highest cell): keep it inside the cell of its centre
-     * instead, against the wall. Cells are 2 m, the footprint 0.5 m. */
-    if (e_world_floor_under(w, x, z, r) > e_world_height_at(w, x, z) + E_STEP_MAX) {
-        e_fx cell_x0 = x & ~(E_CELL_SIZE - 1);
-        e_fx cell_z0 = z & ~(E_CELL_SIZE - 1);
-        x = g_clamp(x, cell_x0 + r, cell_x0 + E_CELL_SIZE - r);
-        z = g_clamp(z, cell_z0 + r, cell_z0 + E_CELL_SIZE - r);
+    g_character *p = g_player();
+    if (p->flags & G_CHAR_IN_VEHICLE) {
+        g_vehicle_exit(e, p->vehicle);
     }
-    g_s.body.x = x;
-    g_s.body.z = z;
-    g_s.body.half_w = r;
-    g_s.body.height = G_PLAYER_HEIGHT;
-    g_s.body.y = e_world_floor_under(w, x, z, r);
-    g_s.body.vy = 0;
-    g_s.body.on_ground = 1;
-    g_s.heading = heading;
-    g_s.speed = 0;
+    g_character_place(e, p, x, z, heading);
     g_s.cam_orbit = 0;
     g_s.cam_snap = 1;
 }
@@ -212,35 +210,24 @@ static void g_spawn(e_engine *e)
     g_place(e, d->spawn_pos[0], d->spawn_pos[2], d->spawn_yaw);
 }
 
-static void g_player_update(e_engine *e, const e_input *in, e_fx dt)
+int g_set_player(int index)
 {
-    const e_world *w = e_engine_world(e);
-    int move = g_axis(in, E_BTN_UP, E_BTN_DOWN);
-    int turn = g_axis(in, E_BTN_LEFT, E_BTN_RIGHT);
-    e_vec3 f;
-
-    /* Turning works in the air too; it does not change the momentum. */
-    g_s.heading = (e_angle)(g_s.heading + (e_angle)(turn * g_angle_step(G_TURN_RATE, dt)));
-
-    if (g_s.body.on_ground) {
-        e_fx want = move * G_WALK_SPEED;
-        e_fx step = e_fxmul(G_ACCEL, dt);
-        if (g_held(in, E_BTN_A)) {
-            want = e_fxmul(want, G_RUN_FACTOR);
-        }
-        if (g_s.speed < want) {
-            g_s.speed = e_fxmin(g_s.speed + step, want);
-        } else {
-            g_s.speed = e_fxmax(g_s.speed - step, want);
-        }
-        if (in->pressed & E_BTN_B) {
-            g_s.body.vy = G_JUMP_SPEED;
-        }
+    g_character *next = g_character_get(index);
+    g_character *prev = g_character_get(g_s.player);
+    if (next == NULL || !(next->flags & G_CHAR_ACTIVE)) {
+        return 0;
     }
-
-    f = e_yaw_forward(g_s.heading);
-    e_world_move_box(w, &g_s.body, e_fxmul(e_fxmul(f.x, g_s.speed), dt),
-                     e_fxmul(e_fxmul(f.z, g_s.speed), dt), dt);
+    if (prev != NULL && prev != next && prev->ctrl == G_CTRL_PLAYER) {
+        prev->ctrl = prev->default_ctrl;
+        /* Its last input must not keep it walking: its own controller (or
+         * none) writes its intent from now on. */
+        memset(&prev->intent, 0, sizeof(prev->intent));
+    }
+    next->ctrl = G_CTRL_PLAYER;
+    g_s.player = (int8_t)index;
+    g_s.cam_orbit = 0;
+    g_s.cam_snap = 1;
+    return 1;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -251,7 +238,8 @@ static void g_camera_follow(e_engine *e, const e_input *in, e_fx dt)
 {
     const e_world *w = e_engine_world(e);
     e_camera *cam = e_engine_camera(e);
-    e_vec3 head = g_head();
+    g_cam_target target = g_camera_target();
+    e_vec3 head = target.head;
     e_vec3 dir, pos;
     e_angle want_elev = g_cam_elevations[0];
     e_fx best = E_FX_MIN, free_d, min_d, floor_y;
@@ -263,13 +251,13 @@ static void g_camera_follow(e_engine *e, const e_input *in, e_fx dt)
         (e_angle)(g_axis(in, E_BTN_L, E_BTN_R) * g_angle_step(G_CAM_ORBIT_RATE, dt)));
     if (snap) {
         g_s.cam_focus = head;
-        g_s.cam_yaw = (e_angle)(g_s.heading + g_s.cam_orbit);
+        g_s.cam_yaw = (e_angle)(target.heading + g_s.cam_orbit);
     } else {
         e_fx k = g_lag(G_RATE_FOCUS, dt);
         g_s.cam_focus = e_v3(g_towards(g_s.cam_focus.x, head.x, k),
                              g_towards(g_s.cam_focus.y, head.y, k),
                              g_towards(g_s.cam_focus.z, head.z, k));
-        g_s.cam_yaw = g_angle_towards(g_s.cam_yaw, (e_angle)(g_s.heading + g_s.cam_orbit),
+        g_s.cam_yaw = g_angle_towards(g_s.cam_yaw, (e_angle)(target.heading + g_s.cam_orbit),
                                       g_lag(G_RATE_YAW, dt));
         if (e_world_raycast(w, head, g_s.cam_focus, NULL)) {
             g_s.cam_focus = head;
@@ -282,7 +270,7 @@ static void g_camera_follow(e_engine *e, const e_input *in, e_fx dt)
     min_d = G_CAM_MIN_DIST + e_vec3_length(e_vec3_sub(head, g_s.cam_focus));
     for (i = 0; i < E_ARRAY_COUNT(g_cam_elevations); i++) {
         e_fx d = g_free_dist(w, g_s.cam_focus, g_orbit_dir(g_s.cam_yaw, g_cam_elevations[i]),
-                             G_CAM_DIST);
+                             target.dist);
         if (d > best) {
             best = d;
             want_elev = g_cam_elevations[i];
@@ -298,11 +286,11 @@ static void g_camera_follow(e_engine *e, const e_input *in, e_fx dt)
         g_s.cam_elev = g_angle_towards(g_s.cam_elev, want_elev, g_lag(G_RATE_ELEV, dt));
     }
     dir = g_orbit_dir(g_s.cam_yaw, g_s.cam_elev);
-    free_d = g_free_dist(w, g_s.cam_focus, dir, G_CAM_DIST);
+    free_d = g_free_dist(w, g_s.cam_focus, dir, target.dist);
     if (free_d < min_d && g_s.cam_elev != want_elev) {
         g_s.cam_elev = want_elev;
         dir = g_orbit_dir(g_s.cam_yaw, g_s.cam_elev);
-        free_d = g_free_dist(w, g_s.cam_focus, dir, G_CAM_DIST);
+        free_d = g_free_dist(w, g_s.cam_focus, dir, target.dist);
     }
     free_d = e_fxmax(free_d, 0);
 
@@ -320,7 +308,7 @@ static void g_camera_follow(e_engine *e, const e_input *in, e_fx dt)
     pos = g_cam_point(dir, g_s.cam_dist);
     g_push_out(w, &pos);
     floor_y = e_world_height_at(w, pos.x, pos.z) + G_CAM_FLOOR_GAP;
-    while (floor_y > g_s.cam_focus.y + G_CAM_MAX_RISE && g_s.cam_dist > 0) {
+    while (floor_y > g_s.cam_focus.y + target.dist && g_s.cam_dist > 0) {
         g_s.cam_dist = e_fxmax(g_s.cam_dist - G_CAM_PULL_STEP, 0);
         pos = g_cam_point(dir, g_s.cam_dist);
         g_push_out(w, &pos);
@@ -361,38 +349,124 @@ static void g_camera_fly(e_engine *e, const e_input *in, e_fx dt)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Simulation (steps 4 and 5 of the frame order in game.h)                   */
+/* ------------------------------------------------------------------------- */
+
+/* Clears the one-shot bits (JUMP, USE) of an intent once applied. */
+static void g_consume(g_intent *it)
+{
+    it->buttons = (uint8_t)(it->buttons & ~G_INTENT_ONESHOT);
+}
+
+/* Characters on foot, in pool order: step, then USE tries to get into a car.
+ * The player is frozen in debug mode. */
+static void g_step_characters(e_engine *e, e_fx dt)
+{
+    int i;
+    for (i = 0; i < G_MAX_CHARACTERS; i++) {
+        g_character *ch = g_character_get(i);
+        int use;
+        if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) != G_CHAR_ACTIVE ||
+            (g_s.debug && i == g_s.player)) {
+            continue;
+        }
+        g_character_step(e, ch, &ch->intent, dt);
+        /* Consumed before entering: the car's step of this frame must not
+         * read the same USE as "leave the car". */
+        use = (ch->intent.buttons & G_INTENT_USE) != 0;
+        g_consume(&ch->intent);
+        if (use) {
+            g_vehicle_try_enter(e, i);
+        }
+    }
+}
+
+/* Cars, in pool order, each with its driver's intent (a zero intent without
+ * a driver). The car the player drives is frozen in debug mode. */
+static void g_step_vehicles(e_engine *e, e_fx dt)
+{
+    static const g_intent none = { 0, 0, 0, { 0, 0, 0 } };
+    int i;
+    for (i = 0; i < G_MAX_VEHICLES; i++) {
+        g_vehicle *v = g_vehicle_get(i);
+        g_character *driver;
+        if (!(v->flags & G_VEH_ACTIVE)) {
+            continue;
+        }
+        driver = g_character_get(v->driver);
+        if (driver == NULL) {
+            g_vehicle_step(e, v, &none, dt);
+        } else if (!(g_s.debug && v->driver == g_s.player)) {
+            g_vehicle_step(e, v, &driver->intent, dt);
+            g_consume(&driver->intent);
+        }
+    }
+}
+
+/* ------------------------------------------------------------------------- */
 /* Hooks                                                                     */
 /* ------------------------------------------------------------------------- */
 
 void g_init(e_engine *e)
 {
     static const e_input none = { 0, 0 };
+    const e_game_data *d = e_engine_world(e)->data;
+    int player;
+
     g_s.debug = 0;
     g_s.frames = 0;
     g_s.cam_elev = G_CAM_ELEV;
     g_s.cam_dist = G_CAM_DIST;
-    g_spawn(e);
+
+    /* Empty pools, then the protagonist at the spawn point: persistent, and
+     * standing still whenever it is not the player. */
+    g_characters_reset();
+    g_vehicles_reset();
+    g_s.player = -1;
+    player = g_character_spawn(e, d->spawn_pos[0], d->spawn_pos[2], d->spawn_yaw, G_CTRL_NONE,
+                               G_CHAR_PERSISTENT);
+    E_ASSERT(player >= 0);
+    g_set_player(player);   /* orbit offset 0, camera snapped behind */
+    g_ai_init(e);
+
     g_camera_follow(e, &none, 0);
 }
 
 void g_update(e_engine *e, const e_input *in, e_fx dt)
 {
+    g_character *p;
+
+    /* 1. Debug toggle. */
     g_s.frames++;
     if (in->pressed & E_BTN_START) {
         g_s.debug = (uint8_t)!g_s.debug;
         g_s.cam_snap = 1;
     }
 
+    /* 2. Player controller (and respawn). */
+    if (!g_s.debug && (in->pressed & E_BTN_SELECT)) {
+        g_spawn(e);
+    }
+    p = g_player();
+    if (g_s.debug) {
+        memset(&p->intent, 0, sizeof(p->intent));
+    } else {
+        p->intent = g_intent_from_input(in);
+    }
+
+    /* 3. Brains. 4 and 5. Everything moves. */
+    g_ai_update(e, dt);
+    g_step_characters(e, dt);
+    g_step_vehicles(e, dt);
+
+    /* 6. Camera. */
     if (g_s.debug) {
         g_camera_fly(e, in, dt);
     } else {
-        if (in->pressed & E_BTN_SELECT) {
-            g_spawn(e);
-        }
-        g_player_update(e, in, dt);
         g_camera_follow(e, in, dt);
     }
 
-    e_draw_prefab(e, DATA_PLAYER_PREFAB, e_v3(g_s.body.x, g_s.body.y, g_s.body.z),
-                  g_s.heading);
+    /* 7. Drawing. */
+    g_characters_draw(e);
+    g_vehicle_draw(e);
 }
