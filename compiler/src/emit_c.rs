@@ -39,7 +39,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 3;
+pub const ASSETS_VERSION: u32 = 4;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -303,6 +303,10 @@ const E_GAME_DATA: CStruct = CStruct {
         ("spawn_yaw", Angle),
         ("pad2", U16),
         ("roads", Ptr),
+        ("fog_start", Fx),
+        ("fog_end", Fx),
+        ("fog_color", Color),
+        ("pad3", U16),
     ],
 };
 
@@ -474,7 +478,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
         "/* Shade LUT: {} rows of {} colours (the palette entries in use), deduplicated.\n * Row \
          (fog << {lb}) + light starts at s_shade[s_shade_rows[row]]; {FOG_LEVELS} fog x \
          {LIGHT_LEVELS} light levels.\n * Light level l scales by (l + 1) / {LIGHT_LEVELS}; fog \
-         level f blends towards the sky by f / {}. */",
+         level f blends towards the fog colour by f / {}. */",
         lut.shade.len() / lut.ncolors,
         lut.ncolors,
         FOG_LEVELS - 1,
@@ -827,6 +831,10 @@ pub fn emit_data_c(g: &IrGame) -> String {
         ("spawn_pos", format!("{{{}}}", s.pos.map(fx).join(", "))),
         ("spawn_yaw", s.yaw.to_string()),
         ("roads", ptr_or_null(has_roads, "&s_roads".into())),
+        ("fog_start", fx(g.fog_start)),
+        ("fog_end", fx(g.fog_end)),
+        ("fog_color", format!("0x{:04X} /* {} */", g.fog_color.to_rgb565(), g.fog_color)),
+        ("pad3", "0".into()),
     ]);
     let _ = writeln!(o, "\nconst e_game_data g_game_data = {gd};");
     o
@@ -937,14 +945,14 @@ mod tests {
         assert_eq!(E_TEXTURE.size(), 8);
         assert_eq!(E_PREFAB.size(), 24);
         assert_eq!(E_CHUNK.size(), 40);
-        assert_eq!(E_GAME_DATA.size(), 80);
+        assert_eq!(E_GAME_DATA.size(), 92);
         assert_eq!(E_ROAD_NODE.size(), 12);
         assert_eq!(E_ROAD_LANE.size(), 24);
         assert_eq!(E_ROAD_GRAPH.size(), 12);
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 56);
-        assert_eq!(E_GAME_DATA.layout(8).0, 112);
+        assert_eq!(E_GAME_DATA.layout(8).0, 128);
         assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
     }
 

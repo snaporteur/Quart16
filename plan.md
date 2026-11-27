@@ -153,7 +153,7 @@ space.
 
 ### 3.6 Asset formats (`e_assets.h`, summary)
 
-`src/e_assets.h` is the authoritative, commented definition (version `E_ASSETS_VERSION` 3).
+`src/e_assets.h` is the authoritative, commented definition (version `E_ASSETS_VERSION` 4).
 World axes are right-handed, Y up, X east, Z south (Tiled column → X, row → Z); faces are
 counter-clockwise seen from outside; yaw is an `e_angle`, counter-clockwise seen from above.
 
@@ -181,7 +181,9 @@ typedef struct { const e_road_node *nodes; const e_road_lane *lanes;
                  uint16_t nnodes, nlanes; } e_road_graph;
 typedef struct { uint32_t version; /* palettes, textures, materials, meshes, prefabs,
                  chunks + counts, chunks_w/h, sky_color, ambient, sun_dir, spawn */
-                 const e_road_graph *roads; /* or NULL */ } e_game_data;
+                 const e_road_graph *roads; /* or NULL */
+                 e_fx fog_start, fog_end; e_color fog_color; uint16_t pad3; } e_game_data;
+// Version 4: the fog range and colour come from [fog] in game.toml (fog_end == 0: defaults).
 ```
 
 Version 3 adds the **road graph** (task T12), compiled from the cells of the ground named

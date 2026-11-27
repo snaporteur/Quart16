@@ -16,8 +16,18 @@ pvs = true
 # named "road". Default true; a map with no road cells simply gets an empty graph.
 roads = true
 
-# Sky: the band clear colour and the colour of full fog.
+# Sky: the band clear colour (and the default fog colour).
 sky = "#8cb8e0"
+
+[fog]
+# Distance fog, as view depths in metres. Faces blend from their colour at `start` to `color`
+# at `end`, in 16 steps. Rules: 0 <= start < end <= 26 (26 m is the draw distance, the far
+# plane). Every key is optional; the values below are the defaults.
+enabled = true          # false: no fog at all, geometry is cut at 26 m
+start = 12.0            # fog starts here
+end = 26.0              # full fog here; with color = sky, nothing past it is visible
+# color = "#8cb8e0"     # fog colour, default: the sky colour. Another colour gives a haze:
+#                       # distant buildings show in that colour against the sky.
 
 [sun]
 # Direction the sunlight travels (from the sun towards the ground); normalised by the compiler.
