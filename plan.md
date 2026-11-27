@@ -153,7 +153,7 @@ space.
 
 ### 3.6 Asset formats (`e_assets.h`, summary)
 
-`src/e_assets.h` is the authoritative, commented definition (version `E_ASSETS_VERSION` 1).
+`src/e_assets.h` is the authoritative, commented definition (version `E_ASSETS_VERSION` 2).
 World axes are right-handed, Y up, X east, Z south (Tiled column → X, row → Z); faces are
 counter-clockwise seen from outside; yaw is an `e_angle`, counter-clockwise seen from above.
 
@@ -163,14 +163,16 @@ typedef struct { uint16_t v[3]; uint8_t material, light; int8_t n[3]; uint8_t fl
 typedef struct { int16_t u, v; } e_uv;                     // texels, 12.4, 3 per face
 typedef struct { const e_vtx16 *verts; const e_face *faces; const e_uv *uvs;
                  uint16_t nverts, nfaces; e_fx radius; e_vtx16 center, bbox_min, bbox_max; } e_mesh;
-typedef struct { e_color colors[256]; const e_color *shade; } e_palette; // light × fog LUT
+typedef struct { e_color colors[256]; const e_color *shade; const uint16_t *rows;
+                 uint16_t ncolors, pad; } e_palette;          // light × fog LUT, packed rows
 typedef struct { uint8_t palette, color, texture, flags; } e_material;   // flat or textured
 typedef struct { const uint8_t *texels; uint8_t log2w, log2h, palette, flags; } e_texture;
 typedef struct { const e_mesh *mesh[2]; e_fx lod_dist[3]; uint8_t impostor_material, … } e_prefab;
 typedef struct { uint8_t height, ground, flags, pad; } e_cell;
 typedef struct { uint16_t prefab; int16_t x, y, z; e_angle yaw; uint8_t flags, pad; } e_instance;
-typedef struct { const e_cell *cells; const e_instance *instances; /* packed, pvs (reserved) */
-                 uint16_t ninstances; e_vtx16 bbox_min, bbox_max; uint8_t flags; … } e_chunk;
+typedef struct { const e_cell *cells; const e_instance *instances; const uint8_t *packed;
+                 const uint16_t *pvs; /* per-region masks */ uint16_t ninstances, npvs;
+                 e_vtx16 bbox_min, bbox_max; uint8_t flags; … } e_chunk;
 typedef struct { uint32_t version; /* palettes, textures, materials, meshes, prefabs,
                  chunks + counts, chunks_w/h, sky_color, ambient, sun_dir, spawn */ } e_game_data;
 ```

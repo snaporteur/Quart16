@@ -7,8 +7,9 @@ NumWorks' [epsilon-sample-app-c](https://github.com/numworks/epsilon-sample-app-
 
 | File | Role |
 |---|---|
-| `../../Makefile.numworks` | Builds `platform/numworks/build/tinyengine.nwa` |
+| `../../Makefile.numworks` | Builds `platform/numworks/build/tinyengine.nwa`, and the emulator |
 | `icon.png` | Launcher icon, 55×56 (a placeholder: redraw it when you like) |
+| `sim/eadk.h`, `sim/eadk_sim.c` | EADK emulator on raylib: runs `main_numworks.c` on the Mac |
 
 ## Install the tools (once)
 
@@ -32,11 +33,47 @@ From the repository root:
 ```bash
 make -f Makefile.numworks          # -> platform/numworks/build/tinyengine.nwa
 make -f Makefile.numworks check    # also links the final .bin, to catch missing symbols
+make -f Makefile.numworks size     # links the final ELF (nwlink nwa-elf), prints its sections
 make -f Makefile.numworks clean
 ```
 
-Useful variables: `LTO=0` (faster builds, easier debugging), `NWLINK_VERSION=...`,
-`Q=` (show the full commands).
+Useful variables: `OPT=-Os` (default `-O2`), `LTO=1` (off by default, like NumWorks' C sample
+and the owner's app that runs on the calculator; LTO builds but was never run on a device),
+`NWLINK_VERSION=...` (1.0.0; 0.0.16 crashes under a recent Node), `Q=` (show the commands).
+
+nwlink's linker script provides `_start`, which copies `.data` and zeroes `.bss` before `main`,
+so static variables start at zero as in C. RAM = `.data` + `.bss` of `make ... size`; the
+`.heap` line is what nwlink leaves up to the end of the external-app RAM it links against (a
+placeholder at build time; `install-nwa` relinks against the range the calculator reports, and
+fails if the app does not fit).
+
+## Run on the Mac: the EADK emulator
+
+`platform/numworks/sim/` reimplements the EADK calls the front-end uses on top of raylib, so
+`main_numworks.c` and the engine build unchanged for the host (`E_TARGET_NUMWORKS`: the same
+heap and limits as the device, plus UBSan). It is not the official Epsilon simulator: no OS, no
+timing model of the calculator, only the API.
+
+```bash
+make -f Makefile.numworks sim-run     # window, 2x; keys below
+make -f Makefile.numworks sim-shots   # scripted run, PNGs in platform/numworks/build-sim/shots/
+```
+
+Emulator keys: arrows, Enter = OK, Backspace = Back, Esc or H = Home (quits), Left Shift = Shift,
+Left Ctrl = Alpha, X = x,n,t, V = var, E = EXE, T = Toolbox.
+
+Scripted runs are driven by environment variables (all documented at the top of
+`sim/eadk_sim.c`):
+
+| Variable | Meaning |
+|---|---|
+| `EADK_SIM_FRAMES=N` | hold Home after N frames (the app quits) and print the host time per frame |
+| `EADK_SIM_DT_MS=K` | virtual clock, K ms per frame: deterministic runs (engine times then read 0) |
+| `EADK_SIM_INPUT="20:none;60:up;25:up+left"` | keys held for a number of frames |
+| `EADK_SIM_SHOT=prefix`, `EADK_SIM_SHOT_AT=20,105` | save `prefix_<frame>.png` at those frames |
+| `EADK_SIM_HEADLESS=1` | no window at all (text drawn as boxes); otherwise a scripted run uses a hidden window |
+
+The frame times it prints are the Mac's, not the calculator's.
 
 ## Install on the calculator
 

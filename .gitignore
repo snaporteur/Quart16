@@ -4,3 +4,4 @@ compiler/target/
 *.nwa
 .DS_Store
 .claude/worktrees/
+platform/numworks/build-sim/

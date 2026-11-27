@@ -88,6 +88,12 @@ void g_init(e_engine *e);
  * player, places the camera and queues the player prefab for e_render. */
 void g_update(e_engine *e, const e_input *in, e_fx dt);
 
+/* Puts the player on the floor at (x, z), facing `heading`, standing still,
+ * and snaps the camera behind it at the next update (spawn, respawn, tools and
+ * tests). A position whose footprint straddles a wall is moved into the cell
+ * of its centre, against the wall, instead of standing on top of the wall. */
+void g_place(e_engine *e, e_fx x, e_fx z, e_angle heading);
+
 /* The game state (see above). */
 g_state *g_get_state(void);
 

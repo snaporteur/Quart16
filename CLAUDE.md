@@ -60,7 +60,9 @@ tests/          Host-side C unit tests: e_test.h + one test_*.c per executable.
 
 ## Commands
 
-Update this section when the build changes. The last two commands need the device SDKs.
+Update this section when the build changes. The Casio command needs the fxSDK; the NumWorks
+device commands need `arm-none-eabi-gcc` and Node.js (nwlink comes through `npx`); the NumWorks
+emulator needs raylib.
 
 ```bash
 cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build   # desktop + tests
@@ -68,9 +70,13 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build   # desktop + t
 ./build/tinyengine --frames 60 --screenshot out.png           # fixed dt, save the 320x222 frame, quit
 ctest --test-dir build --output-on-failure                    # unit tests + no_float_in_src
 cargo run --manifest-path compiler/Cargo.toml -- assets/ -o . --report  # regenerate data.c / data.h
+cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o tests/small  # small test map
 cargo test --manifest-path compiler/Cargo.toml                 # compiler tests (+ cargo clippy)
-fxsdk build-cg                                                # Casio .g3a
-make -f Makefile.numworks                                     # NumWorks .nwa
+cd platform/casio && fxsdk build-cg                           # Casio .g3a
+make -f Makefile.numworks                                     # NumWorks .nwa (platform/numworks/build/)
+make -f Makefile.numworks size                                # device ELF section sizes (.data/.bss = RAM)
+make -f Makefile.numworks sim-run                             # main_numworks.c on the EADK emulator (window)
+make -f Makefile.numworks sim-shots                           # scripted emulator run, PNGs in platform/numworks/build-sim/shots/
 ```
 
 Build notes:

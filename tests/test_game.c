@@ -170,16 +170,7 @@ static void check_log(void)
 /* Puts the player at (x, z) on the floor, facing yaw, camera behind. */
 static void place(e_engine *e, double x, double z, e_angle yaw)
 {
-    g_state *s = g_get_state();
-    s->body.x = FX(x);
-    s->body.z = FX(z);
-    s->body.y = e_world_floor_under(e_engine_world(e), s->body.x, s->body.z, s->body.half_w);
-    s->body.vy = 0;
-    s->body.on_ground = 1;
-    s->speed = 0;
-    s->heading = yaw;
-    s->cam_orbit = 0;
-    s->cam_snap = 1;
+    g_place(e, FX(x), FX(z), yaw);
     run(e, 0, 1);
 }
 
