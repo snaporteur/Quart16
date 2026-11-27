@@ -6,7 +6,9 @@
  * Runs on the small test city (tests/small/data.c) through e_init / e_update
  * / e_render, with the whole game built in by inclusion (game_unity.h), like
  * test_game.c. g_vehicle.c and g_ai.c are still the T11 stubs here: no car,
- * no brain, so only the controllers of this file move characters.
+ * no brain, so only the controllers of this file move characters. Since T14
+ * the AI is real: start() turns it off (g_ai_set_enabled), so that only the
+ * controllers of this file move characters (test_ai.c tests the AI).
  */
 #include "e_test.h"
 #include "e_engine.h"
@@ -55,6 +57,7 @@ static void run(e_engine *e, uint32_t held, int frames)
 static e_engine *start(void)
 {
     g_prev_held = 0;
+    g_ai_set_enabled(0);
     return e_init(&g_game_data);
 }
 

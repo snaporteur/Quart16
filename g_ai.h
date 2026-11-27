@@ -37,9 +37,96 @@
  *   - The meaning of the brain fields (mode values, timer units) is defined
  *     and documented by T14, here, without changing the struct sizes.
  *
- * Status (T11): g_ai.c is a stub. g_ai_update spawns nothing and thinks for
- * nobody, so the city is empty and every existing character keeps its
- * intent. T14 fills it in without changing game.c.
+ * Status (T14): implemented in g_ai.c, on the road graph of src/e_roads.h
+ * (T12). Cars appear once g_vehicle.c (T13) makes g_vehicle_spawn and
+ * g_vehicle_try_enter work; until then only pedestrians spawn.
+ *
+ * ---------------------------------------------------------------------------
+ * Pedestrian brain (g_character.brain, ctrl == G_CTRL_PEDESTRIAN, on foot)
+ * ---------------------------------------------------------------------------
+ *   mode      G_AI_PED_* below.
+ *   arg       bits 0-1: the walking direction, G_AI_DIR_* (a quarter turn
+ *             each: heading = dir * E_ANGLE_QUARTER); bit 7 (G_AI_URGENT):
+ *             think at the next frame, out of the round robin.
+ *   timer     a deadline in ticks of 1/32 s of g_ai's clock (16 bits,
+ *             compared with wrap-around), for WAIT and FLEE.
+ *   target_x, target_z   the cell centre it walks to.
+ * The pedestrian walks from cell centre to cell centre along the four axes,
+ * up to G_AI_PED_AHEAD cells ahead, on sidewalk cells only. Where the next
+ * cell is not sidewalk (a corner, the end of the sidewalk) it first goes to
+ * the centre of its cell, then turns to a perpendicular sidewalk direction
+ * (at random, preferring one that runs 3 cells or more over the width of
+ * the sidewalk), or back when there is none. Now and then (1 in
+ * G_AI_PED_TURN_ODDS) it takes a side branch of 3 cells or more. One
+ * decision in G_AI_PED_PAUSE_ODDS is a pause of 1 to 3 s.
+ * Every frame (not only when it thinks) a cheap reflex probes the cell just
+ * ahead of the feet: if it is not sidewalk (or, for a pedestrian that is not
+ * on the sidewalk any more, if it is a wall), the move is cut and the brain
+ * thinks at the next frame. That keeps pedestrians off the road between two
+ * decisions.
+ * A car within G_AI_FLEE_CAR_DIST (G_AI_FLEE_FAST_DIST when it moves) or the
+ * player on foot within G_AI_FLEE_PLAYER_DIST makes it run (G_INTENT_RUN)
+ * along the sidewalk direction that leads farthest away, for G_AI_FLEE_TIME
+ * after the last threat; then it calms down and walks again.
+ * A pedestrian off the sidewalk (a driver thrown out of its car on the road)
+ * walks back to the nearest sidewalk cell within G_AI_PED_SEARCH cells.
+ *
+ * ---------------------------------------------------------------------------
+ * Driver brain (g_vehicle.brain, driver ctrl == G_CTRL_PEDESTRIAN)
+ * ---------------------------------------------------------------------------
+ *   mode      G_AI_DRV_* below.
+ *   lane      the lane it follows (e_roads.h), next_lane the exit already
+ *             chosen at its end node (at random, e_road_next_lane).
+ *   along     metres along `lane` (projection of the car's centre).
+ *   arg       thinks spent stuck (no progress while it wants to move).
+ *   timer     the phase of G_AI_DRV_UTURN.
+ * The path is: `lane`, then the straight connector from its end to the start
+ * of next_lane across the node, then next_lane. The car steers towards the
+ * point of that path G_AI_CAR_LOOK + 0.5 s * speed ahead of its own
+ * projection. Speed: G_AI_CAR_CRUISE; before a left or right turn it slows
+ * to G_AI_CAR_TURN_SPEED (G_AI_CAR_UTURN_SPEED for the U-turn of a dead end)
+ * and keeps that speed across the node. A dead end (the only exit is the
+ * U-turn) is a three-point turn: forward with full left lock until a
+ * quarter turn or the end of the road ahead, then reverse with full right
+ * lock until it faces back, then the reverse lane. It slows down and stops behind a car
+ * or a character on foot in a corridor ahead of it. The brain only writes
+ * the driver's intent (move = throttle / brake, turn = steering); the car
+ * physics is g_vehicle.c's. A car the player took is not AI any more: its
+ * driver's ctrl is G_CTRL_PLAYER and the brain is not called.
+ *
+ * ---------------------------------------------------------------------------
+ * Spawner (inside g_ai_update, every G_AI_SPAWN_PERIOD frames)
+ * ---------------------------------------------------------------------------
+ *   - Distances are horizontal, from the engine camera.
+ *   - Despawns AI pedestrians (ctrl G_CTRL_PEDESTRIAN on foot) and AI cars
+ *     (not G_VEH_PERSISTENT, no driver or an AI driver) farther than
+ *     G_AI_DESPAWN_DIST, or hidden (outside the view frustum and farther
+ *     than G_AI_SPAWN_MIN_DIST) for G_AI_HIDDEN_LIMIT spawner runs.
+ *     g_character_can_despawn is always checked: persistent characters, the
+ *     player and the player's car are never removed, nor script characters.
+ *   - Spawns at most one pedestrian and one car per run, out of the view
+ *     frustum, between G_AI_SPAWN_MIN_DIST and G_AI_SPAWN_MAX_DIST, in the
+ *     active chunks: pedestrians on a sidewalk cell centre, cars on a random
+ *     lane point with a new AI driver character that gets in through
+ *     g_vehicle_try_enter.
+ *   - Budgets: G_AI_FREE_CHARS character slots and G_AI_FREE_VEHICLES car
+ *     slots always stay free (for the player, story characters, a car the
+ *     player takes). Cars come first: up to G_AI_CARS. Pedestrians fill the
+ *     rest, up to G_AI_PEDESTRIANS; once a car has spawned, the pedestrian
+ *     target drops so that G_AI_CARS drivers fit (extra pedestrians are
+ *     despawned when hidden). With 12 characters that is 6 pedestrians and
+ *     4 cars, or 8 pedestrians while there are no cars (T13 stubs).
+ *
+ * ---------------------------------------------------------------------------
+ * Thinking budget
+ * ---------------------------------------------------------------------------
+ * A round robin over the 12 character and 8 car slots runs
+ * G_AI_THINKS_PER_FRAME decisions per frame, plus at most
+ * G_AI_URGENT_PER_FRAME urgent ones (the reflex above, new pedestrians).
+ * Between two decisions the intents stay as they are.
+ *
+ * Random numbers: a xorshift32 of g_ai.c, seeded by g_ai_init with the last
+ * g_ai_seed value (G_AI_SEED by default); never libc rand.
  */
 #ifndef G_AI_H
 #define G_AI_H
@@ -50,11 +137,78 @@
 
 /* Spawn only farther than this from the camera (and out of view). */
 #define G_AI_SPAWN_MIN_DIST   E_FX(18)
+/* ... and nearer than this (inside the draw distance). */
+#define G_AI_SPAWN_MAX_DIST   (E_DRAW_DISTANCE - E_FX(2))
 /* Despawn farther than this from the camera. */
 #define G_AI_DESPAWN_DIST     (E_DRAW_DISTANCE + E_FX(8))
 /* Brains that think per frame (round robin over the pools). At 24 fps and
  * 12 + 8 slots, 2 per frame is a decision every ~0.4 s per brain. */
 #define G_AI_THINKS_PER_FRAME 2
+/* Extra decisions per frame for brains that asked to think now. */
+#define G_AI_URGENT_PER_FRAME 2
+
+/* Spawner. */
+#define G_AI_PEDESTRIANS      8    /* wanted AI pedestrians (fewer with cars) */
+#define G_AI_CARS             4    /* wanted AI cars */
+#define G_AI_FREE_CHARS       1    /* character slots the spawner never takes */
+#define G_AI_FREE_VEHICLES    1    /* car slots the spawner never takes */
+#define G_AI_SPAWN_PERIOD     4    /* frames between two spawner runs */
+#define G_AI_SPAWN_TRIES      6    /* random places tried per spawn */
+#define G_AI_HIDDEN_LIMIT     120  /* runs out of view before a despawn
+                                      (~20 s at 24 fps) */
+#define G_AI_SEED             0x2545F491u
+
+/* Pedestrians. */
+#define G_AI_PED_WALK_MOVE    E_FX_FRAC(1, 2)   /* 2 m/s */
+#define G_AI_PED_AHEAD        3                 /* cells of look-ahead */
+#define G_AI_PED_SEARCH       4                 /* cells searched to get back */
+#define G_AI_PED_PAUSE_ODDS   40                /* 1 decision in 40 pauses */
+#define G_AI_PED_TURN_ODDS    8                 /* 1 in 8 turns at a branch */
+#define G_AI_FLEE_CAR_DIST    E_FX(5)
+#define G_AI_FLEE_FAST_DIST   E_FX(9)           /* a car faster than 1 m/s */
+#define G_AI_FLEE_PLAYER_DIST E_FX_FRAC(5, 2)
+#define G_AI_FLEE_TIME        E_FX(3)
+
+/* Drivers. */
+#define G_AI_CAR_CRUISE       E_FX(8)           /* m/s, ~29 km/h */
+#define G_AI_CAR_TURN_SPEED   E_FX(4)
+#define G_AI_CAR_UTURN_SPEED  E_FX_FRAC(5, 2)
+#define G_AI_CAR_LOOK         E_FX(4)           /* look-ahead at rest */
+#define G_AI_CAR_GAP          E_FX(2)           /* bumper gap kept when stopped */
+#define G_AI_CAR_PED_GAP      E_FX_FRAC(3, 2)
+#define G_AI_CAR_LANE_SEARCH  E_FX(8)           /* e_road_nearest_lane radius */
+
+/* g_brain.mode of a pedestrian. */
+enum {
+    G_AI_PED_NEW = 0,       /* just spawned: decide now */
+    G_AI_PED_WALK = 1,      /* walking to target */
+    G_AI_PED_WAIT = 2,      /* standing until timer */
+    G_AI_PED_FLEE = 3,      /* running away until timer */
+    G_AI_PED_RETURN = 4     /* off the sidewalk, walking back to it */
+};
+
+/* Directions of g_brain.arg (bits 0-1), a quarter turn each from north. */
+enum { G_AI_DIR_N = 0, G_AI_DIR_W = 1, G_AI_DIR_S = 2, G_AI_DIR_E = 3 };
+#define G_AI_URGENT           0x80u
+
+/* g_drive_brain.mode. */
+enum {
+    G_AI_DRV_NEW = 0,       /* just spawned: find the nearest lane */
+    G_AI_DRV_LANE = 1,      /* following `lane` */
+    G_AI_DRV_NODE = 2,      /* crossing the end node towards next_lane */
+    G_AI_DRV_LOST = 3,      /* no lane near: brake, look again */
+    G_AI_DRV_UTURN = 4      /* three-point turn at a dead end (timer = 0:
+                               forward, full left; 1: reverse, full right),
+                               then next_lane */
+};
+
+/* Sets the seed g_ai_init uses (tests and replays). */
+void g_ai_seed(uint32_t seed);
+
+/* Turns the whole of g_ai_update on (1, the default) or off (0: no spawn,
+ * no despawn, no brain), for tests and tools that drive characters
+ * themselves. It survives g_ai_init. */
+void g_ai_set_enabled(int enabled);
 
 /* Resets the spawner and the round robin (g_init, after the pools are
  * emptied). */
