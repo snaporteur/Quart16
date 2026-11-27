@@ -1013,7 +1013,7 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
 
         /* ---- 2. Transform ---- */
         for (i = 0; i < n; i++) {
-            int cx, cz;
+            int cx = 0, cz = 0;   /* set by e_world_active_chunk (GCC cannot see it) */
             if (!visible[i]) continue;
             (void)e_world_active_chunk(w, i, &cx, &cz);
             r_grid_chunk(&c, cx, cz);
