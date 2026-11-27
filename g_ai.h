@@ -237,4 +237,10 @@ void g_ai_think(e_engine *e, g_character *ch);
  * writes driver->intent and v->brain. */
 void g_ai_drive(e_engine *e, g_vehicle *v, g_character *driver);
 
+/*
+ * A danger at (x, z) (a gunshot, a death, a car crash; M6): every living
+ * pedestrian within `radius` flees from it now (task T16 implements it).
+ */
+void g_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius);
+
 #endif /* G_AI_H */

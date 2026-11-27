@@ -296,9 +296,11 @@ E_TEST(set_player_moves_the_controls)
     E_CHECK_EQ_INT(b->body.x, bx);
     E_CHECK(abs(a->body.x - ax) + abs(a->body.z - az) > E_FX(1));
 
-    /* SELECT respawns the player, whoever it is. */
+    /* SELECT (debug mode) respawns the player, whoever it is. */
     E_CHECK_EQ_INT(g_set_player(ib), 1);
+    run(e, E_BTN_START, 1);   /* SELECT respawns in debug mode (M6) */
     run(e, E_BTN_SELECT, 1);
+    run(e, E_BTN_START, 1);
     E_CHECK_EQ_INT(b->body.x, g_game_data.spawn_pos[0]);
     E_CHECK_EQ_INT(b->body.z, g_game_data.spawn_pos[2]);
 }

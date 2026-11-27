@@ -591,9 +591,11 @@ E_TEST(enter_drive_and_leave)
     E_CHECK(!(p->flags & G_CHAR_IN_VEHICLE));
     run(e, G_BTN_USE, 1);
     E_CHECK(p->flags & G_CHAR_IN_VEHICLE);
-    /* Respawn (SELECT) takes it out of the car. */
+    /* Respawn (SELECT, debug mode) takes it out of the car. */
     run(e, 0, 1);
+    run(e, E_BTN_START, 1);   /* SELECT respawns in debug mode (M6) */
     run(e, E_BTN_SELECT, 1);
+    run(e, E_BTN_START, 1);
     E_CHECK(!(p->flags & G_CHAR_IN_VEHICLE));
     E_CHECK_EQ_INT(v->driver, -1);
 }

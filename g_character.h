@@ -68,7 +68,10 @@
 #define G_INTENT_RUN      0x01u   /* level: run (x G_RUN_FACTOR) while set */
 #define G_INTENT_JUMP     0x02u   /* one-shot: jump if on the ground */
 #define G_INTENT_USE      0x04u   /* one-shot: enter the nearby car / leave the car */
-#define G_INTENT_ONESHOT  (G_INTENT_JUMP | G_INTENT_USE)
+#define G_INTENT_FIRE     0x08u   /* level: shoot the current weapon while set
+                                     (on foot; g_weapon_update, M6) */
+#define G_INTENT_NEXT_WEAPON 0x10u /* one-shot: switch to the next weapon held */
+#define G_INTENT_ONESHOT  (G_INTENT_JUMP | G_INTENT_USE | G_INTENT_NEXT_WEAPON)
 
 /*
  * What a controller wants a character (or the car it drives) to do this
@@ -110,8 +113,14 @@ enum {
 #define G_CHAR_ACTIVE      0x01u  /* the slot is in use */
 #define G_CHAR_PERSISTENT  0x02u  /* never despawned by the spawner (story
                                      characters, the protagonist) */
+#define G_CHAR_DEAD        0x08u  /* dead (M6): lies on the floor, ignores its
+                                     intent, cannot be hit or enter a car; the
+                                     spawner removes it, or respawns the player */
 #define G_CHAR_IN_VEHICLE  0x04u  /* sits in vehicles[vehicle]: not stepped on
                                      foot, not drawn, its body follows the car */
+
+/* Health of a fresh character. */
+#define G_CHAR_MAX_HEALTH  100
 
 /* Bytes of g_character.brain. */
 #define G_BRAIN_SIZE       12
@@ -146,6 +155,17 @@ typedef struct g_character {
                                being the player (g_set_player); never
                                G_CTRL_PLAYER */
     int8_t   vehicle;       /* vehicle index while G_CHAR_IN_VEHICLE, else -1 */
+
+    /* Combat (M6). */
+    uint8_t  health;        /* 0..G_CHAR_MAX_HEALTH; 0 once G_CHAR_DEAD */
+    uint8_t  weapon;        /* the weapon in hand, G_WPN_* (g_weapon.h) */
+    uint8_t  fire_cd;       /* g_weapon's cooldown before the next shot, in
+                               G_WPN_TICK units (owned by g_weapon.c) */
+    int8_t   last_attacker; /* character index that hurt it last, or -1 */
+    uint16_t ammo[2];       /* rounds of G_WPN_PISTOL and G_WPN_RIFLE
+                               (index G_WPN_x - 1); 0 = not held */
+    uint16_t dead_time;     /* G_CHAR_DEAD: time since death in 1/64 s
+                               (saturates), for despawn and player respawn */
 } g_character;
 
 /* ------------------------------------------------------------------------- */
@@ -216,6 +236,33 @@ void g_character_step(e_engine *e, g_character *ch, const g_intent *in, e_fx dt)
  * game.h).
  */
 g_intent g_intent_from_input(const e_input *in);
+
+/* ------------------------------------------------------------------------- */
+/* Health and death (M6, task T16)                                           */
+/* ------------------------------------------------------------------------- */
+
+/* Alive: active and not G_CHAR_DEAD. */
+static E_INLINE int g_character_alive(const g_character *ch)
+{
+    return ch != NULL && (ch->flags & (G_CHAR_ACTIVE | G_CHAR_DEAD)) == G_CHAR_ACTIVE;
+}
+
+/*
+ * Takes `amount` health from character `victim`, hurt by character
+ * `attacker` (-1: a car without driver, a fall, the world). A character at 0
+ * dies (g_character_kill). Dead or inactive victims and amount <= 0 are
+ * ignored. Returns 1 when this call killed it.
+ */
+int g_character_damage(e_engine *e, int victim, int amount, int attacker);
+
+/*
+ * Kills a character at once: G_CHAR_DEAD, health 0, zero intent and speed,
+ * dead_time 0. It falls flat where it stands (drawn with the corpse prefab)
+ * and nearby pedestrians are alarmed (g_ai_alert). A dead player is
+ * respawned by game.c after G_PLAYER_RESPAWN_TIME.
+ */
+void g_character_kill(e_engine *e, int victim, int attacker);
+
 
 /* Queues every active character that is not in a vehicle for e_render
  * (e_draw_prefab, one dynamic object each). */

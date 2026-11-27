@@ -31,20 +31,25 @@
  * ---------------------------------------------------------------------------
  *   1. START toggles the debug free camera.
  *   2. Player controller: the player character's intent = g_intent_from_input
- *      (a zero intent in debug mode). In play mode SELECT respawns the player
- *      at the spawn point (out of its car first).
+ *      (a zero intent in debug mode). In debug mode SELECT respawns the player
+ *      at the spawn point (out of its car first); a dead player is respawned
+ *      after G_PLAYER_RESPAWN_TIME (T16).
  *   3. g_ai_update: spawner, then a few brains in round robin write the
  *      intents of the AI characters.
  *   4. Characters on foot, in pool order: g_character_step with their own
- *      intent, then their one-shot bits (JUMP, USE) are cleared, then, if
- *      the intent had USE, g_vehicle_try_enter (so a character that just got
- *      in does not leave in step 5 of the same frame).
+ *      intent (a dead one with a zero intent: it only falls), then
+ *      G_INTENT_NEXT_WEAPON switches weapons (g_weapon_next), the one-shot
+ *      bits (JUMP, USE, NEXT_WEAPON) are cleared, then, if the intent had USE,
+ *      g_vehicle_try_enter (so a character that just got in does not leave in
+ *      step 5 of the same frame).
+ *   4b. g_weapon_update: cooldowns, shots of the characters with FIRE.
  *   5. Cars, in pool order: g_vehicle_step with the driver's intent (a zero
  *      intent without a driver); the driver's one-shot bits are then cleared.
  *      A car entered in step 4 is stepped in step 5 of the same frame.
  *   6. Camera: the debug free camera, or the follow camera on the player,
  *      or on the player's car (G_VEH_CAM_* distances) while it drives.
- *   7. Drawing: g_characters_draw (characters on foot), g_vehicle_draw.
+ *   7. Drawing: g_characters_draw (characters on foot, corpses),
+ *      g_vehicle_draw, g_weapon_draw (weapons in hand, impact markers).
  * In debug mode the player (and the car it drives) is frozen: not stepped,
  * still drawn; everything else keeps moving.
  *
@@ -57,20 +62,22 @@
  *   A            [Z]          run (hold, x1.8)
  *   B            [X]          jump (only on the ground)
  *   Y            [S]          use: get into the car within reach
+ *   X            [A]          fire the weapon in hand (hold)
+ *   SELECT       [Backspace]  next weapon (hands, pistol, rifle)
  *   L / R        [Q / W]      orbit the camera left / right around the player
- *   SELECT       [Backspace]  respawn at the spawn point, camera behind
  *   START        [Enter]      toggle the debug free camera
  * Play mode, driving (once T13 is in):
  *   UP / DOWN    throttle / brake and reverse
  *   LEFT / RIGHT steer
  *   Y            leave the car
- *   L / R, SELECT, START as on foot
+ *   L / R, START as on foot (no shooting from a car)
  * Debug free camera (the player is frozen but still drawn):
  *   UP / DOWN    fly forward / backward along the view direction
  *   LEFT / RIGHT turn the camera
  *   L / R        strafe left / right
  *   A / B        rise / sink
  *   X / Y        [A / S]  pitch up / down
+ *   SELECT       respawn the player at the spawn point
  *   START        back to play mode (the follow camera snaps behind the player)
  *
  * ---------------------------------------------------------------------------
@@ -87,6 +94,7 @@
 #include "g_character.h"
 #include "g_vehicle.h"
 #include "g_ai.h"
+#include "g_weapon.h"
 
 /* The player's box and eye height: every character's (g_character.h). */
 #define G_PLAYER_HALF_W   G_CHAR_HALF_W
@@ -108,6 +116,12 @@
 
 /* "Use" (enter / leave a car): a button free in play mode. */
 #define G_BTN_USE         E_BTN_Y
+/* Weapons (M6): fire while held, switch to the next weapon. */
+#define G_BTN_FIRE        E_BTN_X
+#define G_BTN_NEXT_WEAPON E_BTN_SELECT
+
+/* A dead player comes back at the spawn point after this long (game.c). */
+#define G_PLAYER_RESPAWN_TIME E_FX(3)
 
 typedef struct g_state {
     /* Player: an index into the character pool (g_character_get). */

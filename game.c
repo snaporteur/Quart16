@@ -61,10 +61,10 @@
 
 /* Budgets of the living city (plan.md 5.3b). Every character and car can be
  * queued for drawing in one frame; indices fit in the int8_t fields; the
- * pools and the game state, all static, take at most 1.5 KB (12 x 64 B +
- * 8 x 56 B + 32 B = 1248 B with 4-byte alignment). */
-E_STATIC_ASSERT(G_MAX_CHARACTERS + G_MAX_VEHICLES <= E_MAX_DYNAMIC,
-                every_character_and_car_can_be_drawn);
+ * pools and the game state, all static, take at most 1.5 KB (12 x 76 B +
+ * 8 x 56 B + 32 B = 1392 B with 4-byte alignment, M6). */
+E_STATIC_ASSERT(G_MAX_CHARACTERS + G_MAX_VEHICLES + G_WPN_MAX_IMPACTS + 4 <= E_MAX_DYNAMIC,
+                every_character_car_impact_and_a_few_weapons_can_be_drawn);
 E_STATIC_ASSERT(G_MAX_CHARACTERS <= 127 && G_MAX_VEHICLES <= 127, pool_indices_fit_in_int8);
 E_STATIC_ASSERT(sizeof(g_character) * G_MAX_CHARACTERS + sizeof(g_vehicle) * G_MAX_VEHICLES +
                     sizeof(g_state) <= 1536,
@@ -370,7 +370,16 @@ static void g_step_characters(e_engine *e, e_fx dt)
             (g_s.debug && i == g_s.player)) {
             continue;
         }
+        if (ch->flags & G_CHAR_DEAD) {
+            /* A corpse only falls; its intent is ignored. */
+            memset(&ch->intent, 0, sizeof(ch->intent));
+            g_character_step(e, ch, &ch->intent, dt);
+            continue;
+        }
         g_character_step(e, ch, &ch->intent, dt);
+        if (ch->intent.buttons & G_INTENT_NEXT_WEAPON) {
+            g_weapon_next(ch);
+        }
         /* Consumed before entering: the car's step of this frame must not
          * read the same USE as "leave the car". */
         use = (ch->intent.buttons & G_INTENT_USE) != 0;
@@ -427,6 +436,10 @@ void g_init(e_engine *e)
                                G_CHAR_PERSISTENT);
     E_ASSERT(player >= 0);
     g_set_player(player);   /* orbit offset 0, camera snapped behind */
+    g_weapons_reset();
+    g_weapon_give(g_character_get(player), G_WPN_PISTOL, G_WPN_START_PISTOL_AMMO);
+    g_weapon_give(g_character_get(player), G_WPN_RIFLE, G_WPN_START_RIFLE_AMMO);
+    g_character_get(player)->weapon = G_WPN_NONE;   /* hands until SELECT */
     g_ai_init(e);
 
     g_camera_follow(e, &none, 0);
@@ -443,8 +456,9 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
         g_s.cam_snap = 1;
     }
 
-    /* 2. Player controller (and respawn). */
-    if (!g_s.debug && (in->pressed & E_BTN_SELECT)) {
+    /* 2. Player controller (and respawn: SELECT in debug mode; a dead player
+     *    is respawned by T16's death rules). */
+    if (g_s.debug && (in->pressed & E_BTN_SELECT)) {
         g_spawn(e);
     }
     p = g_player();
@@ -457,6 +471,7 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
     /* 3. Brains. 4 and 5. Everything moves. */
     g_ai_update(e, dt);
     g_step_characters(e, dt);
+    g_weapon_update(e, dt);
     g_step_vehicles(e, dt);
 
     /* 6. Camera. */
@@ -469,4 +484,5 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
     /* 7. Drawing. */
     g_characters_draw(e);
     g_vehicle_draw(e);
+    g_weapon_draw(e);
 }
