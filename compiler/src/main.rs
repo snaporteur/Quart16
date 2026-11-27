@@ -47,6 +47,9 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
         if c.manifest.pvs {
             println!("{}", report::pvs_line(&c.pvs));
         }
+        if c.manifest.roads {
+            println!("{}", report::roads_line(&c.game.roads));
+        }
     }
     report::check(&c.game, &limits)?;
     write_outputs(&c.game, &cli.out)?;

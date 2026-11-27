@@ -56,6 +56,17 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
     );
     row("pvs", s.pvs, format!("{} visibility masks (64 B per chunk)", s.pvs / 2));
     row(
+        "roads",
+        s.roads,
+        format!(
+            "{} nodes ({} dead ends), {} lanes, {} component(s)",
+            g.roads.nodes.len(),
+            g.roads.dead_ends(),
+            g.roads.lanes.len(),
+            g.roads.components.len()
+        ),
+    );
+    row(
         "tables",
         s.tables,
         format!("{} materials, {} prefabs, game data", g.materials.len(), g.prefabs.len()),
@@ -114,6 +125,36 @@ pub fn pvs_line(s: &crate::pvs::PvsStats) -> String {
         ));
     }
     lines.join("\n")
+}
+
+/// The road graph in one line, plus one line per connected component when there are several
+/// (a car cannot drive from one to another).
+pub fn roads_line(r: &crate::roads::IrRoads) -> String {
+    let mut s = format!(
+        "Road graph: {} nodes ({} dead ends), {} lanes, {} B of flash, {}",
+        r.nodes.len(),
+        r.dead_ends(),
+        r.lanes.len(),
+        emit_c::roads_bytes(r),
+        match r.components.len() {
+            0 => "empty".to_string(),
+            1 => "connected".to_string(),
+            n => format!("{n} components:"),
+        }
+    );
+    if r.components.len() > 1 {
+        for (i, c) in r.components.iter().enumerate() {
+            let n = &r.nodes[usize::from(c[0])];
+            let _ = write!(
+                s,
+                "\n  component {i}: {} nodes, first node at ({:.1}, {:.1}) m",
+                c.len(),
+                f64::from(n.x) / 16.0,
+                f64::from(n.z) / 16.0
+            );
+        }
+    }
+    s
 }
 
 /// Fails with every exceeded budget listed.

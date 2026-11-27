@@ -22,13 +22,20 @@ extern const e_game_data g_game_data;
 #define DATA_PREFAB_BLOCK_TALL 4
 #define DATA_PREFAB_BLOCK_LONG 5
 #define DATA_PREFAB_BLOCK_LOW 6
-#define DATA_PREFAB_COUNT 7
+#define DATA_PREFAB_PEDESTRIAN 7
+#define DATA_PREFAB_CAR 8
+#define DATA_PREFAB_COUNT 9
 #define DATA_PLAYER_PREFAB 3
 
-/* Material of each ground type (the e_cell.ground values). */
+/* Ground types: the e_cell.ground value (a material index) of the cells of each [[ground]]
+ * of the manifest, e.g. cell->ground == DATA_GROUND_SIDEWALK. */
 #define DATA_GROUND_ROAD 0
 #define DATA_GROUND_SIDEWALK 1
 #define DATA_GROUND_GRASS 2
 #define DATA_GROUND_CONCRETE 3
+
+/* Road graph size (g_game_data.roads, NULL when both are 0; see e_roads.h). */
+#define DATA_ROAD_NODE_COUNT 5
+#define DATA_ROAD_LANE_COUNT 8
 
 #endif /* DATA_H */

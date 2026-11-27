@@ -40,8 +40,9 @@
 #include "e_types.h"
 #include "e_config.h"
 
-/* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 2u
+/* Version of this format. e_init refuses data with another version.
+ * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
+#define E_ASSETS_VERSION 3u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -331,6 +332,112 @@ typedef struct e_chunk {
 } e_chunk;
 
 /* ------------------------------------------------------------------------- */
+/* Road graph (version 3)                                                    */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The road network the traffic AI drives on, derived by the compiler
+ * (compiler/src/roads.rs) from the cells whose ground is the manifest's ground
+ * named "road". Read in place from flash through src/e_roads.h; the engine
+ * itself never uses it.
+ *
+ * Model (orthogonal street grid):
+ *   - a node is a junction (a rectangle of road cells where roads cross, meet
+ *     in a T or turn a corner) or a dead end (the last road-width square of a
+ *     road that stops at the map edge or at a non-road cell);
+ *   - a road segment joins two nodes; it has one lane per direction, with
+ *     right-hand traffic: a lane runs along the segment, a quarter of the road
+ *     width to the right of the centre line for its direction of travel
+ *     (driving east, +X, the lane is on the south, +Z, side);
+ *   - a lane starts where its segment leaves its start node (on the edge of a
+ *     junction rectangle, or at the centre of a dead end) and ends where it
+ *     enters its end node. Inside a node, the straight line from the end of a
+ *     lane to the start of any lane leaving that node stays on road cells (the
+ *     node area is a rectangle of road): that is how a car crosses a junction
+ *     or makes a U-turn;
+ *   - lanes are straight. In version 3 they are also axis-aligned (heading a
+ *     multiple of E_ANGLE_QUARTER), but code should not rely on that.
+ *
+ * Units: positions are unsigned, in E_ROAD_POS units of 1/16 m (0 to
+ * 4096 m), world X / Z like everything else; directions are unit vectors in
+ * Q14 (E_ROAD_DIR_ONE = 1.0); headings are e_angles like instance yaws (0
+ * faces -Z, counter-clockwise seen from above, so the forward vector of
+ * heading h is (-sin h, -cos h)).
+ *
+ * Layout: nodes are sorted by (z, x) and lanes by (start node, heading), so
+ * the lanes leaving node n are lanes[n.first_lane .. n.first_lane + n.nout),
+ * by increasing heading. Every lane has a reverse (the same segment driven the
+ * other way), every node has at least one outgoing lane, and a node with a
+ * single one (its only road's reverse) is flagged E_ROAD_NODE_DEAD_END: the
+ * U-turn is the way out.
+ * Flash: 12 B per node + 24 B per lane + 12 B (about 4 KB for the city).
+ */
+#define E_ROAD_POS_SHIFT 4                       /* 1/16 m */
+#define E_ROAD_POS_ONE   (1 << E_ROAD_POS_SHIFT) /* 1 m */
+#define E_ROAD_DIR_SHIFT 14
+#define E_ROAD_DIR_ONE   (1 << E_ROAD_DIR_SHIFT) /* 1.0 in Q14 */
+
+/* Longest lane the compiler emits, in metres. It bounds the integer
+ * arithmetic of e_roads.c (no 32-bit overflow). */
+#define E_ROAD_MAX_LANE_M 1024
+
+/* Convert a road position to e_fx metres. */
+#define E_ROAD_POS_TO_FX(v) ((e_fx)(v) * (1 << (E_FX_SHIFT - E_ROAD_POS_SHIFT)))
+/* Convert a Q14 lane direction component to e_fx. */
+#define E_ROAD_DIR_TO_FX(v) ((e_fx)(v) * (1 << (E_FX_SHIFT - E_ROAD_DIR_SHIFT)))
+
+/* e_road_node.flags */
+#define E_ROAD_NODE_DEAD_END 0x01u /* a single lane leaves the node: the
+                                      reverse of the only lane arriving, i.e.
+                                      the U-turn */
+#define E_ROAD_NODE_JUNCTION 0x02u /* the node is a junction rectangle of road
+                                      cells (crossing, T or corner); without
+                                      it, the node is the U-turn square at the
+                                      end of a road */
+
+/*
+ * A node of the road graph. 12 bytes.
+ * The node area, the rectangle [x - hx, x + hx] x [z - hz, z + hz], is made of
+ * road cells only: a car may drive anywhere inside it.
+ */
+typedef struct e_road_node {
+    uint16_t x, z;        /* centre of the node area, E_ROAD_POS units */
+    uint16_t hx, hz;      /* half extents of the node area, E_ROAD_POS */
+    uint16_t first_lane;  /* first outgoing lane (index into lanes) */
+    uint8_t  nout;        /* number of outgoing lanes, >= 1 */
+    uint8_t  flags;       /* E_ROAD_NODE_* */
+} e_road_node;
+
+/*
+ * One lane: a straight, one-way stretch of a road segment from node `from` to
+ * node `to`. 24 bytes.
+ * The point at distance s (0 <= s <= length) along the lane is
+ *     (x0, z0) + s * (dx, dz)
+ * and (x1, z1) is the point at s = length. A car driving it faces `heading`.
+ * The lane is `width` wide (half the road), centred on that line, and lies on
+ * road cells entirely.
+ */
+typedef struct e_road_lane {
+    uint16_t x0, z0;      /* start point, E_ROAD_POS units */
+    uint16_t x1, z1;      /* end point, E_ROAD_POS units */
+    uint16_t length;      /* E_ROAD_POS units, <= E_ROAD_MAX_LANE_M m */
+    e_angle  heading;     /* direction of travel as a yaw */
+    int16_t  dx, dz;      /* unit direction of travel, Q14 (E_ROAD_DIR_ONE) */
+    uint16_t from, to;    /* start and end nodes (indices into nodes) */
+    uint16_t reverse;     /* the lane of the same segment, the other way */
+    uint8_t  width;       /* lane width, E_ROAD_POS units (half the road) */
+    uint8_t  flags;       /* reserved, 0 */
+} e_road_lane;
+
+/* The road graph of a map (e_game_data.roads). */
+typedef struct e_road_graph {
+    const e_road_node *nodes;   /* nnodes nodes */
+    const e_road_lane *lanes;   /* nlanes lanes */
+    uint16_t nnodes;
+    uint16_t nlanes;
+} e_road_graph;
+
+/* ------------------------------------------------------------------------- */
 /* The whole game                                                            */
 /* ------------------------------------------------------------------------- */
 
@@ -368,6 +475,10 @@ typedef struct e_game_data {
     e_fx     spawn_pos[3];         /* player spawn, world metres (x, y, z) */
     e_angle  spawn_yaw;            /* player spawn heading */
     uint16_t pad2;
+
+    const e_road_graph *roads;     /* road graph (version 3), or NULL when the
+                                      map has no road (or the manifest says
+                                      roads = false); see e_roads.h */
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
@@ -381,6 +492,8 @@ E_STATIC_ASSERT(sizeof(e_material) == 4, e_material_is_4_bytes);
 E_STATIC_ASSERT(sizeof(e_instance) == 12, e_instance_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_cell) == 4, e_cell_is_4_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
+E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
+E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);
 E_STATIC_ASSERT(E_LIGHT_LEVELS_LOG2 <= 8 && E_FOG_LEVELS_LOG2 <= 8,
                 light_and_fog_levels_fit_in_a_byte);
 E_STATIC_ASSERT(E_TEXTURE_MAX_LOG2 <= 8, texture_coordinates_fit);

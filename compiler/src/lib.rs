@@ -16,6 +16,7 @@ pub mod mesh;
 pub mod palette;
 pub mod pvs;
 pub mod report;
+pub mod roads;
 pub mod texture;
 
 use std::path::Path;
