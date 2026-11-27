@@ -19,10 +19,14 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | Change the follow camera | `G_CAM_*` in `game.h` (on foot), `G_VEH_CAM_*` in `g_vehicle.h` (driving) | rebuild |
 | Tune car handling | `G_VEH_MAX_SPEED`, `G_VEH_ACCEL`, `G_VEH_BRAKE`, `G_VEH_TURN_RADIUS`… in `g_vehicle.h` | rebuild |
 | Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_ai.h` | rebuild |
+| Tune how long corpses stay | `G_AI_CORPSE_TIME`, `G_AI_CORPSE_HIDDEN_LIMIT` in `g_ai.h` | rebuild |
+| Tune who flees and for how long after a death, a hit or a shot | `G_AI_DEATH_ALARM_RADIUS`, `G_AI_CRASH_ALARM_RADIUS`, `G_AI_ALERT_FLEE_TIME` in `g_ai.h`; `G_WPN_ALARM_RADIUS` in `g_weapon.h` for shots | rebuild |
+| Tune when a car hurts or kills a pedestrian | `G_VEH_CRUSH_SPEED` (3 m/s), `G_VEH_CRUSH_KILL_SPEED` (6 m/s), `G_VEH_CRUSH_DAMAGE` in `g_vehicle.h`; logic in `g_veh_crush` (`g_vehicle.c`) | rebuild, `test_death` |
 | Change the pool sizes (characters, cars) | `G_MAX_CHARACTERS` in `g_character.h`, `G_MAX_VEHICLES` in `g_vehicle.h` | check `E_MAX_DYNAMIC` (`src/e_config.h`), the 1.5 KB assert in `game.c`, and `make -f Makefile.numworks size` (RAM) |
 | Tune weapons (damage, fire rate, range, auto-aim cone, ammo) | `g_wpn_defs` in `g_weapon.c` (one commented row per weapon: damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_MUZZLE_Y`, `G_WPN_ALARM_RADIUS`, `G_WPN_MAX_IMPACTS`, `G_WPN_IMPACT_TIME`, `G_WPN_START_*_AMMO` in `g_weapon.h` | rebuild, run `test_weapon` |
 | Change the auto-aim candidates, or where impacts and the weapon in hand sit | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_RIGHT`/`_FORWARD`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
-| Change health and death rules, or the respawn delay | `G_CHAR_MAX_HEALTH` in `g_character.h`, `g_character_damage`/`kill` in `g_character.c`, `G_PLAYER_RESPAWN_TIME` in `game.h` | rebuild |
+| Change health and death rules, or the respawn delay | `G_CHAR_MAX_HEALTH` in `g_character.h`; `g_character_damage`, `g_character_kill` (ejects a dead driver, lays the body down), `g_character_revive`, `g_characters_tick` (dead_time) in `g_character.c`; `G_PLAYER_RESPAWN_TIME` in `game.h`, the respawn flow in step 2 of `g_update` and `g_spawn` (`game.c`) | rebuild, `test_death` |
+| Change the camera on a dead player | `G_CAM_DEAD_FOCUS` in `game.h` | rebuild |
 
 ### Content and controls
 
@@ -68,10 +72,10 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | File | Role | Key entry points |
 |---|---|---|
 | `game.h` | **frame order**, controls, the shared inline helpers, `g_state`, the button bindings | read its header comment first |
-| `game.c` | `g_init`/`g_update`; steps characters, then weapons, then cars; follow, driving and debug cameras; respawn | `g_step_characters`, `g_step_vehicles`, `g_camera_follow`, `g_spawn` |
-| `g_character.*` | the generic character (player, pedestrians, story); intents; pool; health and death | `g_character_spawn`, `g_character_step`, `g_set_player`, `g_intent_from_input`, `g_character_damage`, `g_character_kill`, `g_characters_draw` |
-| `g_vehicle.*` | cars: physics, grid collisions (probe points), pushing or crushing characters, enter/exit/steal | `g_vehicle_spawn`, `g_vehicle_step`, `g_vehicle_try_enter`, `g_vehicle_exit`, `g_vehicle_draw` |
-| `g_ai.*` | pedestrian brain (sidewalks, flee), driver brain (lanes, junctions, U-turns), spawner, alerts | `g_ai_update`, `g_ai_think`, `g_ai_drive`, `g_ai_alert` |
+| `game.c` | `g_init`/`g_update`; steps characters (and `g_characters_tick`), then weapons, then cars; follow, driving, death (`G_CAM_DEAD_FOCUS`) and debug cameras; respawn of a dead player after `G_PLAYER_RESPAWN_TIME` | `g_step_characters`, `g_step_vehicles`, `g_camera_follow`, `g_camera_target`, `g_spawn`, `g_set_player` (refuses the dead) |
+| `g_character.*` | the generic character (player, pedestrians, story); intents; pool; health and death | `g_character_spawn`, `g_character_step`, `g_set_player`, `g_intent_from_input`, `g_character_damage`, `g_character_kill`, `g_character_revive`, `g_characters_tick`, `g_characters_draw` (corpses with `DATA_PREFAB_CORPSE`) |
+| `g_vehicle.*` | cars: physics, grid collisions (probe points), pushing or crushing characters, enter/exit/steal | `g_vehicle_spawn`, `g_vehicle_step`, `g_vehicle_try_enter` (refuses the dead), `g_vehicle_exit`, `g_vehicle_draw`; crushing in `g_veh_crush` / `g_veh_push_characters` |
+| `g_ai.*` | pedestrian brain (sidewalks, flee), driver brain (lanes, junctions, U-turns), spawner, alerts | `g_ai_update`, `g_ai_think`, `g_ai_drive`, `g_ai_alert` (flee for `G_AI_ALERT_FLEE_TIME`), corpse removal in the spawner (`g_ai_owned_corpse`) |
 | `g_weapon.*` | pistol and rifle: hitscan, auto-aim (cone test without division, ≤ 2 raycasts per shot), fire-rate tick accumulator, impact ring, weapon in hand | `g_weapon_update`, `g_weapon_fire`, `g_wpn_find_target`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw`, `g_weapon_hand_pos`, `g_weapon_impact` |
 
 **How a frame flows** (details in `game.h`):
@@ -128,7 +132,8 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 | `test_city`, `test_roads_city` | the big map: views, roof camera, lanes |
 | `test_weapon` | weapons on the small map: give/next, fire rate, auto-aim, walls, impacts, hand position (`E_TEST_PPM_DIR` → `weapon_*.ppm`) |
 | `test_lamps_city` | the M6 props and the city's street lamps (placement, unlit light, props frame) |
-| `test_death` | M6 deaths, crushing, respawn (when T16 is merged) |
+| `test_death` | deaths, corpses, crushing thresholds, alerts, respawn (small map) |
+| `test_death_city` | 2 minutes in the city running pedestrians over, the crush cost, `death_*.ppm` frames |
 
 Helpers:
 - `E_TEST_PPM_DIR=<dir>` writes the frames as PPM;
