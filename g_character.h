@@ -247,25 +247,71 @@ static E_INLINE int g_character_alive(const g_character *ch)
     return ch != NULL && (ch->flags & (G_CHAR_ACTIVE | G_CHAR_DEAD)) == G_CHAR_ACTIVE;
 }
 
+/* dead_time ticks per second (g_character.dead_time counts 1/64 s). */
+#define G_CHAR_DEAD_TICK_HZ 64
+/* A duration in seconds (e_fx, >= 0) in dead_time ticks. */
+#define G_CHAR_DEAD_TICKS(sec_fx) ((uint32_t)(sec_fx) >> (E_FX_SHIFT - 6))
+
+/* Height of the corpse prefab (T15: the red box lying flat, 0.5 x 0.35 x
+ * 1.8 m). Without DATA_PREFAB_CORPSE the fallback drawing sinks the standing
+ * character prefab into the floor so that only this much of it shows. */
+#define G_CHAR_CORPSE_HEIGHT E_FX_FRAC(7, 20)
+/* Length of the corpse along its heading (head side), from the feet. */
+#define G_CHAR_CORPSE_LENGTH E_FX_FRAC(9, 5)
+
 /*
  * Takes `amount` health from character `victim`, hurt by character
- * `attacker` (-1: a car without driver, a fall, the world). A character at 0
- * dies (g_character_kill). Dead or inactive victims and amount <= 0 are
- * ignored. Returns 1 when this call killed it.
+ * `attacker` (-1: a car without driver, a fall, the world; any other value
+ * outside the pool is stored as -1). Health never goes below 0: a hit of at
+ * least the health left kills it (g_character_kill). Ignored (returns 0):
+ * dead or inactive victims, amount <= 0, and characters in a car (nothing
+ * hurts a character through its car; use g_character_kill to kill a
+ * driver). Records last_attacker. Returns 1 when this call killed it.
+ * Called by g_weapon.c (shots, T17) and g_vehicle.c (crushing, T16).
  */
 int g_character_damage(e_engine *e, int victim, int amount, int attacker);
 
 /*
- * Kills a character at once: G_CHAR_DEAD, health 0, zero intent and speed,
- * dead_time 0. It falls flat where it stands (drawn with the corpse prefab)
- * and nearby pedestrians are alarmed (g_ai_alert). A dead player is
- * respawned by game.c after G_PLAYER_RESPAWN_TIME.
+ * Kills a living character at once (dead or inactive ones are ignored):
+ * G_CHAR_DEAD, health 0, zero intent and speed, dead_time 0, last_attacker.
+ *   - A driver is thrown out dead beside its car first (g_vehicle_exit): the
+ *     car loses its driver, stops being AI-driven and coasts to a stop with
+ *     a zero intent. (The seat cannot hold a corpse: v->driver == i exactly
+ *     when i is G_CHAR_IN_VEHICLE, g_vehicle.h.)
+ *   - The body falls where it stands (game.c steps it with a zero intent)
+ *     and lies flat along its heading, head first (g_characters_draw). The
+ *     heading is turned (back, left, right) when the cells G_CHAR_CORPSE_LENGTH
+ *     ahead are a wall, so the body does not lie inside a building.
+ *   - Pedestrians within G_AI_DEATH_ALARM_RADIUS flee (g_ai_alert).
+ * A dead AI pedestrian is removed by the spawner (g_ai.h); a dead player is
+ * revived at the spawn point by game.c after G_PLAYER_RESPAWN_TIME.
+ * Weapons and ammo are kept.
  */
 void g_character_kill(e_engine *e, int victim, int attacker);
 
+/*
+ * Brings a dead character back to life where it is: clears G_CHAR_DEAD,
+ * full health (G_CHAR_MAX_HEALTH), dead_time 0, last_attacker -1, fire_cd 0,
+ * a zero intent and brain. It keeps its weapon in hand, its ammo, its prefab,
+ * its flags and controllers. Does nothing on a living or free slot. game.c
+ * calls it to respawn the player (then moves it with g_place).
+ */
+void g_character_revive(int index);
+
+/*
+ * Once per frame (game.c, after the characters moved): adds dt to the
+ * dead_time of every corpse, in 1/64 s ticks, saturating at 65535 (~17 min).
+ * A file-local clock keeps the fraction of a tick, so the count is exact on
+ * average at any frame rate.
+ */
+void g_characters_tick(e_fx dt);
 
 /* Queues every active character that is not in a vehicle for e_render
- * (e_draw_prefab, one dynamic object each). */
+ * (e_draw_prefab, one dynamic object each): the living ones standing with
+ * their prefab, the dead ones lying with the corpse prefab
+ * (DATA_PREFAB_CORPSE, T15) at their feet, turned by their heading; until
+ * the data has it, their own prefab sunk into the floor so that only
+ * G_CHAR_CORPSE_HEIGHT of it shows. */
 void g_characters_draw(e_engine *e);
 
 #endif /* G_CHARACTER_H */

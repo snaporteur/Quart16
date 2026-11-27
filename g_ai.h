@@ -45,8 +45,10 @@
  * ---------------------------------------------------------------------------
  *   mode      G_AI_PED_* below.
  *   arg       bits 0-1: the walking direction, G_AI_DIR_* (a quarter turn
- *             each: heading = dir * E_ANGLE_QUARTER); bit 7 (G_AI_URGENT):
- *             think at the next frame, out of the round robin.
+ *             each: heading = dir * E_ANGLE_QUARTER); bit 6 (G_AI_ALERTED):
+ *             target_x, target_z hold the point of an alert to flee from,
+ *             read (and the bit cleared) at the next decision; bit 7
+ *             (G_AI_URGENT): think at the next frame, out of the round robin.
  *   timer     a deadline in ticks of 1/32 s of g_ai's clock (16 bits,
  *             compared with wrap-around), for WAIT and FLEE.
  *   target_x, target_z   the cell centre it walks to.
@@ -69,6 +71,32 @@
  * after the last threat; then it calms down and walks again.
  * A pedestrian off the sidewalk (a driver thrown out of its car on the road)
  * walks back to the nearest sidewalk cell within G_AI_PED_SEARCH cells.
+ *
+ * ---------------------------------------------------------------------------
+ * Death and alerts (M6, task T16)
+ * ---------------------------------------------------------------------------
+ *   - g_ai_alert(x, z, radius): every living AI pedestrian on foot within
+ *     the radius switches to G_AI_PED_FLEE for G_AI_ALERT_FLEE_TIME (an
+ *     earlier deadline is pushed back, never shortened), running away from
+ *     (x, z), and thinks at the next frame (G_AI_URGENT). Callers: a death
+ *     (g_character_kill, G_AI_DEATH_ALARM_RADIUS), a pedestrian hit by a car
+ *     that survives (g_vehicle.c, G_AI_CRASH_ALARM_RADIUS), every shot
+ *     (g_weapon.c, G_WPN_ALARM_RADIUS).
+ *   - Dead characters never think, never run the reflex, never frighten
+ *     anyone (a dead player is no threat). An AI driver killed in its car is
+ *     thrown out (g_character_kill): the car has no driver, so it is not
+ *     AI-driven any more and coasts to a stop; the spawner treats it as an
+ *     empty car.
+ *   - Drivers still brake for every character on foot in their corridor,
+ *     corpses included (a body on the road stops traffic until it is gone).
+ *   - Corpses: the spawner removes a dead AI pedestrian on foot (ctrl
+ *     G_CTRL_PEDESTRIAN, g_character_can_despawn) once its dead_time reaches
+ *     G_AI_CORPSE_TIME, or once it has been hidden (out of view and farther
+ *     than G_AI_SPAWN_MIN_DIST) for G_AI_CORPSE_HIDDEN_LIMIT spawner runs, or
+ *     beyond G_AI_DESPAWN_DIST. Never the player (it is revived by game.c),
+ *     persistent or script characters (their owner decides). A corpse holds
+ *     its slot until then: it counts as a character the spawner does not
+ *     own in the budgets below.
  *
  * ---------------------------------------------------------------------------
  * Driver brain (g_vehicle.brain, driver ctrl == G_CTRL_PEDESTRIAN)
@@ -176,6 +204,14 @@
 #define G_AI_FLEE_PLAYER_DIST E_FX_FRAC(5, 2)
 #define G_AI_FLEE_TIME        E_FX(3)
 
+/* Death and alerts (M6, T16; see "Death and alerts" above). */
+#define G_AI_ALERT_FLEE_TIME     E_FX(5)       /* s of flight after an alert */
+#define G_AI_DEATH_ALARM_RADIUS  E_FX(12)      /* m around a death */
+#define G_AI_CRASH_ALARM_RADIUS  E_FX(10)      /* m around a pedestrian hit by a car */
+#define G_AI_CORPSE_TIME         E_FX(20)      /* s before a corpse is removed */
+#define G_AI_CORPSE_HIDDEN_LIMIT 24            /* spawner runs hidden (~4 s at
+                                                  24 fps) before a corpse goes */
+
 /* Drivers. */
 #define G_AI_CAR_CRUISE       E_FX(8)           /* m/s, ~29 km/h */
 #define G_AI_CAR_TURN_SPEED   E_FX(4)
@@ -197,6 +233,7 @@ enum {
 /* Directions of g_brain.arg (bits 0-1), a quarter turn each from north. */
 enum { G_AI_DIR_N = 0, G_AI_DIR_W = 1, G_AI_DIR_S = 2, G_AI_DIR_E = 3 };
 #define G_AI_URGENT           0x80u
+#define G_AI_ALERTED          0x40u   /* see g_brain.arg above */
 
 /* g_drive_brain.mode. */
 enum {
@@ -238,8 +275,10 @@ void g_ai_think(e_engine *e, g_character *ch);
 void g_ai_drive(e_engine *e, g_vehicle *v, g_character *driver);
 
 /*
- * A danger at (x, z) (a gunshot, a death, a car crash; M6): every living
- * pedestrian within `radius` flees from it now (task T16 implements it).
+ * A danger at (x, z) (a gunshot, a death, a car crash; M6): every living AI
+ * pedestrian on foot within `radius` (horizontal metres) flees from it now,
+ * for G_AI_ALERT_FLEE_TIME (see "Death and alerts" above). Works while the
+ * AI is disabled too (it only writes the brains; they act once enabled).
  */
 void g_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius);
 
