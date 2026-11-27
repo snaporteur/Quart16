@@ -261,6 +261,11 @@ pub struct IrSpawn {
 #[derive(Debug, Clone)]
 pub struct IrGame {
     pub sky: Rgb,
+    /// Colour of full fog (the shade LUT blends towards it).
+    pub fog_color: Rgb,
+    /// View depths where the fog starts and where it is full, 16.16 metres.
+    pub fog_start: i32,
+    pub fog_end: i32,
     /// RGB565 palette, always [`PALETTE_SIZE`] entries; entry 0 is transparent (holds the sky).
     pub palette: Vec<u16>,
     /// Number of palette entries actually used (the rest are padding).

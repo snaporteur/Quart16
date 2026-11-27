@@ -45,6 +45,11 @@ pub fn compile(assets_dir: &Path) -> Result<Compiled> {
 pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compiled> {
     let manifest = Manifest::load(&assets_dir.join(manifest_name))?;
     let sky = Rgb::parse_hex(&manifest.sky).context("game.toml: sky")?;
+    let fog_color = match &manifest.fog.color {
+        Some(c) => Rgb::parse_hex(c).context("game.toml: fog.color")?,
+        None => sky,
+    };
+    let (fog_start_m, fog_end_m) = manifest.fog.range();
     let mut lib = Library::new(assets_dir.join("textures"));
     let light = Lighting::new(manifest.sun.direction, manifest.sun.ambient);
 
@@ -140,10 +145,11 @@ pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compil
     };
     let mut map = map::load_tmx(&assets_dir.join(&manifest.map), &map_ctx, &mut lib.warnings)?;
     for p in &manifest.prefabs {
-        if p.lod[2] < DRAW_DISTANCE_M {
+        if p.lod[2] < fog_end_m {
             lib.warnings.push(format!(
-                "prefab {:?}: its last LOD depth {} m is below the draw distance \
-                 {DRAW_DISTANCE_M} m, so it vanishes before full fog (pop-out)",
+                "prefab {:?}: its last LOD depth {} m is below the full-fog depth {fog_end_m} m \
+                 (fog.end, or the draw distance {DRAW_DISTANCE_M} m without fog), so it \
+                 vanishes before full fog (pop-out)",
                 p.name, p.lod[2]
             ));
         }
@@ -182,7 +188,7 @@ pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compil
 
     // Palette, texels, material colours, shade LUT.
     let (pal565, used) = palette::palettize(&mut lib.textures, &mut lib.materials, sky)?;
-    let shade_lut = palette::build_shade_lut(&pal565, used, sky);
+    let shade_lut = palette::build_shade_lut(&pal565, used, fog_color);
 
     // Unused textures are not emitted; say so.
     if let Ok(rd) = std::fs::read_dir(assets_dir.join("textures")) {
@@ -212,6 +218,9 @@ pub fn compile_manifest(assets_dir: &Path, manifest_name: &str) -> Result<Compil
 
     let game = IrGame {
         sky,
+        fog_color,
+        fog_start: to_fx(fog_start_m),
+        fog_end: to_fx(fog_end_m),
         palette: pal565,
         palette_used: used,
         shade_lut,

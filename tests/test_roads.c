@@ -80,7 +80,7 @@ static int drive(const e_game_data *d, int lane, int steps, uint32_t seed, int *
 
 E_TEST(graph_is_present)
 {
-    E_CHECK_EQ_INT(D->version, 3);
+    E_CHECK_EQ_INT(D->version, E_ASSETS_VERSION);
     E_REQUIRE(D->roads != NULL);
     E_CHECK_EQ_INT(e_road_node_count(D), DATA_ROAD_NODE_COUNT);
     E_CHECK_EQ_INT(e_road_lane_count(D), DATA_ROAD_LANE_COUNT);

@@ -319,3 +319,64 @@ fn roads_can_be_disabled() {
     assert!(data_c.contains(".roads=NULL"));
     assert!(!data_c.contains("s_road_nodes"));
 }
+
+/// A copy of the assets in a temp dir, with `t.toml` = test.toml plus `extra` appended.
+fn assets_with(extra: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let (src, tmp) = (assets(), dir.path().to_path_buf());
+    for sub in ["models", "textures", "maps"] {
+        std::fs::create_dir(tmp.join(sub)).unwrap();
+        for e in std::fs::read_dir(src.join(sub)).unwrap() {
+            let p = e.unwrap().path();
+            std::fs::copy(&p, tmp.join(sub).join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    std::fs::copy(src.join("game.toml"), tmp.join("game.toml")).unwrap();
+    let text = std::fs::read_to_string(src.join("test.toml")).unwrap() + extra;
+    std::fs::write(tmp.join("t.toml"), text).unwrap();
+    (dir, tmp)
+}
+
+#[test]
+fn fog_defaults_to_12_26_and_the_sky() {
+    let g = sample().game;
+    assert_eq!(g.fog_start, 12 << 16);
+    assert_eq!(g.fog_end, 26 << 16);
+    assert_eq!(g.fog_color, g.sky);
+}
+
+#[test]
+fn fog_is_configurable() {
+    let (_d, tmp) = assets_with("\n[fog]\nstart = 4.0\nend = 18.5\ncolor = \"#ff0000\"\n");
+    let c = compile_manifest(&tmp, "t.toml").unwrap();
+    assert_eq!(c.game.fog_start, 4 << 16);
+    assert_eq!(c.game.fog_end, (37 << 16) / 2);
+    // The last fog level of the shade LUT is the fog colour, not the sky.
+    let lut = &c.game.shade_lut;
+    let red = c.game.fog_color.to_rgb565();
+    assert_eq!(red, 0xF800);
+    assert!(lut.row(15, 0).iter().all(|&p| p == red));
+    assert!(lut.row(15, 7).iter().all(|&p| p == red));
+    let data_c = emit_c::emit_data_c(&c.game);
+    assert!(data_c.contains(".fog_start=262144"), "{}", &data_c[data_c.len() - 600..]);
+    assert!(data_c.contains(".fog_color=0xF800"));
+}
+
+#[test]
+fn fog_can_be_turned_off() {
+    let (_d, tmp) = assets_with("\n[fog]\nenabled = false\n");
+    let c = compile_manifest(&tmp, "t.toml").unwrap();
+    assert_eq!(c.game.fog_start, 26 << 16);
+    assert_eq!(c.game.fog_end, 26 << 16);
+}
+
+#[test]
+fn fog_rejects_a_bad_range() {
+    for bad in ["start = 20.0\nend = 10.0", "end = 30.0", "start = -1.0"] {
+        let (_d, tmp) = assets_with(&format!("\n[fog]\n{bad}\n"));
+        match compile_manifest(&tmp, "t.toml") {
+            Ok(_) => panic!("{bad}: accepted"),
+            Err(err) => assert!(format!("{err:#}").contains("fog"), "{bad}: {err:#}"),
+        }
+    }
+}

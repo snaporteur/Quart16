@@ -4,8 +4,8 @@
  */
 #include "data.h"
 
-#if E_ASSETS_VERSION != 3
-#error "data.c was generated for E_ASSETS_VERSION 3: regenerate it with compiler/"
+#if E_ASSETS_VERSION != 4
+#error "data.c was generated for E_ASSETS_VERSION 4: regenerate it with compiler/"
 #endif
 
 /* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */
@@ -23,11 +23,11 @@ E_STATIC_ASSERT(sizeof(e_chunk) == (sizeof(void *) == 4 ? 40u : sizeof(void *) =
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, data_layout_e_road_node);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, data_layout_e_road_lane);
 E_STATIC_ASSERT(sizeof(e_road_graph) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_road_graph)), data_layout_e_road_graph);
-E_STATIC_ASSERT(sizeof(e_game_data) == (sizeof(void *) == 4 ? 80u : sizeof(void *) == 8 ? 112u : sizeof(e_game_data)), data_layout_e_game_data);
+E_STATIC_ASSERT(sizeof(e_game_data) == (sizeof(void *) == 4 ? 92u : sizeof(void *) == 8 ? 128u : sizeof(e_game_data)), data_layout_e_game_data);
 
 /* Shade LUT: 121 rows of 50 colours (the palette entries in use), deduplicated.
  * Row (fog << 3) + light starts at s_shade[s_shade_rows[row]]; 16 fog x 8 light levels.
- * Light level l scales by (l + 1) / 8; fog level f blends towards the sky by f / 15. */
+ * Light level l scales by (l + 1) / 8; fog level f blends towards the fog colour by f / 15. */
 static const e_color s_shade[6050] = {
     0x10C3,0x0881,0x10A2,0x18A2,0x0861,0x1082,0x18A2,0x0841,0x10A2,0x1820,0x20C2,0x1861,0x1082,0x0841,0x1082,0x1882,
     0x0841,0x1081,0x1082,0x0861,0x1082,0x0843,0x10C4,0x0863,0x0841,0x0841,0x0841,0x0841,0x0841,0x0841,0x0841,0x0841,
@@ -2607,5 +2607,9 @@ const e_game_data g_game_data = {
     .sun_dir={23447/*0.3578*/, 58617/*0.8944*/, 17585/*0.2683*/},
     .spawn_pos={8585216/*131.0000*/, 0/*0.0000*/, 7077888/*108.0000*/},
     .spawn_yaw=49152,
-    .roads=&s_roads
+    .roads=&s_roads,
+    .fog_start=786432/*12.0000*/,
+    .fog_end=1703936/*26.0000*/,
+    .fog_color=0x8DBB /* #8cb8e0 */,
+    .pad3=0
 };
