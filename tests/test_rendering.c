@@ -294,6 +294,52 @@ E_TEST(init_rejects_bad_data)
     E_CHECK(e_init(&bad) == NULL);
 }
 
+/* The fog range comes from the game data ([fog] in game.toml), with the
+ * E_FOG_START / E_DRAW_DISTANCE defaults when fog_end is 0. */
+static uint64_t g_fog_arena_buf[(2u * E_SCREEN_W * E_BAND_H * 2u) / 8u + 64u];
+
+static void fog_levels(const e_game_data *d, e_fx out[E_FOG_LEVELS])
+{
+    e_arena a;
+    e_renderer r;
+    e_arena_init(&a, g_fog_arena_buf, sizeof g_fog_arena_buf);
+    E_REQUIRE(e_renderer_init(&r, d, &a));
+    memcpy(out, r.fog_z, sizeof r.fog_z);
+}
+
+E_TEST(fog_range_comes_from_the_game_data)
+{
+    e_game_data d = g_game_data;
+    e_fx z[E_FOG_LEVELS];
+    int k;
+
+    /* Compiled default: 12 m to 26 m, the same as the built-in defaults. */
+    fog_levels(&d, z);
+    E_CHECK_EQ_INT(z[1], E_FX(12) + (E_FX(14) * 1) / 30);
+    d.fog_end = 0;
+    {
+        e_fx z0[E_FOG_LEVELS];
+        fog_levels(&d, z0);
+        for (k = 0; k < E_FOG_LEVELS; k++) E_CHECK_EQ_INT(z0[k], z[k]);
+    }
+
+    /* A short fog: level k starts at 4 + (2k - 1) / 30 * (10 - 4). */
+    d.fog_start = E_FX(4);
+    d.fog_end = E_FX(10);
+    fog_levels(&d, z);
+    E_CHECK_EQ_INT(z[0], 0);
+    for (k = 1; k < E_FOG_LEVELS; k++) {
+        E_CHECK_EQ_INT(z[k], E_FX(4) + (e_fx)(((int64_t)E_FX(6) * (2 * k - 1)) / 30));
+    }
+    E_CHECK(z[E_FOG_LEVELS - 1] < E_FX(10));
+
+    /* Fog off: every level starts at the far plane. */
+    d.fog_start = E_DRAW_DISTANCE;
+    d.fog_end = E_DRAW_DISTANCE;
+    fog_levels(&d, z);
+    for (k = 1; k < E_FOG_LEVELS; k++) E_CHECK_EQ_INT(z[k], E_DRAW_DISTANCE);
+}
+
 E_TEST(render_default_view)
 {
     e_engine *e = e_init(&g_game_data);

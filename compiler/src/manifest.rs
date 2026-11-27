@@ -23,6 +23,9 @@ pub struct Manifest {
     pub sky: String,
     #[serde(default)]
     pub sun: Sun,
+    /// Distance fog (`[fog]`); every field is optional.
+    #[serde(default)]
+    pub fog: Fog,
     pub spawn: Spawn,
     pub player: Player,
     #[serde(rename = "prefab", default)]
@@ -48,6 +51,41 @@ pub struct Sun {
 impl Default for Sun {
     fn default() -> Self {
         Self { direction: default_sun_dir(), ambient: default_ambient() }
+    }
+}
+
+/// Distance fog. Faces blend from their own colour at view depth `start` to `color` at `end`,
+/// in `E_FOG_LEVELS` steps (the shade LUT). Depths are metres along the view direction.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Fog {
+    /// `false` turns the fog off: no blending, geometry is cut at the draw distance.
+    #[serde(default = "default_true")]
+    pub enabled: bool,
+    /// Depth where the fog starts, in metres (default 12).
+    #[serde(default = "default_fog_start")]
+    pub start: f64,
+    /// Depth where the fog is full, in metres (default and maximum: the draw distance, 26).
+    /// A shorter `end` with `color` equal to the sky hides everything past it.
+    #[serde(default = "default_fog_end")]
+    pub end: f64,
+    /// Fog colour `#rrggbb` (default: the sky colour). Another colour gives a haze: full-fog
+    /// geometry shows in that colour against the sky.
+    #[serde(default)]
+    pub color: Option<String>,
+}
+
+impl Default for Fog {
+    fn default() -> Self {
+        Self { enabled: true, start: default_fog_start(), end: default_fog_end(), color: None }
+    }
+}
+
+impl Fog {
+    /// The `(start, end)` depths the engine uses: with the fog off, both at the draw distance,
+    /// so no on-screen point (depth < draw distance) gets any fog.
+    pub fn range(&self) -> (f64, f64) {
+        if self.enabled { (self.start, self.end) } else { (DRAW_DISTANCE_M, DRAW_DISTANCE_M) }
     }
 }
 
@@ -93,6 +131,13 @@ pub struct Prefab {
     pub lod: [f64; 3],
     /// Generate a box LOD mesh. Default: only when the full mesh has more than 12 triangles.
     pub box_lod: Option<bool>,
+    /// OBJ file relative to `models/` used as the box LOD mesh (`E_LOD_BOX`) instead of the
+    /// generated bounding box, for thin shapes whose bounding box reads badly from afar (a
+    /// street lamp's pole and arm would become a 1.5 m wide slab). Needs `pivot = "origin"`
+    /// (both models are placed by their OBJ origin, so they stay aligned) and must fit in the
+    /// full mesh's bounding box (the engine culls and picks the LOD with the full mesh's
+    /// bounds). Excludes `box_lod = false`. Default: none.
+    pub lod_model: Option<String>,
     #[serde(default)]
     pub pivot: PivotSetting,
 }
@@ -137,6 +182,12 @@ fn default_sun_dir() -> [f64; 3] {
 }
 fn default_ambient() -> f64 {
     0.35
+}
+fn default_fog_start() -> f64 {
+    12.0
+}
+fn default_fog_end() -> f64 {
+    DRAW_DISTANCE_M
 }
 fn default_lod() -> [f64; 3] {
     [16.0, 24.0, DRAW_DISTANCE_M]
@@ -192,6 +243,18 @@ impl Manifest {
         if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < 1e-6 {
             bail!("sun.direction must not be zero");
         }
+        if self.fog.enabled
+            && !(0.0 <= self.fog.start
+                && self.fog.start < self.fog.end
+                && self.fog.end <= DRAW_DISTANCE_M)
+        {
+            bail!(
+                "fog: need 0 <= start < end <= {DRAW_DISTANCE_M} (the draw distance), got \
+                 start {} and end {}",
+                self.fog.start,
+                self.fog.end
+            );
+        }
         let mut seen = std::collections::HashSet::new();
         for p in &self.prefabs {
             if !seen.insert(p.name.as_str()) {
@@ -204,6 +267,14 @@ impl Manifest {
                      impostor <= {DRAW_DISTANCE_M} (the draw distance), got {l:?}",
                     p.name
                 );
+            }
+            if p.lod_model.is_some() {
+                if p.pivot != PivotSetting::Origin {
+                    bail!("prefab {:?}: lod_model needs pivot = \"origin\"", p.name);
+                }
+                if p.box_lod == Some(false) {
+                    bail!("prefab {:?}: lod_model and box_lod = false exclude each other", p.name);
+                }
             }
         }
         if !self.prefabs.iter().any(|p| p.name == self.player.prefab) {

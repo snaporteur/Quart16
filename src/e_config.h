@@ -160,7 +160,8 @@
 #define E_FRUSTUM_CORNER_NUM 11
 #define E_FRUSTUM_CORNER_DEN 9
 
-/* Depth where fog starts (fog level 0 before it). */
+/* Default depth where fog starts (fog level 0 before it), for game data with
+ * no fog range (fog_end == 0); compiled data takes it from [fog] in game.toml. */
 #define E_FOG_START E_FX(12)
 
 /*
@@ -192,10 +193,11 @@
 #define E_PVS_MASKS         (E_PVS_LEVELS * E_PVS_REGIONS_SIDE * E_PVS_REGIONS_SIDE)
 
 /* Dynamic objects (e_draw_prefab) per frame: the game's characters and cars
- * (G_MAX_CHARACTERS 12 + G_MAX_VEHICLES 8 in g_character.h / g_vehicle.h,
- * checked by game.c) plus a margin. RAM: sizeof(e_dynamic) = 16 B each in the
- * renderer, persistent: 384 B. */
-#define E_MAX_DYNAMIC 24
+ * (G_MAX_CHARACTERS 12 + G_MAX_VEHICLES 8 in g_character.h / g_vehicle.h),
+ * the impact markers (G_WPN_MAX_IMPACTS 4) and a few weapons in hand, checked
+ * by game.c. RAM: sizeof(e_dynamic) = 16 B each in the renderer, persistent:
+ * 448 B. */
+#define E_MAX_DYNAMIC 28
 
 /* Near plane: 0.25 m. A bigger value gives more 1/z depth precision and less
  * clipping; the third-person camera never gets closer to a wall than this. */

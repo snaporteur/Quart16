@@ -3,6 +3,10 @@
  * removing, the movement shared by every controller (moved here from the T8
  * player code of game.c, unchanged), the player controller and the drawing.
  *
+ * Health and death (T16): g_character_damage / g_character_kill (the rules
+ * are in g_character.h), g_character_revive, the dead_time clock
+ * (g_characters_tick) and the corpse drawing.
+ *
  * Same rules as src/: C99, fixed point only (no float), no heap allocation.
  * File-local names use the g_ch_ prefix (see game.h).
  */
@@ -13,6 +17,10 @@
 
 static g_character g_ch_pool[G_MAX_CHARACTERS];
 
+/* g_characters_tick's clock: e_fx seconds, wraps; only its 1/64 s ticks
+ * (bits 10 and up) are used, so the fraction of a tick carries over. */
+static uint32_t g_ch_clock;
+
 /* ------------------------------------------------------------------------- */
 /* Pool                                                                      */
 /* ------------------------------------------------------------------------- */
@@ -21,6 +29,7 @@ void g_characters_reset(void)
 {
     int i;
     memset(g_ch_pool, 0, sizeof(g_ch_pool));
+    g_ch_clock = 0;
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
         g_ch_pool[i].vehicle = -1;
     }
@@ -73,6 +82,8 @@ int g_character_spawn(e_engine *e, e_fx x, e_fx z, e_angle heading, uint8_t ctrl
         ch->default_ctrl = ctrl;
         ch->vehicle = -1;
         ch->prefab = DATA_PREFAB_PLAYER;
+        ch->health = G_CHAR_MAX_HEALTH;
+        ch->last_attacker = -1;
         g_character_place(e, ch, x, z, heading);
         return i;
     }
@@ -186,6 +197,12 @@ g_intent g_intent_from_input(const e_input *in)
     if (in->pressed & G_BTN_USE) {
         it.buttons |= G_INTENT_USE;
     }
+    if (in->held & G_BTN_FIRE) {
+        it.buttons |= G_INTENT_FIRE;
+    }
+    if (in->pressed & G_BTN_NEXT_WEAPON) {
+        it.buttons |= G_INTENT_NEXT_WEAPON;
+    }
     return it;
 }
 
@@ -198,9 +215,123 @@ void g_characters_draw(e_engine *e)
     int i;
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
         const g_character *ch = &g_ch_pool[i];
-        if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) == G_CHAR_ACTIVE) {
-            e_draw_prefab(e, ch->prefab, e_v3(ch->body.x, ch->body.y, ch->body.z),
-                          ch->heading);
+        if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) != G_CHAR_ACTIVE) {
+            continue;
+        }
+        /* The corpse prefab's pivot is at its feet end, the head towards -Z
+         * (forward at heading 0): it lies head first along the heading. */
+        e_draw_prefab(e, (ch->flags & G_CHAR_DEAD) ? (uint16_t)DATA_PREFAB_CORPSE : ch->prefab,
+                      e_v3(ch->body.x, ch->body.y, ch->body.z), ch->heading);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Health and death (M6, task T16)                                           */
+/* ------------------------------------------------------------------------- */
+
+int g_character_damage(e_engine *e, int victim, int amount, int attacker)
+{
+    g_character *ch = g_character_get(victim);
+    if (!g_character_alive(ch) || amount <= 0 || (ch->flags & G_CHAR_IN_VEHICLE)) {
+        return 0;
+    }
+    if (attacker < -1 || attacker >= G_MAX_CHARACTERS) {
+        attacker = -1;
+    }
+    ch->last_attacker = (int8_t)attacker;
+    if (amount >= ch->health) {
+        g_character_kill(e, victim, attacker);
+        return 1;
+    }
+    ch->health = (uint8_t)(ch->health - amount);
+    return 0;
+}
+
+/* 1 when a body lying from (x, z) along `heading` on floor y stays out of
+ * walls: the floor under its middle and its head is at most E_STEP_MAX
+ * above y. */
+static int g_ch_room_to_lie(const e_world *w, e_fx x, e_fx z, e_fx y, e_angle heading)
+{
+    e_vec3 f = e_yaw_forward(heading);
+    e_fx half = G_CHAR_CORPSE_LENGTH / 2;
+    e_fx top = y + E_STEP_MAX;
+    return e_world_floor_under(w, x + e_fxmul(f.x, half), z + e_fxmul(f.z, half),
+                               G_CHAR_HALF_W) <= top &&
+           e_world_floor_under(w, x + e_fxmul(f.x, G_CHAR_CORPSE_LENGTH),
+                               z + e_fxmul(f.z, G_CHAR_CORPSE_LENGTH), G_CHAR_HALF_W) <= top;
+}
+
+/* Turns a corpse so that it lies in free space: its heading, else back,
+ * left or right (kept when none is free). */
+static void g_ch_lay_down(e_engine *e, g_character *ch)
+{
+    static const e_angle turns[4] = { 0, E_ANGLE_HALF, E_ANGLE_QUARTER, E_ANGLE_3QUARTER };
+    const e_world *w = e_engine_world(e);
+    int i;
+    for (i = 0; i < 4; i++) {
+        e_angle h = (e_angle)(ch->heading + turns[i]);
+        if (g_ch_room_to_lie(w, ch->body.x, ch->body.z, ch->body.y, h)) {
+            ch->heading = h;
+            return;
+        }
+    }
+}
+
+void g_character_kill(e_engine *e, int victim, int attacker)
+{
+    g_character *ch = g_character_get(victim);
+    if (!g_character_alive(ch)) {
+        return;
+    }
+    if (attacker < -1 || attacker >= G_MAX_CHARACTERS) {
+        attacker = -1;
+    }
+    if (ch->flags & G_CHAR_IN_VEHICLE) {
+        /* Thrown out dead beside the car, which loses its driver. */
+        g_vehicle_exit(e, ch->vehicle);
+    }
+    ch->flags = (uint8_t)(ch->flags | G_CHAR_DEAD);
+    ch->health = 0;
+    ch->last_attacker = (int8_t)attacker;
+    ch->speed = 0;
+    ch->dead_time = 0;
+    memset(&ch->intent, 0, sizeof(ch->intent));
+    g_ch_lay_down(e, ch);
+    g_ai_alert(e, ch->body.x, ch->body.z, G_AI_DEATH_ALARM_RADIUS);
+}
+
+void g_character_revive(int index)
+{
+    g_character *ch = g_character_get(index);
+    if (ch == NULL || (ch->flags & (G_CHAR_ACTIVE | G_CHAR_DEAD)) !=
+                          (G_CHAR_ACTIVE | G_CHAR_DEAD)) {
+        return;
+    }
+    ch->flags = (uint8_t)(ch->flags & ~G_CHAR_DEAD);
+    ch->health = G_CHAR_MAX_HEALTH;
+    ch->dead_time = 0;
+    ch->last_attacker = -1;
+    ch->fire_cd = 0;
+    memset(&ch->intent, 0, sizeof(ch->intent));
+    memset(&ch->brain, 0, sizeof(ch->brain));
+}
+
+void g_characters_tick(e_fx dt)
+{
+    uint32_t before = G_CHAR_DEAD_TICKS(g_ch_clock);
+    uint32_t ticks;
+    int i;
+    g_ch_clock += (uint32_t)e_fxmax(dt, 0);
+    /* Ticks passed this frame (wrap-safe on the 22-bit tick counter). */
+    ticks = (G_CHAR_DEAD_TICKS(g_ch_clock) - before) & (UINT32_MAX >> (E_FX_SHIFT - 6));
+    if (ticks == 0) {
+        return;
+    }
+    for (i = 0; i < G_MAX_CHARACTERS; i++) {
+        g_character *ch = &g_ch_pool[i];
+        if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_DEAD)) == (G_CHAR_ACTIVE | G_CHAR_DEAD)) {
+            uint32_t t = (uint32_t)ch->dead_time + ticks;
+            ch->dead_time = (uint16_t)(t > UINT16_MAX ? UINT16_MAX : t);
         }
     }
 }

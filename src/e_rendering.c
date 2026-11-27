@@ -154,13 +154,24 @@ int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
     r->band_depth = E_ARENA_NEW(persistent, uint16_t, E_SCREEN_W * E_BAND_H);
     if (r->band_color == NULL || r->band_depth == NULL) return 0;
 
-    /* Fog level L at depth Z is round((L_max) * (Z - start) / (far - start)):
-     * level k starts at start + (k - 1/2) / L_max * (far - start). */
-    r->fog_z[0] = 0;
-    for (k = 1; k < E_FOG_LEVELS; k++) {
-        r->fog_z[k] = E_FOG_START +
-            (e_fx)(((int64_t)(E_DRAW_DISTANCE - E_FOG_START) * (2 * k - 1)) /
-                   (2 * (E_FOG_LEVELS - 1)));
+    /* Fog level L at depth Z is round((L_max) * (Z - start) / (end - start)):
+     * level k starts at start + (k - 1/2) / L_max * (end - start). start and
+     * end come from the game data ([fog] in game.toml); fog_end == 0 (hand-built
+     * data) means the E_FOG_START / E_DRAW_DISTANCE defaults. With the fog off
+     * (start == end == E_DRAW_DISTANCE) every level starts at the far plane, so
+     * nothing on screen is fogged. */
+    {
+        e_fx fs = E_FOG_START, fe = E_DRAW_DISTANCE;
+        if (data->fog_end > 0) {
+            fs = data->fog_start;
+            fe = data->fog_end;
+        }
+        E_ASSERT(fs >= 0 && fs <= fe && fe <= E_DRAW_DISTANCE);
+        r->fog_z[0] = 0;
+        for (k = 1; k < E_FOG_LEVELS; k++) {
+            r->fog_z[k] = fs + (e_fx)(((int64_t)(fe - fs) * (2 * k - 1)) /
+                                      (2 * (E_FOG_LEVELS - 1)));
+        }
     }
 
     r->light_top = r_light(data, 0, E_FX_ONE, 0);

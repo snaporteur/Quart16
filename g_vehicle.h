@@ -103,11 +103,13 @@
  * below (down a ramp), falls otherwise (gravity E_GRAVITY), and does not
  * pitch or roll: it sits on the highest floor under it.
  *
- * Collisions (no damage):
+ * Collisions (no damage to the car):
  *   - grid: 7 probes (3 boxes on its axis, 4 corners) through
  *     e_world_floor_under, sub-steps of at most G_VEH_SUBSTEP, flush stop and
  *     slide per axis, the speed keeps its projection on the free axis;
- *   - characters on foot: pushed sideways out of the car's outline;
+ *   - living characters on foot: pushed sideways out of the car's outline,
+ *     and run over when hit hard enough (see "Crushing" below); corpses are
+ *     flat: never pushed, the car drives over them;
  *   - other cars: three circles of radius G_VEH_HALF_W each; the car is
  *     pushed out and bounces back at G_VEH_BOUNCE of its speed.
  * dt is clamped to G_VEH_DT_MAX: no tunnelling at the top speed.
@@ -127,6 +129,33 @@
 #define G_VEH_BOUNCE       E_FX_FRAC(1, 4)     /* car against car */
 #define G_VEH_SUBSTEP      E_FX_FRAC(1, 2)     /* metres per grid sub-step */
 #define G_VEH_DT_MAX       E_FX_FRAC(1, 10)    /* seconds */
+
+/*
+ * Crushing (M6, task T16). A living character on foot that the car's front
+ * (driving forwards) or back (reversing) runs into this step is hit: it was
+ * beyond that end of the outline (plus G_CHAR_HALF_W), and within its width,
+ * as seen from the car's pose before the step, and is inside the outline
+ * after it. A character the car's side sweeps over, or one already inside
+ * (being pushed), is never hit: the car has no sideways velocity.
+ *   impact = |car speed| - (the character's own speed away from the car,
+ *            if any; walking into the car adds nothing)
+ *   impact < G_VEH_CRUSH_SPEED       pushed aside only, as before;
+ *   impact >= G_VEH_CRUSH_KILL_SPEED killed at once (g_character_kill);
+ *   in between                        g_character_damage of
+ *                                     impact * G_VEH_CRUSH_DAMAGE health
+ *                                     (51 at 3 m/s, 85 at 5 m/s), then
+ *                                     pushed aside; pedestrians within
+ *                                     G_AI_CRASH_ALARM_RADIUS flee (a death
+ *                                     alarms them through g_character_kill).
+ * The attacker is the car's driver, or -1 without one. The car's own driver
+ * is in the car (G_CHAR_IN_VEHICLE), so it is never hit, nor a character
+ * that got in this frame (game.c runs g_vehicle_try_enter before the cars
+ * move); a dead character cannot get in. The car does not slow down.
+ * Cost: one more frame transform per character inside the outline.
+ */
+#define G_VEH_CRUSH_SPEED      E_FX(3)         /* m/s of impact: hurts */
+#define G_VEH_CRUSH_KILL_SPEED E_FX(6)         /* m/s of impact: kills */
+#define G_VEH_CRUSH_DAMAGE     17              /* health per m/s of impact */
 
 /* ------------------------------------------------------------------------- */
 /* Vehicle                                                                   */
@@ -228,7 +257,8 @@ void g_vehicle_step(e_engine *e, g_vehicle *v, const g_intent *in, e_fx dt);
 
 /*
  * Character `ch_index`, on foot, tries to get into the nearest car within
- * G_VEH_ENTER_DIST (and within 1.5 m of its height). A car driven by an AI
+ * G_VEH_ENTER_DIST (and within 1.5 m of its height); a dead one never
+ * does (T16). A car driven by an AI
  * (not the player) has its driver thrown out first, GTA style, as
  * g_vehicle_exit: it goes back to its default_ctrl with a zero intent (its
  * brain is left to g_ai); a car the player drives is never taken. On

@@ -1,0 +1,402 @@
+/*
+ * g_weapon.c - weapons (M6, task T17): a pistol and a rifle, hitscan with a
+ * soft auto-aim, impact markers and the weapon drawn in hand. See g_weapon.h
+ * for the model.
+ *
+ * Cost (per shot): one pass over the G_MAX_CHARACTERS characters with integer
+ * maths only (a box reject, a squared distance, and a cone test by cross and
+ * dot products against sin / cos of the cone: no division, no square root, no
+ * atan2 per candidate), then at most G_WPN_LOS_TRIES calls of e_world_raycast
+ * on the nearest candidates, or one raycast for a straight shot. The two
+ * divisions of e_vec2_normalize are paid once per hit, for the impact marker.
+ *
+ * RAM: the impact ring (G_WPN_MAX_IMPACTS x 16 bytes) and a 16-bit tick
+ * accumulator; the per-character state lives in g_character (weapon, ammo,
+ * fire_cd).
+ *
+ * Prefabs: the `pistol`, `rifle` and `impact` prefabs come from T15
+ * (DATA_PREFAB_PISTOL, DATA_PREFAB_RIFLE, DATA_PREFAB_IMPACT in data.h). Data
+ * without them still builds: the weapon in hand and the impact markers are
+ * then not drawn (G_WPN_NO_PREFAB), the shots work the same.
+ */
+#include "game.h"
+#include "data.h"
+
+#include <string.h>
+
+/* ------------------------------------------------------------------------- */
+/* Tuning                                                                    */
+/* ------------------------------------------------------------------------- */
+
+/* g_weapon_def.prefab of a weapon whose prefab the data does not have. */
+#define G_WPN_NO_PREFAB 0xFFFFu
+
+#ifdef DATA_PREFAB_PISTOL
+#define G_WPN_PISTOL_PREFAB DATA_PREFAB_PISTOL
+#else
+#define G_WPN_PISTOL_PREFAB G_WPN_NO_PREFAB
+#endif
+#ifdef DATA_PREFAB_RIFLE
+#define G_WPN_RIFLE_PREFAB DATA_PREFAB_RIFLE
+#else
+#define G_WPN_RIFLE_PREFAB G_WPN_NO_PREFAB
+#endif
+#ifdef DATA_PREFAB_IMPACT
+#define G_WPN_IMPACT_PREFAB DATA_PREFAB_IMPACT
+#else
+#define G_WPN_IMPACT_PREFAB G_WPN_NO_PREFAB
+#endif
+
+/*
+ * The weapons, indexed by G_WPN_*. Rates: 64 / period shots per second.
+ * Ranges stay within the draw distance (26 m), so nothing is hit unseen.
+ */
+static const g_weapon_def g_wpn_defs[G_WPN_COUNT] = {
+    /* G_WPN_NONE: bare hands, never used (g_weapon_get_def returns NULL). */
+    { 0, 0, 0, 0, 0, G_WPN_NO_PREFAB },
+    /* G_WPN_PISTOL: 25 damage = 4 hits from full health; period 26 ticks =
+     * 2.46 shots/s; 120 rounds max; 20 m; +-20 deg auto-aim. */
+    { 25, 26, 120, E_FX(20), E_ANGLE_DEG(20), G_WPN_PISTOL_PREFAB },
+    /* G_WPN_RIFLE: 20 damage = 5 hits; period 8 ticks = 8 shots/s (160 hp/s
+     * against 61 for the pistol); 300 rounds max; 26 m; +-12 deg (it rewards
+     * aiming more). */
+    { 20, 8, 300, E_FX(26), E_ANGLE_DEG(12), G_WPN_RIFLE_PREFAB },
+};
+
+/* How many of the nearest candidates in the cone get a line-of-sight
+ * raycast per shot: the nearest one, then the next if a wall hides it. */
+#define G_WPN_LOS_TRIES 2
+
+/* A wall impact is drawn this far in front of the wall (towards the
+ * shooter), so that the marker is not buried in it. */
+#define G_WPN_WALL_GAP E_FX_FRAC(1, 10)
+
+/* A character impact is drawn this far from the target's centre towards the
+ * shooter: on the surface of its chest rather than inside its body box. */
+#define G_WPN_BODY_GAP G_CHAR_HALF_W
+
+/* The weapon in hand, relative to the character's feet and heading. */
+#define G_WPN_HAND_RIGHT   E_FX_FRAC(3, 10)   /* 0.3 m to the right */
+#define G_WPN_HAND_FORWARD E_FX_FRAC(1, 4)    /* 0.25 m forward */
+
+/* The weapon prefabs drawn per frame at most: game.c budgets 4 dynamic
+ * objects for them in E_MAX_DYNAMIC (the player's is drawn first). */
+#define G_WPN_MAX_DRAWN 4
+
+/* fx seconds -> G_WPN_TICK_HZ ticks: dt >> G_WPN_TICK_SHIFT. */
+#define G_WPN_TICK_SHIFT 10
+E_STATIC_ASSERT((1 << (E_FX_SHIFT - G_WPN_TICK_SHIFT)) == G_WPN_TICK_HZ, g_wpn_tick_shift);
+
+/* G_WPN_IMPACT_TIME in ticks (stored in a uint8_t). */
+#define G_WPN_IMPACT_TICKS ((uint8_t)(G_WPN_IMPACT_TIME >> G_WPN_TICK_SHIFT))
+E_STATIC_ASSERT((G_WPN_IMPACT_TIME >> G_WPN_TICK_SHIFT) > 0 &&
+                (G_WPN_IMPACT_TIME >> G_WPN_TICK_SHIFT) <= 255, g_wpn_impact_ticks);
+
+/* ------------------------------------------------------------------------- */
+/* State                                                                     */
+/* ------------------------------------------------------------------------- */
+
+/* One impact marker: where, and the ticks it stays (0 = free slot). */
+typedef struct g_wpn_impact {
+    e_vec3  pos;
+    uint8_t ttl;
+    uint8_t pad[3];
+} g_wpn_impact;
+
+static g_wpn_impact g_wpn_impacts[G_WPN_MAX_IMPACTS];
+static uint8_t      g_wpn_next_impact;   /* ring slot of the next marker */
+static uint16_t     g_wpn_tick_acc;      /* dt left over below one tick, fx */
+
+/* ------------------------------------------------------------------------- */
+/* Bookkeeping                                                               */
+/* ------------------------------------------------------------------------- */
+
+const g_weapon_def *g_weapon_get_def(int w)
+{
+    return (w > G_WPN_NONE && w < G_WPN_COUNT) ? &g_wpn_defs[w] : NULL;
+}
+
+void g_weapons_reset(void)
+{
+    memset(g_wpn_impacts, 0, sizeof(g_wpn_impacts));
+    g_wpn_next_impact = 0;
+    g_wpn_tick_acc = 0;
+}
+
+void g_weapon_give(g_character *ch, int w, int rounds)
+{
+    const g_weapon_def *d = g_weapon_get_def(w);
+    uint32_t n;
+    if (ch == NULL || d == NULL || rounds <= 0) {
+        return;
+    }
+    n = (uint32_t)ch->ammo[w - 1] + (uint32_t)rounds;
+    ch->ammo[w - 1] = (uint16_t)(n > d->max_ammo ? d->max_ammo : n);
+    if (ch->weapon == G_WPN_NONE) {
+        ch->weapon = (uint8_t)w;
+    }
+}
+
+void g_weapon_next(g_character *ch)
+{
+    int i, w;
+    if (ch == NULL) {
+        return;
+    }
+    w = ch->weapon;
+    for (i = 0; i < G_WPN_COUNT; i++) {
+        w = (w + 1) % G_WPN_COUNT;
+        if (w == G_WPN_NONE || ch->ammo[w - 1] > 0) {
+            break;
+        }
+    }
+    ch->weapon = (uint8_t)w;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Shots                                                                     */
+/* ------------------------------------------------------------------------- */
+
+/* Leaves an impact marker at p, replacing the oldest when the ring is full. */
+static void g_wpn_add_impact(e_vec3 p)
+{
+    g_wpn_impact *m = &g_wpn_impacts[g_wpn_next_impact];
+    m->pos = p;
+    m->ttl = G_WPN_IMPACT_TICKS;
+    g_wpn_next_impact = (uint8_t)((g_wpn_next_impact + 1u) % G_WPN_MAX_IMPACTS);
+}
+
+/* The chest of a character: G_WPN_MUZZLE_Y above its feet, the point the
+ * shots leave from and aim at. */
+static e_vec3 g_wpn_chest(const g_character *ch)
+{
+    return e_v3(ch->body.x, ch->body.y + G_WPN_MUZZLE_Y, ch->body.z);
+}
+
+/*
+ * The auto-aim target of character `shooter` (index si) for weapon d, or -1:
+ * the nearest living character on foot within d->range whose bearing is
+ * within d->aim_cone of the heading, and that the grid does not hide from
+ * the muzzle. One pass keeps the two nearest candidates, then at most
+ * G_WPN_LOS_TRIES raycasts.
+ */
+static int g_wpn_find_target(e_engine *e, int si, const g_character *shooter,
+                             const g_weapon_def *d)
+{
+    const e_world *w = e_engine_world(e);
+    e_vec3 f3 = e_yaw_forward(shooter->heading);
+    int64_t fx = f3.x, fz = f3.z;
+    int64_t cs = e_cos(d->aim_cone), sn = e_sin(d->aim_cone);
+    int64_t r2 = (int64_t)d->range * d->range;
+    int64_t best_d2[G_WPN_LOS_TRIES];
+    int best[G_WPN_LOS_TRIES];
+    e_vec3 muzzle = g_wpn_chest(shooter);
+    int i, k;
+
+    for (k = 0; k < G_WPN_LOS_TRIES; k++) {
+        best[k] = -1;
+        best_d2[k] = r2 + 1;
+    }
+    for (i = 0; i < G_MAX_CHARACTERS; i++) {
+        const g_character *t = g_character_get(i);
+        e_fx dx, dz;
+        int64_t d2, dot, cross;
+        if (i == si || !g_character_alive(t) || (t->flags & G_CHAR_IN_VEHICLE)) {
+            continue;
+        }
+        dx = t->body.x - shooter->body.x;
+        dz = t->body.z - shooter->body.z;
+        if (dx > d->range || dx < -d->range || dz > d->range || dz < -d->range) {
+            continue;       /* also keeps the products below in range */
+        }
+        d2 = (int64_t)dx * dx + (int64_t)dz * dz;
+        if (d2 > r2 || d2 >= best_d2[G_WPN_LOS_TRIES - 1]) {
+            continue;
+        }
+        /* In the cone: in front, and |sin(bearing)| / cos(bearing) <= tan(cone),
+         * as |cross| * cos(cone) <= dot * sin(cone). |dx|, |dz| <= 26 m
+         * (2^21 fx) and |f| <= 2^16, so the products stay below 2^54. */
+        dot = (int64_t)dx * fx + (int64_t)dz * fz;
+        cross = (int64_t)dx * fz - (int64_t)dz * fx;
+        if (dot <= 0) {
+            continue;
+        }
+        if (cross < 0) {
+            cross = -cross;
+        }
+        if (cross * cs > dot * sn) {
+            continue;
+        }
+        /* Insert into the sorted list of the nearest candidates. */
+        for (k = G_WPN_LOS_TRIES - 1; k > 0 && d2 < best_d2[k - 1]; k--) {
+            best_d2[k] = best_d2[k - 1];
+            best[k] = best[k - 1];
+        }
+        best_d2[k] = d2;
+        best[k] = i;
+    }
+    for (k = 0; k < G_WPN_LOS_TRIES && best[k] >= 0; k++) {
+        if (!e_world_raycast(w, muzzle, g_wpn_chest(g_character_get(best[k])), NULL)) {
+            return best[k];
+        }
+    }
+    return -1;
+}
+
+int g_weapon_fire(e_engine *e, int shooter)
+{
+    g_character *ch = g_character_get(shooter);
+    const g_weapon_def *d;
+    e_vec3 muzzle;
+    int target;
+
+    if (!g_character_alive(ch) || (ch->flags & G_CHAR_IN_VEHICLE)) {
+        return -2;
+    }
+    d = g_weapon_get_def(ch->weapon);
+    if (d == NULL || ch->ammo[ch->weapon - 1] == 0) {
+        return -2;
+    }
+    ch->ammo[ch->weapon - 1]--;
+    muzzle = g_wpn_chest(ch);
+    g_ai_alert(e, ch->body.x, ch->body.z, G_WPN_ALARM_RADIUS);
+
+    target = g_wpn_find_target(e, shooter, ch, d);
+    if (target >= 0) {
+        const g_character *t = g_character_get(target);
+        /* The marker on the target's chest, on the shooter's side. */
+        e_vec2 dir = e_vec2_normalize(e_v2(ch->body.x - t->body.x, ch->body.z - t->body.z));
+        e_vec3 p = g_wpn_chest(t);
+        p.x += e_fxmul(dir.x, G_WPN_BODY_GAP);
+        p.z += e_fxmul(dir.y, G_WPN_BODY_GAP);
+        g_wpn_add_impact(p);
+        (void)g_character_damage(e, target, d->damage, shooter);
+        return target;
+    } else {
+        /* Straight shot along the heading, to the first wall or the range. */
+        e_vec3 f = e_yaw_forward(ch->heading);
+        e_vec3 end = e_v3(muzzle.x + e_fxmul(f.x, d->range), muzzle.y,
+                          muzzle.z + e_fxmul(f.z, d->range));
+        e_fx t;
+        if (e_world_raycast(e_engine_world(e), muzzle, end, &t)) {
+            e_fx dist = e_fxmax(e_fxmul(d->range, t) - G_WPN_WALL_GAP, 0);
+            g_wpn_add_impact(e_v3(muzzle.x + e_fxmul(f.x, dist), muzzle.y,
+                                  muzzle.z + e_fxmul(f.z, dist)));
+        }
+        return -1;
+    }
+}
+
+int g_weapon_impact(int i, e_vec3 *pos)
+{
+    if (i < 0 || i >= G_WPN_MAX_IMPACTS || g_wpn_impacts[i].ttl == 0) {
+        return 0;
+    }
+    if (pos != NULL) {
+        *pos = g_wpn_impacts[i].pos;
+    }
+    return 1;
+}
+
+void g_weapon_update(e_engine *e, e_fx dt)
+{
+    uint32_t acc;
+    int ticks, i;
+
+    /* Whole ticks of this frame; the remainder carries to the next one, so
+     * the rates are exact on average at any frame rate. */
+    acc = (uint32_t)g_wpn_tick_acc + (uint32_t)(dt > 0 ? dt : 0);
+    ticks = (int)(acc >> G_WPN_TICK_SHIFT);
+    g_wpn_tick_acc = (uint16_t)(acc & ((1u << G_WPN_TICK_SHIFT) - 1u));
+    if (ticks > 255) {
+        ticks = 255;
+    }
+
+    /* Age the markers first: a shot of this frame stays for its full time. */
+    for (i = 0; i < G_WPN_MAX_IMPACTS; i++) {
+        g_wpn_impact *m = &g_wpn_impacts[i];
+        m->ttl = (uint8_t)(m->ttl > ticks ? m->ttl - ticks : 0);
+    }
+
+    for (i = 0; i < G_MAX_CHARACTERS; i++) {
+        g_character *ch = g_character_get(i);
+        const g_weapon_def *d;
+        int over;
+        if (!g_character_alive(ch) || (ch->flags & G_CHAR_IN_VEHICLE)) {
+            continue;
+        }
+        if (ch->fire_cd > ticks) {
+            ch->fire_cd = (uint8_t)(ch->fire_cd - ticks);
+            continue;
+        }
+        /* Ready. When the cooldown ran out during this frame, the ticks past
+         * its end count towards the next one, so that the rate is exact on
+         * average at any frame rate (at most one shot per frame). A
+         * character that was already ready shoots now, with no credit. */
+        over = ch->fire_cd > 0 ? ticks - ch->fire_cd : 0;
+        ch->fire_cd = 0;
+        if (!(ch->intent.buttons & G_INTENT_FIRE)) {
+            continue;
+        }
+        d = g_weapon_get_def(ch->weapon);
+        if (d == NULL || g_weapon_fire(e, i) == -2) {
+            continue;
+        }
+        ch->fire_cd = (uint8_t)(d->period > over ? d->period - over : 1);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* Drawing                                                                   */
+/* ------------------------------------------------------------------------- */
+
+e_vec3 g_weapon_hand_pos(const g_character *ch)
+{
+    /* forward = (-sin h, -cos h), right = forward turned a quarter clockwise
+     * seen from above = (cos h, -sin h) (heading 0: forward -Z, right +X;
+     * heading 90 deg: forward -X, right -Z). */
+    e_fx s = e_sin(ch->heading), c = e_cos(ch->heading);
+    return e_v3(ch->body.x + e_fxmul(c, G_WPN_HAND_RIGHT) - e_fxmul(s, G_WPN_HAND_FORWARD),
+                ch->body.y + G_WPN_MUZZLE_Y,
+                ch->body.z - e_fxmul(s, G_WPN_HAND_RIGHT) - e_fxmul(c, G_WPN_HAND_FORWARD));
+}
+
+/* Queues the weapon in the right hand of character ch, if it has one and the
+ * data has its prefab. */
+static void g_wpn_draw_in_hand(e_engine *e, const g_character *ch)
+{
+    const g_weapon_def *d = g_weapon_get_def(ch->weapon);
+    if (d == NULL || d->prefab == G_WPN_NO_PREFAB || !g_character_alive(ch) ||
+        (ch->flags & G_CHAR_IN_VEHICLE)) {
+        return;
+    }
+    e_draw_prefab(e, d->prefab, g_weapon_hand_pos(ch), ch->heading);
+}
+
+void g_weapon_draw(e_engine *e)
+{
+    int i, drawn = 0;
+    int player = g_get_state()->player;
+    const g_character *pl = g_character_get(player);
+
+    /* The player's weapon first, so it is never the one the budget drops. */
+    if (g_character_alive(pl) && pl->weapon != G_WPN_NONE) {
+        g_wpn_draw_in_hand(e, pl);
+        drawn++;
+    }
+    for (i = 0; i < G_MAX_CHARACTERS && drawn < G_WPN_MAX_DRAWN; i++) {
+        const g_character *ch = g_character_get(i);
+        if (i != player && g_character_alive(ch) && ch->weapon != G_WPN_NONE &&
+            !(ch->flags & G_CHAR_IN_VEHICLE)) {
+            g_wpn_draw_in_hand(e, ch);
+            drawn++;
+        }
+    }
+#ifdef DATA_PREFAB_IMPACT
+    for (i = 0; i < G_WPN_MAX_IMPACTS; i++) {
+        if (g_wpn_impacts[i].ttl > 0) {
+            e_draw_prefab(e, (uint16_t)G_WPN_IMPACT_PREFAB, g_wpn_impacts[i].pos, 0);
+        }
+    }
+#endif
+}

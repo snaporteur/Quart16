@@ -476,14 +476,16 @@ E_TEST(debug_free_camera)
     check_log();
 }
 
-E_TEST(respawn_with_select)
+E_TEST(respawn_with_select_in_debug_mode)
 {
     e_engine *e = start();
     const g_character *p = g_player();
     E_REQUIRE(e != NULL);
     run(e, E_BTN_UP | E_BTN_LEFT, FPS);
     E_CHECK(p->body.x != g_game_data.spawn_pos[0]);
+    run(e, E_BTN_START, 1);   /* SELECT respawns in debug mode (M6) */
     run(e, E_BTN_SELECT, 1);
+    run(e, E_BTN_START, 1);
     E_CHECK_EQ_INT(p->body.x, g_game_data.spawn_pos[0]);
     E_CHECK_EQ_INT(p->body.z, g_game_data.spawn_pos[2]);
     E_CHECK_EQ_INT(p->heading, g_game_data.spawn_yaw);

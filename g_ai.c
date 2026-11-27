@@ -175,17 +175,26 @@ static int g_ai_cell_active(const e_world *w, int cx, int cz)
 static const g_character *g_ai_player_on_foot(void)
 {
     const g_character *p = g_player();
-    if (p == NULL || !(p->flags & G_CHAR_ACTIVE) || (p->flags & G_CHAR_IN_VEHICLE)) {
+    if (!g_character_alive(p) || (p->flags & G_CHAR_IN_VEHICLE)) {
         return NULL;
     }
     return p;
 }
 
-/* 1 for an AI pedestrian on foot. */
+/* 1 for a living AI pedestrian on foot. */
 static int g_ai_is_walker(const g_character *ch)
 {
-    return (ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) == G_CHAR_ACTIVE &&
+    return (ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE | G_CHAR_DEAD)) == G_CHAR_ACTIVE &&
            ch->ctrl == G_CTRL_PEDESTRIAN;
+}
+
+/* 1 for the corpse of an AI pedestrian, on foot, that the spawner may
+ * remove. */
+static int g_ai_owned_corpse(const g_character *ch)
+{
+    return (ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE | G_CHAR_DEAD)) ==
+               (G_CHAR_ACTIVE | G_CHAR_DEAD) &&
+           ch->ctrl == G_CTRL_PEDESTRIAN && g_character_can_despawn(ch);
 }
 
 /* The AI driver of an active car, or NULL. */
@@ -196,7 +205,8 @@ static g_character *g_ai_ai_driver(const g_vehicle *v)
         return NULL;
     }
     d = g_character_get(v->driver);
-    if (d == NULL || d->ctrl != G_CTRL_PEDESTRIAN || !(d->flags & G_CHAR_IN_VEHICLE)) {
+    if (!g_character_alive(d) || d->ctrl != G_CTRL_PEDESTRIAN ||
+        !(d->flags & G_CHAR_IN_VEHICLE)) {
         return NULL;
     }
     return d;
@@ -323,6 +333,17 @@ static void g_ai_set_dir(g_brain *br, int dir)
     br->arg = (uint8_t)((br->arg & ~3u) | ((unsigned)dir & 3u));
 }
 
+/* Flee mode until at least `seconds` from now (a later deadline already
+ * set is kept). */
+static void g_ai_flee_until(g_brain *br, e_fx seconds)
+{
+    uint16_t deadline = g_ai_deadline(seconds);
+    if (br->mode != G_AI_PED_FLEE || (int16_t)(uint16_t)(deadline - br->timer) > 0) {
+        br->timer = deadline;
+    }
+    br->mode = G_AI_PED_FLEE;
+}
+
 static void g_ai_wait(g_character *ch, e_fx seconds)
 {
     g_ai_clear_intent(&ch->intent);
@@ -435,16 +456,22 @@ void g_ai_think(e_engine *e, g_character *ch)
     g_brain *br = &ch->brain;
     int cx = g_ai_cell(ch->body.x), cz = g_ai_cell(ch->body.z);
     int on_sidewalk = g_ai_sidewalk(w, cx, cz);
-    e_vec3 f = e_yaw_forward(ch->heading);
     /* Without a threat in sight, a fleeing pedestrian runs on, away from a
-     * point behind it. */
-    e_fx hx = ch->body.x - 4 * f.x, hz = ch->body.z - 4 * f.z;
+     * point behind it along the direction it chose (T16: not its heading,
+     * which still faces the danger while it turns round after an alert). */
+    int dir = br->arg & 3;
+    e_fx hx = ch->body.x - g_ai_dir_x[dir] * E_FX(4);
+    e_fx hz = ch->body.z - g_ai_dir_z[dir] * E_FX(4);
 
-    br->arg = (uint8_t)(br->arg & ~G_AI_URGENT);
+    if (br->arg & G_AI_ALERTED) {
+        /* g_ai_alert stored the danger point in the target. */
+        hx = br->target_x;
+        hz = br->target_z;
+    }
+    br->arg = (uint8_t)(br->arg & ~(G_AI_URGENT | G_AI_ALERTED));
 
     if (g_ai_threat(ch, &hx, &hz)) {
-        br->mode = G_AI_PED_FLEE;
-        br->timer = g_ai_deadline(G_AI_FLEE_TIME);
+        g_ai_flee_until(br, G_AI_FLEE_TIME);
     }
 
     switch (br->mode) {
@@ -606,6 +633,7 @@ static int g_ai_path_locate(const g_ai_path *p, e_fx x, e_fx z, e_fx *s)
 {
     e_fx best = E_FX_MAX, base = 0;
     int i, seg = 0;
+    *s = 0;     /* every distance saturated (out of range): the path start */
     for (i = 0; i < 3; i++) {
         e_fx t = e_fxmul(x - p->kx[i], p->dir[i].x) + e_fxmul(z - p->kz[i], p->dir[i].y);
         e_fx d2;
@@ -1079,6 +1107,18 @@ static void g_ai_spawner(e_engine *e)
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
         g_character *ch = g_character_get(i);
         int hidden;
+        if (g_ai_owned_corpse(ch)) {
+            /* Corpses: after G_AI_CORPSE_TIME, sooner when hidden and far. */
+            hidden = g_ai_hidden(&view, ch->body.x, ch->body.y, ch->body.z, E_FX(2));
+            g_ai_hidden_too_long(i, hidden);
+            if (ch->dead_time >= G_CHAR_DEAD_TICKS(G_AI_CORPSE_TIME) ||
+                g_ai_s.hidden[i] >= G_AI_CORPSE_HIDDEN_LIMIT ||
+                g_ai_dist2(ch->body.x, ch->body.z, view.pos.x, view.pos.z) > far2) {
+                g_character_remove(i);
+                g_ai_s.hidden[i] = 0;
+            }
+            continue;
+        }
         if (!g_ai_owned_walker(ch)) {
             g_ai_s.hidden[i] = 0;
             continue;
@@ -1195,5 +1235,21 @@ void g_ai_update(e_engine *e, e_fx dt)
         int slot = g_ai_s.cursor;
         g_ai_s.cursor = (uint8_t)(slot + 1 == G_AI_SLOTS ? 0 : slot + 1);
         thought += g_ai_think_slot(e, slot);
+    }
+}
+
+void g_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius)
+{
+    int i;
+    (void)e;
+    for (i = 0; i < G_MAX_CHARACTERS; i++) {
+        g_character *ch = g_character_get(i);
+        if (!g_ai_is_walker(ch) || !g_ai_within(ch->body.x, ch->body.z, x, z, radius)) {
+            continue;
+        }
+        g_ai_flee_until(&ch->brain, G_AI_ALERT_FLEE_TIME);
+        ch->brain.target_x = x;
+        ch->brain.target_z = z;
+        ch->brain.arg = (uint8_t)(ch->brain.arg | G_AI_ALERTED | G_AI_URGENT);
     }
 }

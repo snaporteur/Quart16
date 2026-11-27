@@ -40,8 +40,10 @@
  *      one slides along the wall and loses little speed, and the loss does
  *      not depend on the frame rate. Blocked on both axes: speed 0.
  *      Then gravity, landing and sticking down a ramp, as e_world_move_box.
- *   6. Characters on foot inside the car's outline are pushed aside
- *      (sideways, out of the box), then other cars: three circles per car,
+ *   6. Living characters on foot inside the car's outline are run over when
+ *      the front or back hit them fast enough (crushing, g_vehicle.h), else
+ *      pushed aside (sideways, out of the box); corpses are left where they
+ *      lie. Then other cars: three circles per car,
  *      this car is pushed back out of the other, and bounces back at a
  *      quarter of its speed if it was driving into it.
  *   7. The driver's body follows the car.
@@ -400,22 +402,76 @@ static int g_veh_inside(const g_vehicle *v, e_fx x, e_fx z, e_fx margin, e_fx *l
     return e_fxabs(r) < G_VEH_HALF_W + margin && e_fxabs(f) < G_VEH_HALF_L + margin;
 }
 
-/* Pushes the characters on foot that are inside the car out of it, sideways
- * (GTA style: they are shoved aside, not carried along), or along the car
- * when a wall stops the sideways push. Their own walls through
- * e_world_move_box. */
-static void g_veh_push_characters(const e_world *w, const g_vehicle *v)
+/* The car's pose before this step's motion (for the crush test). */
+typedef struct g_veh_pose {
+    e_fx    x, z;
+    e_angle heading;
+} g_veh_pose;
+
+/*
+ * Crushing (g_vehicle.h): character `i`, alive and on foot, is inside car v
+ * after its motion. Returns 1 when the front or the back hit it (it then
+ * took damage, or died), 0 otherwise. `before` is the car's pose before the
+ * motion.
+ */
+static int g_veh_crush(e_engine *e, const g_vehicle *v, const g_veh_pose *before, int i,
+                       const g_character *ch)
 {
+    g_veh_frame k0;
+    e_fx lr0, lf0, impact, away;
+    e_vec3 cf;
+    int dir;
+
+    if (v->speed == 0) {
+        return 0;
+    }
+    /* Only the end the car drives towards hits, and only a character that
+     * was beyond that end before the motion. */
+    k0 = g_veh_frame_of(before->heading);
+    g_veh_to_local(&k0, ch->body.x - before->x, ch->body.z - before->z, &lr0, &lf0);
+    dir = v->speed > 0 ? 1 : -1;
+    if ((dir > 0 ? lf0 : -lf0) < G_VEH_HALF_L + G_CHAR_HALF_W ||
+        e_fxabs(lr0) >= G_VEH_HALF_W + G_CHAR_HALF_W) {
+        return 0;
+    }
+    /* The character's own speed away from the car softens the hit. */
+    cf = e_yaw_forward(ch->heading);
+    away = e_fxmul(ch->speed, e_fxmul(cf.x, k0.fx) + e_fxmul(cf.z, k0.fz)) * dir;
+    impact = e_fxabs(v->speed) - e_fxmax(away, 0);
+    if (impact < G_VEH_CRUSH_SPEED) {
+        return 0;
+    }
+    if (impact >= G_VEH_CRUSH_KILL_SPEED) {
+        g_character_kill(e, i, v->driver);
+    } else if (!g_character_damage(e, i, (int)(((int64_t)impact * G_VEH_CRUSH_DAMAGE) >>
+                                               E_FX_SHIFT),
+                                   v->driver)) {
+        g_ai_alert(e, ch->body.x, ch->body.z, G_AI_CRASH_ALARM_RADIUS);
+    }
+    return 1;
+}
+
+/* Living characters on foot inside the car: run over when hit hard enough
+ * (g_veh_crush), else pushed out of it, sideways (GTA style: they are
+ * shoved aside, not carried along), or along the car when a wall stops the
+ * sideways push. Their own walls through e_world_move_box. Corpses are not
+ * pushed: the car drives over them. */
+static void g_veh_push_characters(e_engine *e, const g_vehicle *v, const g_veh_pose *before)
+{
+    const e_world *w = e_engine_world(e);
     const e_fx margin = G_CHAR_HALF_W;
     g_veh_frame k = g_veh_frame_of(v->heading);
     int i;
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
         g_character *ch = g_character_get(i);
         e_fx lr, lf, d;
-        if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) != G_CHAR_ACTIVE ||
+        if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE | G_CHAR_DEAD)) != G_CHAR_ACTIVE ||
             !g_veh_overlaps_y(v, ch) ||
             !g_veh_inside(v, ch->body.x, ch->body.z, margin, &lr, &lf)) {
             continue;
+        }
+        if (g_veh_crush(e, v, before, i, ch) && !g_character_alive(ch)) {
+            continue;   /* the body lies where it was hit */
         }
         d = (lr >= 0 ? G_VEH_HALF_W + margin - lr : -(G_VEH_HALF_W + margin) - lr);
         e_world_move_box(w, &ch->body, e_fxmul(k.rx, d), e_fxmul(k.rz, d), 0);
@@ -594,6 +650,7 @@ void g_vehicle_step(e_engine *e, g_vehicle *v, const g_intent *in, e_fx dt)
 {
     static const g_intent none = { 0, 0, 0, { 0, 0, 0 } };
     const e_world *w = e_engine_world(e);
+    g_veh_pose before;
     e_fx turn;
 
     if (!(v->flags & G_VEH_ACTIVE)) {
@@ -610,8 +667,11 @@ void g_vehicle_step(e_engine *e, g_vehicle *v, const g_intent *in, e_fx dt)
     v->speed = g_veh_speed(v->speed, g_clamp(in->move, -E_FX_ONE, E_FX_ONE),
                            v->body.on_ground, dt);
 
+    before.x = v->body.x;
+    before.z = v->body.z;
+    before.heading = v->heading;
     g_veh_move_grid(w, v, g_veh_yaw(v, dt), dt);
-    g_veh_push_characters(w, v);
+    g_veh_push_characters(e, v, &before);
     g_veh_push_cars(w, v);
     g_veh_sync_driver(v);
 }
@@ -639,7 +699,8 @@ int g_vehicle_try_enter(e_engine *e, int ch_index)
     int64_t best_d2 = 0;
     int i;
 
-    if (ch == NULL || (ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) != G_CHAR_ACTIVE) {
+    if (ch == NULL ||
+        (ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE | G_CHAR_DEAD)) != G_CHAR_ACTIVE) {
         return -1;
     }
     for (i = 0; i < G_MAX_VEHICLES; i++) {

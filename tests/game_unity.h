@@ -18,5 +18,6 @@
 #include "../g_character.c"
 #include "../g_vehicle.c"
 #include "../g_ai.c"
+#include "../g_weapon.c"
 
 #endif /* GAME_UNITY_H */

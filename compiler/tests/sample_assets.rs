@@ -4,7 +4,7 @@
 use std::path::PathBuf;
 
 use tinyengine_compiler::compile::{Compiled, compile, compile_manifest};
-use tinyengine_compiler::ir::{FACE_HORIZONTAL, IrGame};
+use tinyengine_compiler::ir::{FACE_HORIZONTAL, IrGame, MAT_UNLIT};
 use tinyengine_compiler::roads::{NODE_DEAD_END, NODE_JUNCTION, ROAD_DIR_SHIFT, ROAD_POS_ONE};
 use tinyengine_compiler::{emit_c, report};
 
@@ -38,7 +38,12 @@ fn sample_compiles_without_warnings() {
             "block_long",
             "block_low",
             "pedestrian",
-            "car"
+            "car",
+            "corpse",
+            "pistol",
+            "rifle",
+            "impact",
+            "streetlamp"
         ]
     );
     assert_eq!((g.map.cw, g.map.ch), (2, 2));
@@ -55,7 +60,8 @@ fn sample_compiles_without_warnings() {
 #[test]
 fn sample_meshes_face_outward_and_sit_on_their_pivot() {
     let g = sample().game;
-    for m in &g.meshes {
+    // The bottom-centre prefabs (the M6 props keep their OBJ origin, see m6_props_*).
+    for m in g.meshes.iter().filter(|m| !M6_PROPS.iter().any(|p| m.name.starts_with(p))) {
         assert_eq!(m.bmin[1], 0, "{}: pivot at the bottom", m.name);
         assert!(i32::from(m.bmin[0]) + i32::from(m.bmax[0]) <= 1, "{}: centred in X", m.name);
         assert!(i32::from(m.bmin[2]) + i32::from(m.bmax[2]) <= 1, "{}: centred in Z", m.name);
@@ -72,6 +78,94 @@ fn sample_meshes_face_outward_and_sit_on_their_pivot() {
     }
     let player = &g.meshes[usize::from(prefab(&g, "player").mesh_full)];
     assert_eq!(player.bmax, [64, 461, 38]); // 0.25, 1.8, 0.15 m in 8.8
+}
+
+/// The M6 props, appended after the car (prefab indices 9 to 13).
+const M6_PROPS: [&str; 5] = ["corpse", "pistol", "rifle", "impact", "streetlamp"];
+
+/// Sizes, pivots (OBJ origin) and LODs of the M6 props, as documented in game.toml.
+#[test]
+fn m6_props_have_their_size_pivot_and_lod() {
+    let g = sample().game;
+    let index = |name: &str| g.prefabs.iter().position(|p| p.name == name).unwrap();
+    for (i, name) in M6_PROPS.iter().enumerate() {
+        assert_eq!(index(name), 9 + i, "{name}: appended after the car");
+    }
+    // (name, bmin, bmax) in 8.8 metres: the extents put the pivot where the game needs it.
+    let expect: [(&str, [i16; 3], [i16; 3]); 5] = [
+        // 0.5 x 0.35 x 1.8 m, feet end at the origin, head at z = -1.8.
+        ("corpse", [-64, 0, -461], [64, 90, 0]),
+        // 0.08 x 0.15 x 0.25 m, grip at the origin 0.05 m from the back, barrel to -Z.
+        ("pistol", [-10, -19, -51], [10, 19, 13]),
+        // 0.08 x 0.18 x 0.9 m, grip 0.3 m from the back.
+        ("rifle", [-10, -23, -154], [10, 23, 77]),
+        // 0.15 m cube centred on the origin.
+        ("impact", [-19, -19, -19], [19, 19, 19]),
+        // 0.3 m wide head, 4.46 m pole at the origin, arm to z = -1.5.
+        ("streetlamp", [-38, 0, -384], [38, 1142, 15]),
+    ];
+    for (name, bmin, bmax) in expect {
+        let m = &g.meshes[usize::from(prefab(&g, name).mesh_full)];
+        assert_eq!((m.bmin, m.bmax), (bmin, bmax), "{name}");
+        assert_eq!(prefab(&g, name).lod_dist[2], 26 << 16, "{name}: last LOD at the draw distance");
+    }
+    // The single-box props are convex around their centre: every face points outward.
+    for name in ["corpse", "pistol", "rifle", "impact"] {
+        let m = &g.meshes[usize::from(prefab(&g, name).mesh_full)];
+        let c: [f64; 3] =
+            std::array::from_fn(|k| (f64::from(m.bmin[k]) + f64::from(m.bmax[k])) / 2.0);
+        for f in &m.faces {
+            let centroid: [f64; 3] = std::array::from_fn(|k| {
+                f.v.iter().map(|&i| f64::from(m.verts[usize::from(i)][k])).sum::<f64>() / 3.0
+            });
+            let d: f64 = (0..3).map(|k| (centroid[k] - c[k]) * f64::from(f.n[k])).sum();
+            assert!(d > 0.0, "{name}: face {f:?} points inward");
+        }
+    }
+    let mesh = |name: &str| &g.meshes[usize::from(prefab(&g, name).mesh_full)];
+    let unlit = |m: &tinyengine_compiler::ir::IrMesh| {
+        m.faces
+            .iter()
+            .filter(|f| g.materials[usize::from(f.material)].flags & MAT_UNLIT != 0)
+            .count()
+    };
+    // The corpse's head end has its own colour: 8 of its 16 triangles (top, sides, end).
+    let corpse = mesh("corpse");
+    assert_eq!(corpse.faces.len(), 16);
+    let head = corpse.faces.iter().filter(|f| f.material != corpse.faces[0].material).count();
+    assert_eq!(head, 8);
+    assert!(prefab(&g, "corpse").mesh_box.is_none());
+    // Unlit (illum 0): the whole impact, and the lamp head's sides and bottom.
+    assert_eq!(unlit(mesh("impact")), 12);
+    assert_eq!(unlit(mesh("streetlamp")), 10);
+    assert_eq!(mesh("streetlamp").faces.len(), 32);
+    // The lamp's far mesh is the authored lod_model, inside the full bounds, up to 26 m.
+    let lamp = prefab(&g, "streetlamp");
+    let far = &g.meshes[usize::from(lamp.mesh_box.expect("lod_model"))];
+    assert_eq!(far.faces.len(), 16);
+    assert_eq!(unlit(far), 4);
+    assert_eq!(lamp.lod_dist, [10 << 16, 26 << 16, 26 << 16]);
+}
+
+/// `lod_model` needs `pivot = "origin"`, excludes `box_lod = false`, and must fit in the full
+/// mesh's bounds.
+#[test]
+fn lod_model_is_checked() {
+    let lamp = "name = \"streetlamp\"\npivot = \"origin\"\n";
+    for (bad, why) in [
+        ("name = \"streetlamp\"\n", "needs pivot"),
+        ("name = \"streetlamp\"\nbox_lod = false\npivot = \"origin\"\n", "exclude each other"),
+        ("name = \"streetlamp\"\npivot = \"origin\"\nmodel = \"pistol.obj\"\n", "outside"),
+    ] {
+        let (_d, tmp) = assets_with("");
+        let text = std::fs::read_to_string(tmp.join("game.toml")).unwrap();
+        assert!(text.contains(lamp));
+        std::fs::write(tmp.join("game.toml"), text.replace(lamp, bad)).unwrap();
+        match compile_manifest(&tmp, "t.toml") {
+            Ok(_) => panic!("{bad}: accepted"),
+            Err(err) => assert!(format!("{err:#}").contains(why), "{bad}: {err:#}"),
+        }
+    }
 }
 
 #[test]
@@ -150,7 +244,7 @@ fn city_compiles_with_a_pvs() {
     let g = &c.game;
     assert_eq!((g.map.cw, g.map.ch), (8, 8));
     // Same prefabs and grounds as the small map, so the same data.h macros.
-    assert_eq!(g.prefabs.len(), 9);
+    assert_eq!(g.prefabs.len(), 14);
     assert_eq!(g.player_prefab, 3);
     // 32 masks per chunk; every mask holds its own chunk, and the PVS culls something.
     let n = tinyengine_compiler::pvs::PVS_MASKS;
@@ -318,4 +412,110 @@ fn roads_can_be_disabled() {
     let data_c = emit_c::emit_data_c(&c.game);
     assert!(data_c.contains(".roads=NULL"));
     assert!(!data_c.contains("s_road_nodes"));
+}
+
+/// A copy of the assets in a temp dir, with `t.toml` = test.toml plus `extra` appended.
+fn assets_with(extra: &str) -> (tempfile::TempDir, PathBuf) {
+    let dir = tempfile::tempdir().unwrap();
+    let (src, tmp) = (assets(), dir.path().to_path_buf());
+    for sub in ["models", "textures", "maps"] {
+        std::fs::create_dir(tmp.join(sub)).unwrap();
+        for e in std::fs::read_dir(src.join(sub)).unwrap() {
+            let p = e.unwrap().path();
+            std::fs::copy(&p, tmp.join(sub).join(p.file_name().unwrap())).unwrap();
+        }
+    }
+    std::fs::copy(src.join("game.toml"), tmp.join("game.toml")).unwrap();
+    let text = std::fs::read_to_string(src.join("test.toml")).unwrap() + extra;
+    std::fs::write(tmp.join("t.toml"), text).unwrap();
+    (dir, tmp)
+}
+
+#[test]
+fn fog_defaults_to_12_26_and_the_sky() {
+    let g = sample().game;
+    assert_eq!(g.fog_start, 12 << 16);
+    assert_eq!(g.fog_end, 26 << 16);
+    assert_eq!(g.fog_color, g.sky);
+}
+
+#[test]
+fn fog_is_configurable() {
+    let (_d, tmp) = assets_with("\n[fog]\nstart = 4.0\nend = 18.5\ncolor = \"#ff0000\"\n");
+    let c = compile_manifest(&tmp, "t.toml").unwrap();
+    assert_eq!(c.game.fog_start, 4 << 16);
+    assert_eq!(c.game.fog_end, (37 << 16) / 2);
+    // The last fog level of the shade LUT is the fog colour, not the sky.
+    let lut = &c.game.shade_lut;
+    let red = c.game.fog_color.to_rgb565();
+    assert_eq!(red, 0xF800);
+    assert!(lut.row(15, 0).iter().all(|&p| p == red));
+    assert!(lut.row(15, 7).iter().all(|&p| p == red));
+    let data_c = emit_c::emit_data_c(&c.game);
+    assert!(data_c.contains(".fog_start=262144"), "{}", &data_c[data_c.len() - 600..]);
+    assert!(data_c.contains(".fog_color=0xF800"));
+}
+
+#[test]
+fn fog_can_be_turned_off() {
+    let (_d, tmp) = assets_with("\n[fog]\nenabled = false\n");
+    let c = compile_manifest(&tmp, "t.toml").unwrap();
+    assert_eq!(c.game.fog_start, 26 << 16);
+    assert_eq!(c.game.fog_end, 26 << 16);
+}
+
+#[test]
+fn fog_rejects_a_bad_range() {
+    for bad in ["start = 20.0\nend = 10.0", "end = 30.0", "start = -1.0"] {
+        let (_d, tmp) = assets_with(&format!("\n[fog]\n{bad}\n"));
+        match compile_manifest(&tmp, "t.toml") {
+            Ok(_) => panic!("{bad}: accepted"),
+            Err(err) => assert!(format!("{err:#}").contains("fog"), "{bad}: {err:#}"),
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Street lamps of the city (placement rules: compiler/tests/gen_sample_assets.rs).
+// ---------------------------------------------------------------------------------------------
+
+/// In the compiled city, every street lamp stands on a sidewalk cell, and the end of its arm
+/// (1.3 m along the model's -Z, turned by the instance yaw like the engine does) is on a road
+/// cell outside every junction of the road graph (2 m margin; dead-end U-turn squares do not
+/// count): lamps are on straight road, never in junction mouths or crossings. The small test
+/// map has none.
+#[test]
+fn city_lamps_hang_over_straight_road() {
+    let g = compile(&assets()).unwrap().game;
+    let lamp = g.prefabs.iter().position(|p| p.name == "streetlamp").unwrap() as u16;
+    let sidewalk = g.grounds.iter().find(|gr| gr.name == "sidewalk").unwrap().material;
+    let mut n = 0;
+    for (ci, ch) in g.map.chunks.iter().enumerate() {
+        let (ox, oz) = (
+            (ci % usize::from(g.map.cw)) as f64 * 32.0,
+            (ci / usize::from(g.map.cw)) as f64 * 32.0,
+        );
+        for i in ch.instances.iter().filter(|i| i.prefab == lamp) {
+            n += 1;
+            let (x, z) = (ox + f64::from(i.x) / 256.0, oz + f64::from(i.z) / 256.0);
+            let c = g.map.cell((x / 2.0) as i64, (z / 2.0) as i64).unwrap();
+            assert_eq!((c.ground, c.flags), (sidewalk, 0), "lamp at ({x}, {z})");
+            assert_eq!(i.y, i16::from(c.height) * 64, "lamp at ({x}, {z}) on its cell");
+            let (dx, dz) = tinyengine_compiler::ir::rotate_y(0.0, -1.3, i.yaw);
+            let (tx, tz) = (x + dx, z + dz);
+            let one = ROAD_POS_ONE as f64;
+            assert!(on_road(&g, (tx * one) as i64, (tz * one) as i64), "lamp at ({x}, {z}): arm");
+            for node in g.roads.nodes.iter().filter(|n| n.flags & NODE_JUNCTION != 0) {
+                let (nx, nz) = (f64::from(node.x) / one, f64::from(node.z) / one);
+                let (hx, hz) = (f64::from(node.hx) / one + 2.0, f64::from(node.hz) / one + 2.0);
+                assert!(
+                    (tx - nx).abs() > hx || (tz - nz).abs() > hz,
+                    "lamp at ({x}, {z}): arm over the junction at ({nx}, {nz})"
+                );
+            }
+        }
+    }
+    assert!((100..300).contains(&n), "{n} lamps");
+    let small = sample().game;
+    assert!(small.map.chunks.iter().all(|c| c.instances.iter().all(|i| i.prefab != lamp)));
 }

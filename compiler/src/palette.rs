@@ -7,8 +7,9 @@
 //!   entries come from a weighted median cut over the opaque texels of the used textures.
 //! * The shade LUT (`e_palette.shade` / `rows`) has `FOG_LEVELS × LIGHT_LEVELS` (16 × 8) rows,
 //!   row `(fog << 3) + light`. Light level `l` scales the colour by `(l + 1) / 8` (the last
-//!   level is the palette colour itself); fog level `f` then blends toward the sky by
-//!   `f / 15` (level 0 has no fog, level 15 is pure sky). A face's 0–255 light maps to level
+//!   level is the palette colour itself); fog level `f` then blends toward the fog colour
+//!   (`[fog] color`, by default the sky) by `f / 15` (level 0 has no fog, level 15 is pure
+//!   fog colour). A face's 0–255 light maps to level
 //!   `light >> 5`.
 //! * The LUT is packed: a row only holds the palette entries in use (`palette_used`, every
 //!   texel and material index is below it), and identical rows are stored once (the 8 light

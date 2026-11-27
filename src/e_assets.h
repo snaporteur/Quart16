@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 3u
+#define E_ASSETS_VERSION 4u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -465,7 +465,7 @@ typedef struct e_game_data {
     uint16_t chunks_w;             /* map width in chunks (along X) */
     uint16_t chunks_h;             /* map height in chunks (along Z) */
 
-    e_color  sky_color;            /* clear colour, and the colour of full fog */
+    e_color  sky_color;            /* clear colour (fog_color is the fog's) */
     uint8_t  ambient;              /* light of a face facing away from the sun,
                                       0-255, used when relighting rotated faces */
     uint8_t  pad;
@@ -479,6 +479,17 @@ typedef struct e_game_data {
     const e_road_graph *roads;     /* road graph (version 3), or NULL when the
                                       map has no road (or the manifest says
                                       roads = false); see e_roads.h */
+
+    /* Distance fog (version 4, `[fog]` in game.toml). Faces blend towards
+     * fog_color from view depth fog_start (fog level 0) to fog_end (the last
+     * level, pure fog_color), and the shade LUT is built for fog_color.
+     * 0 <= fog_start < fog_end <= E_DRAW_DISTANCE; fog off is
+     * fog_start = fog_end = E_DRAW_DISTANCE. fog_end == 0 (hand-built test
+     * data) means the defaults E_FOG_START and E_DRAW_DISTANCE. */
+    e_fx     fog_start;
+    e_fx     fog_end;
+    e_color  fog_color;            /* colour of full fog (default: sky_color) */
+    uint16_t pad3;
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
