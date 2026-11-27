@@ -228,7 +228,7 @@ static void g_ai_walk_to(g_character *ch, e_fx tx, e_fx tz, e_fx move, int run)
     }
     err = (int16_t)(e_angle)(g_ai_yaw_of(dx, dz) - ch->heading);
     /* Full turn at 60 degrees of error: about the turn of one think. */
-    it->turn = g_clamp((e_fx)(((int64_t)err << E_FX_SHIFT) / E_ANGLE_DEG(60)), -E_FX_ONE,
+    it->turn = g_clamp((e_fx)(((int64_t)err * E_FX_ONE) / E_ANGLE_DEG(60)), -E_FX_ONE,
                        E_FX_ONE);
     if (err > E_ANGLE_DEG(40) || err < -E_ANGLE_DEG(40)) {
         return;     /* turn on the spot first */
@@ -841,7 +841,7 @@ void g_ai_drive(e_engine *e, g_vehicle *v, g_character *driver)
     limit = g_ai_obstacles(v, want);
 
     g_ai_clear_intent(it);
-    it->turn = g_clamp((e_fx)(((int64_t)err << E_FX_SHIFT) / E_ANGLE_DEG(30)), -E_FX_ONE,
+    it->turn = g_clamp((e_fx)(((int64_t)err * E_FX_ONE) / E_ANGLE_DEG(30)), -E_FX_ONE,
                        E_FX_ONE);
     if (limit < E_FX(1)) {
         it->move = g_ai_stop_move(v);
