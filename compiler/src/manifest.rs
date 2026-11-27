@@ -131,6 +131,13 @@ pub struct Prefab {
     pub lod: [f64; 3],
     /// Generate a box LOD mesh. Default: only when the full mesh has more than 12 triangles.
     pub box_lod: Option<bool>,
+    /// OBJ file relative to `models/` used as the box LOD mesh (`E_LOD_BOX`) instead of the
+    /// generated bounding box, for thin shapes whose bounding box reads badly from afar (a
+    /// street lamp's pole and arm would become a 1.5 m wide slab). Needs `pivot = "origin"`
+    /// (both models are placed by their OBJ origin, so they stay aligned) and must fit in the
+    /// full mesh's bounding box (the engine culls and picks the LOD with the full mesh's
+    /// bounds). Excludes `box_lod = false`. Default: none.
+    pub lod_model: Option<String>,
     #[serde(default)]
     pub pivot: PivotSetting,
 }
@@ -260,6 +267,14 @@ impl Manifest {
                      impostor <= {DRAW_DISTANCE_M} (the draw distance), got {l:?}",
                     p.name
                 );
+            }
+            if p.lod_model.is_some() {
+                if p.pivot != PivotSetting::Origin {
+                    bail!("prefab {:?}: lod_model needs pivot = \"origin\"", p.name);
+                }
+                if p.box_lod == Some(false) {
+                    bail!("prefab {:?}: lod_model and box_lod = false exclude each other", p.name);
+                }
             }
         }
         if !self.prefabs.iter().any(|p| p.name == self.player.prefab) {

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="UTF-8"?>
-<map version="1.10" tiledversion="1.10.2" orientation="orthogonal" renderorder="right-down" width="128" height="128" tilewidth="8" tileheight="8" infinite="0" nextlayerid="5" nextobjectid="340">
+<map version="1.10" tiledversion="1.10.2" orientation="orthogonal" renderorder="right-down" width="128" height="128" tilewidth="8" tileheight="8" infinite="0" nextlayerid="5" nextobjectid="490">
  <tileset firstgid="1" source="values.tsx"/>
  <layer id="1" name="height" width="128" height="128">
   <data encoding="csv">
@@ -3106,6 +3106,1206 @@
    <properties>
     <property name="prefab" value="block_tall"/>
     <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="340" name="streetlamp" x="68" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="341" name="streetlamp" x="132" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="342" name="streetlamp" x="324" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="343" name="streetlamp" x="516" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="344" name="streetlamp" x="580" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="345" name="streetlamp" x="708" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="346" name="streetlamp" x="772" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="347" name="streetlamp" x="900" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="348" name="streetlamp" x="964" y="34">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="349" name="streetlamp" x="34" y="68">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="350" name="streetlamp" x="242" y="68">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="351" name="streetlamp" x="434" y="68">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="352" name="streetlamp" x="658" y="68">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="353" name="streetlamp" x="834" y="68">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="354" name="streetlamp" x="206" y="100">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="355" name="streetlamp" x="398" y="100">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="356" name="streetlamp" x="622" y="100">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="357" name="streetlamp" x="798" y="100">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="358" name="streetlamp" x="990" y="100">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="359" name="streetlamp" x="34" y="132">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="360" name="streetlamp" x="242" y="132">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="361" name="streetlamp" x="434" y="132">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="362" name="streetlamp" x="658" y="132">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="363" name="streetlamp" x="834" y="132">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="364" name="streetlamp" x="206" y="164">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="365" name="streetlamp" x="398" y="164">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="366" name="streetlamp" x="622" y="164">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="367" name="streetlamp" x="798" y="164">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="368" name="streetlamp" x="990" y="164">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="369" name="streetlamp" x="100" y="190">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="370" name="streetlamp" x="868" y="190">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="371" name="streetlamp" x="932" y="190">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="372" name="streetlamp" x="68" y="226">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="373" name="streetlamp" x="772" y="226">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="374" name="streetlamp" x="900" y="226">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="375" name="streetlamp" x="964" y="226">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="376" name="streetlamp" x="34" y="260">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="377" name="streetlamp" x="162" y="260">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="378" name="streetlamp" x="338" y="260">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="379" name="streetlamp" x="546" y="260">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="380" name="streetlamp" x="738" y="260">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="381" name="streetlamp" x="126" y="292">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="382" name="streetlamp" x="302" y="292">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="383" name="streetlamp" x="510" y="292">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="384" name="streetlamp" x="702" y="292">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="385" name="streetlamp" x="990" y="292">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="386" name="streetlamp" x="34" y="324">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="387" name="streetlamp" x="162" y="324">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="388" name="streetlamp" x="338" y="324">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="389" name="streetlamp" x="546" y="324">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="390" name="streetlamp" x="738" y="324">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="391" name="streetlamp" x="126" y="356">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="392" name="streetlamp" x="302" y="356">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="393" name="streetlamp" x="510" y="356">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="394" name="streetlamp" x="702" y="356">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="395" name="streetlamp" x="990" y="356">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="396" name="streetlamp" x="34" y="388">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="397" name="streetlamp" x="162" y="388">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="398" name="streetlamp" x="338" y="388">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="399" name="streetlamp" x="546" y="388">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="400" name="streetlamp" x="738" y="388">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="401" name="streetlamp" x="100" y="414">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="402" name="streetlamp" x="484" y="414">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="403" name="streetlamp" x="676" y="414">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="404" name="streetlamp" x="932" y="414">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="405" name="streetlamp" x="68" y="450">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="406" name="streetlamp" x="388" y="450">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="407" name="streetlamp" x="580" y="450">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="408" name="streetlamp" x="772" y="450">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="409" name="streetlamp" x="900" y="450">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="410" name="streetlamp" x="964" y="450">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="411" name="streetlamp" x="222" y="484">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="412" name="streetlamp" x="414" y="484">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="413" name="streetlamp" x="606" y="484">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="414" name="streetlamp" x="814" y="484">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="415" name="streetlamp" x="990" y="484">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="416" name="streetlamp" x="34" y="516">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="417" name="streetlamp" x="258" y="516">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="418" name="streetlamp" x="450" y="516">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="419" name="streetlamp" x="642" y="516">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="420" name="streetlamp" x="850" y="516">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="421" name="streetlamp" x="222" y="548">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="422" name="streetlamp" x="414" y="548">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="423" name="streetlamp" x="606" y="548">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="424" name="streetlamp" x="814" y="548">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="425" name="streetlamp" x="990" y="548">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="426" name="streetlamp" x="100" y="590">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="427" name="streetlamp" x="292" y="590">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="428" name="streetlamp" x="484" y="590">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="429" name="streetlamp" x="932" y="590">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="430" name="streetlamp" x="68" y="626">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="431" name="streetlamp" x="388" y="626">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="432" name="streetlamp" x="580" y="626">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="433" name="streetlamp" x="900" y="626">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="434" name="streetlamp" x="964" y="626">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="435" name="streetlamp" x="142" y="676">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="436" name="streetlamp" x="318" y="676">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="437" name="streetlamp" x="510" y="676">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="438" name="streetlamp" x="718" y="676">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="439" name="streetlamp" x="990" y="676">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="440" name="streetlamp" x="34" y="708">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="441" name="streetlamp" x="178" y="708">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="442" name="streetlamp" x="354" y="708">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="443" name="streetlamp" x="546" y="708">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="444" name="streetlamp" x="754" y="708">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="445" name="streetlamp" x="142" y="740">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="446" name="streetlamp" x="318" y="740">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="447" name="streetlamp" x="510" y="740">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="448" name="streetlamp" x="718" y="740">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="449" name="streetlamp" x="990" y="740">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="450" name="streetlamp" x="34" y="772">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="451" name="streetlamp" x="178" y="772">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="452" name="streetlamp" x="354" y="772">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="453" name="streetlamp" x="546" y="772">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="454" name="streetlamp" x="754" y="772">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="455" name="streetlamp" x="100" y="798">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="456" name="streetlamp" x="804" y="798">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="457" name="streetlamp" x="932" y="798">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="458" name="streetlamp" x="68" y="834">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="459" name="streetlamp" x="580" y="834">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="460" name="streetlamp" x="900" y="834">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="461" name="streetlamp" x="964" y="834">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="0"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="462" name="streetlamp" x="238" y="868">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="463" name="streetlamp" x="414" y="868">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="464" name="streetlamp" x="622" y="868">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="465" name="streetlamp" x="830" y="868">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="466" name="streetlamp" x="990" y="868">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="467" name="streetlamp" x="34" y="900">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="468" name="streetlamp" x="274" y="900">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="469" name="streetlamp" x="450" y="900">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="470" name="streetlamp" x="658" y="900">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="471" name="streetlamp" x="866" y="900">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="472" name="streetlamp" x="238" y="932">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="473" name="streetlamp" x="414" y="932">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="474" name="streetlamp" x="622" y="932">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="475" name="streetlamp" x="830" y="932">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="476" name="streetlamp" x="990" y="932">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="1"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="477" name="streetlamp" x="34" y="964">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="478" name="streetlamp" x="274" y="964">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="479" name="streetlamp" x="450" y="964">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="480" name="streetlamp" x="658" y="964">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="481" name="streetlamp" x="866" y="964">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="3"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="482" name="streetlamp" x="100" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="483" name="streetlamp" x="164" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="484" name="streetlamp" x="356" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="485" name="streetlamp" x="484" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="486" name="streetlamp" x="548" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="487" name="streetlamp" x="740" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="488" name="streetlamp" x="804" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
+    <property name="y" type="float" value="0.25"/>
+   </properties>
+   <point/>
+  </object>
+  <object id="489" name="streetlamp" x="932" y="990">
+   <properties>
+    <property name="prefab" value="streetlamp"/>
+    <property name="rot" type="int" value="2"/>
     <property name="y" type="float" value="0.25"/>
    </properties>
    <point/>
