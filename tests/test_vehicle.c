@@ -479,15 +479,17 @@ E_TEST(pushes_characters_aside)
     e_engine *e = start();
     g_vehicle *v;
     g_character *ped;
-    g_intent gas = intent(E_FX_ONE, 0, 0);
+    /* 2 m/s, under G_VEH_CRUSH_SPEED: a faster car runs the pedestrian over
+     * (M6, tests/test_death.c). */
+    g_intent gas = intent(e_fxdiv(E_FX(2), G_VEH_MAX_SPEED), 0, 0);
     int i, ip, worst = 0;
     E_REQUIRE(e != NULL);
     /* A pedestrian standing in the middle of the road, in the car's way. */
     ip = g_character_spawn(e, FX(32.2), FX(20), 0, G_CTRL_SCRIPT, 0);
     ped = g_character_get(ip);
-    v = spawn_car(e, 32, 6, YAW_SOUTH);
-    v->speed = E_FX(10);
-    for (i = 0; i < 2 * FPS; i++) {
+    v = spawn_car(e, 32, 14, YAW_SOUTH);
+    v->speed = E_FX(2);
+    for (i = 0; i < 6 * FPS; i++) {
         g_vehicle_step(e, v, &gas, DT);
         if (outline_dist(v, ped) < TO_D(G_CHAR_HALF_W) - 0.01) worst++;
     }
@@ -495,6 +497,7 @@ E_TEST(pushes_characters_aside)
     E_CHECK(v->body.z > FX(24));                /* drove past */
     E_CHECK(ped->body.x > FX(33));              /* shoved to the east, its side */
     E_CHECK(ped->body.z < FX(22));              /* not carried along */
+    E_CHECK_EQ_INT(ped->health, G_CHAR_MAX_HEALTH);  /* too slow to hurt */
 
     /* A character walking into a parked car is kept out of it (game.c
      * steps the parked car after the characters). */

@@ -128,7 +128,9 @@ static g_cam_target g_camera_target(void)
         t.heading = v->heading;
         t.dist = G_VEH_CAM_DIST;
     } else {
-        t.head = e_v3(p->body.x, p->body.y + G_PLAYER_HEAD, p->body.z);
+        /* A dead player lies on the floor: look down at the body. */
+        e_fx head = (p->flags & G_CHAR_DEAD) ? G_CAM_DEAD_FOCUS : G_PLAYER_HEAD;
+        t.head = e_v3(p->body.x, p->body.y + head, p->body.z);
         t.heading = p->heading;
         t.dist = G_CAM_DIST;
     }
@@ -204,9 +206,12 @@ void g_place(e_engine *e, e_fx x, e_fx z, e_angle heading)
     g_s.cam_snap = 1;
 }
 
+/* Respawn: the player, revived if dead (full health, its weapons and ammo
+ * kept), out of its car, at the spawn point. */
 static void g_spawn(e_engine *e)
 {
     const e_game_data *d = e_engine_world(e)->data;
+    g_character_revive(g_s.player);
     g_place(e, d->spawn_pos[0], d->spawn_pos[2], d->spawn_yaw);
 }
 
@@ -214,8 +219,8 @@ int g_set_player(int index)
 {
     g_character *next = g_character_get(index);
     g_character *prev = g_character_get(g_s.player);
-    if (next == NULL || !(next->flags & G_CHAR_ACTIVE)) {
-        return 0;
+    if (!g_character_alive(next)) {
+        return 0;   /* free slot or corpse: the controls stay where they are */
     }
     if (prev != NULL && prev != next && prev->ctrl == G_CTRL_PLAYER) {
         prev->ctrl = prev->default_ctrl;
@@ -456,14 +461,16 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
         g_s.cam_snap = 1;
     }
 
-    /* 2. Player controller (and respawn: SELECT in debug mode; a dead player
-     *    is respawned by T16's death rules). */
-    if (g_s.debug && (in->pressed & E_BTN_SELECT)) {
+    /* 2. Player controller, and respawn: SELECT in debug mode, or a dead
+     *    player once dead for G_PLAYER_RESPAWN_TIME (in play mode). */
+    p = g_player();
+    if ((g_s.debug && (in->pressed & E_BTN_SELECT)) ||
+        (!g_s.debug && (p->flags & G_CHAR_DEAD) &&
+         p->dead_time >= G_CHAR_DEAD_TICKS(G_PLAYER_RESPAWN_TIME))) {
         g_spawn(e);
     }
-    p = g_player();
-    if (g_s.debug) {
-        memset(&p->intent, 0, sizeof(p->intent));
+    if (g_s.debug || (p->flags & G_CHAR_DEAD)) {
+        memset(&p->intent, 0, sizeof(p->intent));   /* input ignored */
     } else {
         p->intent = g_intent_from_input(in);
     }
@@ -473,6 +480,7 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
     g_step_characters(e, dt);
     g_weapon_update(e, dt);
     g_step_vehicles(e, dt);
+    g_characters_tick(dt);
 
     /* 6. Camera. */
     if (g_s.debug) {
