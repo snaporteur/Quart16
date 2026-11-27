@@ -1,0 +1,131 @@
+# tinyengine: where to change what
+
+Use this map to go straight to the right file. **Read CLAUDE.md first** for the rules and
+conventions, and use this guide for locations. Every merged task updates it: a row that no
+longer matches the code is a bug.
+
+Each `.h` file opens with a comment that explains its module: read that before the `.c`.
+
+## 1. Frequent changes, by goal
+
+### Tuning
+
+| I want to… | Edit | Then |
+|---|---|---|
+| Change the fog (start, end, colour, off) | `[fog]` in `assets/game.toml` | regenerate `data.c` (§4) |
+| Change the sky colour, the sun or the ambient light | `sky`, `[sun]` in `assets/game.toml` | regenerate |
+| Move the player spawn point | `[spawn]` in `assets/game.toml` | regenerate |
+| Change player walk/run/jump speeds | `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`… in `g_character.h` | rebuild |
+| Change the follow camera | `G_CAM_*` in `game.h` (on foot), `G_VEH_CAM_*` in `g_vehicle.h` (driving) | rebuild |
+| Tune car handling | `G_VEH_MAX_SPEED`, `G_VEH_ACCEL`, `G_VEH_BRAKE`, `G_VEH_TURN_RADIUS`… in `g_vehicle.h` | rebuild |
+| Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_ai.h` | rebuild |
+| Change the pool sizes (characters, cars) | `G_MAX_CHARACTERS` in `g_character.h`, `G_MAX_VEHICLES` in `g_vehicle.h` | check `E_MAX_DYNAMIC` (`src/e_config.h`), the 1.5 KB assert in `game.c`, and `make -f Makefile.numworks size` (RAM) |
+| Tune weapons (damage, fire rate, range, auto-aim cone, ammo) | the def table in `g_weapon.c`, constants in `g_weapon.h` | rebuild |
+| Change health and death rules, or the respawn delay | `G_CHAR_MAX_HEALTH` in `g_character.h`, `g_character_damage`/`kill` in `g_character.c`, `G_PLAYER_RESPAWN_TIME` in `game.h` | rebuild |
+
+### Content and controls
+
+| I want to… | Edit | Then |
+|---|---|---|
+| Change the controls | `G_BTN_*` in `game.h`; input → intent in `g_intent_from_input` (`g_character.c`); the desktop keys in `main.c` (key table); NumWorks keys in `main_numworks.c`; the controls comment in `game.h` | rebuild |
+| Edit the city layout (heights, grounds, walls, objects) | `assets/maps/city.tmx` in Tiled, **or** the generator `compiler/tests/gen_sample_assets.rs` (it rewrites city.tmx; the generator is the source of truth today) | regenerate. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions |
+| Add a 3D model (prefab) | `assets/models/<name>.obj/.mtl`, plus a `[[prefab]]` **at the end** of `assets/game.toml` (keeps indices) | regenerate; use it in C as `DATA_PREFAB_<NAME>` |
+| Add a ground type | `[[ground]]` at the end of `assets/game.toml` | regenerate; the macro is `DATA_GROUND_<NAME>` |
+| Change the RAM heap size | `E_HEAP_SIZE` in `src/e_config.h` | NumWorks has only ~149 KB in all: run `make -f Makefile.numworks size` |
+| Change the draw distance | `E_DRAW_DISTANCE` in `src/e_config.h`, `DRAW_DISTANCE_M` in `compiler/src/ir.rs` (keep them equal) | it is bounded by the 3×3 chunk window (see the comment); the LOD lists in game.toml end at it |
+
+### New features
+
+| I want to… | Edit | Then |
+|---|---|---|
+| Add a new game module | a new `g_<name>.c/.h` at the root; include its header from `game.h`; add the `.c` to `tests/game_unity.h`; prefix its file-local names `g_<abbr>_` | the builds glob `g_*.c` |
+| Add a field to the data format | `src/e_assets.h` **and** `compiler/src/emit_c.rs` (the `CStruct` tables and the size test) **and** the IR (`compiler/src/ir.rs`), then bump `E_ASSETS_VERSION` in both | regenerate both data sets; update plan.md §3.6 |
+| Add an engine feature | `src/e_<module>.c/.h` (globbed); expose it via `e_engine.h` only if the game needs it | add `tests/test_<module>.c` |
+
+## 2. Engine (`src/`): who does what
+
+| File | Role | Key entry points |
+|---|---|---|
+| `e_types.h` | fixed point `e_fx` 16.16, `e_angle`, `e_color`, compiler macros (`E_INLINE`, `E_ASSERT`, `E_STATIC_ASSERT`, `E_FAIL`) | `e_fxmul`, `e_fxdiv`, `E_FX`, `E_FX_FRAC`, `E_ANGLE_DEG` |
+| `e_config.h` | **every limit and budget**: screen, bands, heap, world grid, draw distance, fog defaults, PVS, dynamic objects | — |
+| `e_assets.h` | the data contract with the compiler (meshes, palettes and shade LUT, materials, prefabs, cells, chunks, road graph, `e_game_data` with fog) | `e_palette_row` |
+| `e_math.h` | vectors, 3×3 matrices, sin/cos LUT, `e_atan2`, `e_recip`, `e_fxsqrt` | header only |
+| `e_memory.*` | static heap: persistent arena, frame arena, pools | `e_mem_persistent`, `e_mem_frame`, `e_arena_alloc`, `E_ARENA_NEW` |
+| `e_world.*` | cell grid, 3×3 active chunks, box collisions, floor queries, raycast | `e_world_cell_at(_pos)`, `e_world_height_at`, `e_world_move_box`, `e_world_floor_under`, `e_world_raycast` |
+| `e_roads.*` | road-graph queries for AI drivers | `e_road_nearest_lane`, `e_road_lane_point`, `e_road_lane_info_get`, `e_road_next_lane`, `e_road_turn` |
+| `e_camera.*` | camera, view matrix, frustum tests | `e_camera_follow`, `e_view_setup`, `e_view_sphere_visible` |
+| `e_raster.*` | band rasterizer: flat, textured and floor triangles, spans | `e_raster_tri_flat`, `e_raster_tri_tex`, `e_raster_tri_floor` |
+| `e_rendering.*` | frame pipeline: culling, LOD, PVS, transform, clipping, fog levels, binning per band, `present` | `e_renderer_init` (fog levels are set here), `e_renderer_submit`, `e_renderer_frame` |
+| `e_engine.*` | public API, update/render loop, stats | `e_init`, `e_update`, `e_render`, `e_draw_prefab`, `e_engine_world`, `e_engine_camera` |
+| `e_hooks.c` | weak defaults for the platform hooks | `e_platform_time_us`, `e_assert_fail` |
+
+## 3. Game (root `g_*`, `game.*`)
+
+| File | Role | Key entry points |
+|---|---|---|
+| `game.h` | **frame order**, controls, the shared inline helpers, `g_state`, the button bindings | read its header comment first |
+| `game.c` | `g_init`/`g_update`; steps characters, then weapons, then cars; follow, driving and debug cameras; respawn | `g_step_characters`, `g_step_vehicles`, `g_camera_follow`, `g_spawn` |
+| `g_character.*` | the generic character (player, pedestrians, story); intents; pool; health and death | `g_character_spawn`, `g_character_step`, `g_set_player`, `g_intent_from_input`, `g_character_damage`, `g_character_kill`, `g_characters_draw` |
+| `g_vehicle.*` | cars: physics, grid collisions (probe points), pushing or crushing characters, enter/exit/steal | `g_vehicle_spawn`, `g_vehicle_step`, `g_vehicle_try_enter`, `g_vehicle_exit`, `g_vehicle_draw` |
+| `g_ai.*` | pedestrian brain (sidewalks, flee), driver brain (lanes, junctions, U-turns), spawner, alerts | `g_ai_update`, `g_ai_think`, `g_ai_drive`, `g_ai_alert` |
+| `g_weapon.*` | pistol and rifle: hitscan, auto-aim, impact markers, weapon in hand | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw` |
+
+**How a frame flows** (details in `game.h`):
+1. input becomes the player's intent;
+2. `g_ai_update` writes the AI intents;
+3. the characters step;
+4. the weapons fire;
+5. the cars step with their driver's intent;
+6. the camera moves;
+7. `e_draw_prefab` is called for everything that moves.
+
+## 4. Asset compiler (`compiler/src/`, Rust)
+
+| File | Role |
+|---|---|
+| `main.rs` | CLI (`assets/ -o <dir> [--manifest x.toml] [--report]`) |
+| `manifest.rs` | `game.toml` schema and validation (`[fog]`, `[sun]`, `[spawn]`, `[[prefab]]`, `[[ground]]`, `[budget]`, `extends`) |
+| `compile.rs` | the pipeline: manifest → library → map → roads → PVS → palette/LUT → `IrGame` |
+| `ir.rs` | the intermediate representation and the shared constants (`DRAW_DISTANCE_M`, …) |
+| `library.rs`, `mesh.rs`, `texture.rs` | OBJ/MTL loading, mesh quantization and lighting, PNG textures |
+| `map.rs` | Tiled `.tmx` → cells, chunks, instances |
+| `roads.rs` | road graph from the `road` cells |
+| `pvs.rs` | per-chunk potentially visible sets |
+| `palette.rs`, `color.rs` | shared palette, light × fog shade LUT (blends to the fog colour) |
+| `emit_c.rs` | writes `data.c`/`data.h`; `ASSETS_VERSION`; the C struct layouts (keep them in sync with `e_assets.h`) |
+| `report.rs` | the `--report` budget table |
+| `tests/gen_sample_assets.rs` | generates the models, textures, `test.tmx` and `city.tmx` (`cargo test … --test gen_sample_assets -- --ignored`) |
+| `tests/sample_assets.rs` | integration tests on both maps |
+
+Regenerate after any asset or compiler change:
+```bash
+cargo run --manifest-path compiler/Cargo.toml -- assets/ -o . --report
+cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o tests/small
+```
+
+## 5. Platforms
+
+| File | Role |
+|---|---|
+| `main.c` | desktop raylib: window ×3, the key table, `--frames N --screenshot out.png` |
+| `main_numworks.c` + `Makefile.numworks` | NumWorks app; `platform/numworks/sim/` is our EADK emulator (UBSan); RAM limit `NW_RAM_*` |
+| `main_casio.c` + `platform/casio/` | Casio fxSDK/gint (never compiled yet) |
+| `docs/devices.md` | device setup, the hardware checklist and the measured numbers |
+
+## 6. Tests (`tests/`)
+
+| Test | Covers |
+|---|---|
+| `test_types`, `test_math`, `test_memory`, `test_raster`, `test_world`, `test_camera`, `test_roads` | the engine modules, one each |
+| `test_rendering` | the pipeline, fog levels and RAM, on the small map |
+| `test_game`, `test_character` | player, camera, character pool, `g_set_player` |
+| `test_vehicle` (+ `_city`) | car physics, collisions, enter/exit |
+| `test_ai` | pedestrians, drivers, spawner (on the city) |
+| `test_city`, `test_roads_city` | the big map: views, roof camera, lanes |
+| `test_death`, `test_weapon` | M6 (when merged) |
+
+Helpers:
+- `E_TEST_PPM_DIR=<dir>` writes the frames as PPM;
+- `tests/game_unity.h` builds the whole game into a test;
+- `g_ai_set_enabled(0)` keeps the spawner out of tests that check pool indices;
+- `small/data.c` is the small map and `../data.c` the city; one test executable cannot hold both.

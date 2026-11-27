@@ -8,6 +8,10 @@ Ultra-light 3D game engine in C for calculators, with a basic GTA III–like ope
 The design and the task history live in [plan.md](plan.md). Read the sections that match your
 task before you start: §3 for the architecture, §5.3b for the living city (M5).
 
+**Before searching the code, read [docs/guide.md](docs/guide.md)**: it maps every goal
+("tune the cars", "add a prefab", "change the controls"…) to the exact file and symbol. Each
+header opens with a comment describing its module.
+
 ## Status (keep this section current)
 
 - **Done and merged into `develop` and `main`:**
@@ -247,6 +251,12 @@ Build notes:
   - each agent works in its own git worktree;
   - after each merge, rebuild and rerun `ctest`;
   - ask every agent for a French report with a review guide.
+- **Documentation is part of the task:**
+  - comment every public struct, field, constant and function in the headers (units, ranges,
+    ownership, who calls it);
+  - update `docs/guide.md` (where to change what) and the Status section above in the same
+    change;
+  - the owner does not want the whole project searched for a one-line change.
 - **Before calling a task done:**
   - the desktop build with `-DE_WERROR=ON` and `ctest` pass;
   - `-DE_STRICT_CONVERSION=ON` and `make -f Makefile.numworks` still pass when device code
