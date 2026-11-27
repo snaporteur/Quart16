@@ -1,25 +1,39 @@
-# Makefile.numworks - NumWorks external app (.nwa) for tinyengine.
+# Makefile.numworks - NumWorks external app (.nwa) for tinyengine, and the
+# EADK emulator that runs the same front-end on the Mac.
 #
+# Device (arm-none-eabi-gcc + nwlink):
 #   make -f Makefile.numworks          build platform/numworks/build/tinyengine.nwa
+#   make -f Makefile.numworks check    also link the final .bin (catches missing symbols)
+#   make -f Makefile.numworks size     link the final ELF and print its section sizes
 #   make -f Makefile.numworks run      build, then install on a calculator over USB
-#   make -f Makefile.numworks check    also link a full .bin (catches missing symbols)
 #   make -f Makefile.numworks clean
+#
+# Emulator (host cc + raylib, platform/numworks/sim):
+#   make -f Makefile.numworks sim          build platform/numworks/build-sim/tinyengine_sim
+#   make -f Makefile.numworks sim-run      run it in a window
+#   make -f Makefile.numworks sim-shots    scripted headless run, PNGs in build-sim/shots/
 #
 # Needs arm-none-eabi-gcc and Node.js: the NumWorks SDK (eadk.h, the linker
 # scripts, the icon converter and the USB installer) is the npm package nwlink,
 # which npx downloads on first use. See platform/numworks/README.md.
 #
-# Adapted from NumWorks' epsilon-sample-app-c Makefile.
+# Adapted from NumWorks' epsilon-sample-app-c Makefile and from a NumWorks app
+# that runs on the owner's calculator: nwlink 1.0.0 (0.0.16 crashes under a
+# recent Node), --specs=nano.specs, gc-sections and no LTO.
 
 Q ?= @
 CC := arm-none-eabi-gcc
+SIZE := arm-none-eabi-size
 NWLINK_VERSION ?= 1.0.0
 NWLINK ?= npx --yes -- nwlink@$(NWLINK_VERSION)
 BUILD_DIR ?= platform/numworks/build
 APP ?= tinyengine
 ICON ?= platform/numworks/icon.png
 LINK_GC ?= 1
-LTO ?= 1
+# LTO off, like NumWorks' official C sample and the app known to run on the
+# owner's calculator. LTO=1 builds, but has never been run on a device.
+LTO ?= 0
+OPT ?= -O2
 
 # The engine (every src/*.c), the game, its data and this front-end.
 SRC := $(wildcard src/*.c) game.c data.c main_numworks.c
@@ -27,13 +41,13 @@ OBJ := $(addprefix $(BUILD_DIR)/,$(SRC:.c=.o))
 
 # Device flags from nwlink: -mthumb -mcpu=cortex-m7 -mfloat-abi=hard
 # -mfpu=fpv5-sp-d16 -DPLATFORM_DEVICE=1 -I<eadk.h dir>, and the relocatable
-# link flags. Evaluated once, on first use, so "clean" never runs npx.
-# Override them on the command line to build without nwlink, e.g.
+# link flags. Evaluated once, on first use, so "clean" and the emulator targets
+# never run npx. Override them on the command line to build without nwlink, e.g.
 #   make -f Makefile.numworks EADK_CFLAGS="-mthumb ... -I/path/to/eadk" <target>
 EADK_CFLAGS = $(eval EADK_CFLAGS := $$(shell $(NWLINK) eadk-cflags-device))$(EADK_CFLAGS)
 EADK_LDFLAGS = $(eval EADK_LDFLAGS := $$(shell $(NWLINK) eadk-ldflags-device))$(EADK_LDFLAGS)
 
-CFLAGS := -std=c99 -O2 -Wall -Wextra -ggdb
+CFLAGS := -std=c99 $(OPT) -Wall -Wextra -ggdb
 CFLAGS += -DE_TARGET_NUMWORKS -Isrc -I.
 LDFLAGS := --specs=nano.specs
 
@@ -56,6 +70,16 @@ build: $(BUILD_DIR)/$(APP).nwa
 .PHONY: check
 check: $(BUILD_DIR)/$(APP).bin
 
+.PHONY: elf
+elf: $(BUILD_DIR)/$(APP).elf
+
+# RAM = .data + .bss (.heap is what nwlink leaves free up to the end of the
+# external-app RAM it links against; the real limit is read from the
+# calculator at install time).
+.PHONY: size
+size: $(BUILD_DIR)/$(APP).elf
+	$(Q)$(SIZE) -A $< | grep -E '^(section|\.text|\.rodata|\.data|\.bss|\.heap|\.rodata\.eadk)'
+
 .PHONY: run
 run: $(BUILD_DIR)/$(APP).nwa
 	@echo "INSTALL $<"
@@ -69,6 +93,10 @@ $(BUILD_DIR)/%.bin: $(BUILD_DIR)/%.nwa
 	@echo "BIN     $@"
 	$(Q)$(NWLINK) nwa-bin $< $@
 
+$(BUILD_DIR)/%.elf: $(BUILD_DIR)/%.nwa
+	@echo "ELF     $@"
+	$(Q)$(NWLINK) nwa-elf $< $@
+
 $(BUILD_DIR)/%.o: %.c
 	@mkdir -p $(dir $@)
 	@echo "CC      $<"
@@ -79,9 +107,64 @@ $(BUILD_DIR)/icon.o: $(ICON)
 	@echo "ICON    $<"
 	$(Q)$(NWLINK) png-icon-o $< $@
 
+# ---------------------------------------------------------------------------
+# EADK emulator (host)
+# ---------------------------------------------------------------------------
+# main_numworks.c and the engine built for the host against
+# platform/numworks/sim/eadk.h, with E_TARGET_NUMWORKS (same heap size and
+# limits as the device) and UBSan. raylib comes from Homebrew by default.
+
+SIM_DIR ?= platform/numworks/build-sim
+SIM_CC ?= cc
+RAYLIB ?= $(firstword $(wildcard /opt/homebrew/opt/raylib /usr/local/opt/raylib))
+SIM_CFLAGS := -std=c99 -O2 -g -Wall -Wextra -DE_TARGET_NUMWORKS -Isrc -I. \
+              -Iplatform/numworks/sim -fsanitize=undefined -fno-sanitize-recover=undefined
+SIM_LDLIBS := -fsanitize=undefined
+ifneq ($(RAYLIB),)
+SIM_CFLAGS += -I$(RAYLIB)/include
+SIM_LDLIBS += -L$(RAYLIB)/lib
+endif
+SIM_LDLIBS += -lraylib -lm
+ifeq ($(shell uname -s),Darwin)
+SIM_LDLIBS += -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
+endif
+
+SIM_SRC := $(SRC) platform/numworks/sim/eadk_sim.c
+SIM_OBJ := $(addprefix $(SIM_DIR)/,$(SIM_SRC:.c=.o))
+
+# The scripted run of sim-shots: 30 fps virtual clock; stand still, walk,
+# turn left while walking, walk, run (OK), orbit the camera (var).
+SIM_FRAMES ?= 240
+SIM_DT_MS ?= 33
+SIM_INPUT ?= 20:none;60:up;25:up+left;45:up;40:up+ok;30:var
+SIM_SHOT_AT ?= 1,20,80,105,150,190,240
+
+.PHONY: sim
+sim: $(SIM_DIR)/$(APP)_sim
+
+.PHONY: sim-run
+sim-run: $(SIM_DIR)/$(APP)_sim
+	./$<
+
+.PHONY: sim-shots
+sim-shots: $(SIM_DIR)/$(APP)_sim
+	@mkdir -p $(SIM_DIR)/shots
+	EADK_SIM_FRAMES=$(SIM_FRAMES) EADK_SIM_DT_MS=$(SIM_DT_MS) \
+	EADK_SIM_INPUT="$(SIM_INPUT)" EADK_SIM_SHOT=$(SIM_DIR)/shots/frame \
+	EADK_SIM_SHOT_AT=$(SIM_SHOT_AT) ./$<
+
+$(SIM_DIR)/$(APP)_sim: $(SIM_OBJ)
+	@echo "LD      $@"
+	$(Q)$(SIM_CC) $^ $(SIM_LDLIBS) -o $@
+
+$(SIM_DIR)/%.o: %.c
+	@mkdir -p $(dir $@)
+	@echo "CC      $<"
+	$(Q)$(SIM_CC) $(SIM_CFLAGS) -MMD -MP -c $< -o $@
+
 .PHONY: clean
 clean:
 	@echo "CLEAN"
-	$(Q)rm -rf $(BUILD_DIR)
+	$(Q)rm -rf $(BUILD_DIR) $(SIM_DIR)
 
--include $(OBJ:.o=.d)
+-include $(OBJ:.o=.d) $(SIM_OBJ:.o=.d)

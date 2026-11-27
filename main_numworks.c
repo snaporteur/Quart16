@@ -2,6 +2,7 @@
  * main_numworks.c - NumWorks front-end (external app, EADK).
  *
  * Build: make -f Makefile.numworks (see platform/numworks/README.md).
+ * Emulator on the Mac: make -f Makefile.numworks sim-run (platform/numworks/sim).
  *
  * Screen. The display is 320x240 and the top 18 rows are the status bar, so
  * the 320x222 engine frame goes right below it, at y 18..239. present_band()
@@ -25,9 +26,17 @@
 #include <eadk.h>
 
 /* App metadata read by the NumWorks launcher (the icon comes from
- * platform/numworks/icon.png, converted by nwlink into eadk_app_icon). */
-const char eadk_app_name[] __attribute__((section(".rodata.eadk_app_name"))) = "TinyEngine";
-const uint32_t eadk_api_level __attribute__((section(".rodata.eadk_api_level"))) = 0;
+ * platform/numworks/icon.png, converted by nwlink into eadk_app_icon). The
+ * sections only exist on the device (nwlink's linker script places them); the
+ * EADK emulator (platform/numworks/sim) builds this file for the host, whose
+ * object format has no such sections. */
+#if defined(PLATFORM_DEVICE) && PLATFORM_DEVICE
+#  define EADK_SECTION(name) __attribute__((section(name)))
+#else
+#  define EADK_SECTION(name)
+#endif
+const char eadk_app_name[] EADK_SECTION(".rodata.eadk_app_name") = "TinyEngine";
+const uint32_t eadk_api_level EADK_SECTION(".rodata.eadk_api_level") = 0;
 
 #define STATUS_BAR_H   18
 #define VIEW_Y         STATUS_BAR_H     /* first screen row of the engine frame */

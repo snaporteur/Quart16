@@ -44,11 +44,17 @@ Setup, key maps and the overlay are described in
 
 ## Verified so far (without hardware)
 
-- NumWorks: `Makefile.numworks` builds every file with `arm-none-eabi-gcc` and the device
-  flags against the real `eadk.h` of nwlink 1.0.0, LTO on and off, and the relocatable link
-  leaves only `eadk_*` symbols undefined. `main_numworks.c` is clean with
-  `-Wall -Wextra -Wpedantic -Wconversion -Wsign-conversion`. nwlink itself (icon, final link,
-  install) was not run.
+- NumWorks:
+  - `make -f Makefile.numworks` runs nwlink 1.0.0 for real (icon, relocatable link) and
+    produces the `.nwa`; `check` links the `.bin` and `size` the final ELF (`nwlink nwa-elf`).
+    The whole build is clean with `-Werror -Wpedantic -Wconversion -Wsign-conversion`.
+  - Device RAM, from `arm-none-eabi-size` on the final ELF: `.data` 0 B, `.bss` 153 776 B
+    (the 153 600 B engine heap, the game state, the overlay). The stack is the OS's; the
+    deepest engine call chain uses about 3 KB of it (`-fstack-usage`).
+  - `main_numworks.c` runs on the EADK emulator (`make -f Makefile.numworks sim-shots`): the
+    city renders below the status bar, the overlay shows, the player walks, turns and runs,
+    the camera follows and orbits, Home quits.
+  - Not tested: the official Epsilon simulator (not installed), and anything on the calculator.
 - Casio: `main_casio.c` compiles cleanly against stand-in gint headers (copied from gint's
   sources) with clang and with `arm-none-eabi-gcc -mbig-endian`, in both clock variants. The
   fxSDK CMake project configures and compiles with stand-in fxSDK modules. No SH4 compiler
@@ -78,5 +84,8 @@ NumWorks:
    overlay line without overflowing (the small font is assumed to be 7 px wide).
 4. Keys: each mapping, Home quits. Whether the OS itself also handles Home in an external
    app is unknown; the app checks it either way.
-5. RAM: the engine heap (`E_HEAP_SIZE`, 150 KB) plus the stack fits in what Epsilon gives
-   an external app.
+5. RAM: the engine heap (`E_HEAP_SIZE`, 150 KB, 153 776 B of `.bss` in all) plus the stack
+   fits in what Epsilon gives an external app. nwlink links against 256 KB when it builds and
+   relinks against the calculator's own range when it installs: an install error about the
+   RAM region means it does not fit.
+6. Speed: the real fps and `eng` time on the overlay (the emulator's are the Mac's).
