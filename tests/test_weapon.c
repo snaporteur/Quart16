@@ -6,7 +6,7 @@
  * weapon in the right hand for the four headings, the X button in real
  * frames, and the cost of a shot (host timing, printed).
  *
- * Runs on the small test map (tests/small/data.c) with the whole game built
+ * Runs on the small test map (generated small/data.c) with the whole game built
  * in (game_unity.h) and the AI off (g_ai_set_enabled(0)). The map (2 m
  * cells): roads at height 0 along x 28..36 (north-south) and z 28..36
  * (east-west), sidewalks at 0.25 m elsewhere, a 9.25 m building at x 8..16,

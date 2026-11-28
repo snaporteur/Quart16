@@ -1,6 +1,6 @@
 /*
  * test_roads.c - the road graph queries of e_roads.h (task T12) on the small
- * test map (tests/small/data.c): a crossing of two 8 m roads, one junction in
+ * test map (generated small/data.c): a crossing of two 8 m roads, one junction in
  * the middle and four dead ends at the map edges.
  *
  * It also renders the new prefabs (car, pedestrian) next to the player. Set

@@ -3,7 +3,7 @@
  * input sequences over many frames through e_init / e_update / e_render.
  *
  * Neither the game (game.c, g_*.c) nor data.c is linked into the tests
- * (CMakeLists.txt), so they are built here by inclusion (game_unity.h); that
+ * (tests/CMakeLists.txt), so they are built here by inclusion (game_unity.h); that
  * also gives these tests the real g_init and g_update hooks, the static state
  * of game.c through g_get_state() and the player character through g_player().
  *

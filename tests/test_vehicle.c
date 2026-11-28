@@ -5,7 +5,7 @@
  * the ramp), characters and other cars, entering, leaving, pulling an AI
  * driver out, a blocked exit side, and g_set_player while driving.
  *
- * Runs on the small test map (tests/small/data.c) with the whole game built
+ * Runs on the small test map (generated small/data.c) with the whole game built
  * in (game_unity.h). The physics tests call g_vehicle_step directly (no
  * e_update, so nothing else moves the car); the enter / leave tests run full
  * frames with the player's buttons. The small map (2 m cells):

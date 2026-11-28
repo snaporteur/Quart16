@@ -3,7 +3,7 @@
  * its use by game.c: one movement for every controller, swapping the player,
  * the pool, persistent characters, one-shot intents.
  *
- * Runs on the small test city (tests/small/data.c) through e_init / e_update
+ * Runs on the small test city (generated small/data.c) through e_init / e_update
  * / e_render, with the whole game built in by inclusion (game_unity.h), like
  * test_game.c. No test here spawns a car (tests/test_vehicle.c does), and
  * start() turns the AI off (g_ai_set_enabled, T14), so only the controllers

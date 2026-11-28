@@ -14,7 +14,7 @@
 #include "e_engine.h"
 
 /* The generated city data is not linked into the tests: build it here. */
-#include "../data.c"
+#include "city/data.c"
 #include "game_unity.h"
 
 #include <math.h>

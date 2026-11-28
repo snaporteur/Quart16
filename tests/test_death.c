@@ -4,7 +4,7 @@
  * the crushing of g_vehicle.c, g_ai_alert and the corpse rules of the
  * spawner, and the player's death and respawn in game.c.
  *
- * Runs on the small test map (tests/small/data.c) with the whole game built
+ * Runs on the small test map (generated small/data.c) with the whole game built
  * in (game_unity.h). The map: roads (height 0) at x 28..36 (north-south) and
  * z 28..36 (east-west); everything else is sidewalk or grass at 0.25 m;
  * buildings at x 8..16 z 8..16, x 44..50 z 12..18. The tests that check pool

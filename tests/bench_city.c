@@ -2,14 +2,11 @@
  * bench_city.c - host benchmark of whole city frames (task T10): e_render time per frame and
  * the per-frame counters of the band rasterizer and the pipeline.
  *
- * Not a test (the name does not match tests/test_*.c, so CMake does not build it). Build it
- * from the repository root with the release flags, twice: without E_PROFILE_RASTER for the
- * times, with it for the raster counters (the profile's own clock reads cost time):
+ * Not a test: CMake targets of tests/CMakeLists.txt. Build them in a Release build directory,
+ * both: bench_city (without E_PROFILE_RASTER) for the times, bench_city_prof (with it, built
+ * on request only) for the raster counters (the profile's own clock reads cost time):
  *
- *     cc -O2 -std=c99 -DNDEBUG -Isrc -I. -Itests tests/bench_city.c src/e_*.c \
- *        -o build/bench_city -lm
- *     cc -O2 -std=c99 -DNDEBUG -DE_PROFILE_RASTER -Isrc -I. -Itests tests/bench_city.c \
- *        src/e_*.c -o build/bench_city_prof -lm
+ *     cmake --build build --target bench_city bench_city_prof
  *     ./build/bench_city && ./build/bench_city_prof
  *
  * Two scenarios, both on the city of data.c with the real game (tests/game_unity.h):
@@ -24,7 +21,7 @@
 #include "e_engine.h"
 #include "e_raster.h"
 
-#include "../data.c"
+#include "city/data.c"
 #include "game_unity.h"
 
 #include <math.h>

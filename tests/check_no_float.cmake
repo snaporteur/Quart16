@@ -1,20 +1,33 @@
 # check_no_float.cmake - fails if floating point appears in device code.
 #
 # Run by CTest as the `no_float_in_src` test:
-#     cmake -DROOT=<repository root> -P tests/check_no_float.cmake
+#     cmake -DROOT=<repository root> "-DDATA_DIRS=<dir>|<dir>..." -P tests/check_no_float.cmake
 #
-# Scans every .c and .h below src/ and data.c/.h (all the code that runs on
-# the calculators; main*.c, workflow/ and tests/ may use floats). Comments and
+# Scans every .c and .h below src/ (the engine and the game) and the generated
+# data.c/.h of each DATA_DIRS directory: all the code that runs on the
+# calculators (main*.c, workflow/ and tests/ may use floats). Comments and
 # string literals are removed first, then the script looks for:
 #   - the keywords `float` and `double` (this also catches <float.h>);
 #   - floating-point literals such as 1.5, 2., .5, 1e3, 1.0f.
 
-if(NOT DEFINED ROOT)
-    message(FATAL_ERROR "usage: cmake -DROOT=<repository root> -P check_no_float.cmake")
+if(NOT DEFINED ROOT OR NOT DEFINED DATA_DIRS)
+    message(FATAL_ERROR
+        "usage: cmake -DROOT=<repository root> -DDATA_DIRS=<dirs> -P check_no_float.cmake")
 endif()
 
 file(GLOB_RECURSE files "${ROOT}/src/*.c" "${ROOT}/src/*.h")
-list(APPEND files "${ROOT}/data.c" "${ROOT}/data.h")
+if(NOT files)
+    message(FATAL_ERROR "no source file below ${ROOT}/src")
+endif()
+string(REPLACE "|" ";" data_dirs "${DATA_DIRS}")
+foreach(dir IN LISTS data_dirs)
+    foreach(file IN ITEMS "${dir}/data.c" "${dir}/data.h")
+        if(NOT EXISTS "${file}")
+            message(FATAL_ERROR "${file} is missing: build the project first")
+        endif()
+        list(APPEND files "${file}")
+    endforeach()
+endforeach()
 
 set(ident "A-Za-z0-9_")
 set(patterns

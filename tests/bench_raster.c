@@ -1,11 +1,10 @@
 /*
  * bench_raster.c - host micro-benchmark of the band rasterizer (e_raster), in ns per pixel.
  *
- * Not a test (the name does not match tests/test_*.c, so CMake does not build it). Build and
- * run it from the repository root with the release flags of the engine:
+ * Not a test: a CMake target of tests/CMakeLists.txt. Build it in a Release build directory
+ * (the engine's release flags) and run it:
  *
- *     cc -O2 -std=c99 -DNDEBUG -Isrc tests/bench_raster.c src/e_raster.c -o build/bench_raster
- *     ./build/bench_raster
+ *     cmake --build build --target bench_raster && ./build/bench_raster
  *
  * Every mode draws the whole frame band by band (E_BAND_COUNT bands of E_BAND_H rows), as
  * the pipeline does. Two scenes per mode:

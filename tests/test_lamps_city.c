@@ -16,7 +16,7 @@
 #include "e_math.h"
 #include "e_rendering.h"
 
-#include "../data.c"
+#include "city/data.c"
 
 #include <math.h>
 
