@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 12u
+#define E_ASSETS_VERSION 13u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -650,6 +650,91 @@ typedef struct e_font {
 } e_font;
 
 /* ------------------------------------------------------------------------- */
+/* Cutscenes (version 13)                                                    */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * A cutscene: a camera track, actors moved along their own tracks, events for
+ * the game and subtitles, over one clock in seconds. The compiler makes them
+ * from assets/cutscenes/ (docs/formats.md section 6); they can also be written
+ * by hand in C and played with e_cutscene_play_data (e_engine.h). Every list
+ * is sorted by t, and no t is past the duration.
+ */
+
+/* How the camera reaches a key from the one before (e_cut_camera.ease). */
+enum {
+    E_CUT_LINEAR = 0,   /* at a constant speed */
+    E_CUT_SMOOTH = 1,   /* starting and ending gently */
+    E_CUT_JUMP = 2      /* not at all: it jumps there at the key's time */
+};
+
+/* A camera key. 32 bytes. */
+typedef struct e_cut_camera {
+    e_fx    t;
+    e_fx    pos[3];       /* world metres */
+    e_fx    target[3];    /* the point looked at */
+    uint8_t ease;         /* E_CUT_* */
+    uint8_t pad[3];
+} e_cut_camera;
+
+/* An actor key. Between two keys the actor moves in a straight line and turns
+ * the shortest way. 20 bytes. */
+typedef struct e_cut_pose {
+    e_fx    t;
+    e_fx    pos[3];       /* feet / origin, world metres */
+    e_angle yaw;
+    int16_t anim;         /* from this key on: an animation of the actor's
+                             character, -1: the rest pose */
+} e_cut_pose;
+
+#define E_CUT_ACTOR_PLAYER 0x01u   /* the actor stands for the player's
+                                      character: the game hides its own and
+                                      moves it to the final pose */
+
+/* An actor: an object drawn along its keys, without physics or collisions,
+ * for as long as the cutscene runs. 12 bytes on the devices. */
+typedef struct e_cut_actor {
+    const e_cut_pose *keys;
+    uint16_t nkeys;       /* >= 1 */
+    uint16_t prefab;
+    uint8_t  flags;       /* E_CUT_ACTOR_* */
+    uint8_t  pad[3];
+} e_cut_actor;
+
+/* Something the game reacts to (e_cutscene_event). 8 bytes. */
+typedef struct e_cut_event {
+    e_fx     t;
+    uint16_t id;          /* DATA_EVENT_<NAME> */
+    uint16_t pad;
+} e_cut_event;
+
+/* A subtitle. Two of them are never on screen together. 16 bytes on the
+ * devices. */
+typedef struct e_cut_subtitle {
+    e_fx        t;
+    e_fx        duration; /* seconds on screen; 0: the cutscene clock stops at
+                             t until the player presses the advance button */
+    const char *speaker;  /* UTF-8, shown above the text, or NULL */
+    const char *text;     /* UTF-8, its lines separated by '\n' */
+} e_cut_subtitle;
+
+/* One cutscene. 32 bytes on the devices. */
+typedef struct e_cutscene {
+    const e_cut_camera   *camera;     /* ncamera keys, or NULL: the camera
+                                         stays where the game left it */
+    const e_cut_actor    *actors;     /* nactors, <= E_CUTSCENE_MAX_ACTORS */
+    const e_cut_event    *events;
+    const e_cut_subtitle *subtitles;
+    e_fx     duration;                /* > 0, waits not counted */
+    uint16_t ncamera;
+    uint16_t nactors;
+    uint16_t nevents;
+    uint16_t nsubtitles;
+    uint16_t scene;                   /* the scene it plays in (DATA_SCENE_*) */
+    uint16_t pad;
+} e_cutscene;
+
+/* ------------------------------------------------------------------------- */
 /* The whole game                                                            */
 /* ------------------------------------------------------------------------- */
 
@@ -748,6 +833,12 @@ typedef struct e_game_data {
                                       with e_text */
     uint16_t ntexts;
     uint16_t pad6;
+
+    /* Cutscenes (version 13), the same in every scene. */
+    const e_cutscene *cutscenes;   /* ncutscenes, alphabetical
+                                      (DATA_CUTSCENE_*), or NULL */
+    uint16_t ncutscenes;
+    uint16_t pad7;
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
@@ -766,6 +857,11 @@ E_STATIC_ASSERT(sizeof(e_volref) == 6, e_volref_is_6_bytes);
 E_STATIC_ASSERT(sizeof(e_prop) == 8, e_prop_is_8_bytes);
 E_STATIC_ASSERT(sizeof(e_spawn) == 16, e_spawn_is_16_bytes);
 E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_font) == 12, e_font_is_12_bytes);
+E_STATIC_ASSERT(sizeof(e_cut_camera) == 32, e_cut_camera_is_32_bytes);
+E_STATIC_ASSERT(sizeof(e_cut_pose) == 20, e_cut_pose_is_20_bytes);
+E_STATIC_ASSERT(sizeof(e_cut_event) == 8, e_cut_event_is_8_bytes);
+E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_cut_actor) == 12, e_cut_actor_is_12_bytes);
+E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_cutscene) == 32, e_cutscene_is_32_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);

@@ -77,6 +77,7 @@ static e_engine *start(uint32_t seed, int ai)
     g_prev_held = 0;
     g_ai_seed(seed);
     g_ai_set_enabled(ai);
+    g_cutscene_set_intro(0);
     e = e_init(&g_game_data);
     if (e != NULL) e_render(e, present_copy, NULL);
     return e;

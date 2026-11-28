@@ -951,6 +951,19 @@ static void g_ai_count(g_ai_census *c)
     }
 }
 
+void g_ai_clear(e_engine *e)
+{
+    int i;
+    for (i = 0; i < G_MAX_VEHICLES; i++) {
+        if (g_ai_owned_car(g_vehicle_get(i))) g_vehicle_remove(e, i);
+    }
+    for (i = 0; i < G_MAX_CHARACTERS; i++) {
+        const g_character *ch = g_character_get(i);
+        if (g_ai_owned_walker(ch) || g_ai_owned_corpse(ch)) g_character_remove(i);
+    }
+    memset(g_ai_s.hidden, 0, sizeof(g_ai_s.hidden));
+}
+
 /* 1 when a thing at (x, z) is hidden: out of the view and not near. */
 static int g_ai_hidden(const e_view *view, e_fx x, e_fx y, e_fx z, e_fx radius)
 {

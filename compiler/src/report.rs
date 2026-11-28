@@ -101,6 +101,11 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
             g.texts.len()
         ),
     );
+    row(
+        "cutscenes",
+        s.cutscenes,
+        format!("{} cutscene(s), {} event name(s)", g.cutscenes.len(), g.events.len()),
+    );
     let _ = writeln!(
         o,
         "  {:<10} {total:>9}  {:>10}  budget {} ({:.1}%)",

@@ -220,6 +220,11 @@ void g_characters_draw(e_engine *e)
         if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) != G_CHAR_ACTIVE) {
             continue;
         }
+        /* A cutscene's `player` actor stands in for the player. */
+        if (g_get_state()->cutscene && i == g_get_state()->player &&
+            e_cutscene_player(e, NULL, NULL)) {
+            continue;
+        }
         if (ch->flags & G_CHAR_DEAD) {
             /* The corpse prefab's pivot is at its feet end, the head towards
              * -Z (forward at heading 0): it lies head first along the

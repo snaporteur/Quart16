@@ -449,6 +449,7 @@ int g_scene_switch(e_engine *e, int scene, int spawn)
     g_s.cam_foot_dist = g_scene_cam_dist(e);
     g_s.cam_dist = g_s.cam_foot_dist;
     g_s.next_scene = -1;
+    g_s.cutscene = 0; /* e_set_scene ended it */
     return 1;
 }
 
@@ -515,6 +516,7 @@ void g_init(e_engine *e)
     int player;
 
     g_s.debug = 0;
+    g_s.cutscene = 0;
     g_s.frames = 0;
     g_s.cam_elev = G_CAM_ELEV;
     g_s.cam_foot_dist = g_scene_cam_dist(e);
@@ -538,15 +540,21 @@ void g_init(e_engine *e)
     g_ai_init(e);
 
     g_camera_follow(e, &none, 0);
+    g_cutscene_intro(e);
 }
 
-void g_update(e_engine *e, const e_input *in, e_fx dt)
+void g_update(e_engine *e, const e_input *input, e_fx dt)
 {
+    e_input frame = *input;
+    const e_input *in = &frame;
     g_character *p;
 
-    /* 1. Debug toggle. */
+    /* 0. A cutscene has the frame to itself. */
     g_s.frames++;
     g_hud_update(dt);
+    if (g_cutscene_update(e, &frame, dt)) return;
+
+    /* 1. Debug toggle. */
     if (in->pressed & E_BTN_START) {
         g_s.debug = (uint8_t)!g_s.debug;
         g_s.cam_snap = 1;

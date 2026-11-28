@@ -119,6 +119,7 @@ static long frame_diff(const e_color *a, const e_color *b)
 /* Every path draws the same pixels as the pre-T10 one. */
 E_TEST(raster_paths_are_pixel_identical)
 {
+    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     e_camera cam;
     long bad[NPATHS] = { 0, 0, 0 }, clipped_frames = 0, tris = 0;
@@ -161,6 +162,7 @@ E_TEST(raster_paths_are_pixel_identical)
  * arena's overflow hook, which asserts in this debug build). */
 E_TEST(a_full_arena_only_slows_the_cache_down)
 {
+    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     e_camera cam;
     int n, tested = 0;
@@ -231,6 +233,7 @@ static void img_present(void *user, int y, int h, const e_color *pixels)
 
 E_TEST(band_target_with_a_stride)
 {
+    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     e_camera cam;
     int n, x, y;

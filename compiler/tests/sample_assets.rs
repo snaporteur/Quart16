@@ -861,3 +861,84 @@ fn the_font_and_the_texts_are_compiled_and_checked() {
         .unwrap();
     assert!(c.game.scenes.iter().any(|s| s.map.props.iter().any(|p| p.value == 4)));
 }
+
+#[test]
+fn cutscenes_are_compiled_for_the_compiled_scenes() {
+    // The test project has the test map's cutscene only, and no intro.
+    let c = sample();
+    let g = &c.game;
+    assert_eq!(g.cutscenes.len(), 1);
+    let talk = &g.cutscenes[0];
+    assert_eq!(
+        (talk.name.as_str(), g.scenes[usize::from(talk.scene)].name.as_str()),
+        ("talk", "test")
+    );
+    assert_eq!(g.events, ["give_ammo"]);
+    assert_eq!(g.intro, None);
+    let names: Vec<&str> = talk.actors.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["player", "van", "vendor"]);
+    assert_eq!((talk.actors[0].flags, talk.actors[0].prefab), (1, g.player_prefab));
+    // A `[x, z]` position stands on the terrain, at height 0 here.
+    assert_eq!(talk.actors[0].keys[0].pos, [31 << 16, 0, 24 << 16]);
+    // A key without `animation` keeps the one before; a car has none.
+    assert_eq!(talk.actors[1].keys[1].anim, -1);
+    assert_eq!(talk.camera.iter().map(|k| k.ease).collect::<Vec<_>>(), [0, 1, 2, 0]);
+    assert_eq!(talk.subtitles[1].duration, 0);
+    let h = emit_c::emit_data_h(g).unwrap();
+    assert!(h.contains("#define DATA_CUTSCENE_TALK 0\n"));
+    assert!(h.contains("#define DATA_EVENT_GIVE_AMMO 0\n"));
+    assert!(!h.contains("DATA_INTRO_CUTSCENE 0"));
+
+    // The game's project starts with the intro.
+    let city = compile(&assets()).unwrap().game;
+    assert_eq!(city.cutscenes.len(), 1);
+    assert_eq!(city.intro, Some(0));
+    assert!(emit_c::emit_data_h(&city).unwrap().contains("#define DATA_INTRO_CUTSCENE 0\n"));
+}
+
+#[test]
+fn cutscenes_are_checked() {
+    let talk = |f: fn(&mut Value)| error(sample_edited("cutscenes/talk.cutscene.json", f));
+    let has = |e: String, what: &str| assert!(e.contains(what), "{what:?} not in: {e}");
+    has(talk(|c| c["scene"] = json!("tset")), "there is no scene");
+    has(talk(|c| c["duration"] = json!(0)), "duration");
+    has(talk(|c| c["camera"][1]["t"] = json!(0.0)), "out of order");
+    has(talk(|c| c["camera"][1]["ease"] = json!("bounce")), "ease");
+    has(talk(|c| c["camera"][0]["target"] = json!([31, 30, 19])), "degrees up or down");
+    has(talk(|c| c["camera"][0]["target"] = json!([31, 3, 18])), "same point");
+    has(talk(|c| c["actors"]["player"]["object"] = json!("car")), "takes no `object`");
+    has(talk(|c| c["actors"]["van"]["object"] = json!("bus")), "not an object");
+    has(talk(|c| c["actors"]["van"]["keys"][0]["animation"] = json!("walk")), "no `character`");
+    has(talk(|c| c["actors"]["vendor"]["keys"][0]["animation"] = json!("fly")), "no animation");
+    has(talk(|c| c["actors"]["vendor"]["keys"] = json!([])), "at least one key");
+    has(talk(|c| c["actors"]["vendor"]["keys"][0]["pos"] = json!([900, 3])), "outside the scene");
+    has(talk(|c| c["events"][0]["t"] = json!(9.0)), "outside the cutscene");
+    has(talk(|c| c["subtitles"][0]["wait"] = json!(true)), "exactly one of");
+    has(talk(|c| c["subtitles"][0]["duration"] = json!(2.0)), "before the one before");
+    has(talk(|c| c["subtitles"][0]["duration"] = json!(5.0)), "end by");
+    has(talk(|c| c["subtitles"][0]["text"] = json!("mot ".repeat(40))), "at most 2");
+    has(talk(|c| c["subtitles"][0]["text"] = json!("♥")), "U+2665");
+    has(talk(|c| c["subtitles"][1]["speaker"] = json!("a\nb")), "speaker");
+    has(
+        talk(|c| {
+            for i in 0..10 {
+                c["actors"][format!("extra_{i}")] =
+                    json!({ "object": "car", "keys": [{ "t": 0, "pos": [1, 1] }] });
+            }
+        }),
+        "13 actors",
+    );
+
+    let start = |f: fn(&mut Value)| error(sample_edited("test.project.json", f));
+    has(
+        start(|p| p["start"]["cutscene"] = json!("intro")),
+        "not a cutscene of the compiled scenes",
+    );
+    // `talk` plays in the test map, not in a game that starts in the room.
+    has(
+        start(|p| {
+            p["start"] = json!({ "scene": "test_room", "spawn": "start", "cutscene": "talk" });
+        }),
+        "does not play in the start scene",
+    );
+}

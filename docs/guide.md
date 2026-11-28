@@ -33,6 +33,12 @@ Each `.h` file opens with a comment that explains its module: read that before t
 
 | I want to… | Edit | Then |
 |---|---|---|
+| Write or change a cutscene | `assets/cutscenes/<name>.cutscene.json` (`docs/formats.md` §6; the intro and `talk` are the examples); start it with `g_cutscene_play(e, DATA_CUTSCENE_<NAME>)` | regenerate |
+| React to a cutscene event, chain cutscenes | `g_cut_on_event`, `g_cut_on_end` in `g_cutscene.c` (`DATA_EVENT_<NAME>`) | rebuild, `test_cutscene` |
+| Change or remove the intro | `start.cutscene` in `assets/project.json`, `assets/cutscenes/intro.cutscene.json` | regenerate; `test_city` (`the_city_starts_with_its_intro`) |
+| Change what the game does during a cutscene (freeze, cleanup, what is drawn) | `g_cutscene_play`, `g_cutscene_update` in `g_cutscene.c`; `g_ai_clear` in `g_ai.c` | rebuild, `test_cutscene` |
+| Change the cutscene buttons or the subtitle look | `E_CUTSCENE_BTN_*` in `src/e_engine.h`; `E_SUBTITLE_*` in `src/e_config.h` (box margins also in `SUBTITLE_W`, `compiler/src/cutscene.rs`); drawing in `e_cut_draw_line` (`src/e_cutscene.c`) | rebuild |
+| Write a cutscene in C, or use cutscenes in another game | the `e_cutscene` structs (`src/e_assets.h`), `e_cutscene_play_data` and the loop documented above `e_cutscene_play` in `src/e_engine.h` | rebuild |
 | Change or add a text of the game | `texts` in `assets/project.json` (`docs/formats.md` §7); in C, `e_text(data, DATA_TEXT_<NAME>)`; on an object, the instance prop `"text:<name>"` | regenerate (a character missing from the font stops the compiler) |
 | Change the font, or add a character | `assets/fonts/default.png` (6×9 cells, white on black, 16 per row) and `font.chars` in `assets/project.json`, in the same order | regenerate; `test_text`, `the_font_and_the_texts_are_compiled_and_checked` count the glyphs |
 | Change the HUD (what it shows, where, colours) | `g_hud.c` (`g_hud_player`, `g_hud_debug`), `G_HUD_*` in `g_hud.h` | rebuild, `test_text` |
@@ -104,6 +110,7 @@ end of `src/e_config.h`). Going further is an engine change:
 | `e_raster.*` | band rasterizer: flat, textured and floor triangles, spans; prepared triangles (setup once, draw per band; any colour row stride) and the guard-band clipper | `e_raster_tri_flat`, `e_raster_tri_tex`, `e_raster_tri_floor`; `e_raster_prep`, `e_raster_prep_tex`, `e_raster_draw_flat`/`_tex`/`_floor`, `e_raster_clip_guard` |
 | `e_rendering.*` | frame pipeline: culling, LOD, PVS, transform, clipping (near plane, and the guard band at bin time), fog levels, binning per band, the setup cache, band targets, `present` | `e_renderer_init` (fog levels are set here), `e_renderer_submit`, `e_renderer_frame`; `r_store_clipped`, `r_draw`; `e_renderer.raster_path` (tests) |
 | `e_anim.*` | limbed characters and sprites: animation lookup, posing the parts, picking a sprite | `e_character_anim`, `e_anim_pose`, `e_anim_sprite_cell` |
+| `e_cutscene.*` | the cutscene player: clock and waits, camera and actor tracks, events, subtitles | `e_cut_step`, `e_cut_camera_apply`, `e_cut_draw`; public API `e_cutscene_*` |
 | `e_text.*` | the 2D layer: UTF-8, glyph lookup, the queue of lines and rectangles, drawn into each band | `e_overlay_text`, `e_overlay_rect`, `e_overlay_draw`; `e_text_width`, `e_text` |
 | `e_engine.*` | public API, update/render loop, stats | `e_init`, `e_update`, `e_render`, `e_render_to` (band target, `e_target_fn`), `e_draw_prefab`(`_anim`, `_rot`), `e_draw_text`, `e_draw_rect`, `e_engine_world`, `e_engine_camera` |
 | `e_hooks.c` | weak defaults for the platform hooks | `e_platform_time_us`, `e_assert_fail` |
@@ -117,10 +124,12 @@ end of `src/e_config.h`). Going further is an engine change:
 | `g_character.*` | the generic character (player, pedestrians, story); intents; pool; health and death | `g_character_spawn`, `g_character_step`, `g_set_player`, `g_intent_from_input`, `g_character_damage`, `g_character_kill`, `g_character_revive`, `g_characters_tick`, `g_characters_draw` (corpses with `DATA_PREFAB_CORPSE`) |
 | `g_vehicle.*` | cars: physics, grid collisions (probe points), pushing or crushing characters, enter/exit/steal | `g_vehicle_spawn`, `g_vehicle_step`, `g_vehicle_try_enter` (refuses the dead), `g_vehicle_exit`, `g_vehicle_draw`; crushing in `g_veh_crush` / `g_veh_push_characters` |
 | `g_ai.*` | pedestrian brain (sidewalks, flee), driver brain (lanes, junctions, U-turns), spawner, alerts | `g_ai_update`, `g_ai_think`, `g_ai_drive`, `g_ai_alert` (flee for `G_AI_ALERT_FLEE_TIME`), corpse removal in the spawner (`g_ai_owned_corpse`) |
+| `g_cutscene.*` | the game around a cutscene: frozen world, reactions to events and to the end, the intro | `g_cutscene_play`, `g_cutscene_update`, `g_cut_on_event`, `g_cut_on_end`, `g_cutscene_set_intro` |
 | `g_hud.*` | the on-screen information: health and weapon; frame rate and camera position in debug mode | `g_hud_update`, `g_hud_draw` |
 | `g_weapon.*` | pistol and rifle: hitscan, auto-aim (cone test without division, ≤ 2 raycasts per shot), fire-rate tick accumulator, impact ring, weapon in hand | `g_weapon_update`, `g_weapon_fire`, `g_wpn_find_target`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw`, `g_weapon_hand_pos`, `g_weapon_impact` |
 
-**How a frame flows** (details in `game.h`):
+**How a frame flows** (details in `game.h`; a running cutscene replaces all of it,
+`g_cutscene_update`):
 1. input becomes the player's intent;
 2. `g_ai_update` writes the AI intents;
 3. the characters step;
@@ -139,6 +148,7 @@ end of `src/e_config.h`). Going further is an engine change:
 | `scene.rs` | `*.scene.json` and its PGM grids (`TerrainGrids`) → cells, chunks, instances, spawn; `environment` (sky, fog); the `flags` bits (`SCENE_FLAG_*`) |
 | `pgm.rs` | binary PGM images (`P5`, max 255): read and write |
 | `font.rs` | the glyph sheet (`fonts/*.png`) and the checks on the texts |
+| `cutscene.rs` | `*.cutscene.json`: checks, terrain heights, subtitle wrapping, event names |
 | `object.rs` | `*.object.json` → triangles (fan of each face, `double_sided`, UVs), `far_mesh`, project materials (`Materials`) |
 | `compile.rs` | the pipeline: project → start scene → terrain materials → objects → map → roads → PVS → palette/LUT → `IrGame` |
 | `ir.rs` | the intermediate representation and the shared constants (`DRAW_DISTANCE_M`, …) |
@@ -178,6 +188,7 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --project test.project.
 | `test_types`, `test_math`, `test_memory`, `test_raster`, `test_world`, `test_camera`, `test_roads` | the engine modules, one each |
 | `test_rendering` | the pipeline, fog levels and RAM, on the small map; sloped cells without holes (`sloped_cells_have_no_holes`, frames `slopes_*.ppm`) |
 | `test_scenes` | the scene table of the test project, `e_set_scene`, both doors between the map and the room (only the player's state goes along, the room's camera) |
+| `test_cutscene` | the cutscene player (compiled and hand-written cutscenes, camera, waits, events, skip, subtitle pixels, actors) and the game's side |
 | `test_text` | the 2D layer against a reference painted from the font (clipping, bands, UTF-8, limits, one-frame lifetime) and the HUD |
 | `test_limbs` | limbed characters: animation lookup, parts drawn near and whole far, poses and loops (frames `limbs_*.ppm`) |
 | `test_game`, `test_character` | player, camera, character pool, `g_set_player` |

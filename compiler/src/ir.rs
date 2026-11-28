@@ -472,6 +472,12 @@ pub struct IrGame {
     pub font: Option<crate::font::IrFont>,
     /// `(name, text)` in alphabetical order (`DATA_TEXT_<NAME>`).
     pub texts: Vec<(String, String)>,
+    /// Cutscenes of the compiled scenes, alphabetical (`DATA_CUTSCENE_<NAME>`).
+    pub cutscenes: Vec<crate::cutscene::IrCutscene>,
+    /// Event names of the cutscenes, alphabetical (`DATA_EVENT_<NAME>`).
+    pub events: Vec<String>,
+    /// The cutscene played when the game starts (`start.cutscene`).
+    pub intro: Option<usize>,
     /// Scenes in alphabetical order (`DATA_SCENE_<NAME>`).
     pub scenes: Vec<IrScene>,
     /// Index of the start scene (`g_game_data`).

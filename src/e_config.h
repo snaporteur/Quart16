@@ -210,6 +210,18 @@
 #define E_MAX_OVERLAY_ITEMS 24
 #define E_MAX_OVERLAY_CHARS 256
 
+/* Cutscenes (e_cutscene.h). The actors of one cutscene share the
+ * E_MAX_DYNAMIC objects of the frame with what the game draws; 8 B of RAM
+ * each in the engine state. The subtitle box spans the screen but for a
+ * margin; the compiler wraps the texts to it (compiler/src/cutscene.rs:
+ * margin and padding on both sides, and the room of the waiting mark). */
+#define E_CUTSCENE_MAX_ACTORS 12
+#define E_SUBTITLE_MARGIN     4
+#define E_SUBTITLE_PAD        4
+#define E_SUBTITLE_BG         E_RGB(0, 0, 0)
+#define E_SUBTITLE_FG         E_RGB(255, 255, 255)
+#define E_SUBTITLE_SPEAKER_FG E_RGB(255, 208, 64)
+
 /* Most parts of a limbed character (the renderer poses them on the stack:
  * 48 B each). */
 #define E_CHARACTER_MAX_PARTS 16

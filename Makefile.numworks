@@ -155,7 +155,7 @@ SIM_OBJ := $(addprefix $(SIM_DIR)/,$(SIM_SRC:.c=.o))
 # virtual clock; sim-shots uses the emulated calculator's clock.
 SIM_FRAMES ?= 240
 SIM_DT_MS ?= 33
-SIM_INPUT ?= 20:none;60:up;25:up+left;45:up;40:up+ok;30:var
+SIM_INPUT ?= 1:toolbox;19:none;60:up;25:up+left;45:up;40:up+ok;30:var
 SIM_SHOT_AT ?= 1,20,80,105,150,190,240
 SIM_SCRIPT = EADK_SIM_FRAMES=$(SIM_FRAMES) EADK_SIM_INPUT="$(SIM_INPUT)" \
              EADK_SIM_SHOT_AT=$(SIM_SHOT_AT)
