@@ -150,6 +150,8 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         prefab_volumes.push(volumes);
         let mesh_full = meshes.len() as u16;
         meshes.push(full);
+        let character = object::character(&name, &obj, &mut mats, &mut lib, &light, &mut meshes)
+            .with_context(ctx)?;
         let mesh_box = far.map(|m| {
             meshes.push(m);
             (meshes.len() - 1) as u16
@@ -160,6 +162,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
             mesh_box,
             lod_dist: obj.lod.map(to_fx),
             impostor_material: impostor,
+            character,
         });
     }
     if prefabs.len() > usize::from(u16::MAX) {

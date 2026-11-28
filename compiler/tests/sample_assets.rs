@@ -100,7 +100,8 @@ fn sample_compiles_without_warnings() {
     // Only building_a and the car have more than 12 triangles, so only they get a box LOD.
     assert!(prefab(g, "building_a").mesh_box.is_some());
     assert!(prefab(g, "car").mesh_box.is_some());
-    assert!(prefab(g, "pedestrian").mesh_box.is_none());
+    // The limbed characters (64 triangles at rest) get a far box too.
+    assert!(prefab(g, "pedestrian").mesh_box.is_some());
     assert!(prefab(g, "building_b").mesh_box.is_none());
     // building_b's walls are textured.
     assert!(g.meshes[usize::from(prefab(g, "building_b").mesh_full)].has_uvs);
@@ -111,11 +112,14 @@ fn sample_meshes_face_outward_and_sit_on_their_pivot() {
     let g = sample().game;
     // The bottom-centre prefabs (the M6 props keep their OBJ origin, see m6_props_*).
     // The door is three separate boxes (not convex around one point), checked elsewhere.
-    for m in g
-        .meshes
-        .iter()
-        .filter(|m| !M6_PROPS.iter().any(|p| m.name.starts_with(p)) && m.name != "door")
-    {
+    for m in g.meshes.iter().filter(|m| {
+        // The door and the limbed characters are several boxes (not convex around one
+        // point); each part of a character is checked on its own below.
+        !M6_PROPS.iter().any(|p| m.name.starts_with(p))
+            && m.name != "door"
+            && !m.name.starts_with("player")
+            && !m.name.starts_with("pedestrian")
+    }) {
         assert_eq!(m.bmin[1], 0, "{}: pivot at the bottom", m.name);
         assert!(i32::from(m.bmin[0]) + i32::from(m.bmax[0]) <= 1, "{}: centred in X", m.name);
         assert!(i32::from(m.bmin[2]) + i32::from(m.bmax[2]) <= 1, "{}: centred in Z", m.name);
@@ -131,7 +135,7 @@ fn sample_meshes_face_outward_and_sit_on_their_pivot() {
         }
     }
     let player = &g.meshes[usize::from(prefab(&g, "player").mesh_full)];
-    assert_eq!(player.bmax, [64, 461, 38]); // 0.25, 1.8, 0.15 m in 8.8
+    assert_eq!(player.bmax, [64, 456, 31]); // 0.25, 1.78, 0.12 m in 8.8
 }
 
 /// The M6 props, whose origin is where the game places them (not their bottom centre).
@@ -346,6 +350,69 @@ fn each_fog_colour_has_its_shade_lut() {
     assert!(data_c.contains(".palettes=s_palettes1"));
 }
 
+/// The limbed player: 6 parts with their meshes around their joints, parents first, and
+/// three looping animations.
+#[test]
+fn the_player_is_a_limbed_character() {
+    let g = sample().game;
+    let ch = prefab(&g, "player").character.as_ref().unwrap();
+    let names: Vec<&str> = ch.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"]);
+    assert_eq!(ch.parts[0].parent, 255);
+    assert!(ch.parts[1..].iter().all(|p| p.parent == 0));
+    // The torso's joint is the hips (0.8 m); the head's is 0.65 m above it.
+    assert_eq!(ch.parts[0].joint, [0, 205, 0]);
+    assert_eq!(ch.parts[1].joint, [0, 166, 0]);
+    // The right arm hangs from its shoulder: its mesh is below its joint.
+    let arm = &g.meshes[usize::from(ch.parts[3].mesh)];
+    assert!(arm.bmax[1] <= 8 && arm.bmin[1] < -140, "{:?} {:?}", arm.bmin, arm.bmax);
+    let anims: Vec<(&str, usize, bool)> =
+        ch.anims.iter().map(|a| (a.name.as_str(), a.times.len(), a.looping)).collect();
+    assert_eq!(anims, [("idle", 2, true), ("walk", 2, true), ("run", 2, true)]);
+    // walk, key 0: left leg 25 degrees forward (pitch), right leg back.
+    let walk = &ch.anims[1];
+    assert_eq!(walk.angles[4 * 3], crate_angle(25.0));
+    assert_eq!(walk.angles[5 * 3], crate_angle(-25.0));
+    assert_eq!(walk.times, [0, 400]);
+    let h = emit_c::emit_data_h(&g).unwrap();
+    assert!(h.contains("#define DATA_ANIM_PLAYER_WALK 1"));
+    assert!(emit_c::emit_data_c(&g).contains(".character=&s_char"));
+}
+
+fn crate_angle(deg: f64) -> u16 {
+    tinyengine_compiler::project::degrees_to_angle(deg)
+}
+
+/// A character's skeleton and animations are checked.
+#[test]
+fn characters_are_checked() {
+    let player = "objects/player.object.json";
+    for (f, why) in [
+        (
+            json!({ "parts": [{ "name": "a", "parent": "b", "joint": [0, 0, 0], "mesh": "torso" }] }),
+            "listed before",
+        ),
+        (json!({ "parts": [{ "name": "a", "joint": [0, 0, 0], "mesh": "nope" }] }), "not in"),
+        (
+            json!({ "parts": [{ "name": "a", "joint": [0, 0, 0], "mesh": "torso" }] }),
+            "belongs to no part",
+        ),
+    ] {
+        let e = error(sample_edited(player, |v| v["character"] = f.clone()));
+        assert!(e.contains(why), "{why}: {e}");
+    }
+    let e = error(sample_edited(player, |v| {
+        v["character"]["animations"][1]["keys"][1]["t"] = json!(0.0)
+    }));
+    assert!(e.contains("key times must increase"), "{e}");
+    let e = error(sample_edited(player, |v| {
+        v["character"]["animations"][1]["keys"][0]["angles"]["tail"] = json!([1, 0, 0])
+    }));
+    assert!(e.contains("no part is named \"tail\""), "{e}");
+    let e = error(sample_edited(player, |v| v["character"]["impostor"] = json!({})));
+    assert!(e.contains("not implemented yet"), "{e}");
+}
+
 /// The test project extends the game's: same objects and materials, its own start.
 #[test]
 fn the_test_project_extends_the_game_project() {
@@ -441,7 +508,7 @@ fn exceeded_budgets_fail_with_every_reason() {
     let err = report::check(&g, &tight).unwrap_err().to_string();
     assert!(err.contains("flash budget exceeded"), "{err}");
     assert!(err.contains("object \"building_a\": 20 triangles > max_tris_per_object 10"), "{err}");
-    assert!(err.contains("object \"player\": 12 triangles"), "{err}");
+    assert!(err.contains("object \"player\": 64 triangles"), "{err}");
     assert!(!err.contains("\"building_b\""), "{err}");
 }
 

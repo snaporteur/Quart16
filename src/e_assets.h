@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 8u
+#define E_ASSETS_VERSION 9u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -229,13 +229,64 @@ enum {
  * it is in full fog (no pop-in). Distances increase and the last one is at most
  * E_DRAW_DISTANCE.
  */
+/* ------------------------------------------------------------------------- */
+/* Limbed characters (version 9)                                             */
+/* ------------------------------------------------------------------------- */
+
+/* No parent: the part that hangs from the character's origin. */
+#define E_PART_ROOT 0xFFu
+
+/*
+ * A rigid part of a character (docs/formats.md 5.5). Its mesh is in its own
+ * space: the joint (the point it turns around) is the mesh origin. 12 bytes
+ * on 32-bit targets.
+ */
+typedef struct e_part {
+    const e_mesh *mesh;
+    e_vtx16  joint;     /* the joint, 8.8 metres from the parent's joint (from
+                           the character's origin for the root) at rest */
+    uint8_t  parent;    /* index of the parent part (lower than this one), or
+                           E_PART_ROOT */
+    uint8_t  pad;
+} e_part;
+
+/*
+ * An animation: nkeys poses at times[k] (milliseconds, increasing, from 0),
+ * each giving every part's [pitch, yaw, roll] around its joint
+ * (angles[(k * nparts + part) * 3 + axis], R = Ry(yaw) Rx(pitch) Rz(roll),
+ * like e_draw_prefab_rot). Between two keys the angles are interpolated the
+ * short way round; a looping animation goes back to its first key after
+ * `duration`.
+ */
+typedef struct e_animation {
+    const char     *name;      /* "walk", ...: e_character_anim finds it */
+    const uint16_t *times;     /* nkeys, milliseconds */
+    const e_angle  *angles;    /* nkeys * nparts * 3 */
+    e_fx     duration;         /* seconds */
+    uint16_t nkeys;            /* >= 1 */
+    uint8_t  loop;             /* 1: loops, 0: holds its last pose */
+    uint8_t  pad;
+} e_animation;
+
+/* The skeleton and the animations of a character prefab. */
+typedef struct e_character {
+    const e_part      *parts;  /* nparts, parents first */
+    const e_animation *anims;  /* nanims */
+    uint8_t  nparts;
+    uint8_t  nanims;
+    uint16_t pad;
+} e_character;
+
 typedef struct e_prefab {
-    const e_mesh *mesh[E_LOD_MESHES]; /* [E_LOD_FULL] never NULL */
+    const e_mesh *mesh[E_LOD_MESHES]; /* [E_LOD_FULL] never NULL; for a
+                                         character, all its parts at rest */
     e_fx    lod_dist[E_LOD_COUNT];    /* max distance of each level, metres */
     uint8_t impostor_material;        /* index into e_game_data.materials */
     uint8_t impostor_texture;         /* reserved: E_NO_TEXTURE in version 1 */
     uint8_t flags;                    /* reserved, 0 */
     uint8_t pad;
+    const e_character *character;     /* limbed character (version 9), or
+                                         NULL; drawn by e_draw_character */
 } e_prefab;
 
 /*

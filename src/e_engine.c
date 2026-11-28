@@ -165,3 +165,106 @@ void e_draw_prefab_rot(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, e_
     E_ASSERT(e != NULL);
     (void)e_renderer_submit_rot(&e->renderer, prefab, pos, yaw, pitch, roll);
 }
+
+/* ------------------------------------------------------------------------- */
+/* Limbed characters                                                         */
+/* ------------------------------------------------------------------------- */
+
+int e_character_anim(const e_game_data *d, uint16_t prefab, const char *name)
+{
+    const e_character *ch;
+    int k, i;
+    if (d == NULL || prefab >= d->nprefabs || name == NULL) return -1;
+    ch = d->prefabs[prefab].character;
+    if (ch == NULL) return -1;
+    for (k = 0; k < ch->nanims; k++) {
+        const char *a = ch->anims[k].name;
+        for (i = 0; a[i] != 0 && a[i] == name[i]; i++) {
+        }
+        if (a[i] == name[i]) return k;
+    }
+    return -1;
+}
+
+/* Angle a0 + (a1 - a0) * f the short way round, f in [0, 1] (16.16). */
+static e_angle e_lerp_angle(e_angle a0, e_angle a1, e_fx f)
+{
+    int32_t d = (int16_t)(uint16_t)(a1 - a0);
+    return (e_angle)(a0 + (int32_t)(((int64_t)d * f) >> E_FX_SHIFT));
+}
+
+/* The [pitch, yaw, roll] of every part at `time` (rest pose for an invalid
+ * animation). */
+static void e_sample(const e_character *ch, int anim, e_fx time, e_angle *out)
+{
+    const e_animation *a;
+    uint32_t t, t0, t1, dur;
+    int k, n = ch->nparts * 3, i;
+    e_fx f;
+    if (anim < 0 || anim >= ch->nanims) {
+        for (i = 0; i < n; i++) out[i] = 0;
+        return;
+    }
+    a = &ch->anims[anim];
+    dur = (uint32_t)(((int64_t)a->duration * 1000) >> E_FX_SHIFT);
+    if (time < 0) time = 0;
+    t = (uint32_t)(((int64_t)time * 1000) >> E_FX_SHIFT);
+    if (a->loop && dur > 0) t %= dur;
+    else if (t > dur) t = dur;
+    for (k = 0; k + 1 < a->nkeys && a->times[k + 1] <= t; k++) {
+    }
+    t0 = a->times[k];
+    if (k + 1 < a->nkeys) {
+        t1 = a->times[k + 1];
+    } else if (a->loop && dur > t0) {
+        t1 = dur; /* towards the first key again */
+    } else {
+        t1 = t0;
+    }
+    f = t1 > t0 ? (e_fx)(((int64_t)(t - t0) << E_FX_SHIFT) / (int64_t)(t1 - t0)) : 0;
+    {
+        const e_angle *p0 = &a->angles[k * n];
+        const e_angle *p1 = k + 1 < a->nkeys ? &a->angles[(k + 1) * n] : a->angles;
+        for (i = 0; i < n; i++) out[i] = e_lerp_angle(p0[i], p1[i], f);
+    }
+}
+
+void e_draw_character(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                      e_fx time)
+{
+    const e_game_data *d;
+    const e_prefab *pf;
+    const e_character *ch;
+    e_angle ang[E_CHARACTER_MAX_PARTS * 3];
+    e_mat3 rot[E_CHARACTER_MAX_PARTS], base;
+    e_vec3 joint[E_CHARACTER_MAX_PARTS];
+    e_fx dx, dz;
+    int i;
+
+    E_ASSERT(e != NULL);
+    d = e->data;
+    if (prefab >= d->nprefabs) return;
+    pf = &d->prefabs[prefab];
+    ch = pf->character;
+    dx = e_fxabs(pos.x - e->camera.pos.x);
+    dz = e_fxabs(pos.z - e->camera.pos.z);
+    if (ch == NULL || ch->nparts > E_CHARACTER_MAX_PARTS ||
+        e_fxmax(dx, dz) >= pf->lod_dist[E_LOD_FULL]) {
+        e_draw_prefab(e, prefab, pos, yaw);
+        return;
+    }
+    e_sample(ch, anim, time, ang);
+    base = e_mat3_rot_y(yaw);
+    for (i = 0; i < ch->nparts; i++) {
+        const e_part *p = &ch->parts[i];
+        const e_mat3 *pr = p->parent == E_PART_ROOT ? &base : &rot[p->parent];
+        e_vec3 pj = p->parent == E_PART_ROOT ? pos : joint[p->parent];
+        e_vec3 j = e_v3(E_VTX_TO_FX(p->joint.x), E_VTX_TO_FX(p->joint.y),
+                        E_VTX_TO_FX(p->joint.z));
+        e_mat3 local = e_mat3_yaw_pitch_roll(ang[i * 3 + 1], ang[i * 3], ang[i * 3 + 2]);
+        E_ASSERT(p->parent == E_PART_ROOT || p->parent < i);
+        joint[i] = e_vec3_add(pj, e_mat3_mul_vec(pr, j));
+        rot[i] = e_mat3_mul(pr, &local);
+        (void)e_renderer_submit_mesh(&e->renderer, p->mesh, joint[i], &rot[i]);
+    }
+}

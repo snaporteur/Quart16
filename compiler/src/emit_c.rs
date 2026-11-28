@@ -44,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 8;
+pub const ASSETS_VERSION: u32 = 9;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -215,7 +215,28 @@ const E_PREFAB: CStruct = CStruct {
         ("impostor_texture", U8),
         ("flags", U8),
         ("pad", U8),
+        ("character", Ptr),
     ],
+};
+const E_PART: CStruct = CStruct {
+    name: "e_part",
+    fields: &[("mesh", Ptr), ("joint", Struct(&E_VTX16)), ("parent", U8), ("pad", U8)],
+};
+const E_ANIMATION: CStruct = CStruct {
+    name: "e_animation",
+    fields: &[
+        ("name", Ptr),
+        ("times", Ptr),
+        ("angles", Ptr),
+        ("duration", Fx),
+        ("nkeys", U16),
+        ("loop", U8),
+        ("pad", U8),
+    ],
+};
+const E_CHARACTER: CStruct = CStruct {
+    name: "e_character",
+    fields: &[("parts", Ptr), ("anims", Ptr), ("nparts", U8), ("nanims", U8), ("pad", U16)],
 };
 const E_INSTANCE: CStruct = CStruct {
     name: "e_instance",
@@ -365,7 +386,7 @@ const E_GAME_DATA: CStruct = CStruct {
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 22] = [
+const ALL_STRUCTS: [&CStruct; 25] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -374,6 +395,9 @@ const ALL_STRUCTS: [&CStruct; 22] = [
     &E_TEXTURE,
     &E_MATERIAL,
     &E_PREFAB,
+    &E_PART,
+    &E_ANIMATION,
+    &E_CHARACTER,
     &E_INSTANCE,
     &E_CELL,
     &E_SLOPE,
@@ -457,7 +481,24 @@ pub fn sizes(g: &IrGame) -> Sizes {
             .sum(),
         tables: g.materials.len() * E_MATERIAL.size()
             + g.prefabs.len() * E_PREFAB.size()
-            + g.scenes.len() * TARGET_PTR_SIZE,
+            + g.scenes.len() * TARGET_PTR_SIZE
+            + g.prefabs
+                .iter()
+                .filter_map(|p| p.character.as_ref())
+                .map(|c| {
+                    E_CHARACTER.size()
+                        + c.parts.len() * E_PART.size()
+                        + c.anims
+                            .iter()
+                            .map(|a| {
+                                E_ANIMATION.size()
+                                    + (a.times.len() + a.angles.len()) * 2
+                                    + a.name.len()
+                                    + 1
+                            })
+                            .sum::<usize>()
+                })
+                .sum::<usize>(),
         ..Default::default()
     };
     for sc in &g.scenes {
@@ -704,6 +745,68 @@ pub fn emit_data_c(g: &IrGame) -> String {
     o.push('\n');
     struct_array(&mut o, &E_MESH, "s_meshes", &rows, |i| comment(&g.meshes[i].name));
 
+    // Limbed characters.
+    for (pi, p) in g.prefabs.iter().enumerate() {
+        let Some(ch) = &p.character else { continue };
+        let _ = writeln!(
+            o,
+            "\n/* character {}: {} parts, {} animations */",
+            comment(&p.name),
+            ch.parts.len(),
+            ch.anims.len()
+        );
+        let rows: Vec<String> = ch
+            .parts
+            .iter()
+            .map(|q| {
+                E_PART.init(&[
+                    ("mesh", format!("&s_meshes[{}]", q.mesh)),
+                    ("joint", vtx(q.joint)),
+                    (
+                        "parent",
+                        if q.parent == 255 { "E_PART_ROOT".into() } else { q.parent.to_string() },
+                    ),
+                ])
+            })
+            .collect();
+        struct_array(&mut o, &E_PART, &format!("s_char{pi}_parts"), &rows, |i| {
+            comment(&ch.parts[i].name)
+        });
+        let mut anims = Vec::new();
+        for (ai, a) in ch.anims.iter().enumerate() {
+            let times: Vec<String> = a.times.iter().map(|t| t.to_string()).collect();
+            rows_array(&mut o, "uint16_t", &format!("s_char{pi}_anim{ai}_times"), &times, 16);
+            let angles: Vec<String> = a.angles.iter().map(|v| format!("0x{v:04X}")).collect();
+            rows_array(
+                &mut o,
+                "e_angle",
+                &format!("s_char{pi}_anim{ai}_angles"),
+                &angles,
+                3 * ch.parts.len().min(5),
+            );
+            anims.push(E_ANIMATION.init(&[
+                ("name", format!("\"{}\"", a.name)),
+                ("times", format!("s_char{pi}_anim{ai}_times")),
+                ("angles", format!("s_char{pi}_anim{ai}_angles")),
+                ("duration", fx(a.duration)),
+                ("nkeys", a.times.len().to_string()),
+                ("loop", u8::from(a.looping).to_string()),
+            ]));
+        }
+        if !anims.is_empty() {
+            struct_array(&mut o, &E_ANIMATION, &format!("s_char{pi}_anims"), &anims, |i| {
+                comment(&ch.anims[i].name)
+            });
+        }
+        let c = E_CHARACTER.init(&[
+            ("parts", format!("s_char{pi}_parts")),
+            ("anims", ptr_or_null(!anims.is_empty(), format!("s_char{pi}_anims"))),
+            ("nparts", ch.parts.len().to_string()),
+            ("nanims", ch.anims.len().to_string()),
+        ]);
+        let _ = writeln!(o, "static const e_character s_char{pi} = {c};");
+    }
+
     // Prefabs.
     let rows: Vec<String> = g
         .prefabs
@@ -717,6 +820,16 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ("impostor_material", p.impostor_material.to_string()),
                 ("impostor_texture", "E_NO_TEXTURE".into()),
                 ("flags", "0".into()),
+                (
+                    "character",
+                    ptr_or_null(
+                        p.character.is_some(),
+                        format!(
+                            "&s_char{}",
+                            g.prefabs.iter().position(|q| q.name == p.name).unwrap()
+                        ),
+                    ),
+                ),
             ])
         })
         .collect();
@@ -1145,6 +1258,16 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     }
     define(&mut o, "DATA_PREFAB_COUNT".into(), g.prefabs.len().to_string())?;
     define(&mut o, "DATA_PLAYER_PREFAB".into(), g.player_prefab.to_string())?;
+    let _ = writeln!(o, "\n/* Animations of the limbed characters (e_draw_character). */");
+    for p in &g.prefabs {
+        for (i, a) in p.character.iter().flat_map(|c| c.anims.iter()).enumerate() {
+            define(
+                &mut o,
+                format!("DATA_ANIM_{}_{}", macro_name(&p.name), macro_name(&a.name)),
+                i.to_string(),
+            )?;
+        }
+    }
     let _ = writeln!(
         o,
         "\n/* Ground types: the e_cell.ground value (a material index) of the cells of each \
@@ -1259,7 +1382,10 @@ mod tests {
         assert_eq!(E_MESH.size(), 40);
         assert_eq!(E_PALETTE.size(), 524);
         assert_eq!(E_TEXTURE.size(), 8);
-        assert_eq!(E_PREFAB.size(), 24);
+        assert_eq!(E_PREFAB.size(), 28);
+        assert_eq!(E_PART.size(), 12);
+        assert_eq!(E_ANIMATION.size(), 20);
+        assert_eq!(E_CHARACTER.size(), 12);
         assert_eq!(E_SLOPE.size(), 6);
         assert_eq!(E_CHUNK.size(), 52);
         assert_eq!(E_VOLUME.size(), 36);

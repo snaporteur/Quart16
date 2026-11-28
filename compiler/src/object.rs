@@ -53,6 +53,117 @@ pub struct Object {
     /// Not in this version yet (docs/formats.md §10, step 6): must be empty.
     #[serde(default)]
     pub attachments: Vec<serde_json::Value>,
+    /// A limbed character: its meshes are grouped in rigid parts (docs/formats.md §5.5).
+    pub character: Option<CharacterDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CharacterDef {
+    /// Parents before their children.
+    pub parts: Vec<PartDef>,
+    #[serde(default)]
+    pub animations: Vec<AnimDef>,
+    /// Sprite impostors: not in this version yet.
+    pub impostor: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PartDef {
+    pub name: String,
+    /// The part it follows, or none for a root.
+    pub parent: Option<String>,
+    /// The point it turns around, metres from the character's origin.
+    pub joint: [f64; 3],
+    /// Name of one of the object's meshes (measured from the character's origin).
+    pub mesh: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AnimDef {
+    pub name: String,
+    /// Seconds (at most 65).
+    pub duration: f64,
+    #[serde(default, rename = "loop")]
+    pub looping: bool,
+    pub keys: Vec<KeyDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KeyDef {
+    /// Seconds from the start, increasing.
+    pub t: f64,
+    /// `[pitch, yaw, roll]` in degrees per part name; a part left out is at rest (0, 0, 0).
+    #[serde(default)]
+    pub angles: std::collections::BTreeMap<String, [f64; 3]>,
+}
+
+/// Most parts of a character (`E_CHARACTER_MAX_PARTS`).
+pub const MAX_PARTS: usize = 16;
+
+impl CharacterDef {
+    /// Checks the skeleton and the animations against the object's meshes; returns the
+    /// parent index of each part (255 for a root).
+    pub fn check(&self, meshes: &[MeshDef]) -> Result<Vec<u8>> {
+        if self.impostor.is_some() {
+            bail!("character.impostor: sprite impostors are not implemented yet");
+        }
+        let n = self.parts.len();
+        if n == 0 || n > MAX_PARTS {
+            bail!("a character has 1 to {MAX_PARTS} parts, got {n}");
+        }
+        let mut parents = Vec::new();
+        let mut used = std::collections::HashSet::new();
+        for (i, p) in self.parts.iter().enumerate() {
+            crate::project::check_name(&p.name).with_context(|| format!("part {i}"))?;
+            if self.parts[..i].iter().any(|q| q.name == p.name) {
+                bail!("two parts are named {:?}", p.name);
+            }
+            parents.push(match &p.parent {
+                None => 255,
+                Some(q) => self.parts[..i].iter().position(|x| x.name == *q).with_context(|| {
+                    format!("part {:?}: its parent {q:?} must be a part listed before it", p.name)
+                })? as u8,
+            });
+            if !meshes.iter().any(|m| m.name == p.mesh) {
+                bail!("part {:?}: mesh {:?} is not in \"meshes\"", p.name, p.mesh);
+            }
+            if !used.insert(p.mesh.as_str()) {
+                bail!("mesh {:?} belongs to two parts", p.mesh);
+            }
+        }
+        if let Some(m) = meshes.iter().find(|m| !used.contains(m.name.as_str())) {
+            bail!("mesh {:?} belongs to no part (every mesh of a character is a part)", m.name);
+        }
+        let mut names = std::collections::HashSet::new();
+        for a in &self.animations {
+            let ctx = || format!("animation {:?}", a.name);
+            crate::project::check_name(&a.name).with_context(ctx)?;
+            if !names.insert(a.name.as_str()) {
+                bail!("two animations are named {:?}", a.name);
+            }
+            if !(a.duration > 0.0 && a.duration <= 65.0) {
+                bail!("{}: duration must be in (0, 65] seconds", ctx());
+            }
+            if a.keys.is_empty() {
+                bail!("{}: needs at least one key", ctx());
+            }
+            for (k, key) in a.keys.iter().enumerate() {
+                if !(0.0..=a.duration).contains(&key.t) || (k > 0 && key.t <= a.keys[k - 1].t) {
+                    bail!("{}: key times must increase within 0..=duration", ctx());
+                }
+                if let Some(p) =
+                    key.angles.keys().find(|p| !self.parts.iter().any(|q| &q.name == *p))
+                {
+                    bail!("{}: no part is named {p:?}", ctx());
+                }
+            }
+        }
+        Ok(parents)
+    }
 }
 
 /// A volume as written in the file (docs/formats.md §5.1).
@@ -400,6 +511,9 @@ impl Object {
         if !self.attachments.is_empty() {
             bail!("\"attachments\" are not implemented yet (docs/formats.md §10, step 6)");
         }
+        if let Some(c) = &self.character {
+            c.check(&self.meshes).context("character")?;
+        }
         if self.meshes.is_empty()
             && !self
                 .volumes
@@ -476,6 +590,68 @@ pub fn triangles(
         }
     }
     Ok(tris)
+}
+
+/// The parts of a character object: each part's mesh around its joint (pushed to `meshes`)
+/// and its animations, quantized.
+pub fn character(
+    name: &str,
+    obj: &Object,
+    mats: &mut Materials,
+    lib: &mut Library,
+    light: &Lighting,
+    meshes: &mut Vec<IrMesh>,
+) -> Result<Option<crate::ir::IrCharacter>> {
+    use crate::ir::{IrAnim, IrCharacter, IrPart, m_to_8_8};
+    let Some(c) = &obj.character else { return Ok(None) };
+    let parents = c.check(&obj.meshes)?;
+    let mut parts = Vec::new();
+    for (i, p) in c.parts.iter().enumerate() {
+        let def = obj.meshes.iter().find(|m| m.name == p.mesh).unwrap();
+        let mut local = def.clone();
+        for v in &mut local.vertices {
+            for (c, j) in v.iter_mut().zip(p.joint) {
+                *c -= j;
+            }
+        }
+        let tris = triangles(&[&local], mats, lib)?;
+        let m = mesh::build_mesh(&format!("{name} {}", p.name), &tris, light, &mut lib.warnings)?;
+        let base =
+            if parents[i] == 255 { [0.0; 3] } else { c.parts[usize::from(parents[i])].joint };
+        let mut joint = [0i16; 3];
+        for k in 0..3 {
+            joint[k] = m_to_8_8(p.joint[k] - base[k])
+                .with_context(|| format!("part {:?}: joint out of range", p.name))?;
+        }
+        parts.push(IrPart {
+            name: p.name.clone(),
+            mesh: meshes.len() as u16,
+            joint,
+            parent: parents[i],
+        });
+        meshes.push(m);
+    }
+    let anims = c
+        .animations
+        .iter()
+        .map(|a| {
+            let mut angles = Vec::new();
+            for key in &a.keys {
+                for p in &c.parts {
+                    let ang = key.angles.get(&p.name).copied().unwrap_or([0.0; 3]);
+                    angles.extend(ang.map(crate::project::degrees_to_angle));
+                }
+            }
+            IrAnim {
+                name: a.name.clone(),
+                times: a.keys.iter().map(|k| (k.t * 1000.0).round() as u16).collect(),
+                angles,
+                duration: crate::ir::to_fx(a.duration),
+                looping: a.looping,
+            }
+        })
+        .collect();
+    Ok(Some(IrCharacter { parts, anims }))
 }
 
 /// Builds the full mesh of an object (all its meshes merged), with the size warning.

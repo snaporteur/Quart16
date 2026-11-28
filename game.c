@@ -63,8 +63,9 @@
  * queued for drawing in one frame; indices fit in the int8_t fields; the
  * pools and the game state, all static, take at most 1.5 KB (12 x 76 B +
  * 8 x 56 B + 32 B = 1392 B with 4-byte alignment, M6). */
-E_STATIC_ASSERT(G_MAX_CHARACTERS + G_MAX_VEHICLES + G_WPN_MAX_IMPACTS + 4 <= E_MAX_DYNAMIC,
-                every_character_car_impact_and_a_few_weapons_can_be_drawn);
+E_STATIC_ASSERT(G_MAX_CHARACTERS * G_CHAR_PARTS + G_MAX_VEHICLES + G_WPN_MAX_IMPACTS + 4 <=
+                    E_MAX_DYNAMIC,
+                every_character_part_car_impact_and_a_few_weapons_can_be_drawn);
 E_STATIC_ASSERT(G_MAX_CHARACTERS <= 127 && G_MAX_VEHICLES <= 127, pool_indices_fit_in_int8);
 E_STATIC_ASSERT(sizeof(g_character) * G_MAX_CHARACTERS + sizeof(g_vehicle) * G_MAX_VEHICLES +
                     sizeof(g_state) <= 1536,

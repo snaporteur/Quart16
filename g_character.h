@@ -55,6 +55,15 @@
 #define G_CHAR_HEAD       E_FX_FRAC(8, 5)
 
 #define G_WALK_SPEED      E_FX(4)              /* m/s at move = 1 */
+
+/* Limbed characters (e_draw_character): the most parts of the game's
+ * character objects (player and pedestrian: 6), the speeds above which they
+ * walk and run (else "idle"), and the wrap of anim_time (a multiple of every
+ * looping animation's duration: 0.5, 0.8 and 2 s). */
+#define G_CHAR_PARTS       6
+#define G_CHAR_ANIM_WALK   E_FX_FRAC(1, 5)      /* 0.2 m/s */
+#define G_CHAR_ANIM_RUN    E_FX_FRAC(22, 5)     /* 4.4 m/s: above a walk */
+#define G_CHAR_ANIM_WRAP   E_FX(64)
 #define G_RUN_FACTOR      E_FX_FRAC(9, 5)      /* x1.8 with G_INTENT_RUN */
 #define G_ACCEL           E_FX(24)             /* m/s^2 towards the wanted speed */
 #define G_TURN_RATE       0x8000               /* angle units/s at turn = 1: 180 deg/s */
@@ -166,6 +175,8 @@ typedef struct g_character {
                                (index G_WPN_x - 1); 0 = not held */
     uint16_t dead_time;     /* G_CHAR_DEAD: time since death in 1/64 s
                                (saturates), for despawn and player respawn */
+    e_fx     anim_time;     /* seconds of animation (limbed characters),
+                               wraps after G_CHAR_ANIM_WRAP */
 } g_character;
 
 /* ------------------------------------------------------------------------- */
