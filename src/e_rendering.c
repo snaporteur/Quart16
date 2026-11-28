@@ -105,6 +105,10 @@ typedef struct r_ctx {
     uint32_t nplanes, pcap, last_plane;
     r_inst *inst;
     uint32_t ninst, icap;
+    uint8_t path;                  /* E_RASTER_PATH_* (e_renderer.raster_path) */
+    e_rtri **cache;                /* per triangle: its kept setup, or NULL; NULL
+                                      itself when the arena had no room */
+    void *free_flat, *free_tex;    /* recycled e_rtri / e_rtri_tex slots (r_slot) */
 
     uint32_t submitted, dropped, transformed, chunks;
 } r_ctx;
@@ -250,19 +254,11 @@ static E_INLINE uint16_t r_vert_get(r_ctx *c, r_pv *pv)
     return pv->idx;
 }
 
-/* Keeps one screen triangle: zero-area / backface / off-screen rejection,
- * band range, limits. */
-static void r_store(r_ctx *c, uint16_t i0, uint16_t i1, uint16_t i2, const r_attr *at,
-                    int cull)
+/* Bands [b0, b1] whose rows a screen triangle covers; 0 when it covers no
+ * pixel of the screen. */
+static int r_band_range(const e_rvert *a, const e_rvert *b, const e_rvert *d, int *b0, int *b1)
 {
-    const e_rvert *a = &c->verts[i0], *b = &c->verts[i1], *d = &c->verts[i2];
-    int64_t area = (int64_t)(b->x - a->x) * (d->y - a->y) -
-                   (int64_t)(b->y - a->y) * (d->x - a->x);
-    int32_t xmin = a->x, xmax = a->x, ymin = a->y, ymax = a->y;
-    int32_t r0, r1, b0, b1;
-    r_tri *t;
-
-    if (area == 0 || (cull && area > 0)) return; /* front faces have area < 0 */
+    int32_t xmin = a->x, xmax = a->x, ymin = a->y, ymax = a->y, r0, r1;
     if (b->x < xmin) xmin = b->x;
     if (b->x > xmax) xmax = b->x;
     if (d->x < xmin) xmin = d->x;
@@ -272,15 +268,27 @@ static void r_store(r_ctx *c, uint16_t i0, uint16_t i1, uint16_t i2, const r_att
     if (d->y < ymin) ymin = d->y;
     if (d->y > ymax) ymax = d->y;
     /* Covered pixels: [ceil(min - 0.5), ceil(max - 0.5)) on each axis. */
-    if (((xmax + 7) >> 4) <= 0 || ((xmin + 7) >> 4) >= E_SCREEN_W) return;
+    if (((xmax + 7) >> 4) <= 0 || ((xmin + 7) >> 4) >= E_SCREEN_W) return 0;
     r0 = (ymin + 7) >> 4;
     r1 = (ymax + 7) >> 4;
     if (r0 < 0) r0 = 0;
     if (r1 > E_SCREEN_H) r1 = E_SCREEN_H;
-    if (r0 >= r1) return;
-    b0 = r0 / E_BAND_H;
-    b1 = (r1 - 1) / E_BAND_H;
+    if (r0 >= r1) return 0;
+    *b0 = r0 / E_BAND_H;
+    *b1 = (r1 - 1) / E_BAND_H;
+    return 1;
+}
 
+static E_INLINE int64_t r_area2(const e_rvert *a, const e_rvert *b, const e_rvert *d)
+{
+    return (int64_t)(b->x - a->x) * (d->y - a->y) - (int64_t)(b->y - a->y) * (d->x - a->x);
+}
+
+/* Appends a triangle to the list and counts its bin entries (limits only). */
+static void r_keep(r_ctx *c, uint16_t i0, uint16_t i1, uint16_t i2, const r_attr *at, int b0,
+                   int b1)
+{
+    r_tri *t;
     if (c->ntris >= c->tcap || c->nbin + (uint32_t)(b1 - b0 + 1) > E_MAX_BIN_ENTRIES) {
         c->dropped++;
         return;
@@ -296,6 +304,92 @@ static void r_store(r_ctx *c, uint16_t i0, uint16_t i1, uint16_t i2, const r_att
     t->fog = at->fog;
     t->plane = at->plane;
     t->bands = (uint8_t)(b0 | (b1 << 4));
+}
+
+static E_INLINE int r_rvert_eq(const e_rvert *p, const e_rvert *q)
+{
+    return p->x == q->x && p->y == q->y && p->u == q->u && p->v == q->v && p->invz == q->invz;
+}
+
+/*
+ * A triangle that reaches beyond the guard band (task T10): clipped once
+ * here rather than in every band it touches. Its polygon is kept as the fan
+ * of e_raster_clip_guard, in that order and with those vertex orders, which
+ * is what e_raster_tri_* draws for the whole triangle (pixel-identical); the
+ * new vertices are appended to the vertex buffer (the copies of the original
+ * ones reuse their index). Each piece gets its own, tighter band range. The
+ * whole triangle is kept or, past a limit, dropped as one.
+ */
+static void r_store_clipped(r_ctx *c, uint16_t i0, uint16_t i1, uint16_t i2, const r_attr *at)
+{
+    e_rvert poly[E_RASTER_CLIP_MAX];
+    uint16_t idx[E_RASTER_CLIP_MAX], src[3];
+    int8_t band0[E_RASTER_CLIP_MAX], band1[E_RASTER_CLIP_MAX];
+    uint8_t used[E_RASTER_CLIP_MAX];
+    uint32_t nv = 0, nt = 0, nb = 0;
+    int n, k, j;
+
+    src[0] = i0;
+    src[1] = i1;
+    src[2] = i2;
+    n = e_raster_clip_guard(&c->verts[i0], &c->verts[i1], &c->verts[i2], poly);
+    memset(used, 0, sizeof(used));
+    for (k = 1; k + 1 < n; k++) {
+        int b0, b1;
+        band0[k] = -1;
+        band1[k] = -1;
+        if (r_area2(&poly[0], &poly[k], &poly[k + 1]) == 0 ||
+            !r_band_range(&poly[0], &poly[k], &poly[k + 1], &b0, &b1))
+            continue; /* draws nothing */
+        band0[k] = (int8_t)b0;
+        band1[k] = (int8_t)b1;
+        used[0] = used[k] = used[k + 1] = 1;
+        nt++;
+        nb += (uint32_t)(b1 - b0 + 1);
+    }
+    for (k = 0; k < n; k++) {
+        idx[k] = R_IDX_UNSET;
+        if (!used[k]) continue;
+        for (j = 0; j < 3; j++) {
+            if (r_rvert_eq(&poly[k], &c->verts[src[j]])) {
+                idx[k] = src[j];
+                break;
+            }
+        }
+        nv += idx[k] == R_IDX_UNSET;
+    }
+    if (nt == 0) return;
+    if (c->nverts + nv > c->vcap || c->ntris + nt > c->tcap || c->nbin + nb > E_MAX_BIN_ENTRIES) {
+        c->dropped++;
+        return;
+    }
+    for (k = 0; k < n; k++) {
+        if (used[k] && idx[k] == R_IDX_UNSET) {
+            idx[k] = (uint16_t)c->nverts;
+            c->verts[c->nverts++] = poly[k];
+        }
+    }
+    for (k = 1; k + 1 < n; k++) {
+        if (band0[k] >= 0) r_keep(c, idx[0], idx[k], idx[k + 1], at, band0[k], band1[k]);
+    }
+}
+
+/* Keeps one screen triangle: zero-area / backface / off-screen rejection,
+ * band range, guard band, limits. */
+static void r_store(r_ctx *c, uint16_t i0, uint16_t i1, uint16_t i2, const r_attr *at,
+                    int cull)
+{
+    const e_rvert *a = &c->verts[i0], *b = &c->verts[i1], *d = &c->verts[i2];
+    int64_t area = r_area2(a, b, d);
+    int b0, b1;
+
+    if (area == 0 || (cull && area > 0)) return; /* front faces have area < 0 */
+    if (!r_band_range(a, b, d, &b0, &b1)) return;
+    if (c->path != E_RASTER_PATH_LEGACY && !e_raster_in_guard(a, b, d)) {
+        r_store_clipped(c, i0, i1, i2, at);
+        return;
+    }
+    r_keep(c, i0, i1, i2, at, b0, b1);
 }
 
 /* One triangle in view space: near clipping, projection, store. */
@@ -873,70 +967,167 @@ static uint32_t r_pvs_mask(const e_renderer *r, const e_world *w, e_vec3 p)
 /* Bands                                                                     */
 /* ------------------------------------------------------------------------- */
 
-static void r_draw_floor(const r_ctx *c, const e_band *b, const r_tri *t,
-                         const e_material *mat, const e_rvert *v0, const e_rvert *v1,
-                         const e_rvert *v2)
-{
-    const e_game_data *d = c->data;
-    const r_plane *pl = &c->planes[t->plane];
-    const e_texture *tex = mat->texture != E_NO_TEXTURE ? &d->textures[mat->texture] : NULL;
-    const e_palette *pal = &d->palettes[tex ? tex->palette : mat->palette];
-    int32_t ymin = v0->y, ymax = v0->y, ra, rb;
-    int lv;
+/* How a kept triangle is filled. */
+enum { R_FILL_FLAT, R_FILL_TEX, R_FILL_FLOOR };
 
-    if (!pl->sliced || (mat->flags & E_MAT_NO_FOG)) {
-        const e_color *lut = e_palette_row(pal, t->fog, t->light);
-        if (tex)
-            e_raster_tri_floor(b, v0, v1, v2, &pl->floor, tex, lut);
-        else
-            e_raster_tri_flat(b, v0, v1, v2, lut[mat->color]);
-        return;
+/* Allocates n bytes of the frame arena for the setup cache, or NULL when it
+ * has not that much room: the cache is optional, so a full arena must not
+ * reach the overflow hook (which asserts in debug builds). */
+static void *r_cache_alloc(e_arena *a, size_t n)
+{
+    if (e_arena_remaining(a) < n + E_MEM_ALIGN) return NULL;
+    return e_arena_alloc(a, n);
+}
+
+/* A recycled setup slot of the cache: the slot of a triangle whose last band
+ * is drawn goes back to a free list, so the cache holds at most the
+ * triangles that cross a band boundary at the same time. */
+typedef struct r_slot {
+    struct r_slot *next;
+} r_slot;
+
+/* A setup slot (an e_rtri, or the t of an e_rtri_tex when tex), or NULL. */
+static e_rtri *r_slot_get(r_ctx *c, int tex)
+{
+    void **head = tex ? &c->free_tex : &c->free_flat;
+    r_slot *s = (r_slot *)*head;
+    if (s != NULL) {
+        *head = s->next;
+        return (e_rtri *)(void *)s;
     }
-    if (v1->y < ymin) ymin = v1->y;
-    if (v1->y > ymax) ymax = v1->y;
-    if (v2->y < ymin) ymin = v2->y;
-    if (v2->y > ymax) ymax = v2->y;
-    ra = (ymin + 7) >> 4;
-    rb = (ymax + 7) >> 4;
-    if (ra < b->y0) ra = b->y0;
-    if (rb > b->y0 + b->h) rb = b->y0 + b->h;
-    for (lv = E_FOG_LEVELS - 1; lv >= 0 && ra < rb; lv--) {
-        int32_t lo = pl->rows[lv + 1] > ra ? pl->rows[lv + 1] : ra;
-        int32_t hi = pl->rows[lv] < rb ? pl->rows[lv] : rb;
-        e_band sb;
-        const e_color *lut;
-        if (lo >= hi) continue;
-        sb.color = b->color + (size_t)(lo - b->y0) * E_SCREEN_W;
-        sb.depth = b->depth + (size_t)(lo - b->y0) * E_SCREEN_W;
-        sb.y0 = lo;
-        sb.h = hi - lo;
-        lut = e_palette_row(pal, (unsigned)lv, t->light);
-        if (tex)
-            e_raster_tri_floor(&sb, v0, v1, v2, &pl->floor, tex, lut);
+    if (tex) {
+        e_rtri_tex *x = (e_rtri_tex *)r_cache_alloc(c->frame, sizeof(e_rtri_tex));
+        return x != NULL ? &x->t : NULL;
+    }
+    return (e_rtri *)r_cache_alloc(c->frame, sizeof(e_rtri));
+}
+
+static void r_slot_put(r_ctx *c, e_rtri *q, int tex)
+{
+    void **head = tex ? &c->free_tex : &c->free_flat;
+    r_slot *s = (r_slot *)(void *)q;
+    s->next = (r_slot *)*head;
+    *head = s;
+}
+
+/* Fills triangle t into band b with one colour row: from its prepared setup
+ * p, or with e_raster_tri_* when p is NULL (E_RASTER_PATH_LEGACY). */
+static void r_fill(const e_band *b, const e_rtri *p, int fill, const e_rvert *v0,
+                   const e_rvert *v1, const e_rvert *v2, const e_floor *f,
+                   const e_texture *tex, const e_color *lut, e_color col)
+{
+    if (p != NULL) {
+        if (fill == R_FILL_TEX)
+            e_raster_draw_tex(b, (const e_rtri_tex *)p, tex, lut);
+        else if (fill == R_FILL_FLOOR)
+            e_raster_draw_floor(b, p, f, tex, lut);
         else
-            e_raster_tri_flat(&sb, v0, v1, v2, lut[mat->color]);
+            e_raster_draw_flat(b, p, col);
+    } else {
+        if (fill == R_FILL_TEX)
+            e_raster_tri_tex(b, v0, v1, v2, tex, lut);
+        else if (fill == R_FILL_FLOOR)
+            e_raster_tri_floor(b, v0, v1, v2, f, tex, lut);
+        else
+            e_raster_tri_flat(b, v0, v1, v2, col);
     }
 }
 
-static void r_draw(const r_ctx *c, const e_band *b, const r_tri *t)
+/*
+ * Draws kept triangle ti into band b, number `band`.
+ * Setup (task T10): the triangle's band-independent setup (e_raster_prep*) is
+ * made at the first band that draws it, and used for all its fog slices
+ * there. When the triangle spans more bands, the setup goes to a cache slot
+ * (frame arena) that the next bands reuse and that is recycled after its
+ * last band; otherwise, or when the arena is full, it lives on the stack for
+ * this draw only (the next band then prepares it again: slower, same
+ * pixels, nothing dropped).
+ */
+static void r_draw(r_ctx *c, const e_band *b, int band, uint32_t ti)
 {
     const e_game_data *d = c->data;
+    const r_tri *t = &c->tris[ti];
     const e_material *mat = &d->materials[t->mat];
     const e_rvert *v0 = &c->verts[t->v[0]], *v1 = &c->verts[t->v[1]], *v2 = &c->verts[t->v[2]];
+    const e_texture *tex = NULL;
+    const e_palette *pal;
+    const r_plane *pl = NULL;
+    const e_floor *f = NULL;
+    const e_rtri *p = NULL;
+    e_rtri_tex local;
+    int fill, sliced = 0;
+
     switch (t->kind) {
-    case R_TEX: {
-        const e_texture *tex = &d->textures[mat->texture];
-        e_raster_tri_tex(b, v0, v1, v2, tex,
-                         e_palette_row(&d->palettes[tex->palette], t->fog, t->light));
+    case R_TEX:
+        tex = &d->textures[mat->texture];
+        pal = &d->palettes[tex->palette];
+        fill = R_FILL_TEX;
         break;
-    }
     case R_FLOOR:
-        r_draw_floor(c, b, t, mat, v0, v1, v2);
+        pl = &c->planes[t->plane];
+        f = &pl->floor;
+        if (mat->texture != E_NO_TEXTURE) tex = &d->textures[mat->texture];
+        pal = &d->palettes[tex ? tex->palette : mat->palette];
+        fill = tex ? R_FILL_FLOOR : R_FILL_FLAT;
+        sliced = pl->sliced && !(mat->flags & E_MAT_NO_FOG);
         break;
     default:
-        e_raster_tri_flat(b, v0, v1, v2,
-                          e_palette_row(&d->palettes[mat->palette], t->fog, t->light)[mat->color]);
+        pal = &d->palettes[mat->palette];
+        fill = R_FILL_FLAT;
         break;
+    }
+
+    if (c->path != E_RASTER_PATH_LEGACY) {
+        e_rtri *q = c->cache != NULL ? c->cache[ti] : NULL;
+        if (q == NULL) {
+            if (c->cache != NULL && band < (t->bands >> 4)) {
+                q = r_slot_get(c, fill == R_FILL_TEX);
+                c->cache[ti] = q;
+            }
+            if (q == NULL) q = &local.t;
+            if (fill == R_FILL_TEX)
+                (void)e_raster_prep_tex((e_rtri_tex *)q, v0, v1, v2);
+            else
+                (void)e_raster_prep(q, v0, v1, v2,
+                                    fill == R_FILL_FLAT ? E_RPREP_FLAT : E_RPREP_EDGES);
+        }
+        p = q;
+    }
+
+    if (!sliced) {
+        const e_color *lut = e_palette_row(pal, t->fog, t->light);
+        r_fill(b, p, fill, v0, v1, v2, f, tex, lut, lut[mat->color]);
+    } else {
+        /* A floor below the camera: one draw per fog slice, into a sub-band
+         * limited to the slice's rows (pixel-exact whatever the split). */
+        int32_t ymin = v0->y, ymax = v0->y, ra, rb;
+        int lv;
+        if (v1->y < ymin) ymin = v1->y;
+        if (v1->y > ymax) ymax = v1->y;
+        if (v2->y < ymin) ymin = v2->y;
+        if (v2->y > ymax) ymax = v2->y;
+        ra = (ymin + 7) >> 4;
+        rb = (ymax + 7) >> 4;
+        if (ra < b->y0) ra = b->y0;
+        if (rb > b->y0 + b->h) rb = b->y0 + b->h;
+        for (lv = E_FOG_LEVELS - 1; lv >= 0 && ra < rb; lv--) {
+            int32_t lo = pl->rows[lv + 1] > ra ? pl->rows[lv + 1] : ra;
+            int32_t hi = pl->rows[lv] < rb ? pl->rows[lv] : rb;
+            e_band sb;
+            const e_color *lut;
+            if (lo >= hi) continue;
+            sb.color = b->color + (size_t)(lo - b->y0) * (size_t)b->stride;
+            sb.depth = b->depth + (size_t)(lo - b->y0) * E_SCREEN_W;
+            sb.y0 = lo;
+            sb.h = hi - lo;
+            sb.stride = b->stride;
+            lut = e_palette_row(pal, (unsigned)lv, t->light);
+            r_fill(&sb, p, fill, v0, v1, v2, f, tex, lut, lut[mat->color]);
+        }
+    }
+    if (c->cache != NULL && c->cache[ti] != NULL && band == (t->bands >> 4)) {
+        r_slot_put(c, c->cache[ti], fill == R_FILL_TEX);
+        c->cache[ti] = NULL;
     }
 }
 
@@ -945,7 +1136,7 @@ static void r_draw(const r_ctx *c, const e_band *b, const r_tri *t)
 /* ------------------------------------------------------------------------- */
 
 void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *frame,
-                      e_present_fn present, void *user, e_stats *st)
+                      e_target_fn target, e_present_fn present, void *user, e_stats *st)
 {
     r_ctx c;
     uint32_t t0, t1, t2, raster_us = 0, present_us = 0, i;
@@ -959,6 +1150,7 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     c.data = r->data;
     c.w = w;
     c.frame = frame;
+    c.path = r->raster_path;
     e_view_setup(&c.view, cam);
 
     c.inst = E_ARENA_NEW(frame, r_inst, E_MAX_INSTANCES_VISIBLE);
@@ -1062,18 +1254,37 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     } else {
         memset(count, 0, sizeof(count));
     }
+    /* The setup cache: one pointer per triangle, filled lazily (r_draw). */
+    if (c.path == E_RASTER_PATH_CACHED && c.ntris > 0) {
+        c.cache = (e_rtri **)r_cache_alloc(frame, sizeof(e_rtri *) * c.ntris);
+        if (c.cache != NULL) memset(c.cache, 0, sizeof(e_rtri *) * c.ntris);
+    }
     t2 = e_platform_time_us();
 
     /* ---- 3. Bands ---- */
     for (band = 0; band < E_BAND_COUNT; band++) {
         e_band b;
         uint32_t ta = e_platform_time_us(), tb, k;
-        b.color = r->band_color;
-        b.depth = r->band_depth;
         b.y0 = band * E_BAND_H;
         b.h = E_BAND_H;
+        b.depth = r->band_depth;
+        b.color = NULL;
+        b.stride = E_SCREEN_W;
+        if (target != NULL) {
+            /* The platform's own memory for the band colour (e_render_to). */
+            b.color = target(user, b.y0, E_BAND_H, &b.stride);
+            E_ASSERT(b.color == NULL || b.stride >= E_SCREEN_W);
+            if (b.stride < E_SCREEN_W) b.color = NULL;
+            tb = e_platform_time_us();
+            present_us += tb - ta;
+            ta = tb;
+        }
+        if (b.color == NULL) {
+            b.color = r->band_color;
+            b.stride = E_SCREEN_W;
+        }
         e_band_clear(&b, r->data->sky_color);
-        for (k = 0; k < count[band]; k++) r_draw(&c, &b, &c.tris[bins[start[band] + k]]);
+        for (k = 0; k < count[band]; k++) r_draw(&c, &b, band, bins[start[band] + k]);
         tb = e_platform_time_us();
         present(user, b.y0, E_BAND_H, b.color);
         raster_us += tb - ta;

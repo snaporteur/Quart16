@@ -70,10 +70,12 @@ its own CTest executable linked to `tinyengine_core_dbg` (the same sources built
 typedef struct e_engine e_engine;                            // opaque, defined in e_engine.c
 typedef struct { uint32_t held, pressed; } e_input;          // bitmask E_BTN_*
 typedef void (*e_present_fn)(void *user, int y, int h, const e_color *pixels); // one band
+typedef e_color *(*e_target_fn)(void *user, int y, int h, int *stride); // optional band memory
 
 e_engine *e_init(const e_game_data *data);                   // NULL on bad version / no memory
 void e_update(e_engine *e, const e_input *in, e_fx dt);      // calls g_update
 void e_render(e_engine *e, e_present_fn present, void *user);
+void e_render_to(e_engine *e, e_target_fn target, e_present_fn present, void *user); // T10
 const e_stats *e_get_stats(const e_engine *e);               // timings, triangle counts, memory use
 
 void g_init(e_engine *e);                                    // game hooks, in game.c
@@ -131,8 +133,14 @@ The `e_render` pipeline runs in this order:
 4. **Binning.** Each triangle goes into the bins of the bands its Y range covers.
 5. **For each band:**
    - clear it to the sky colour;
-   - draw the triangles of its bin into the band colour and depth buffers;
+   - draw the triangles of its bin into the band colour and depth buffers (the colour buffer
+     can be the platform's own memory, given by an `e_render_to` target, e.g. the Casio
+     VRAM: then there is nothing to copy);
    - send the band out with `present`.
+
+   Since T10, a triangle beyond the guard band is clipped once at binning time (its fan
+   pieces are binned on their own), and a triangle is set up (sorted edges, planes) once per
+   frame: the setup is cached in the frame arena while the triangle still has bands to draw.
 
 Fill modes (in `e_raster`):
 
@@ -397,6 +405,10 @@ change to `e_assets.h` plus the compiler in a single pull request.
   - add the half-horizontal-resolution fallback if it is still needed.
 - **Done when:** M3 works: ~24 fps on the Casio and ≤ 200 KB of RAM measured, or a written list
   of the remaining gaps.
+- **Progress:** overclock and TinyBench (20.0 fps at 191 MHz, `docs/bench/`); then
+  `feature/T10-raster`: guard-band clipping at bin time, one setup per triangle per frame,
+  bands drawn straight into the Casio VRAM (`e_render_to`), `E_MAX_TRIS` 2048 → 1024; host
+  benchmark `tests/bench_city.c`. Waiting for a TinyBench run on the calculator.
 
 ### 5.3b Living city (M5): characters, vehicles, traffic
 

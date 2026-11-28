@@ -40,6 +40,8 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | Make a material unlit (glows in the shade) | `illum 0` in its `.mtl` (`E_MAT_UNLIT`; there is no no-fog convention) | regenerate |
 | Add a ground type | `[[ground]]` at the end of `assets/game.toml` | regenerate; the macro is `DATA_GROUND_<NAME>` |
 | Change the RAM heap size | `E_HEAP_SIZE` in `src/e_config.h` | NumWorks has only ~149 KB in all: run `make -f Makefile.numworks size` |
+| Speed up or profile the rasterizer | the fills in `src/e_raster.c` (`r_fill_*`, `r_span_*`), the setup (`e_raster_prep*`), the setup cache and bin-time guard-band clipping in `src/e_rendering.c` (`r_draw`, `r_store_clipped`) | measure on the host with `tests/bench_city.c` (whole city frames, frame hash) and `tests/bench_raster.c` (ns/px); on the Casio with TinyBench (`platform/casio/README.md`); `test_raster_city` checks every raster path draws the same pixels |
+| Change the per-frame buffer limits | `E_MAX_VERTS`, `E_MAX_TRIS`, `E_MAX_BIN_ENTRIES` in `src/e_config.h` (measured worst cases in the comments) | rerun `tests/bench_city.c` (prints the maxima) and `test_city` |
 | Change the draw distance | `E_DRAW_DISTANCE` in `src/e_config.h`, `DRAW_DISTANCE_M` in `compiler/src/ir.rs` (keep them equal) | it is bounded by the 3×3 chunk window (see the comment); the LOD lists in game.toml end at it |
 
 ### New features
@@ -62,9 +64,9 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | `e_world.*` | cell grid, 3×3 active chunks, box collisions, floor queries, raycast | `e_world_cell_at(_pos)`, `e_world_height_at`, `e_world_move_box`, `e_world_floor_under`, `e_world_raycast` |
 | `e_roads.*` | road-graph queries for AI drivers | `e_road_nearest_lane`, `e_road_lane_point`, `e_road_lane_info_get`, `e_road_next_lane`, `e_road_turn` |
 | `e_camera.*` | camera, view matrix, frustum tests | `e_camera_follow`, `e_view_setup`, `e_view_sphere_visible` |
-| `e_raster.*` | band rasterizer: flat, textured and floor triangles, spans | `e_raster_tri_flat`, `e_raster_tri_tex`, `e_raster_tri_floor` |
-| `e_rendering.*` | frame pipeline: culling, LOD, PVS, transform, clipping, fog levels, binning per band, `present` | `e_renderer_init` (fog levels are set here), `e_renderer_submit`, `e_renderer_frame` |
-| `e_engine.*` | public API, update/render loop, stats | `e_init`, `e_update`, `e_render`, `e_draw_prefab`, `e_engine_world`, `e_engine_camera` |
+| `e_raster.*` | band rasterizer: flat, textured and floor triangles, spans; prepared triangles (setup once, draw per band; any colour row stride) and the guard-band clipper | `e_raster_tri_flat`, `e_raster_tri_tex`, `e_raster_tri_floor`; `e_raster_prep`, `e_raster_prep_tex`, `e_raster_draw_flat`/`_tex`/`_floor`, `e_raster_clip_guard` |
+| `e_rendering.*` | frame pipeline: culling, LOD, PVS, transform, clipping (near plane, and the guard band at bin time), fog levels, binning per band, the setup cache, band targets, `present` | `e_renderer_init` (fog levels are set here), `e_renderer_submit`, `e_renderer_frame`; `r_store_clipped`, `r_draw`; `e_renderer.raster_path` (tests) |
+| `e_engine.*` | public API, update/render loop, stats | `e_init`, `e_update`, `e_render`, `e_render_to` (band target, `e_target_fn`), `e_draw_prefab`, `e_engine_world`, `e_engine_camera` |
 | `e_hooks.c` | weak defaults for the platform hooks | `e_platform_time_us`, `e_assert_fail` |
 
 ## 3. Game (root `g_*`, `game.*`)
@@ -117,8 +119,9 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 |---|---|
 | `main.c` | desktop raylib: window ×3, the key table, `--frames N --screenshot out.png` |
 | `main_numworks.c` + `Makefile.numworks` | NumWorks app; `platform/numworks/sim/` is our EADK emulator (UBSan); RAM limit `NW_RAM_*` |
-| `main_casio.c` + `platform/casio/` | Casio fxSDK/gint: overclock (`CASIO_OVERCLOCK`, `speed_enter`/`speed_leave`, `clock_resync`) and the TinyBench benchmark (`CASIO_BENCH`, `bench_main`, report in `TEBENCH.txt`); see `platform/casio/README.md` |
-| `src/e_raster.h` `e_raster_profile` | fine raster timings and pixel counts, compiled in only with `E_PROFILE_RASTER` (TinyBench) |
+| `main_casio.c` + `platform/casio/` | Casio fxSDK/gint: bands drawn straight into the VRAM (`band_target`, `e_render_to`), overclock (`CASIO_OVERCLOCK`, `speed_enter`/`speed_leave`, `clock_resync`) and the TinyBench benchmark (`CASIO_BENCH`, `bench_main`, report in `TEBENCH.txt`); see `platform/casio/README.md` |
+| `src/e_raster.h` `e_raster_profile` | fine raster timings, pixel counts, setups and guard-band clips, compiled in only with `E_PROFILE_RASTER` (TinyBench, `tests/bench_city.c`) |
+| `tests/bench_city.c`, `tests/bench_raster.c` | host benchmarks, built by hand (commands in their header): whole city frames with the pipeline counters and a frame hash; raster ns/px |
 | `docs/bench/` | saved TinyBench reports (Casio measurements) |
 | `docs/devices.md` | device setup, the hardware checklist and the measured numbers |
 
@@ -133,6 +136,7 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 | `test_ai` | pedestrians, drivers, spawner (on the city) |
 | `test_city`, `test_roads_city` | the big map: views, roof camera, lanes |
 | `test_weapon` | weapons on the small map: give/next, fire rate, auto-aim, walls, impacts, hand position (`E_TEST_PPM_DIR` → `weapon_*.ppm`) |
+| `test_raster_city` | T10: the cached, uncached and pre-T10 raster paths draw byte-identical city frames (3000 random views), a frame arena too small for the setup cache, band targets with a row stride |
 | `test_lamps_city` | the M6 props and the city's street lamps (placement, unlit light, props frame) |
 | `test_death` | deaths, corpses, crushing thresholds, alerts, respawn (small map) |
 | `test_death_city` | 2 minutes in the city running pedestrians over, the crush cost, `death_*.ppm` frames |

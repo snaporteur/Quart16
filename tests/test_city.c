@@ -111,7 +111,7 @@ static long render_refs(e_engine *e, int player)
         }
         e_arena_reset(&g_frame_arena[k]);
         memset(&g_st[k], 0, sizeof(g_st[k]));
-        e_renderer_frame(&g_r[k], e_engine_camera(e), e_engine_world(e), &g_frame_arena[k],
+        e_renderer_frame(&g_r[k], e_engine_camera(e), e_engine_world(e), &g_frame_arena[k], NULL,
                          present_band, &t, &g_st[k]);
         E_CHECK_EQ_INT(t.bad, 0);
     }

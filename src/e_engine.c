@@ -97,12 +97,17 @@ void e_update(e_engine *e, const e_input *in, e_fx dt)
 
 void e_render(e_engine *e, e_present_fn present, void *user)
 {
+    e_render_to(e, NULL, present, user);
+}
+
+void e_render_to(e_engine *e, e_target_fn target, e_present_fn present, void *user)
+{
     uint32_t k, total = 0;
 
     E_ASSERT(e != NULL && present != NULL);
     e_mem_frame_reset();
-    e_renderer_frame(&e->renderer, &e->camera, &e->world, e_mem_frame(), present, user,
-                     &e->stats);
+    e_renderer_frame(&e->renderer, &e->camera, &e->world, e_mem_frame(), target, present,
+                     user, &e->stats);
     for (k = 0; k < E_STAGE_COUNT; k++) total += e->stats.stage_us[k];
     e->stats.frame_us = total;
     e->stats.frame++;

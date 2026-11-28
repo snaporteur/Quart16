@@ -7,6 +7,16 @@
  * [0, E_SCREEN_W). It never sees a full framebuffer, keeps no state between
  * calls and does no division per pixel.
  *
+ * Two ways to draw a triangle:
+ *   - e_raster_tri_flat / _tex / _floor: everything per call (sorting, edges,
+ *     planes, guard-band clipping), for one band;
+ *   - prepared triangles (task T10), what the pipeline uses: the triangle is
+ *     clipped to the guard band once (e_raster_clip_guard), set up once
+ *     (e_raster_prep, e_raster_prep_tex: its sorted edges and the planes of
+ *     its mode, which do not depend on the band), and each band only clips the
+ *     prepared edges to its rows and fills (e_raster_draw_*).
+ *   Both give the same pixels: e_raster_tri_* is itself a prepare and a draw.
+ *
  * ---------------------------------------------------------------------------
  * Conventions (the contract with the pipeline, T7)
  * ---------------------------------------------------------------------------
@@ -37,9 +47,10 @@
  *
  * Range: vertex x and y must be within +-2^27 (28.4 units, +-8M px); saturate
  *   there. Triangles that reach beyond the guard band (E_RASTER_GUARD px from
- *   the screen origin) are clipped in 2D here (a rare, slower path), so the
- *   pipeline only has to clip against the near plane. invz must be >= 1 (0 is
- *   read as 1).
+ *   the screen origin) are clipped in 2D by e_raster_tri_* (a slower path), so
+ *   the pipeline only has to clip against the near plane; prepared triangles
+ *   must be inside the guard band (e_raster_in_guard), which
+ *   e_raster_clip_guard ensures. invz must be >= 1 (0 is read as 1).
  *
  * Textures: e_texture (e_assets.h), 8-bit indices, power-of-two sizes,
  *   wrapped with masks in both directions. A texel index goes through a
@@ -61,12 +72,16 @@
 /*
  * The target: one horizontal band of the screen, E_SCREEN_W pixels wide.
  * Row r of the band (0 <= r < h) is screen row y0 + r; it starts at
- * color[r * E_SCREEN_W] and depth[r * E_SCREEN_W]. 0 < h <= E_SCREEN_H.
+ * color[r * stride] and depth[r * E_SCREEN_W]. 0 < h <= E_SCREEN_H.
+ * stride (pixels, >= E_SCREEN_W) lets the colour rows live inside a wider
+ * image, e.g. straight in a platform's VRAM (e_render_to in e_engine.h); the
+ * depth rows are always E_SCREEN_W apart.
  */
 typedef struct e_band {
     e_color *color;
     uint16_t *depth;
     int y0, h;
+    int stride;     /* colour row stride, pixels */
 } e_band;
 
 /*
@@ -170,6 +185,100 @@ void e_raster_tri_floor(const e_band *b, const e_rvert *v0, const e_rvert *v1,
                         const e_rvert *v2, const e_floor *f, const e_texture *tex,
                         const e_color *lut);
 
+/* ---- Prepared triangles (task T10) ---------------------------------------
+ *
+ * The band-independent part of a triangle's setup, so that a triangle drawn
+ * in several bands (or in several fog slices of one band) is sorted, its
+ * edges built and its planes computed only once per frame:
+ *
+ *     e_rtri t;                                    // or from the frame arena
+ *     if (e_raster_prep(&t, v0, v1, v2, E_RPREP_FLAT))
+ *         for each band b: e_raster_draw_flat(&b, &t, colour);
+ *
+ * The vertices must be inside the guard band (e_raster_in_guard; asserted, a
+ * triangle outside it is prepared as empty): clip with e_raster_clip_guard
+ * first. A prepared triangle does not point to its vertices, so it can be
+ * copied or moved; it stays valid as long as the caller keeps it. Drawing it
+ * into a band is pixel-identical to e_raster_tri_* on the same vertices,
+ * whatever the band. The fields are opaque. */
+
+/* An edge walked top to bottom: rows [j0, j1), x - 0.5 at row j0 and the
+ * slope, 16.16 pixels. */
+typedef struct e_redge {
+    uint32_t x, s;
+    int32_t j0, j1;
+} e_redge;
+
+/* A linear attribute over pixel indices: c + gx * i + gy * j (mod 2^32). */
+typedef struct e_rplane {
+    uint32_t c, gx, gy;
+} e_rplane;
+
+/* What e_raster_prep computes besides the edges. */
+enum {
+    E_RPREP_EDGES = 0,   /* edges only: e_raster_draw_floor */
+    E_RPREP_FLAT = 1     /* edges and the depth plane: e_raster_draw_flat */
+};
+
+/* A prepared triangle: 64 bytes. */
+typedef struct e_rtri {
+    e_redge ac, am, mc;  /* sorted by y: long edge a-c, short edges a-m, m-c */
+    e_rplane z;          /* invz plane, 16.15 (E_RPREP_FLAT and textured) */
+    uint8_t ok;          /* 0: draws nothing (zero area, no rows) */
+    uint8_t long_left;   /* the long edge a-c is the left one */
+    uint8_t planes;      /* E_RPREP_*, or 2 for e_rtri_tex */
+    uint8_t pad;
+} e_rtri;
+
+/* A prepared perspective-textured triangle: 128 bytes. t comes first, so a
+ * pointer to t converts back to the e_rtri_tex. */
+typedef struct e_rtri_tex {
+    e_rtri t;
+    e_rplane q, uq, vq;              /* normalised invz, u*q, v*q */
+    uint32_t qx16, uqx16, vqx16;     /* 16 * their gx */
+    uint32_t ubase, vbase;           /* u, v of vertex 0 */
+    int32_t us, vs;                  /* scales of uq, vq */
+} e_rtri_tex;
+
+/* 1 when the three vertices are within E_RASTER_GUARD px of the origin in x
+ * and y: the triangle may be prepared as it is. */
+int e_raster_in_guard(const e_rvert *v0, const e_rvert *v1, const e_rvert *v2);
+
+/* Most vertices e_raster_clip_guard writes. */
+#define E_RASTER_CLIP_MAX 7
+
+/*
+ * Clips triangle v0 v1 v2 to the guard band (Sutherland-Hodgman, 64-bit
+ * divisions: call it once per triangle, not per band). Writes the polygon to
+ * out (0 or 3..E_RASTER_CLIP_MAX vertices, in the input's order, starting
+ * from the first kept vertex) and returns its vertex count. Draw it as the fan
+ * (out[0], out[k], out[k + 1]), k = 1 .. n - 2: those triangles, in that order
+ * and with those vertex orders, give exactly the pixels of e_raster_tri_* on
+ * the original triangle. Vertices inside the guard band are copied unchanged;
+ * new ones lie on it, with interpolated invz and perspective-correct u, v.
+ */
+int e_raster_clip_guard(const e_rvert *v0, const e_rvert *v1, const e_rvert *v2,
+                        e_rvert out[E_RASTER_CLIP_MAX]);
+
+/* Prepares a triangle for e_raster_draw_floor (planes = E_RPREP_EDGES) or
+ * e_raster_draw_flat (E_RPREP_FLAT). Returns t->ok: 0 when it draws nothing
+ * in any band. */
+int e_raster_prep(e_rtri *t, const e_rvert *v0, const e_rvert *v1, const e_rvert *v2,
+                  int planes);
+
+/* Prepares a triangle for e_raster_draw_tex (depth, invz and u/z, v/z
+ * planes). Returns t->t.ok. */
+int e_raster_prep_tex(e_rtri_tex *t, const e_rvert *v0, const e_rvert *v1, const e_rvert *v2);
+
+/* Draws a prepared triangle into band b, as e_raster_tri_flat, _tex and
+ * _floor do (same arguments, same pixels). draw_flat needs E_RPREP_FLAT (or a
+ * textured preparation's t), draw_floor any preparation. */
+void e_raster_draw_flat(const e_band *b, const e_rtri *t, e_color c);
+void e_raster_draw_tex(const e_band *b, const e_rtri_tex *t, const e_texture *tex,
+                       const e_color *lut);
+void e_raster_draw_floor(const e_band *b, const e_rtri *t, const e_floor *f,
+                         const e_texture *tex, const e_color *lut);
+
 /*
  * Fine profile of the band rasterizer, for device tuning (task T10). Builds
  * with E_PROFILE_RASTER defined accumulate into e_raster_profile; others never
@@ -179,14 +288,15 @@ void e_raster_tri_floor(const e_band *b, const e_rvert *v0, const e_rvert *v1,
  */
 typedef struct e_raster_prof {
     uint32_t clear_us;     /* e_band_clear */
-    uint32_t setup_us;     /* per triangle and band: traps, edges, planes */
-    uint32_t flat_us;      /* flat fills */
-    uint32_t tex_us;       /* perspective-textured fills */
-    uint32_t floor_us;     /* horizontal floor fills */
-    uint32_t clip_us;      /* guard-band clipping (cold path) */
+    uint32_t setup_us;     /* triangle setups: sorting, edges, planes */
+    uint32_t flat_us;      /* flat draws: band clipping of the edges, fills */
+    uint32_t tex_us;       /* perspective-textured draws */
+    uint32_t floor_us;     /* horizontal floor draws */
+    uint32_t clip_us;      /* guard-band clipping */
     uint32_t flat_px, tex_px, floor_px;
-    uint32_t tris;         /* triangle x band calls that reached setup */
-    uint32_t clips;        /* guard-band clipper calls (triangle x band) */
+    uint32_t tris;         /* triangle setups (e_raster_prep*, or one per
+                              e_raster_tri_* call that reaches a band) */
+    uint32_t clips;        /* guard-band clipper calls */
 } e_raster_prof;
 
 extern e_raster_prof e_raster_profile;

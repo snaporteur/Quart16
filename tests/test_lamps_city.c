@@ -147,7 +147,8 @@ static const e_stats *render(e_engine *e, const e_camera *cam)
     int bad = 0;
     e_arena_reset(&g_frame_arena);
     memset(&st, 0, sizeof(st));
-    e_renderer_frame(&g_r, cam, e_engine_world(e), &g_frame_arena, present_band, &bad, &st);
+    e_renderer_frame(&g_r, cam, e_engine_world(e), &g_frame_arena, NULL, present_band, &bad,
+                     &st);
     E_CHECK_EQ_INT(bad, 0);
     return &st;
 }
