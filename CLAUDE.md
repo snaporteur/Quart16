@@ -20,6 +20,10 @@ header opens with a comment describing its module.
   - the NumWorks emulator and the device RAM fix;
   - M6: fog settings in game.toml, weapons (pistol, rifle), health and death, crushing by
     cars, alerts and fleeing, player respawn, corpse/weapon/impact props, 150 street lamps.
+- **Next, being designed (nothing implemented):** own scene and object formats instead of
+  Tiled and OBJ, terrain plus object collisions, zones, interior scenes, characters with limbs
+  and sprite impostors, cutscenes with subtitles (no audio). Draft:
+  [docs/formats.md](docs/formats.md). Gameplay stays in C.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
   - the Casio add-in runs correctly on the owner's Graph 90+E (fxSDK installed on the dev Mac,
