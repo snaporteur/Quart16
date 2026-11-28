@@ -491,7 +491,9 @@ in the city today: its ramps are covered by the ramp object).
    **Characters done** (assets version 9, after object tilt in version 8): the player and the
    pedestrians walk and run on 6 parts. Heap: persistent 54.8 KB (+5.6 KB for the 96 dynamic
    objects), frame peak ~74 KB of 140 KB; NumWorks static RAM 4 048 B free; N0120 emulator
-   49.5 fps (51.3 before). Impostors still to do.
+   49.5 fps (51.3 before). Casio Graph 90+E (TinyBench, measured by the owner): 24.0 fps at
+   191 MHz and 14.4 at 117 MHz (25.5 and 15.3 after T10, before the formats work), see
+   `platform/casio/README.md`. Impostors still to do.
 7. Text drawing (independent: it can come earlier).
 8. Cutscenes and subtitles (after 6 and 7).
 
