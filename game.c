@@ -42,6 +42,7 @@
  *   5. It looks at G_CAM_LOOK_UP above the focus: slightly down at the head.
  */
 #include "game.h"
+#include "data.h" /* DATA_TAG_DOOR, DATA_PROP_TO_*: without them doors are compiled out */
 
 #include <string.h>
 
