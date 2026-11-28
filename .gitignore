@@ -1,5 +1,6 @@
 build/
-compiler/target/
+# cargo's target directory (workflow/Cargo.toml).
+workflow/target/
 *.g3a
 *.nwa
 .DS_Store

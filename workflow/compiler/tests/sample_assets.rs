@@ -10,7 +10,7 @@ use tinyengine_compiler::roads::{NODE_DEAD_END, NODE_JUNCTION, ROAD_DIR_SHIFT, R
 use tinyengine_compiler::{emit_c, report};
 
 fn assets() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../assets")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
 }
 
 /// The small test map.
