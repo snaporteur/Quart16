@@ -471,7 +471,7 @@ fn city_compiles_with_a_pvs() {
     assert!(lut.shade.len() * 2 < 16 * 1024);
     // Flash: well within the budget.
     let total = emit_c::sizes(g).total();
-    assert!(total < 128 * 1024, "{total} bytes");
+    assert!(total < 160 * 1024, "{total} bytes");
 }
 
 // ---------------------------------------------------------------------------------------------

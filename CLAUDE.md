@@ -125,7 +125,10 @@ header opens with a comment describing its module.
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 7.
+- **Assets version** is `E_ASSETS_VERSION` 8.
+- **Orientation:** instances and dynamic objects have yaw, pitch and roll
+  (R = Ry(yaw) Rx(pitch) Rz(roll), `e_draw_prefab_rot`); upright ones (pitch = roll = 0) keep
+  the cheaper yaw-only path.
 - **Scenes** (version 7): every scene of the project is an `e_game_data` (`g_game_data` is
   the start scene, the others `g_scene_<name>`, all in `g_scenes`, `DATA_SCENE_*`,
   `DATA_SPAWN_<SCENE>_<NAME>`). `e_set_scene` switches the engine; `g_scene_switch` (game.c)

@@ -84,6 +84,19 @@ pub fn to_fx(v: f64) -> i32 {
     (v * 65536.0).round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
 }
 
+/// Rotates `v` by R = Ry(yaw) Rx(pitch) Rz(roll) (`e_angle`s, right-handed about each axis,
+/// as the engine's `e_mat3_yaw_pitch_roll`).
+pub fn rotate_ypr(v: [f64; 3], yaw: u16, pitch: u16, roll: u16) -> [f64; 3] {
+    let a = |e: u16| f64::from(e) / 65536.0 * std::f64::consts::TAU;
+    let (sr, cr) = a(roll).sin_cos();
+    let (sp, cp) = a(pitch).sin_cos();
+    let [x, y, z] = v;
+    let (x, y) = (x * cr - y * sr, x * sr + y * cr); // Rz
+    let (y, z) = (y * cp - z * sp, y * sp + z * cp); // Rx
+    let (x, z) = rotate_y(x, z, yaw);
+    [x, y, z]
+}
+
 /// Rotates (x, z) by an `e_angle` counter-clockwise seen from above (+X towards -Z).
 pub fn rotate_y(x: f64, z: f64, angle: u16) -> (f64, f64) {
     let a = f64::from(angle) / 65536.0 * std::f64::consts::TAU;
@@ -226,6 +239,9 @@ pub struct IrInstance {
     pub z: i16,
     /// Counter-clockwise `e_angle`.
     pub yaw: u16,
+    /// Tilt `e_angle`s: R = Ry(yaw) Rx(pitch) Rz(roll), right-handed (0 for upright objects).
+    pub pitch: u16,
+    pub roll: u16,
 }
 
 #[derive(Debug, Clone, Default)]

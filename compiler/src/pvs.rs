@@ -560,7 +560,15 @@ mod tests {
     fn tall_instances_count_as_targets() {
         // Chunk 1 is hidden by the wall, but a 30 m tower in it shows above (the wall is 20 m).
         let mut m = map(2, 1, |x, _| (14..=15).contains(&x).then_some(80));
-        m.chunks[1].instances.push(IrInstance { prefab: 0, x: 8 << 8, y: 0, z: 8 << 8, yaw: 0 });
+        m.chunks[1].instances.push(IrInstance {
+            prefab: 0,
+            x: 8 << 8,
+            y: 0,
+            z: 8 << 8,
+            yaw: 0,
+            pitch: 0,
+            roll: 0,
+        });
         compute(&mut m, &[([-2.0, 0.0, -2.0], [2.0, 30.0, 2.0])]);
         assert!(masks(&m, 0, 1).iter().any(|&k| k & bit(1, 0) != 0));
     }

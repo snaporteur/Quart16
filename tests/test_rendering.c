@@ -562,6 +562,55 @@ E_TEST(camera_inside_a_building_and_outside_the_map)
     }
 }
 
+/* Tilted objects (e_draw_prefab_rot): pitch = roll = 0 draws exactly what
+ * e_draw_prefab draws; a car on its side and a pitched one draw something
+ * else, and a tilted closed box has no hole. */
+static void draw_car(e_angle pitch, e_angle roll, int rot)
+{
+    present_log log;
+    e_engine *e = e_init(&g_game_data);
+    e_camera *cam = e_engine_camera(e);
+    cam->pos = e_v3(FX(29), FX(3), FX(18));
+    e_camera_look_at(cam, e_v3(FX(31), FX(1), FX(26)));
+    if (rot)
+        e_draw_prefab_rot(e, DATA_PREFAB_CAR, e_v3(FX(31), FX(1), FX(26)), 0x2000, pitch, roll);
+    else
+        e_draw_prefab(e, DATA_PREFAB_CAR, e_v3(FX(31), FX(1), FX(26)), 0x2000);
+    (void)render_once(e, &log);
+}
+
+E_TEST(tilted_objects)
+{
+    static e_color upright[E_SCREEN_W * E_SCREEN_H];
+    draw_car(0, 0, 0);
+    memcpy(upright, g_frame, sizeof(upright));
+    draw_car(0, 0, 1);
+    E_CHECK(memcmp(upright, g_frame, sizeof(upright)) == 0);
+    draw_car(E_ANGLE_QUARTER / 3, 0, 1);
+    write_ppm("tilt_pitch.ppm");
+    E_CHECK(memcmp(upright, g_frame, sizeof(upright)) != 0);
+    draw_car(0, E_ANGLE_QUARTER, 1);
+    write_ppm("tilt_roll.ppm");
+    E_CHECK(memcmp(upright, g_frame, sizeof(upright)) != 0);
+    {
+        e_game_data d = hole_data();
+        present_log log;
+        e_engine *e = e_init(&d);
+        e_camera *cam = e_engine_camera(e);
+        const e_stats *st;
+        cam->pos = e_v3(FX(29), FX(3), FX(18));
+        e_camera_look_at(cam, e_v3(FX(31), FX(1), FX(26)));
+        /* The player's box is closed (the car has no bottom: tilted, one sees
+         * the sky through it). */
+        e_draw_prefab_rot(e, DATA_PREFAB_PLAYER, e_v3(FX(30), FX(1), FX(22)), 0x2000,
+                          E_ANGLE_QUARTER / 3, E_ANGLE_QUARTER / 2);
+        st = render_once(e, &log);
+        write_ppm("tilt_holes.ppm");
+        E_CHECK_EQ_INT(st->tris_dropped, 0);
+        E_CHECK_EQ_INT(hole_pixels(), 0);
+    }
+}
+
 /* Sloped cells (version 5) on a copy of the small map: a grass hill whose
  * corners are welded to the flat grass around it (cells x 8-11, z 8-11, up to
  * 2.25 m), and on the textured sidewalk (x 4-7, z 12-13) cells whose shared

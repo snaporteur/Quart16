@@ -78,6 +78,7 @@ typedef struct r_inst {
     e_vec3  pos;
     e_fx    zfog;      /* view depth of the bounding sphere centre */
     e_angle yaw;
+    e_angle pitch, roll; /* 0 for the common, upright case */
     uint8_t impostor;
     uint8_t mat;
     uint8_t skirt;     /* static instance: extend its bottom (R_SKIRT) */
@@ -194,6 +195,12 @@ void e_renderer_set_data(e_renderer *r, const e_game_data *data)
 
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
 {
+    return e_renderer_submit_rot(r, prefab, pos, yaw, 0, 0);
+}
+
+int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                          e_angle roll)
+{
     e_dynamic *d;
     if (prefab >= r->data->nprefabs || r->ndynamic >= E_MAX_DYNAMIC) {
         r->dynamic_dropped++;
@@ -203,6 +210,8 @@ int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
     d->pos = pos;
     d->prefab = prefab;
     d->yaw = yaw;
+    d->pitch = pitch;
+    d->roll = roll;
     return 1;
 }
 
@@ -930,10 +939,12 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
 /* Mesh m at pos turned by yaw. Every face gets the fog level of depth zfog:
  * one level per instance, so that the faces of a box do not show a patchwork
  * of levels (horizontal faces still get theirs per row). */
-static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_fx zfog, int skirt)
+static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_angle pitch,
+                   e_angle roll, e_fx zfog, int skirt)
 {
     const e_game_data *d = c->data;
-    e_mat3 ry = e_mat3_rot_y(yaw);
+    int tilted = pitch != 0 || roll != 0;
+    e_mat3 ry = tilted ? e_mat3_yaw_pitch_roll(yaw, pitch, roll) : e_mat3_rot_y(yaw);
     e_mat3 mv = e_mat3_mul(&c->view.rot, &ry);
     e_vec3 t = e_view_from_world(&c->view, pos);
     e_fx sy = ry.m[0][2], cy = ry.m[0][0];
@@ -962,13 +973,18 @@ static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_fx zfog
         uint8_t light = f->light;
         r_attr at;
 
-        if (yaw != 0) {
+        if (tilted) {
+            /* Rotate the normal by the whole orientation and relight it. */
+            e_vec3 n = e_mat3_mul_vec(&ry, e_v3((e_fx)f->n[0] * 516, (e_fx)f->n[1] * 516,
+                                                (e_fx)f->n[2] * 516));
+            light = r_light(d, n.x, n.y, n.z);
+        } else if (yaw != 0) {
             /* Rotate the normal by Ry(yaw) and relight it. */
             e_fx nx = (e_fx)f->n[0] * 516, ny = (e_fx)f->n[1] * 516, nz = (e_fx)f->n[2] * 516;
             light = r_light(d, e_fxmul(cy, nx) + e_fxmul(sy, nz), ny,
                             e_fxmul(cy, nz) - e_fxmul(sy, nx));
         }
-        if (f->flags & E_FACE_HORIZONTAL) {
+        if ((f->flags & E_FACE_HORIZONTAL) && !tilted) {
             r_floor_attr(c, &at, f->material, light,
                          pos.y + E_VTX_TO_FX(m->verts[f->v[0]].y), zfog);
         } else {
@@ -1006,7 +1022,7 @@ static const int8_t r_box_normals[5][3] = {
 
 /* The impostor of mesh m: a box of its extents in material mat. */
 static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_angle yaw,
-                       e_fx zfog, int skirt)
+                       e_angle pitch, e_angle roll, e_fx zfog, int skirt)
 {
     e_vtx16 vt[8];
     e_face fc[10];
@@ -1035,7 +1051,7 @@ static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_ang
     box.nverts = 8;
     box.nfaces = 10;
     box.bbox_min = m->bbox_min;
-    r_mesh(c, &box, pos, yaw, zfog, skirt);
+    r_mesh(c, &box, pos, yaw, pitch, roll, zfog, skirt);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -1044,8 +1060,8 @@ static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_ang
 
 /* Culls and picks the LOD of an instance. zmin: a lower bound of the depth of
  * any on-screen point of its chunk (0 for a dynamic object). */
-static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, int skirt,
-                            e_fx zmin)
+static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                            e_angle roll, int skirt, e_fx zmin)
 {
     const e_prefab *pf;
     const e_mesh *m0;
@@ -1061,6 +1077,15 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
     sy = e_sin(yaw);
     cy = e_cos(yaw);
     ctr = e_v3(E_VTX_TO_FX(m0->center.x), E_VTX_TO_FX(m0->center.y), E_VTX_TO_FX(m0->center.z));
+    if (pitch != 0 || roll != 0) {
+        /* Tilted: the sphere's centre turns with the whole orientation, and the
+         * LOD and fog depth is the sphere's nearest depth (conservative). */
+        e_mat3 rot = e_mat3_yaw_pitch_roll(yaw, pitch, roll);
+        ctr = e_vec3_add(pos, e_mat3_mul_vec(&rot, ctr));
+        if (!e_view_sphere_visible(&c->view, ctr, m0->radius)) return;
+        dist = e_fxmax(e_vec3_dot(e_vec3_sub(ctr, c->view.pos), *f) - m0->radius, zmin);
+        goto keep;
+    }
     ctr = e_v3(pos.x + e_fxmul(cy, ctr.x) + e_fxmul(sy, ctr.z), pos.y + ctr.y,
                pos.z + e_fxmul(cy, ctr.z) - e_fxmul(sy, ctr.x));
     if (!e_view_sphere_visible(&c->view, ctr, m0->radius)) return;
@@ -1077,6 +1102,7 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
                    e_fxmul(E_VTX_TO_FX(m0->bbox_max.y), f->y)) +
            e_fxmin(e_fxmul(E_VTX_TO_FX(m0->bbox_min.z), fz), e_fxmul(E_VTX_TO_FX(m0->bbox_max.z), fz));
     dist = e_fxmax(dist, zmin);
+keep:
     if (c->ninst >= c->icap) {
         c->dropped++;
         return;
@@ -1085,6 +1111,8 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
     ri->pos = pos;
     ri->zfog = dist;
     ri->yaw = yaw;
+    ri->pitch = pitch;
+    ri->roll = roll;
     ri->impostor = 0;
     ri->skirt = (uint8_t)skirt;
     ri->mat = pf->impostor_material;
@@ -1363,12 +1391,13 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
                     r_cull_instance(&c, in->prefab,
                                     e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
                                          oz + E_VTX_TO_FX(in->z)),
-                                    in->yaw, 1, zmin);
+                                    in->yaw, in->pitch, in->roll, 1, zmin);
                 }
             }
         }
         for (i = 0; i < r->ndynamic; i++)
-            r_cull_instance(&c, r->dynamic[i].prefab, r->dynamic[i].pos, r->dynamic[i].yaw, 0, 0);
+            r_cull_instance(&c, r->dynamic[i].prefab, r->dynamic[i].pos, r->dynamic[i].yaw,
+                            r->dynamic[i].pitch, r->dynamic[i].roll, 0, 0);
         t1 = e_platform_time_us();
 
         /* ---- 2. Transform ---- */
@@ -1382,9 +1411,10 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     for (i = 0; i < c.ninst; i++) {
         const r_inst *ri = &c.inst[i];
         if (ri->impostor)
-            r_impostor(&c, ri->mesh, ri->mat, ri->pos, ri->yaw, ri->zfog, ri->skirt);
+            r_impostor(&c, ri->mesh, ri->mat, ri->pos, ri->yaw, ri->pitch, ri->roll, ri->zfog,
+                       ri->skirt);
         else
-            r_mesh(&c, ri->mesh, ri->pos, ri->yaw, ri->zfog, ri->skirt);
+            r_mesh(&c, ri->mesh, ri->pos, ri->yaw, ri->pitch, ri->roll, ri->zfog, ri->skirt);
     }
 
     /* Binning: counting sort of the triangles by band. */

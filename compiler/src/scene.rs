@@ -25,7 +25,7 @@ use serde::Deserialize;
 use crate::ir::{
     CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, CHUNK_SIZE_M,
     DRAW_DISTANCE_M, HEIGHT_STEP_M, IrCell, IrChunk, IrInstance, IrMap, IrPlane, IrProp, IrSlope,
-    IrVolRef, IrVolume, VOL_BLOCKS, VOL_ZONE, m_to_8_8, rotate_y, to_fx,
+    IrVolRef, IrVolume, VOL_BLOCKS, VOL_ZONE, m_to_8_8, rotate_y, rotate_ypr, to_fx,
 };
 use crate::mesh::Lighting;
 use crate::object::{Role, Volume, fit_plane};
@@ -225,6 +225,13 @@ pub struct Instance {
     /// Degrees, counter-clockwise seen from above.
     #[serde(default)]
     pub yaw: f64,
+    /// Tilt in degrees: R = Ry(yaw) Rx(pitch) Rz(roll), right-handed (pitch > 0 raises the
+    /// object's -Z front, roll > 0 its +X side). An object with blocking volumes or zones
+    /// cannot be tilted (they are upright prisms).
+    #[serde(default)]
+    pub pitch: f64,
+    #[serde(default)]
+    pub roll: f64,
     /// Not in this version yet (docs/formats.md §10, step 4): must be empty.
     #[serde(default)]
     pub props: serde_json::Map<String, serde_json::Value>,
@@ -483,7 +490,19 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
             let lz = m_to_8_8(wz - cz as f64 * chunk_m).unwrap();
             let y = m_to_8_8(y).with_context(|| format!("y = {y} m is out of range"))?;
             let yaw = degrees_to_angle(inst.yaw);
-            Ok((cz * cw + cx, IrInstance { prefab: pi, x: lx, y, z: lz, yaw }))
+            let (pitch, roll) = (degrees_to_angle(inst.pitch), degrees_to_angle(inst.roll));
+            if (pitch != 0 || roll != 0)
+                && ctx.prefab_volumes[usize::from(pi)]
+                    .iter()
+                    .any(|v| v.role.blocks() || v.role == Role::Zone)
+            {
+                bail!(
+                    "object {:?} has blocking volumes or zones, which stay upright: it cannot \
+                     have a pitch or a roll",
+                    inst.object
+                );
+            }
+            Ok((cz * cw + cx, IrInstance { prefab: pi, x: lx, y, z: lz, yaw, pitch, roll }))
         })()
         .with_context(|| format!("instance {:?}", inst.id))?;
         slots.push((r.0, chunks[r.0].instances.len()));
@@ -666,12 +685,9 @@ fn chunk_bounds(chunk: &mut IrChunk, spheres: &[Sphere]) {
     }
     for i in &chunk.instances {
         let s = spheres[usize::from(i.prefab)];
-        let (rx, rz) = rotate_y(s.center[0], s.center[2], i.yaw);
-        let c = [
-            f64::from(i.x) / 256.0 + rx,
-            f64::from(i.y) / 256.0 + s.center[1],
-            f64::from(i.z) / 256.0 + rz,
-        ];
+        let [rx, ry, rz] = rotate_ypr(s.center, i.yaw, i.pitch, i.roll);
+        let c =
+            [f64::from(i.x) / 256.0 + rx, f64::from(i.y) / 256.0 + ry, f64::from(i.z) / 256.0 + rz];
         for k in 0..3 {
             lo[k] = lo[k].min(c[k] - s.radius);
             hi[k] = hi[k].max(c[k] + s.radius);
@@ -842,8 +858,14 @@ mod tests {
         let c0 = &m.chunks[0].instances;
         let c1 = &m.chunks[1].instances;
         assert_eq!((c0.len(), c1.len()), (2, 1));
-        assert_eq!(c0[0], IrInstance { prefab: 0, x: 10 * 256, y: 0, z: 6 * 256, yaw: 0x4000 });
-        assert_eq!(c1[0], IrInstance { prefab: 1, x: 4 * 256, y: 128, z: 4 * 256, yaw: 0 });
+        assert_eq!(
+            c0[0],
+            IrInstance { prefab: 0, x: 10 * 256, y: 0, z: 6 * 256, yaw: 0x4000, pitch: 0, roll: 0 }
+        );
+        assert_eq!(
+            c1[0],
+            IrInstance { prefab: 1, x: 4 * 256, y: 128, z: 4 * 256, yaw: 0, pitch: 0, roll: 0 }
+        );
         assert_eq!(c0[1].yaw, 0x8000);
         // Chunk 1 box: the tower sphere is centred at (4+2, 0.5+8, 4) with radius 9.
         assert_eq!(m.chunks[1].bmin, [-3 * 256, -128, -5 * 256]);
@@ -914,13 +936,36 @@ mod tests {
     }
 
     #[test]
+    fn instances_can_be_tilted_without_upright_volumes() {
+        let inst = json!({ "instances": [
+            { "id": "b", "object": "box", "pos": [10.0, 0.0, 6.0], "pitch": 90, "roll": -45 },
+        ]});
+        let (_, m) = build(scene(32, 16, inst)).unwrap();
+        let i = m.chunks[0].instances[0];
+        assert_eq!((i.pitch, i.roll), (0x4000, 0xE000));
+        // The box's sphere centre (0, 1, 0) turns with the tilt: pitch 90 takes +Y to +Z.
+        let c = rotate_ypr([0.0, 1.0, 0.0], 0, 0x4000, 0);
+        assert!(c[0].abs() < 1e-9 && c[1].abs() < 1e-9 && (c[2] - 1.0).abs() < 1e-9);
+        let bad = json!({ "instances": [{ "id": "t", "object": "tower", "pos": [10, 0, 6], "roll": 5 }] });
+        assert!(err(scene(32, 16, bad)).contains("cannot have a pitch or a roll"));
+    }
+
+    #[test]
     fn rotated_sphere_centres_follow_the_yaw() {
         // A quarter turn counter-clockwise from above takes +X to -Z.
         let (x, z) = rotate_y(1.0, 0.0, 0x4000);
         assert!(x.abs() < 1e-9 && (z + 1.0).abs() < 1e-9);
         let mut chunk = IrChunk {
             cells: vec![IrCell::default(); 256],
-            instances: vec![IrInstance { prefab: 0, x: 2560, y: 0, z: 2560, yaw: 0x4000 }],
+            instances: vec![IrInstance {
+                prefab: 0,
+                x: 2560,
+                y: 0,
+                z: 2560,
+                yaw: 0x4000,
+                pitch: 0,
+                roll: 0,
+            }],
             ..Default::default()
         };
         chunk_bounds(&mut chunk, &[Sphere { center: [20.0, 0.0, 0.0], radius: 1.0 }]);

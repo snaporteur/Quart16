@@ -44,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 7;
+pub const ASSETS_VERSION: u32 = 8;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -225,6 +225,8 @@ const E_INSTANCE: CStruct = CStruct {
         ("y", I16),
         ("z", I16),
         ("yaw", Angle),
+        ("pitch", Angle),
+        ("roll", Angle),
         ("flags", U8),
         ("pad", U8),
     ],
@@ -794,6 +796,8 @@ fn emit_scene(o: &mut String, g: &IrGame, k: usize) {
                     ("y", i.y.to_string()),
                     ("z", i.z.to_string()),
                     ("yaw", i.yaw.to_string()),
+                    ("pitch", i.pitch.to_string()),
+                    ("roll", i.roll.to_string()),
                     ("flags", "0".into()),
                 ]);
                 let name = comment(&g.prefabs[usize::from(i.prefab)].name);
@@ -1249,7 +1253,7 @@ mod tests {
         assert_eq!(E_FACE.size(), 12);
         assert_eq!(E_UV.size(), 4);
         assert_eq!(E_MATERIAL.size(), 4);
-        assert_eq!(E_INSTANCE.size(), 12);
+        assert_eq!(E_INSTANCE.size(), 16);
         assert_eq!(E_CELL.size(), 4);
         // Pointer-dependent ones, 32-bit targets.
         assert_eq!(E_MESH.size(), 40);
