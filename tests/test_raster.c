@@ -73,6 +73,7 @@ static e_band band_of(e_color *c, uint16_t *d, int y0, int h)
     e_band b;
     b.color = c + (size_t)y0 * W;
     b.depth = d + (size_t)y0 * W;
+    b.stride = W;
     b.y0 = y0;
     b.h = h;
     return b;
@@ -428,6 +429,100 @@ E_TEST(bands_are_identical_to_one_full_band)
         }
         if (seed == 1) write_ppm("random_scene", g_col2);
     }
+}
+
+/* Prepared triangles (T10): clipped to the guard band once, set up once, then
+ * drawn band by band into a colour buffer with a row stride wider than the
+ * screen. Same colour and depth as e_raster_tri_* in one full band, and the
+ * columns past E_SCREEN_W in each row are never touched. */
+#define WIDE_W (W + 24)
+static e_color g_wide[H * WIDE_W];
+
+typedef struct prepped {
+    int n;                               /* fan pieces */
+    e_rtri_tex p[E_RASTER_CLIP_MAX - 2]; /* t only, unless M_TEX */
+} prepped;
+
+static void prep_tri(prepped *pp, const tri *t)
+{
+    e_rvert poly[E_RASTER_CLIP_MAX], tmp[3];
+    int n = 3, k;
+    const e_rvert *v = t->v;
+    if (!e_raster_in_guard(&v[0], &v[1], &v[2])) {
+        n = e_raster_clip_guard(&v[0], &v[1], &v[2], poly);
+        v = poly;
+    } else {
+        tmp[0] = v[0];
+        tmp[1] = v[1];
+        tmp[2] = v[2];
+        v = tmp;
+    }
+    pp->n = 0;
+    for (k = 1; k + 1 < n; k++) {
+        e_rtri_tex *p = &pp->p[pp->n++];
+        if (t->mode == M_TEX)
+            e_raster_prep_tex(p, &v[0], &v[k], &v[k + 1]);
+        else
+            e_raster_prep(&p->t, &v[0], &v[k], &v[k + 1],
+                          t->mode == M_FLAT ? E_RPREP_FLAT : E_RPREP_EDGES);
+    }
+}
+
+static void draw_prepped(const e_band *b, const tri *t, const prepped *pp)
+{
+    int k;
+    for (k = 0; k < pp->n; k++) {
+        switch (t->mode) {
+        case M_FLAT: e_raster_draw_flat(b, &pp->p[k].t, t->c); break;
+        case M_TEX: e_raster_draw_tex(b, &pp->p[k], t->tex, g_lut_id); break;
+        default: e_raster_draw_floor(b, &pp->p[k].t, t->fl, t->tex, g_lut_id); break;
+        }
+    }
+}
+
+E_TEST(prepared_triangles_match_per_band_calls)
+{
+    static tri ts[64];
+    static prepped pp[64];
+    static const int heights[] = { E_BAND_H, 1, 7, 50, H };
+    e_floor_cam cam;
+    int seed, hb, k, y, x, bad = 0, margin = 0, clipped = 0;
+    make_floor_cam(&cam, 3.3, 1.7, -2.1, 0.7, 0.35, 200.0, 16383);
+    e_raster_floor_setup(&g_floor_a, &cam, 0, E_FX(32), 0, 0);
+    make_floor_cam(&cam, -1.0, 1.5, 4.0, -2.0, -0.2, 150.0, 16383);
+    e_raster_floor_setup(&g_floor_b, &cam, E_FX(4), E_FX(16), E_FX(3), 0);
+    for (seed = 1; seed <= 60; seed++) {
+        g_rng = (uint32_t)seed * 2246822519u;
+        random_scene(ts, (int)E_ARRAY_COUNT(ts));
+        render(g_col2, g_dep2, ts, (int)E_ARRAY_COUNT(ts), H);
+        for (k = 0; k < (int)E_ARRAY_COUNT(ts); k++) {
+            prep_tri(&pp[k], &ts[k]);
+            clipped += !e_raster_in_guard(&ts[k].v[0], &ts[k].v[1], &ts[k].v[2]);
+        }
+        for (hb = 0; hb < (int)E_ARRAY_COUNT(heights); hb++) {
+            int y0;
+            for (x = 0; x < H * WIDE_W; x++) g_wide[x] = CANARY;
+            for (y0 = 0; y0 < H; y0 += heights[hb]) {
+                e_band b;
+                b.y0 = y0;
+                b.h = y0 + heights[hb] <= H ? heights[hb] : H - y0;
+                b.color = g_wide + (size_t)y0 * WIDE_W;
+                b.depth = g_dep + (size_t)y0 * W;
+                b.stride = WIDE_W;
+                e_band_clear(&b, 0x1234);
+                for (k = 0; k < (int)E_ARRAY_COUNT(ts); k++) draw_prepped(&b, &ts[k], &pp[k]);
+            }
+            for (y = 0; y < H; y++) {
+                bad += memcmp(g_wide + (size_t)y * WIDE_W, g_col2 + (size_t)y * W,
+                              W * sizeof(e_color)) != 0;
+                for (x = W; x < WIDE_W; x++) margin += g_wide[y * WIDE_W + x] != CANARY;
+            }
+            E_CHECK(memcmp(g_dep, g_dep2, sizeof(g_dep2)) == 0);
+        }
+    }
+    E_CHECK_EQ_INT(bad, 0);
+    E_CHECK_EQ_INT(margin, 0);
+    E_CHECK(clipped > 100);
 }
 
 /* invz interpolated linearly in screen space at (px, py), in pixels. */

@@ -23,10 +23,15 @@ header opens with a comment describing its module.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
   - the Casio add-in runs correctly on the owner's Graph 90+E (fxSDK installed on the dev Mac,
-    see `platform/casio/README.md`): 11.7 fps at 117 MHz, 20.0 fps overclocked to 191 MHz
-    (TinyBench, `docs/bench/`); T10 optimisation for 24 fps is in progress.
+    see `platform/casio/README.md`). **T10 done: 25.5 fps overclocked to 191 MHz** (15.3 fps
+    at 117 MHz; it was 11.7 / 20.0 before T10), measured with TinyBench (`docs/bench/`).
+    T10 clips each triangle once per frame at bin time, sets it up once per frame (setup
+    cache in the frame arena), draws the Casio bands straight into the VRAM (`e_render_to`,
+    no `present` copy) and writes the sky only where nothing was drawn
+    (`e_band_fill_sky`). Frames are byte-identical. Next target if needed: floors, 13 ms of
+    the 39 ms frame at 191 MHz.
 - **Open (tracked in AlPjM):**
-  - T4/T10: hardware tests and profiling on the devices (the owner runs them);
+  - T4: the owner runs the hardware tests (NumWorks and Casio both run the game);
   - `G_MAX_CHARACTERS` is 12, which allows only 6 pedestrians once 4 AI cars exist;
   - AI cars respawn often (`G_AI_HIDDEN_LIMIT`, `G_AI_DESPAWN_DIST`);
   - the NE map edge shows the void;
@@ -50,11 +55,12 @@ header opens with a comment describing its module.
 - **NumWorks hard limit:**
   - Epsilon 22.2.8 gives external apps **149 080 B** (0x240129A8–0x24037000) for
     `.data + .bss`; the stack is the OS's.
-  - Today `.data + .bss` = 144 760 B, which leaves 4 320 B.
+  - Today `.data + .bss` = 144 976 B, which leaves 4 104 B.
   - `Makefile.numworks` links the `.bin` against that range, so an overflow fails `make` (the
     plain `.nwa` link does not catch it).
   - Check `make -f Makefile.numworks size` after adding any static.
-- **Measured heap use:** persistent 48 KB, frame peak ~76 KB, total peak ~122 KB of 140 KB.
+- **Measured heap use:** persistent 48 KB, frame peak ~72 KB (host, `tests/bench_city.c`),
+  total peak ~120 KB of 140 KB.
 - Game content lives in flash as `static const` data and is read in place. The city takes
   ~96 KB of the 512 KB flash budget.
 
@@ -73,7 +79,8 @@ header opens with a comment describing its module.
   - outside the map is a solid wall.
 - **Rendering:**
   - 6 horizontal bands of 37 lines, RGB565 plus a 16-bit 1/z depth;
-  - pixels go out only through the `present` callback;
+  - pixels go out only through the `present` callback, or are drawn straight into the
+    platform's memory given by an `e_render_to` target (Casio VRAM, row stride);
   - the fog starts at 12 m and is full at `E_DRAW_DISTANCE` (26 m);
   - up to `E_MAX_DYNAMIC` (24) moving objects per frame through `e_draw_prefab`.
 - **Map pipeline:**
@@ -173,7 +180,8 @@ docs/devices.md Device setup, the hardware checklist and the measured device num
 - **No libc beyond** `<stdint.h>`, `<stddef.h>` and `<string.h>` (`memcpy`/`memset`).
 - **No I/O** in the engine:
   - the platform passes input and time in;
-  - it receives pixels through the `present` callback, one horizontal band at a time;
+  - it receives pixels through the `present` callback, one horizontal band at a time
+    (or gives the band's memory with `e_render_to`);
   - never assume a full framebuffer.
 - **Hot loops:**
   - no division per pixel;
@@ -208,6 +216,8 @@ cmake -B build -DCMAKE_BUILD_TYPE=Release -DE_WERROR=ON && cmake --build build  
 ./build/tinyengine                                            # run with raylib
 ./build/tinyengine --frames 60 --screenshot out.png           # fixed dt, save the 320x222 frame, quit
 ctest --test-dir build --output-on-failure                    # unit tests + no_float_in_src
+cc -O2 -std=c99 -DNDEBUG -Isrc -I. -Itests tests/bench_city.c src/e_*.c -o build/bench_city -lm \
+  && ./build/bench_city                                       # host city-frame benchmark (add -DE_PROFILE_RASTER for counters)
 cargo run --manifest-path compiler/Cargo.toml -- assets/ -o . --report  # regenerate data.c / data.h
 cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o tests/small  # small test map
 cargo test --manifest-path compiler/Cargo.toml                 # compiler tests

@@ -2,7 +2,8 @@
 
 Two front-ends run the engine on the devices (task T4). Each one owns the main loop: it
 reads the keys, measures the frame time, calls `e_update` and `e_render`, and puts each
-band that `present` receives on the screen.
+band that `present` receives on the screen. The Casio front-end uses `e_render_to` instead:
+the engine draws each band straight into gint's VRAM, and `present` has nothing to copy.
 
 | | Casio Graph 90+E / fx-CG50 | NumWorks |
 |---|---|---|
