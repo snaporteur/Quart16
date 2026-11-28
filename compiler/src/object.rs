@@ -1,8 +1,13 @@
 //! `objects/<name>.object.json` → the meshes of one prefab (`docs/formats.md` §5).
 //!
-//! Version 1 of this compiler reads `lod`, `meshes` and `far_mesh`. The `volumes` and
-//! `attachments` keys are accepted only empty, and `character` not at all: they come with
-//! later steps of `docs/formats.md` §10.
+//! This compiler reads `lod`, `meshes`, `far_mesh` and `volumes`. `attachments` is
+//! accepted only empty, and `character` not at all: they come with step 6 of
+//! `docs/formats.md` §10.
+//!
+//! Volumes ([`Volume`]) are prisms over a convex base: the drawn ones (`solid`, `detail`)
+//! add their faces to the full mesh after the meshes; the blocking ones (`solid`,
+//! `collision`) and the zones go to the engine (`e_volume`), and `occluder` volumes (with
+//! the blocking ones) hide what is behind them for the PVS.
 //!
 //! Every mesh of an object is merged into its full mesh, in order. Each face is a convex
 //! polygon, counter-clockwise seen from outside, triangulated as a fan around its first vertex
@@ -43,12 +48,251 @@ pub struct Object {
     pub far_mesh: Option<serde_json::Value>,
     #[serde(default)]
     pub meshes: Vec<MeshDef>,
-    /// Not in this version yet (docs/formats.md §10, step 4): must be empty.
     #[serde(default)]
-    pub volumes: Vec<serde_json::Value>,
+    pub volumes: Vec<VolumeDef>,
     /// Not in this version yet (docs/formats.md §10, step 6): must be empty.
     #[serde(default)]
     pub attachments: Vec<serde_json::Value>,
+}
+
+/// A volume as written in the file (docs/formats.md §5.1).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct VolumeDef {
+    /// `solid`, `detail`, `collision`, `zone` or `occluder`.
+    pub role: String,
+    /// Zones only: `DATA_TAG_<TAG>`.
+    pub tag: Option<String>,
+    /// 3 to 8 points `[x, z]` of a convex polygon, metres from the object's origin.
+    pub base: Vec<[f64; 2]>,
+    /// A height, or one per base point (coplanar).
+    pub bottom: serde_json::Value,
+    pub top: serde_json::Value,
+    /// Drawn roles: one material name, or `{ "top", "sides", "bottom" }`; `"none"` hides.
+    pub material: Option<serde_json::Value>,
+    /// Metres per texture repeat (default 2, one repeat per cell like the terrain).
+    pub uv_scale: Option<f64>,
+}
+
+/// What a volume does.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Role {
+    Solid,
+    Detail,
+    Collision,
+    Zone,
+    Occluder,
+}
+
+impl Role {
+    pub fn drawn(self) -> bool {
+        matches!(self, Role::Solid | Role::Detail)
+    }
+    pub fn blocks(self) -> bool {
+        matches!(self, Role::Solid | Role::Collision)
+    }
+    /// Hides what is behind it for the PVS.
+    pub fn occludes(self) -> bool {
+        matches!(self, Role::Solid | Role::Collision | Role::Occluder)
+    }
+}
+
+/// A checked volume in object space: the base counter-clockwise seen from above (the
+/// interior is where `(b - a) x (p - a) <= 0` on X/Z), one bottom and top height per point.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Volume {
+    pub role: Role,
+    pub tag: Option<String>,
+    pub base: Vec<[f64; 2]>,
+    pub bottom: Vec<f64>,
+    pub top: Vec<f64>,
+    /// Materials of the top, the sides and the bottom (`None`: not drawn).
+    pub materials: [Option<String>; 3],
+    pub uv_scale: f64,
+}
+
+/// Tolerance of the coplanarity and convexity checks, in metres.
+const VOLUME_EPS: f64 = 1e-6;
+
+/// The plane `(h0, gx, gz)` through `heights` over `base`, with `h = h0 + gx (x - x0) +
+/// gz (z - z0)` and `(x0, z0)` the first point; an error when they are not coplanar.
+pub fn fit_plane(base: &[[f64; 2]], heights: &[f64]) -> Result<(f64, f64, f64)> {
+    let [x0, z0] = base[0];
+    let h0 = heights[0];
+    if heights.iter().all(|&h| (h - h0).abs() <= VOLUME_EPS) {
+        return Ok((h0, 0.0, 0.0));
+    }
+    // Two edges from point 0 that are not parallel give the plane.
+    let n = base.len();
+    for i in 1..n {
+        for j in i + 1..n {
+            let (ax, az, ah) = (base[i][0] - x0, base[i][1] - z0, heights[i] - h0);
+            let (bx, bz, bh) = (base[j][0] - x0, base[j][1] - z0, heights[j] - h0);
+            let det = ax * bz - az * bx;
+            if det.abs() < VOLUME_EPS {
+                continue;
+            }
+            let gx = (ah * bz - az * bh) / det;
+            let gz = (ax * bh - ah * bx) / det;
+            for k in 0..n {
+                let h = h0 + gx * (base[k][0] - x0) + gz * (base[k][1] - z0);
+                if (h - heights[k]).abs() > 1e-4 {
+                    bail!("the heights {heights:?} are not on one plane");
+                }
+            }
+            return Ok((h0, gx, gz));
+        }
+    }
+    bail!("the base has no area")
+}
+
+impl VolumeDef {
+    /// Checks the volume and puts it in the [`Volume`] form.
+    pub fn check(&self) -> Result<Volume> {
+        let role = match self.role.as_str() {
+            "solid" => Role::Solid,
+            "detail" => Role::Detail,
+            "collision" => Role::Collision,
+            "zone" => Role::Zone,
+            "occluder" => Role::Occluder,
+            r => bail!("role {r:?}: use solid, detail, collision, zone or occluder"),
+        };
+        match (&self.tag, role) {
+            (None, Role::Zone) => bail!("a zone needs a \"tag\""),
+            (Some(_), r) if r != Role::Zone => bail!("only a zone has a \"tag\""),
+            (Some(t), _) => crate::project::check_name(t).context("tag")?,
+            _ => {}
+        }
+        let n = self.base.len();
+        if !(3..=8).contains(&n) {
+            bail!("the base has {n} points, it needs 3 to 8");
+        }
+        let heights = |v: &serde_json::Value, what: &str| -> Result<Vec<f64>> {
+            match v {
+                serde_json::Value::Number(x) => Ok(vec![x.as_f64().unwrap(); n]),
+                serde_json::Value::Array(a) if a.len() == n => a
+                    .iter()
+                    .map(|x| x.as_f64().with_context(|| format!("{what}: {x} is not a number")))
+                    .collect(),
+                _ => bail!("{what} must be a height or one height per base point ({n})"),
+            }
+        };
+        let (mut base, mut bottom, mut top) =
+            (self.base.clone(), heights(&self.bottom, "bottom")?, heights(&self.top, "top")?);
+        // Signed area on X/Z: negative when counter-clockwise seen from above.
+        let area: f64 = (0..n)
+            .map(|i| {
+                let (a, b) = (base[i], base[(i + 1) % n]);
+                a[0] * b[1] - b[0] * a[1]
+            })
+            .sum();
+        if area.abs() < VOLUME_EPS {
+            bail!("the base has no area");
+        }
+        if area > 0.0 {
+            // Either direction is accepted; the engine wants counter-clockwise from above.
+            base.reverse();
+            bottom.reverse();
+            top.reverse();
+        }
+        for i in 0..n {
+            let (a, b, c) = (base[i], base[(i + 1) % n], base[(i + 2) % n]);
+            let cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+            if cross > VOLUME_EPS {
+                bail!("the base {:?} is not convex", self.base);
+            }
+        }
+        if (0..n).any(|i| top[i] < bottom[i] - VOLUME_EPS) {
+            bail!("the top is below the bottom");
+        }
+        fit_plane(&base, &bottom).context("bottom")?;
+        fit_plane(&base, &top).context("top")?;
+        let materials = if role.drawn() {
+            let name = |v: &serde_json::Value| -> Result<Option<String>> {
+                match v.as_str() {
+                    Some("none") => Ok(None),
+                    Some(s) => Ok(Some(s.to_string())),
+                    None => bail!("a material is a name, got {v}"),
+                }
+            };
+            match &self.material {
+                None => bail!("a drawn volume ({}) needs a \"material\"", self.role),
+                Some(v @ serde_json::Value::String(_)) => {
+                    let m = name(v)?;
+                    [m.clone(), m.clone(), m]
+                }
+                Some(serde_json::Value::Object(o)) => {
+                    if let Some(k) =
+                        o.keys().find(|k| !["top", "sides", "bottom"].contains(&k.as_str()))
+                    {
+                        bail!("material: unknown face {k:?} (top, sides, bottom)");
+                    }
+                    let get =
+                        |k: &str| -> Result<Option<String>> { o.get(k).map_or(Ok(None), name) };
+                    [get("top")?, get("sides")?, get("bottom")?]
+                }
+                Some(v) => bail!("material must be a name or {{top, sides, bottom}}, got {v}"),
+            }
+        } else {
+            if self.material.is_some() || self.uv_scale.is_some() {
+                bail!("a {} volume is not drawn: no material", self.role);
+            }
+            [None, None, None]
+        };
+        let uv_scale = self.uv_scale.unwrap_or(2.0);
+        if uv_scale <= 0.0 {
+            bail!("uv_scale must be positive");
+        }
+        Ok(Volume { role, tag: self.tag.clone(), base, bottom, top, materials, uv_scale })
+    }
+}
+
+/// The faces of a drawn volume, as raw triangles in object space.
+pub fn volume_triangles(
+    v: &Volume,
+    mats: &mut Materials,
+    lib: &mut Library,
+) -> Result<Vec<RawTri>> {
+    let n = v.base.len();
+    let p = |i: usize, y: f64| [v.base[i][0], y, v.base[i][1]];
+    let mut tris = Vec::new();
+    let mut push = |pts: [[f64; 3]; 3], uvs: [[f64; 2]; 3], m: &str| -> Result<()> {
+        let (material, tex) = mats.get(m, lib)?;
+        let uv = tex.map(|size| (uvs, size));
+        tris.push(RawTri { p: pts, uv, material });
+        Ok(())
+    };
+    let s = v.uv_scale;
+    let cap_uv = |q: [f64; 3]| [q[0] / s, q[2] / s];
+    if let Some(m) = &v.materials[0] {
+        for i in 1..n - 1 {
+            let q = [p(0, v.top[0]), p(i, v.top[i]), p(i + 1, v.top[i + 1])];
+            push(q, q.map(cap_uv), m)?;
+        }
+    }
+    if let Some(m) = &v.materials[1] {
+        let mut along = 0.0;
+        for i in 0..n {
+            let j = (i + 1) % n;
+            let len = ((v.base[j][0] - v.base[i][0]).powi(2)
+                + (v.base[j][1] - v.base[i][1]).powi(2))
+            .sqrt();
+            let (ab, bb, bt, at) =
+                (p(i, v.bottom[i]), p(j, v.bottom[j]), p(j, v.top[j]), p(i, v.top[i]));
+            let uv = |q: [f64; 3], u: f64| [u / s, -q[1] / s];
+            let (u0, u1) = (along, along + len);
+            push([ab, bb, bt], [uv(ab, u0), uv(bb, u1), uv(bt, u1)], m)?;
+            push([ab, bt, at], [uv(ab, u0), uv(bt, u1), uv(at, u0)], m)?;
+            along = u1;
+        }
+    }
+    if let Some(m) = &v.materials[2] {
+        for i in 1..n - 1 {
+            let q = [p(0, v.bottom[0]), p(i + 1, v.bottom[i + 1]), p(i, v.bottom[i])];
+            push(q, q.map(cap_uv), m)?;
+        }
+    }
+    Ok(tris)
 }
 
 /// Full meshes with at most this many triangles get no generated far mesh.
@@ -150,14 +394,19 @@ impl Object {
                  {DRAW_DISTANCE_M} (the draw distance), got {l:?}"
             );
         }
-        if !self.volumes.is_empty() {
-            bail!("\"volumes\" are not implemented yet (docs/formats.md §10, step 4)");
+        for (i, v) in self.volumes.iter().enumerate() {
+            v.check().with_context(|| format!("volume {i}"))?;
         }
         if !self.attachments.is_empty() {
             bail!("\"attachments\" are not implemented yet (docs/formats.md §10, step 6)");
         }
-        if self.meshes.is_empty() {
-            bail!("an object needs at least one mesh in \"meshes\"");
+        if self.meshes.is_empty()
+            && !self
+                .volumes
+                .iter()
+                .any(|v| v.role != "collision" && v.role != "zone" && v.role != "occluder")
+        {
+            bail!("an object needs something drawn: a mesh, or a solid or detail volume");
         }
         let mut seen = std::collections::HashSet::new();
         for m in &self.meshes {
@@ -238,7 +487,13 @@ pub fn full_mesh(
     light: &Lighting,
 ) -> Result<IrMesh> {
     let meshes: Vec<&MeshDef> = obj.meshes.iter().collect();
-    let tris = triangles(&meshes, mats, lib)?;
+    let mut tris = triangles(&meshes, mats, lib)?;
+    for (i, v) in obj.volumes.iter().enumerate() {
+        let v = v.check().with_context(|| format!("volume {i}"))?;
+        if v.role.drawn() {
+            tris.extend(volume_triangles(&v, mats, lib).with_context(|| format!("volume {i}"))?);
+        }
+    }
     let m = mesh::build_mesh(name, &tris, light, &mut lib.warnings)?;
     let size = |k: usize| f64::from(i32::from(m.bmax[k]) - i32::from(m.bmin[k])) / 256.0;
     if size(0) > MAX_OBJECT_SIZE_M || size(2) > MAX_OBJECT_SIZE_M {

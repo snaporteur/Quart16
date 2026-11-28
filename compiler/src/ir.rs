@@ -235,6 +235,8 @@ pub struct IrChunk {
     pub instances: Vec<IrInstance>,
     /// Corner sets of the sloped cells, at most 256.
     pub slopes: Vec<IrSlope>,
+    /// The volumes over the chunk's cells (`e_volref`).
+    pub vols: Vec<IrVolRef>,
     /// Bounding box of the cells and the instances' bounding spheres, chunk space, 8.8 m.
     pub bmin: [i16; 3],
     pub bmax: [i16; 3],
@@ -243,7 +245,54 @@ pub struct IrChunk {
     pub pvs: Vec<u16>,
 }
 
-#[derive(Debug, Clone)]
+/// `E_VOL_BLOCKS`: blocks movement and the ray.
+pub const VOL_BLOCKS: u8 = 0x01;
+/// `E_VOL_ZONE`: a zone.
+pub const VOL_ZONE: u8 = 0x02;
+
+/// A plane over a volume's base: `h = h0 + gx (x - p0.x) + gz (z - p0.z)` (`e_vplane`), 16.16.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct IrPlane {
+    pub h0: i32,
+    pub gx: i32,
+    pub gz: i32,
+}
+
+/// A volume placed in the world (`e_volume`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrVolume {
+    /// Base points, world 16.16 metres, counter-clockwise seen from above.
+    pub pts: Vec<[i32; 2]>,
+    pub bottom: IrPlane,
+    pub top: IrPlane,
+    /// Index into the instances (chunk after chunk).
+    pub instance: u16,
+    /// `VOL_*`.
+    pub flags: u8,
+    /// Zone tag (`DATA_TAG_*`, from 1), else 0.
+    pub tag: u8,
+}
+
+/// A volume over a chunk, with the local cells (inclusive) its bounding box covers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IrVolRef {
+    pub volume: u16,
+    pub x0: u8,
+    pub z0: u8,
+    pub x1: u8,
+    pub z1: u8,
+}
+
+/// An integer property of an instance (`e_prop`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct IrProp {
+    pub instance: u16,
+    /// Index into [`IrMap::prop_keys`].
+    pub key: u8,
+    pub value: i32,
+}
+
+#[derive(Debug, Clone, Default)]
 pub struct IrMap {
     /// Scene size in cells (a multiple of `CHUNK_CELLS`).
     pub src_width: u32,
@@ -253,6 +302,20 @@ pub struct IrMap {
     pub ch: u16,
     /// Chunks, row-major: `chunks[cz * cw + cx]`.
     pub chunks: Vec<IrChunk>,
+    /// Blocking volumes and zones, in instance order.
+    pub volumes: Vec<IrVolume>,
+    /// Instance properties, sorted by instance then key.
+    pub props: Vec<IrProp>,
+    /// Property keys, alphabetical: `DATA_PROP_<KEY>` is the index.
+    pub prop_keys: Vec<String>,
+    /// Zone tags, alphabetical: `DATA_TAG_<TAG>` is the index + 1.
+    pub tags: Vec<String>,
+    /// The volumes that hide what is behind them (blocking and occluder roles), for the PVS
+    /// only (not emitted).
+    pub occluders: Vec<IrVolume>,
+    /// Scene name and instance ids with their index: `DATA_INSTANCE_<SCENE>_<ID>`.
+    pub scene_name: String,
+    pub instance_ids: Vec<(String, u16)>,
 }
 
 impl IrMap {

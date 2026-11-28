@@ -9,10 +9,12 @@
 //! its two triangles, and a triangle rising more than 45 degrees makes it `E_CELL_STEEP`.
 //! The `flags` bits are:
 //! * [`SCENE_FLAG_NO_DRAW`] (1): the cell top is not drawn (`E_CELL_NO_FLOOR`);
-//! * [`SCENE_FLAG_SOLID`] (2): **temporary**, the grid collisions of today (`E_CELL_SOLID`),
-//!   until object volumes replace them (docs/formats.md §10, step 4).
+//! * 2 (solid) was removed at step 4: walls are the volumes of the objects.
 //!
-//! Instance `props` are accepted only empty (they come with the zones, step 4).
+//! Each instance places its object's volumes in the world: the blocking ones and the zones
+//! become `IrMap::volumes` (with an `e_volref` in every chunk under their bounding box), and
+//! the hiding ones `IrMap::occluders` for the PVS. Instance `props` are integers; references
+//! to scenes and spawns come with step 5.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
@@ -21,11 +23,12 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use crate::ir::{
-    CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_SOLID, CELL_STEEP, CHUNK_CELLS, CHUNK_SIZE_M,
-    DRAW_DISTANCE_M, HEIGHT_STEP_M, IrCell, IrChunk, IrInstance, IrMap, IrSlope, m_to_8_8,
-    rotate_y, to_fx,
+    CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, CHUNK_SIZE_M,
+    DRAW_DISTANCE_M, HEIGHT_STEP_M, IrCell, IrChunk, IrInstance, IrMap, IrPlane, IrProp, IrSlope,
+    IrVolRef, IrVolume, VOL_BLOCKS, VOL_ZONE, m_to_8_8, rotate_y, to_fx,
 };
 use crate::mesh::Lighting;
+use crate::object::{Role, Volume, fit_plane};
 use crate::pgm::Pgm;
 use crate::project::{check_header, check_name, degrees_to_angle};
 
@@ -34,8 +37,6 @@ pub const SCENE_FORMAT: &str = "tinyengine.scene";
 
 /// Scene `flags` bit: do not draw the cell top (an object covers it).
 pub const SCENE_FLAG_NO_DRAW: u8 = 1;
-/// Scene `flags` bit, temporary: the cell is a wall for the grid collisions.
-pub const SCENE_FLAG_SOLID: u8 = 2;
 
 /// Most sloped cells of one chunk (`e_cell.slope` is a byte).
 pub const MAX_SLOPES_PER_CHUNK: usize = 256;
@@ -277,12 +278,23 @@ impl Scene {
             if !ids.insert(i.id.as_str()) {
                 bail!("two instances have the id {:?}", i.id);
             }
-            if !i.props.is_empty() {
-                bail!(
-                    "instance {:?}: \"props\" are not implemented yet (docs/formats.md §10, \
-                     step 4)",
-                    i.id
-                );
+            for (k, v) in &i.props {
+                let ctx = || format!("instance {:?}: prop {k:?}", i.id);
+                check_name(k).with_context(ctx)?;
+                match v {
+                    serde_json::Value::Number(n)
+                        if n.as_i64().is_some_and(|x| i32::try_from(x).is_ok()) => {}
+                    serde_json::Value::String(r)
+                        if r.starts_with("scene:") || r.starts_with("spawn:") =>
+                    {
+                        bail!(
+                            "{}: references to scenes and spawns come with the scenes \
+                             (docs/formats.md §10, step 5)",
+                            ctx()
+                        )
+                    }
+                    _ => bail!("{}: {v} is not a 32-bit integer", ctx()),
+                }
             }
         }
         Ok(())
@@ -304,6 +316,8 @@ pub struct MapContext<'a> {
     pub ground_materials: &'a [u8],
     /// The sun, for the light of sloped cells.
     pub light: &'a Lighting,
+    /// The checked volumes of each prefab's object, indexed like the prefabs.
+    pub prefab_volumes: &'a [Vec<Volume>],
 }
 
 /// Slopes (dh/dx, dh/dz, metres per metre) of the triangles NW-NE-SE and NW-SE-SW.
@@ -346,11 +360,16 @@ fn cell_flags(f: u8) -> Result<u8> {
              [nw, ne, sw, se] instead"
         );
     }
-    if f & !(SCENE_FLAG_NO_DRAW | SCENE_FLAG_SOLID) != 0 {
-        bail!("flags {f}: only 1 (do not draw) and 2 (solid) exist");
+    if f & 2 != 0 {
+        bail!(
+            "flags {f}: 2 (solid) no longer exists; walls are the solid or collision volumes \
+             of the objects"
+        );
     }
-    let bit = |b: u8, e: u8| if f & b != 0 { e } else { 0 };
-    Ok(bit(SCENE_FLAG_NO_DRAW, CELL_NO_FLOOR) | bit(SCENE_FLAG_SOLID, CELL_SOLID))
+    if f & !SCENE_FLAG_NO_DRAW != 0 {
+        bail!("flags {f}: only 1 (do not draw) exists");
+    }
+    Ok(if f & SCENE_FLAG_NO_DRAW != 0 { CELL_NO_FLOOR } else { 0 })
 }
 
 /// Builds the chunks of a scene.
@@ -391,6 +410,7 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
     }
 
     let chunk_m = CHUNK_SIZE_M;
+    let mut slots = Vec::with_capacity(scene.instances.len());
     for inst in &scene.instances {
         let r = (|| -> Result<(usize, IrInstance)> {
             let pi = *ctx.prefab_index.get(&inst.object).with_context(|| {
@@ -410,6 +430,7 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
             Ok((cz * cw + cx, IrInstance { prefab: pi, x: lx, y, z: lz, yaw }))
         })()
         .with_context(|| format!("instance {:?}", inst.id))?;
+        slots.push((r.0, chunks[r.0].instances.len()));
         chunks[r.0].instances.push(r.1);
     }
 
@@ -420,7 +441,143 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
         chunk_bounds(chunk, ctx.prefab_spheres);
     }
 
-    Ok(IrMap { src_width: w as u32, src_height: h as u32, cw: cw as u16, ch: ch as u16, chunks })
+    // Global instance indices: chunk after chunk, in each chunk's order.
+    let mut first = Vec::with_capacity(chunks.len());
+    let mut total = 0usize;
+    for c in &chunks {
+        first.push(total);
+        total += c.instances.len();
+    }
+    if total > usize::from(u16::MAX) {
+        bail!("the scene has more than 65535 instances");
+    }
+    let index: Vec<u16> = slots.iter().map(|&(c, k)| (first[c] + k) as u16).collect();
+
+    let mut map = IrMap {
+        src_width: w as u32,
+        src_height: h as u32,
+        cw: cw as u16,
+        ch: ch as u16,
+        chunks,
+        ..Default::default()
+    };
+    map.instance_ids =
+        scene.instances.iter().zip(&index).map(|(i, &g)| (i.id.clone(), g)).collect();
+
+    // Zone tags and prop keys, alphabetical.
+    let mut tags: Vec<String> = ctx
+        .prefab_volumes
+        .iter()
+        .flatten()
+        .filter_map(|v| v.tag.clone())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if tags.len() > 255 {
+        bail!("more than 255 zone tags");
+    }
+    let keys: Vec<String> = scene
+        .instances
+        .iter()
+        .flat_map(|i| i.props.keys().cloned())
+        .collect::<std::collections::BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if keys.len() > 256 {
+        bail!("more than 256 prop keys");
+    }
+
+    // Props.
+    for (inst, &g) in scene.instances.iter().zip(&index) {
+        for (k, v) in &inst.props {
+            let key = keys.binary_search(k).unwrap() as u8;
+            map.props.push(IrProp { instance: g, key, value: v.as_i64().unwrap() as i32 });
+        }
+    }
+    map.props.sort();
+
+    // Volumes, placed like the instance's mesh (its 8.8 position and its e_angle).
+    let cells_w = (cw * CHUNK_CELLS) as i32;
+    let cells_h = (ch * CHUNK_CELLS) as i32;
+    for (si, &(ci, k)) in slots.iter().enumerate() {
+        let i = map.chunks[ci].instances[k];
+        let (ox, oz) = ((ci % cw) as f64 * chunk_m, (ci / cw) as f64 * chunk_m);
+        let px = ox + f64::from(i.x) / 256.0;
+        let pz = oz + f64::from(i.z) / 256.0;
+        let py = f64::from(i.y) / 256.0;
+        for (vi, v) in ctx.prefab_volumes[usize::from(i.prefab)].iter().enumerate() {
+            let ctx_err = || format!("instance {:?}, volume {vi}", scene.instances[si].id);
+            let flags = if v.role.blocks() {
+                VOL_BLOCKS
+            } else if v.role == Role::Zone {
+                VOL_ZONE
+            } else {
+                0
+            };
+            if flags == 0 && !v.role.occludes() {
+                continue;
+            }
+            let base: Vec<[f64; 2]> = v
+                .base
+                .iter()
+                .map(|&[x, z]| {
+                    let (rx, rz) = rotate_y(x, z, i.yaw);
+                    [px + rx, pz + rz]
+                })
+                .collect();
+            let plane = |hs: &[f64]| -> Result<IrPlane> {
+                let hs: Vec<f64> = hs.iter().map(|h| h + py).collect();
+                let (h0, gx, gz) = fit_plane(&base, &hs)?;
+                Ok(IrPlane { h0: to_fx(h0), gx: to_fx(gx), gz: to_fx(gz) })
+            };
+            let tag = v.tag.as_ref().map_or(0, |t| tags.binary_search(t).unwrap() as u8 + 1);
+            let vol = IrVolume {
+                pts: base.iter().map(|p| [to_fx(p[0]), to_fx(p[1])]).collect(),
+                bottom: plane(&v.bottom).with_context(ctx_err)?,
+                top: plane(&v.top).with_context(ctx_err)?,
+                instance: index[si],
+                flags,
+                tag,
+            };
+            if v.role.occludes() {
+                map.occluders.push(vol.clone());
+            }
+            if flags == 0 {
+                continue;
+            }
+            if map.volumes.len() >= usize::from(u16::MAX) {
+                bail!("the scene has more than 65535 volumes");
+            }
+            // The cells of the base's bounding box, clipped to the map.
+            let mn = |k: usize| vol.pts.iter().map(|p| p[k]).min().unwrap();
+            let mx = |k: usize| vol.pts.iter().map(|p| p[k]).max().unwrap();
+            let x0 = (mn(0) >> 17).max(0);
+            let z0 = (mn(1) >> 17).max(0);
+            let x1 = ((mx(0) - 1) >> 17).min(cells_w - 1);
+            let z1 = ((mx(1) - 1) >> 17).min(cells_h - 1);
+            let id = map.volumes.len() as u16;
+            if x0 <= x1 && z0 <= z1 {
+                let n = CHUNK_CELLS as i32;
+                for kz in z0 / n..=z1 / n {
+                    for kx in x0 / n..=x1 / n {
+                        let (bx, bz) = (kx * n, kz * n);
+                        let local = |v: i32, b: i32| (v - b).clamp(0, n - 1) as u8;
+                        map.chunks[(kz * cw as i32 + kx) as usize].vols.push(IrVolRef {
+                            volume: id,
+                            x0: local(x0, bx),
+                            z0: local(z0, bz),
+                            x1: local(x1, bx),
+                            z1: local(z1, bz),
+                        });
+                    }
+                }
+            }
+            map.volumes.push(vol);
+        }
+    }
+    map.tags = std::mem::take(&mut tags);
+    map.prop_keys = keys;
+    Ok(map)
 }
 
 /// The spawn `name` as a 16.16 position and an `e_angle`; a 2D position stands on the
@@ -482,7 +639,7 @@ mod tests {
     /// Material i of the terrain is library material 10 + i.
     const GROUND_MATERIALS: [u8; 4] = [10, 11, 12, 13];
 
-    /// A `w` x `h` scene: ground = x % 4, height 1 in column 0, flags 3 on cell (1, 0), plus
+    /// A `w` x `h` scene: ground = x % 4, height 1 in column 0, flags 1 on cell (1, 0), plus
     /// `extra` merged at the top level.
     fn scene(w: usize, h: usize, extra: serde_json::Value) -> serde_json::Value {
         let n = w * h;
@@ -494,7 +651,7 @@ mod tests {
                 "ground": (0..n).map(|i| (i % w) % 4).collect::<Vec<_>>(),
                 "heights": (0..n).map(|i| if i % w == 0 { json!(1) } else { json!(0) })
                     .collect::<Vec<_>>(),
-                "flags": (0..n).map(|i| if i == 1 { 3 } else { 0 }).collect::<Vec<_>>(),
+                "flags": (0..n).map(|i| if i == 1 { 1 } else { 0 }).collect::<Vec<_>>(),
             },
             "spawns": { "start": { "pos": [3.0, 5.0], "yaw": 90 } },
         });
@@ -547,11 +704,25 @@ mod tests {
             Sphere { center: [2.0, 8.0, 0.0], radius: 9.0 },
         ];
         let light = Lighting::new([0.0, -1.0, 0.0], 0.25);
+        // The tower: a 2 x 4 m wall, a zone in front of it and an occluder.
+        let vol = |v: serde_json::Value| -> Volume {
+            serde_json::from_value::<crate::object::VolumeDef>(v).unwrap().check().unwrap()
+        };
+        let tower = vec![
+            vol(json!({ "role": "collision", "base": [[-1, -2], [1, -2], [1, 2], [-1, 2]],
+                        "bottom": 0, "top": [3, 3, 4, 4] })),
+            vol(json!({ "role": "zone", "tag": "shop", "base": [[-1, 2], [1, 2], [0, 3]],
+                        "bottom": 0, "top": 2 })),
+            vol(json!({ "role": "occluder", "base": [[-1, -1], [1, -1], [1, 1]],
+                        "bottom": 0, "top": 1 })),
+        ];
+        let prefab_volumes = vec![Vec::new(), tower];
         let ctx = MapContext {
             prefab_index: &index,
             prefab_spheres: &spheres,
             ground_materials: &GROUND_MATERIALS,
             light: &light,
+            prefab_volumes: &prefab_volumes,
         };
         let m = build_map(&s, &ctx)?;
         Ok((s, m))
@@ -565,9 +736,12 @@ mod tests {
     fn cells_are_split_into_chunks() {
         let (s, m) = build(scene(32, 16, json!({}))).unwrap();
         assert_eq!((m.cw, m.ch), (2, 1));
-        // Ground 0 → material 10; flags 3 = no draw | solid.
+        // Ground 0 → material 10; flags 1 = no draw.
         assert_eq!(m.cell(0, 0).unwrap(), IrCell { height: 1, ground: 10, flags: 0, slope: 0 });
-        assert_eq!(m.cell(1, 0).unwrap(), IrCell { height: 0, ground: 11, flags: 0x05, slope: 0 });
+        assert_eq!(
+            m.cell(1, 0).unwrap(),
+            IrCell { height: 0, ground: 11, flags: CELL_NO_FLOOR, slope: 0 }
+        );
         // Cell (17, 3) is in chunk 1 at local (1, 3), ground 17 % 4 = 1.
         assert_eq!(m.chunks[1].cells[3 * CHUNK_CELLS + 1].ground, 11);
         assert_eq!(m.cell(16, 2).unwrap().height, 0);
@@ -584,8 +758,7 @@ mod tests {
     fn flags_map_to_the_cell_bits() {
         assert_eq!(cell_flags(0).unwrap(), 0);
         assert_eq!(cell_flags(1).unwrap(), CELL_NO_FLOOR);
-        assert_eq!(cell_flags(2).unwrap(), CELL_SOLID);
-        assert_eq!(cell_flags(3).unwrap(), 0x05);
+        assert!(format!("{:#}", cell_flags(2).unwrap_err()).contains("collision volumes"));
         assert!(format!("{:#}", cell_flags(4).unwrap_err()).contains("four corner heights"));
         assert!(cell_flags(8).is_err());
     }
@@ -607,6 +780,57 @@ mod tests {
         // Chunk 1 box: the tower sphere is centred at (4+2, 0.5+8, 4) with radius 9.
         assert_eq!(m.chunks[1].bmin, [-3 * 256, -128, -5 * 256]);
         assert_eq!(m.chunks[1].bmax, [8192, (17.5 * 256.0) as i16, 8192]);
+    }
+
+    #[test]
+    fn instances_place_their_volumes_props_and_ids() {
+        let inst = json!({ "instances": [
+            { "id": "a_box", "object": "box", "pos": [10.0, 0.0, 6.0], "props": { "price": 7 } },
+            { "id": "tower_1", "object": "tower", "pos": [31.0, 0.5, 4.0], "yaw": 90,
+              "props": { "price": -2, "level": 3 } },
+        ]});
+        let (_, m) = build(scene(48, 16, inst)).unwrap();
+        // Instances are numbered chunk after chunk: the box (chunk 0) is 0, the tower 1.
+        assert_eq!(m.instance_ids, [("a_box".to_string(), 0), ("tower_1".to_string(), 1)]);
+        assert_eq!(m.prop_keys, ["level", "price"]);
+        assert_eq!(
+            m.props,
+            [
+                IrProp { instance: 0, key: 1, value: 7 },
+                IrProp { instance: 1, key: 0, value: 3 },
+                IrProp { instance: 1, key: 1, value: -2 },
+            ]
+        );
+        assert_eq!(m.tags, ["shop"]);
+        // The wall and the zone go to the engine; the wall and the occluder hide.
+        assert_eq!(m.volumes.len(), 2);
+        assert_eq!(m.occluders.len(), 2);
+        let wall = &m.volumes[0];
+        assert_eq!((wall.instance, wall.flags, wall.tag), (1, VOL_BLOCKS, 0));
+        // A quarter turn left takes (x, z) to (z, -x): the wall spans X 29-33, Z 3-5 m.
+        let f = |v: f64| to_fx(v);
+        let mut pts = wall.pts.clone();
+        pts.sort();
+        assert_eq!(
+            pts,
+            [[f(29.0), f(3.0)], [f(29.0), f(5.0)], [f(33.0), f(3.0)], [f(33.0), f(5.0)]]
+        );
+        // The top rises 1 m towards +Z of the object, now towards +X of the world.
+        assert_eq!((wall.top.gx, wall.top.gz), ((1 << 16) / 4, 0));
+        assert_eq!(wall.bottom, IrPlane { h0: 1 << 15, gx: 0, gz: 0 });
+        let zone = &m.volumes[1];
+        assert_eq!((zone.flags, zone.tag), (VOL_ZONE, 1));
+        // The wall's cells (14-16, 1-2) are in chunks 0 and 1; the zone (X 33-34, Z 3-5 m)
+        // is in chunk 1 only.
+        let refs = |c: usize| {
+            m.chunks[c].vols.iter().map(|r| (r.volume, r.x0, r.z0, r.x1, r.z1)).collect::<Vec<_>>()
+        };
+        assert_eq!(refs(0), [(0, 14, 1, 15, 2)]);
+        assert_eq!(refs(1), [(0, 0, 1, 0, 2), (1, 0, 1, 0, 2)]);
+        // Scene references come with step 5.
+        let bad = json!({ "instances": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
+                                          "props": { "to": "scene:shop" } }] });
+        assert!(err(scene(16, 16, bad)).contains("step 5"));
     }
 
     #[test]
@@ -661,7 +885,7 @@ mod tests {
         let path = write(dir.path(), v);
         let s = Scene::load(&path).unwrap();
         assert_eq!(s.grids.corners[17], [1, 2, 3, 4]);
-        assert_eq!(s.grids.flags[1], 3);
+        assert_eq!(s.grids.flags[1], 1);
         // The heights image holds the corners as 2 x 2 blocks: cell (1, 1) at pixels 2-3.
         let img = Pgm::load(&dir.path().join("t.scene.heights.pgm")).unwrap();
         assert_eq!((img.width, img.height), (32, 32));
@@ -713,8 +937,8 @@ mod tests {
         assert!(err(s).contains("ground 9: terrain.materials has 4 entries"));
         assert!(err(scene(16, 16, json!({ "colour": 1 }))).contains("unknown field"));
         let p = json!({ "instances": [{ "id": "a", "object": "box", "pos": [1, 0, 1],
-                                         "props": { "price": 2 } }] });
-        assert!(err(scene(16, 16, p)).contains("not implemented yet"));
+                                         "props": { "price": 2.5 } }] });
+        assert!(err(scene(16, 16, p)).contains("not a 32-bit integer"));
         let fog = json!({ "environment": { "fog": { "start": 20, "end": 10 } } });
         assert!(err(scene(16, 16, fog)).contains("fog"));
     }

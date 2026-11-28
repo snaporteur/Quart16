@@ -43,4 +43,17 @@ extern const e_game_data g_game_data;
 #define DATA_ROAD_NODE_COUNT 5
 #define DATA_ROAD_LANE_COUNT 8
 
+/* Zone tags (e_volume.tag, e_world_zone.tag), from 1. */
+
+/* Prop keys (e_prop.key, e_world_prop). */
+
+/* Instances by id (index into g_game_data.instances, e_world_instance). */
+#define DATA_INSTANCE_COUNT 6
+#define DATA_INSTANCE_TEST_BUILDING_A_001 0
+#define DATA_INSTANCE_TEST_BUILDING_A_002 2
+#define DATA_INSTANCE_TEST_BUILDING_A_003 4
+#define DATA_INSTANCE_TEST_BUILDING_B_001 1
+#define DATA_INSTANCE_TEST_BUILDING_B_002 3
+#define DATA_INSTANCE_TEST_RAMP_001 5
+
 #endif /* DATA_H */

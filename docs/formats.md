@@ -1,10 +1,11 @@
 # tinyengine: source formats for scenes, objects and cutscenes (v1)
 
-**Status: steps 1 to 3 of §10 are done** (2026-11-28). The compiler reads `project.json`,
-the start scene (terrain with four corner heights per cell) and the objects' `meshes`;
-`game.toml`, Tiled and OBJ are gone. The data format is `src/e_assets.h` version 5.
-Volumes, zones, props, several scenes, characters, text and cutscenes are not implemented
-yet: the compiler rejects them with a message naming their step.
+**Status: steps 1 to 4 of §10 are done** (2026-11-28). The compiler reads `project.json`,
+the start scene (terrain grids with four corner heights per cell, instances with integer
+props) and the objects (`meshes`, `far_mesh`, `volumes`); `game.toml`, Tiled and OBJ are
+gone. The data format is `src/e_assets.h` version 6. Several scenes, scene and spawn
+references in props, characters, text and cutscenes are not implemented yet: the compiler
+rejects them with a message naming their step.
 
 This document is the contract between the compiler, the engine and the owner's future editor
 (Hammer-like).
@@ -147,8 +148,7 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 - `flags`: `1` = do not draw the cell (an object covers it). Optional (default all 0).
   `E_CELL_SOLID` and `E_CELL_STAIR` disappear: walls come from objects, stairs from slopes.
   Water stays reserved.
-  - **Temporary** until step 4: `2` = solid, the grid collisions of today. The city still
-    uses it.
+  - `2` (solid) was removed at step 4: walls are the objects' volumes.
   - `4` (stair) was removed at step 3: the compiler asks for corner heights instead. The
     ramps of the city and the test map became sloped cells.
 - The map border is a wall.
@@ -157,12 +157,14 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 ### 4.2 Instances
 
 - `id`: unique in the scene and **stable** (the editor never renumbers). C code reaches a
-  named instance through `DATA_INSTANCE_<SCENE>_<ID>`.
+  named instance through `DATA_INSTANCE_<SCENE>_<ID>`: its index in
+  `e_game_data.instances`, numbered chunk after chunk (`e_world_instance` gives its
+  position).
 - `pos`: the object's origin, absolute metres. `yaw`: any angle. No pitch, roll or scale.
 - `props`: integer values, or references `"scene:<name>"` and `"spawn:<name>"`, which the
   compiler turns into indices (a spawn is looked up in the scene given by the same props).
-  Keys become `DATA_PROP_<KEY>`. Text values are not in version 1. Props come with the zones
-  (step 4); until then the compiler only accepts an empty `props`.
+  Keys become `DATA_PROP_<KEY>` (alphabetical), read with `e_world_prop`. Values are 32-bit
+  integers. Text values are not in version 1; references come with the scenes (step 5).
 
 ## 5. Object file
 
@@ -188,19 +190,27 @@ The origin and the −Z front are whatever the editor puts there (no automatic p
 
 A volume is a prism with a **convex base** seen from above.
 
-- `base`: 3 to 8 points `[x, z]`, counter-clockwise seen from above.
+- `base`: 3 to 8 points `[x, z]` of a convex polygon, in either direction (the compiler
+  stores them counter-clockwise seen from above).
 - `bottom`, `top`: a height, or one height per base point (the points of a cap must be
   coplanar). `top >= bottom` everywhere, so a wedge (ramp) is allowed.
-- `material`: one name, or `{ "top": …, "sides": …, "bottom": … }`. `"none"` hides a face.
-- `uv_scale`: metres per texture repeat. Caps are mapped from X/Z, sides along the edge and
-  the height.
+- `material` (drawn roles only, required): one name, or `{ "top": …, "sides": …,
+  "bottom": … }`, a missing face or `"none"` not being drawn.
+- `uv_scale`: metres per texture repeat, default 2 (one repeat per cell, like the terrain).
+  Caps are mapped from X/Z, sides along the edge and the height.
+- The faces of the drawn volumes join the object's mesh, after its `meshes`. An object
+  needs something drawn (a mesh, or a `solid` or `detail` volume).
+- The `solid` and `collision` volumes also hide what is behind them for the PVS where they
+  stand on the terrain, like the `occluder` ones.
+- A city building made of a free mesh has a `collision` volume of its footprint (the
+  converted city does so: 336 volumes, about 25 KB of flash).
 
 | Role | Drawn | Blocks | Other |
 |---|---|---|---|
 | `solid` | yes | yes | walls, floors, ramps, bridge decks |
 | `detail` | yes | no | decoration |
 | `collision` | no | yes | simple shape around a free mesh |
-| `zone` | no | no | has a `tag` (`DATA_TAG_<TAG>`) |
+| `zone` | no | no | has a `tag` (`DATA_TAG_<TAG>`, numbered from 1 in alphabetical order) |
 | `occluder` | no | no | hides what is behind it, for the PVS |
 
 ### 5.2 Free meshes
@@ -353,12 +363,18 @@ There is no audio, so subtitles carry all the dialogue. Each one sets its own pa
   footprint of side `2 * half_w` aligned with the world axes, whatever its yaw, and a height
   (`e_body`, as today). It does not turn with the character, so turning never pushes it into
   a wall. The step limit stays 0.5 m.
-- **Floor:** the highest surface under it (terrain, or the top of a `solid` / `collision`
-  volume) that is not above feet + step. So one walks on a bridge deck, or on the ground
-  below it.
-- **Wall:** a volume blocks horizontally when its height range overlaps
-  `(feet + step, feet + height)`.
-- **Ceiling:** the bottom of a volume stops an upward move.
+- A blocking volume is measured over the part of its base the footprint covers (lowest
+  bottom, highest top there):
+  - **overhead** when its bottom is at or above the head (`feet + height`): one walks under
+    it;
+  - **wall** when its top is above `feet + step`: the box stops flush against the base's
+    extent in its band, and slides;
+  - otherwise a **floor** one steps onto.
+- **Falling** lands on the highest floor up to `feet + step` (`e_world_floor_at`), so one
+  walks on a bridge deck, or on the ground below it.
+- **Ceiling:** the bottom of a volume over the head stops an upward move.
+- `e_world_height_at` is the highest surface at a point (terrain or a blocking volume's top,
+  at any height): the game uses it for the camera and for the cells the AI may walk to.
 - A terrain triangle steeper than 45° counts as a wall.
 - The ends of a bridge must meet the ground within the step limit.
 - The camera and the weapons raycast against the terrain and the blocking volumes.
@@ -367,8 +383,9 @@ There is no audio, so subtitles carry all the dialogue. Each one sets its own pa
 
 ### 8.2 Zones
 
-The engine answers "which zones contain this point?", each result giving the tag and the
-instance (hence its `props`). The game reacts in C. A door, for instance, is a zone tagged
+The engine answers "which zones contain this point?" (`e_world_zones_at`: inside the base,
+between the bottom and the top), each result giving the tag and the instance, hence its
+`props` (`e_world_prop`) and its position (`e_world_instance`). The game reacts in C. A door, for instance, is a zone tagged
 `door` on an instance with `"to_scene": "scene:shop"` and `"to_spawn": "spawn:entrance"`.
 
 ### 8.3 Scenes
@@ -405,7 +422,7 @@ already lets the game move the camera, and `G_CTRL_SCRIPT` and `g_ai_set_enabled
 | Part | Change |
 |---|---|
 | `compiler/` | new readers (replace `manifest.rs`, `map.rs`, OBJ loading), volume → mesh, per-cell volume lists, scenes, one shade table per fog colour, later the impostor renderer |
-| `e_assets.h` | version 5 (step 3): `e_cell` stays 4 bytes; a sloped cell has `E_CELL_SLOPED` and its `slope` byte indexes the chunk's `e_slope` table (4 corners and the light of its 2 triangles, 6 bytes, at most 256 per chunk), so flat terrain costs nothing more (city: +400 B). Later: volumes, zones, props, an array of scenes |
+| `e_assets.h` | version 6 (step 4): `e_volume` (36 B and 8 B per point), `e_volref` lists of the volumes over each chunk (6 B each), `e_prop` (8 B), `e_game_data.instances`. Version 5 (step 3): `e_cell` stays 4 bytes; a sloped cell has `E_CELL_SLOPED` and its `slope` byte indexes the chunk's `e_slope` table (4 corners and the light of its 2 triangles, 6 bytes, at most 256 per chunk), so flat terrain costs nothing more (city: +400 B). Later: volumes, zones, props, an array of scenes |
 | `e_world` | sloped floors, volume collisions, ceilings, zone queries, scene switch |
 | `e_rendering` | sloped terrain triangles and side faces; flat cells keep the fast floor path |
 | PVS | occluder volumes replace the solid cells; the eye levels are absolute heights today and must follow the ground. It gains about 7% now, so it may be switched off at first |
@@ -427,7 +444,12 @@ in the city today: its ramps are covered by the ramp object).
    **Done**: frames byte-identical (`tests/bench_city.c` hashes and every test frame).
 3. Terrain with four heights; stair cells become slopes. **Done**: frames of the city and
    of every test unchanged; `test_rendering` draws a hill and crossing edges, without holes.
-4. Volume collisions and zones; solid cells become `solid` volumes of their buildings.
+4. Volume collisions and zones; solid cells become volumes of their buildings. **Done**:
+   the solid cells of the city became the buildings' `collision` volumes and the terrain under them the ground (the
+   game behaves the same: with the old heights kept under the buildings, every frame is
+   identical; with the ground, 1 to 5 pixels of 71 040 change in some test frames, where the
+   floors are cut into other triangles). `test_world` covers bridges, ramps, ceilings, a
+   turned wall, the ray, zones and props.
 5. Scenes.
 6. Characters and impostors (a hard-coded prototype can be measured before this).
 7. Text drawing (independent: it can come earlier).

@@ -83,7 +83,7 @@ static const e_cell map_a_01[E_CHUNK_CELL_COUNT] = {
 static const e_cell map_flat[E_CHUNK_CELL_COUNT] = { FLOOR(0) };
 
 #define CHUNK_S(cells, slopes, n) \
-    { (cells), NULL, NULL, NULL, (slopes), 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 0, 0, (n) }
+    { (cells), NULL, NULL, NULL, (slopes), NULL, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 0, 0, (n), 0, 0 }
 #define CHUNK(cells) CHUNK_S(cells, NULL, 0)
 
 static const e_chunk map_a_chunks[4] = {
@@ -630,6 +630,170 @@ E_TEST(move_random_never_inside)
 /* ------------------------------------------------------------------------- */
 /* Raycast                                                                   */
 /* ------------------------------------------------------------------------- */
+
+/* ------------------------------------------------------------------------- */
+/* Volumes (version 6)                                                       */
+/* ------------------------------------------------------------------------- */
+
+/* Map D: one flat chunk (ground 0) with
+ *   deck     X 10-14, Z 2-12, from 2 m to 2.5 m (a bridge deck)
+ *   ramp     X 10-14, Z 12-20, from the ground up to 2.5 m at Z 12 (top falls
+ *            0.3125 m per metre southwards)
+ *   diamond  a wall turned 45 degrees: corners (24, 6), (22, 8), (24, 10),
+ *            (26, 8), 3 m high
+ *   zone     X 2-4, Z 2-4, up to 2 m, tag 3, instance 1
+ * and two instances, with props on instance 1. */
+#define VX(x, z) { E_FX(x), E_FX(z) }
+static const e_vxz vol_pts[] = {
+    VX(10, 2),  VX(10, 12), VX(14, 12), VX(14, 2),  /* deck */
+    VX(10, 12), VX(10, 20), VX(14, 20), VX(14, 12), /* ramp */
+    VX(24, 6),  VX(22, 8),  VX(24, 10), VX(26, 8),  /* diamond */
+    VX(2, 2),   VX(2, 4),   VX(4, 4),   VX(4, 2),   /* zone */
+};
+#define FLAT(h) { (h), 0, 0 }
+static const e_volume map_d_volumes[4] = {
+    { &vol_pts[0], FLAT(E_FX(2)), FLAT(E_FX_FRAC(5, 2)), 0, 4, E_VOL_BLOCKS, 0, { 0, 0, 0 } },
+    { &vol_pts[4], FLAT(0), { E_FX_FRAC(5, 2), 0, -E_FX_FRAC(5, 16) }, 0, 4, E_VOL_BLOCKS, 0,
+      { 0, 0, 0 } },
+    { &vol_pts[8], FLAT(0), FLAT(E_FX(3)), 0, 4, E_VOL_BLOCKS, 0, { 0, 0, 0 } },
+    { &vol_pts[12], FLAT(0), FLAT(E_FX(2)), 1, 4, E_VOL_ZONE, 3, { 0, 0, 0 } },
+};
+static const e_volref map_d_refs[4] = {
+    { 0, 5, 1, 6, 5 }, { 1, 5, 6, 6, 9 }, { 2, 11, 3, 12, 4 }, { 3, 1, 1, 1, 1 },
+};
+static const e_instance map_d_instances[2] = {
+    { 0, 3 * 256, 0, 5 * 256, 0, 0, 0 }, { 0, 3 * 256, 256, 3 * 256, 0, 0, 0 },
+};
+static const e_prop map_d_props[3] = {
+    { 1, 1, 0, 42 }, { 1, 2, 0, -5 }, { 1, 4, 0, 7 },
+};
+static const e_chunk map_d_chunk[1] = {
+    { map_flat, map_d_instances, NULL, NULL, NULL, map_d_refs, 0, 2, 0, { 0, 0, 0 },
+      { 0, 0, 0 }, 0, 0, 0, 4, 0 },
+};
+static const e_game_data map_d = {
+    .version = E_ASSETS_VERSION,
+    .chunks = map_d_chunk,
+    .chunks_w = 1,
+    .chunks_h = 1,
+    .volumes = map_d_volumes,
+    .instances = map_d_instances,
+    .props = map_d_props,
+    .nvolumes = 4,
+    .ninstances = 2,
+    .nprops = 3,
+};
+
+static e_world world_d(void)
+{
+    e_world w;
+    e_world_init(&w, &map_d);
+    return w;
+}
+
+E_TEST(volumes_heights_and_floors)
+{
+    e_world w = world_d();
+    /* The highest surface counts the deck; the floor of feet on the ground does not. */
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(12), E_FX(5)), E_FX_FRAC(5, 2));
+    E_CHECK_EQ_INT(e_world_floor_at(&w, E_FX(12), E_FX(5), HW, 0), 0);
+    E_CHECK_EQ_INT(e_world_floor_at(&w, E_FX(12), E_FX(5), HW, E_FX(2)), E_FX_FRAC(5, 2));
+    E_CHECK_EQ_INT(e_world_floor_under(&w, E_FX(12), E_FX(5), HW), E_FX_FRAC(5, 2));
+    /* The ramp: 2.5 m at its north end, 1.25 m half way, the ground at its south end. */
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(12), E_FX(16)), E_FX_FRAC(5, 4));
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(12), E_FX(20)), 0);
+    /* Like cells, a base holds its west and north edges, not its east and south ones. */
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(10), E_FX(5)), E_FX_FRAC(5, 2));
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(14), E_FX(5)), 0);
+    /* The diamond, at its centre and outside its corner. */
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(24), E_FX(8)), E_FX(3));
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(22) + E_FX_FRAC(1, 4), E_FX(6) + E_FX_FRAC(1, 4)), 0);
+}
+
+E_TEST(volumes_walk_under_onto_and_against)
+{
+    e_world w = world_d();
+    e_body b = body_at(E_FX(12), 0, E_FX(1), HW);
+    int i;
+    /* Under the deck (bottom 2 m, the body is 1.8 m tall): along the whole bridge. */
+    E_CHECK_EQ_INT(walk(&w, &b, 0, E_FX(10), 40), 0);
+    E_CHECK_EQ_INT(b.z, E_FX(11));
+    E_CHECK_EQ_INT(b.y, 0);
+    /* A 2.5 m tall body stops at the deck's edge. */
+    b = body_at(E_FX(12), 0, E_FX(1), HW);
+    b.height = E_FX_FRAC(5, 2);
+    walk(&w, &b, 0, E_FX(5), 20);
+    E_CHECK_EQ_INT(b.z, E_FX(2) - HW);
+    /* Up the ramp from the south onto the deck, then along it above the road. */
+    b = body_at(E_FX(12), 0, E_FX(22), HW);
+    for (i = 0; i < 150; ++i) e_world_move_box(&w, &b, 0, -E_FX_FRAC(1, 10), DT);
+    E_CHECK_NEAR(TOD(b.z), 7.0, 2e-3);
+    E_CHECK_EQ_INT(b.y, E_FX_FRAC(5, 2));
+    E_CHECK(b.on_ground);
+    /* The diamond: from the west along Z 8, flush against its west corner. */
+    b = body_at(E_FX(18), 0, E_FX(8), HW);
+    walk(&w, &b, E_FX(6), 0, 24);
+    E_CHECK_EQ_INT(b.x, E_FX(22) - HW);
+    /* Further north, its slanted side: the footprint's band Z 6.6-7.4 meets it at X 22.6. */
+    b = body_at(E_FX(18), 0, E_FX(7), HW);
+    walk(&w, &b, E_FX(6), 0, 24);
+    E_CHECK_NEAR(TOD(b.x), 22.6 - 0.4, 1e-4);
+}
+
+E_TEST(volumes_stop_a_jump_and_the_ray)
+{
+    e_world w = world_d();
+    e_body b = body_at(E_FX(12), 0, E_FX(6), HW);
+    e_fx t, head = 0;
+    int i, stopped = 0;
+    /* Jumping under the deck: the head rises to its bottom (2 m), not past it. */
+    b.vy = E_FX(6);
+    for (i = 0; i < 10; ++i) {
+        e_fx vy = b.vy;
+        e_world_move_box(&w, &b, 0, 0, DT);
+        head = e_fxmax(head, b.y + b.height);
+        stopped |= vy > E_FX(1) && b.vy == 0;
+    }
+    E_CHECK_EQ_INT(head, E_FX(2));
+    E_CHECK(stopped);
+    /* The ray: into the deck's side, under it, and into the diamond. */
+    E_CHECK(e_world_raycast(&w, e_v3(E_FX(12), FXD(2.2), 0), e_v3(E_FX(12), FXD(2.2), E_FX(6)), &t));
+    E_CHECK_NEAR(TOD(t), 2.0 / 6.0, 1e-4);
+    E_CHECK(!e_world_raycast(&w, e_v3(E_FX(12), E_FX(1), 0), e_v3(E_FX(12), E_FX(1), E_FX(10)), &t));
+    E_CHECK_EQ_INT(t, E_FX_ONE);
+    E_CHECK(e_world_raycast(&w, e_v3(E_FX(18), E_FX(1), E_FX(8)), e_v3(E_FX(28), E_FX(1), E_FX(8)), &t));
+    E_CHECK_NEAR(TOD(t), 0.4, 1e-4);
+    /* Falling onto the deck from above. */
+    E_CHECK(e_world_raycast(&w, e_v3(E_FX(12), E_FX(5), E_FX(5)), e_v3(E_FX(12), E_FX(1), E_FX(5)), &t));
+    E_CHECK_NEAR(TOD(t), 2.5 / 4.0, 1e-4);
+}
+
+E_TEST(volumes_zones_props_instances)
+{
+    e_world w = world_d();
+    e_world_zone z[2];
+    int32_t v = 0;
+    e_vec3 p;
+    E_CHECK_EQ_INT(e_world_zones_at(&w, e_v3(E_FX(3), E_FX(1), E_FX(3)), z, 2), 1);
+    E_CHECK_EQ_INT(z[0].tag, 3);
+    E_CHECK_EQ_INT(z[0].instance, 1);
+    E_CHECK(z[0].volume == &map_d_volumes[3]);
+    E_CHECK_EQ_INT(e_world_zones_at(&w, e_v3(E_FX(3), E_FX(3), E_FX(3)), z, 2), 0);
+    E_CHECK_EQ_INT(e_world_zones_at(&w, e_v3(E_FX(5), E_FX(1), E_FX(3)), z, 2), 0);
+    /* The deck blocks but is no zone. */
+    E_CHECK_EQ_INT(e_world_zones_at(&w, e_v3(E_FX(12), E_FX(2), E_FX(5)), z, 2), 0);
+    E_CHECK(e_world_prop(&w, 1, 2, &v));
+    E_CHECK_EQ_INT(v, -5);
+    E_CHECK(e_world_prop(&w, 1, 4, &v));
+    E_CHECK_EQ_INT(v, 7);
+    E_CHECK(!e_world_prop(&w, 1, 3, &v));
+    E_CHECK(!e_world_prop(&w, 0, 1, &v));
+    E_CHECK_EQ_INT(v, 7);
+    E_CHECK(e_world_instance(&w, 1, &p) == &map_d_instances[1]);
+    E_CHECK_EQ_INT(p.x, E_FX(3));
+    E_CHECK_EQ_INT(p.y, E_FX(1));
+    E_CHECK_EQ_INT(p.z, E_FX(3));
+}
 
 E_TEST(raycast_basic)
 {

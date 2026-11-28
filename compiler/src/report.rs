@@ -67,6 +67,17 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
         ),
     );
     row(
+        "volumes",
+        s.volumes,
+        format!(
+            "{} volumes, {} chunk refs, {} props, {} zone tags",
+            g.map.volumes.len(),
+            g.map.chunks.iter().map(|c| c.vols.len()).sum::<usize>(),
+            g.map.props.len(),
+            g.map.tags.len()
+        ),
+    );
+    row(
         "tables",
         s.tables,
         format!("{} materials, {} objects, game data", g.materials.len(), g.prefabs.len()),
