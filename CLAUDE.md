@@ -79,7 +79,7 @@ header opens with a comment describing its module.
   total peak ~122 KB of 140 KB.
 - Game content lives in flash as `static const` data and is read in place. The flash budget
   is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `assets/project.json`); the
-  city takes ~169 KB.
+  city takes ~178 KB.
 
 ## Conventions you must know
 
@@ -129,7 +129,8 @@ header opens with a comment describing its module.
   - `data.h` exposes `DATA_PREFAB_<NAME>` (objects, in alphabetical order: never hard-code an
     index) and `DATA_GROUND_<NAME>` (terrain materials).
 - **Art:** characters are 6 boxes (red shirt, skin, dark trousers) that walk and run, and every
-  vehicle is a blue box. The car's lighter windscreen marks its front (−Z at yaw 0).
+  vehicle is a blue box. The car's lighter windscreen marks its front (−Z at yaw 0). The car
+  has two levels (`lod` `[14, 14, 26]`): its 3D model, then 16-direction sprites (8 KB).
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
@@ -140,7 +141,8 @@ header opens with a comment describing its module.
   `idle`/`walk`/`run` (`g_characters_draw`).
 - **Sprite impostors** (version 11): any object's `impostor` replaces its box at the impostor
   level with a camera-facing quad rendered by the compiler (one atlas per object, animated for
-  a character); not for tilted objects. The player and the pedestrians use 8 directions.
+  a character); not for tilted objects. The player and the pedestrians use 8 directions, the
+  car 16.
 - **Orientation:** instances and dynamic objects have yaw, pitch and roll
   (R = Ry(yaw) Rx(pitch) Rz(roll), `e_draw_prefab_rot`); upright ones (pitch = roll = 0) keep
   the cheaper yaw-only path.

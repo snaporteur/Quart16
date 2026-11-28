@@ -1,6 +1,7 @@
 {
   "format": "tinyengine.object", "version": 1,
-  "lod": [14, 20, 26],
+  "lod": [14, 14, 26],
+  "impostor": { "size": [32, 16], "directions": 16, "mirror": true },
   "meshes": [
     {
       "name": "car",
