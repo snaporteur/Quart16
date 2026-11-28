@@ -213,8 +213,35 @@ fn objects_are_checked() {
     assert!(e.contains("is textured, the face needs \"uv\""), "{e}");
     let e = car(|v| v["meshes"][0]["faces"][0]["v"] = json!([0, 1, 99]));
     assert!(e.contains("vertex 99 does not exist"), "{e}");
-    let e = car(|v| v["volumes"] = json!([{ "role": "solid" }]));
-    assert!(e.contains("not implemented yet"), "{e}");
+    for (vol, why) in [
+        (
+            json!({ "role": "wall", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 0, "top": 1 }),
+            "role",
+        ),
+        (json!({ "role": "zone", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 0, "top": 1 }), "tag"),
+        (
+            json!({ "role": "solid", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 0, "top": 1 }),
+            "material",
+        ),
+        (
+            json!({ "role": "collision", "base": [[0, 0], [2, 0], [1, 0.2], [2, 2], [0, 2]],
+                 "bottom": 0, "top": 1 }),
+            "convex",
+        ),
+        (
+            json!({ "role": "collision", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 2, "top": 1 }),
+            "below",
+        ),
+        (
+            json!({ "role": "collision", "base": [[0, 0], [1, 0], [1, 1], [0, 1]], "bottom": 0,
+                 "top": [1, 1, 2, 1] }),
+            "one plane",
+        ),
+        (json!({ "role": "collision", "base": [[0, 0], [1, 0]], "bottom": 0, "top": 1 }), "3 to 8"),
+    ] {
+        let e = error(sample_edited("objects/car.object.json", |v| v["volumes"] = json!([vol])));
+        assert!(e.contains(why), "{why}: {e}");
+    }
     let e = car(|v| v["colour"] = json!("#ffffff"));
     assert!(e.contains("unknown field"), "{e}");
     let e = car(|v| v["lod"] = json!([10, 5, 26]));
@@ -236,6 +263,30 @@ fn double_sided_faces_get_their_back() {
     assert!(n == 1 || n == 2, "{n} extra triangles");
     // The back triangles follow the front ones of the same face, with opposite normals.
     assert_eq!(m.faces[n].n.map(|c| -c), m.faces[0].n);
+}
+
+/// A solid volume is drawn (its faces join the object's mesh) and blocks; a detail volume is
+/// only drawn.
+#[test]
+fn drawn_volumes_join_the_mesh() {
+    let before = sample().game;
+    let ramp = |g: &IrGame| g.meshes[usize::from(prefab(g, "ramp").mesh_full)].faces.len();
+    let c = sample_edited("objects/ramp.object.json", |v| {
+        v["volumes"] = json!([
+            { "role": "solid", "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]], "bottom": 0,
+              "top": 1, "material": { "top": "sidewalk", "sides": "ramp", "bottom": "none" } },
+            { "role": "detail", "base": [[0, 0], [0.5, 0], [0, 0.5]], "bottom": 2, "top": 2.5,
+              "material": "ramp" },
+        ])
+    })
+    .unwrap();
+    let g = c.game;
+    // Box: 2 top + 8 side triangles; prism: 1 top + 6 sides + 1 bottom.
+    assert_eq!(ramp(&g), ramp(&before) + 10 + 8);
+    let m = &g.meshes[usize::from(prefab(&g, "ramp").mesh_full)];
+    assert!(m.has_uvs, "the sidewalk top is textured");
+    // Only the solid one reaches the engine, once per ramp instance.
+    assert_eq!(g.map.volumes.len(), 5 + 1);
 }
 
 /// The test project extends the game's: same objects and materials, its own start.
@@ -269,8 +320,12 @@ fn sample_map_has_roads_sidewalks_buildings_and_a_ramp() {
     // Road crossing at height 0, sidewalks one 0.25 m step up.
     assert_eq!((cell(15, 3).height, cell(15, 3).ground), (0, road));
     assert_eq!((cell(12, 3).height, cell(12, 3).ground), (1, sidewalk));
-    // A building footprint: solid, no floor, 9 m above the kerb.
-    assert_eq!((cell(5, 5).height, cell(5, 5).flags), (37, 0x05));
+    // A building footprint: ground level, not drawn; the walls are the building's collision
+    // volume, 9 m above the kerb (X 8-16, Z 8-16 m).
+    assert_eq!((cell(5, 5).height, cell(5, 5).flags), (1, 0x04));
+    let wall = g.map.volumes.iter().find(|v| v.pts.contains(&[8 << 16, 8 << 16])).unwrap();
+    assert_eq!((wall.top.h0, wall.bottom.h0), (37 << 14, 1 << 14));
+    assert_eq!(g.map.volumes.len(), 5, "the five buildings of the small map");
     // Ramp: sloped cells rising east from the kerb (0.25 m) to the 2.25 m platform, not
     // drawn (the ramp object covers them); `height` is the highest corner.
     let ramp: Vec<u8> = (21..=25).map(|x| cell(x, 24).height).collect();

@@ -24,6 +24,10 @@
 //! | `IrChunk::instances`       | `s_instances[]`, grouped by chunk                         |
 //! | `IrChunk::pvs`             | `s_pvs[]`, grouped by chunk                               |
 //! | `IrChunk::slopes`          | `s_slopes[]` (`e_slope`), grouped by chunk                |
+//! | `IrChunk::vols`            | `s_volrefs[]` (`e_volref`), grouped by chunk              |
+//! | `IrMap::volumes`           | `s_vol_pts[]` (`e_vxz`) + `s_volumes[]` (`e_volume`)      |
+//! | `IrMap::props`             | `s_props[]` (`e_prop`)                                    |
+//! | instances of every chunk   | `s_instances[]`, also `e_game_data.instances`             |
 //! | `IrChunk`                  | `s_chunks[]` (`e_chunk`, row-major `cz * cw + cx`)        |
 //! | `IrRoads`                  | `s_road_nodes[]`, `s_road_lanes[]`, `s_roads` (`e_road_graph`) |
 //! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
@@ -40,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 5;
+pub const ASSETS_VERSION: u32 = 6;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -229,6 +233,30 @@ const E_CELL: CStruct = CStruct {
     name: "e_cell",
     fields: &[("height", U8), ("ground", U8), ("flags", U8), ("slope", U8)],
 };
+const E_VXZ: CStruct = CStruct { name: "e_vxz", fields: &[("x", Fx), ("z", Fx)] };
+const E_VPLANE: CStruct =
+    CStruct { name: "e_vplane", fields: &[("h0", Fx), ("gx", Fx), ("gz", Fx)] };
+const E_VOLUME: CStruct = CStruct {
+    name: "e_volume",
+    fields: &[
+        ("pts", Ptr),
+        ("bottom", Struct(&E_VPLANE)),
+        ("top", Struct(&E_VPLANE)),
+        ("instance", U16),
+        ("npts", U8),
+        ("flags", U8),
+        ("tag", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+const E_VOLREF: CStruct = CStruct {
+    name: "e_volref",
+    fields: &[("volume", U16), ("x0", U8), ("z0", U8), ("x1", U8), ("z1", U8)],
+};
+const E_PROP: CStruct = CStruct {
+    name: "e_prop",
+    fields: &[("instance", U16), ("key", U8), ("pad", U8), ("value", U32)],
+};
 const E_SLOPE: CStruct =
     CStruct { name: "e_slope", fields: &[("h", Array(&U8, 4)), ("light", Array(&U8, 2))] };
 const E_CHUNK: CStruct = CStruct {
@@ -239,6 +267,7 @@ const E_CHUNK: CStruct = CStruct {
         ("packed", Ptr),
         ("pvs", Ptr),
         ("slopes", Ptr),
+        ("vols", Ptr),
         ("packed_size", U32),
         ("ninstances", U16),
         ("npvs", U16),
@@ -247,6 +276,8 @@ const E_CHUNK: CStruct = CStruct {
         ("flags", U8),
         ("pad", U8),
         ("nslopes", U16),
+        ("nvols", U16),
+        ("pad2", U16),
     ],
 };
 const E_ROAD_NODE: CStruct = CStruct {
@@ -312,11 +343,18 @@ const E_GAME_DATA: CStruct = CStruct {
         ("fog_end", Fx),
         ("fog_color", Color),
         ("pad3", U16),
+        ("volumes", Ptr),
+        ("instances", Ptr),
+        ("props", Ptr),
+        ("nvolumes", U16),
+        ("ninstances", U16),
+        ("nprops", U16),
+        ("pad4", U16),
     ],
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 16] = [
+const ALL_STRUCTS: [&CStruct; 21] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -328,6 +366,11 @@ const ALL_STRUCTS: [&CStruct; 16] = [
     &E_INSTANCE,
     &E_CELL,
     &E_SLOPE,
+    &E_VXZ,
+    &E_VPLANE,
+    &E_VOLUME,
+    &E_VOLREF,
+    &E_PROP,
     &E_CHUNK,
     &E_ROAD_NODE,
     &E_ROAD_LANE,
@@ -355,6 +398,8 @@ pub struct Sizes {
     pub tables: usize,
     /// Road graph: nodes, lanes and the `e_road_graph` header.
     pub roads: usize,
+    /// Volumes, their points, the chunks' volume lists and the props.
+    pub volumes: usize,
 }
 
 impl Sizes {
@@ -366,6 +411,7 @@ impl Sizes {
             + self.pvs
             + self.tables
             + self.roads
+            + self.volumes
     }
 }
 
@@ -402,6 +448,14 @@ pub fn sizes(g: &IrGame) -> Sizes {
             + g.prefabs.len() * E_PREFAB.size()
             + E_GAME_DATA.size(),
         roads: roads_bytes(&g.roads),
+        volumes: g
+            .map
+            .volumes
+            .iter()
+            .map(|v| E_VOLUME.size() + v.pts.len() * E_VXZ.size())
+            .sum::<usize>()
+            + g.map.chunks.iter().map(|c| c.vols.len()).sum::<usize>() * E_VOLREF.size()
+            + g.map.props.len() * E_PROP.size(),
     }
 }
 
@@ -736,8 +790,99 @@ pub fn emit_data_c(g: &IrGame) -> String {
         o.push_str("};\n");
     }
 
+    // Volumes, the chunks' volume lists and the props.
+    let m = &g.map;
+    if !m.volumes.is_empty() {
+        let _ = writeln!(
+            o,
+            "\n/* Volumes (docs/formats.md 5.1): base points in world metres, counter-clockwise \
+             from above. */"
+        );
+        let npts: usize = m.volumes.iter().map(|v| v.pts.len()).sum();
+        let _ = writeln!(o, "static const e_vxz s_vol_pts[{npts}] = {{");
+        for (i, v) in m.volumes.iter().enumerate() {
+            let pts: Vec<String> =
+                v.pts.iter().map(|p| E_VXZ.init(&[("x", fx(p[0])), ("z", fx(p[1]))])).collect();
+            let _ = writeln!(o, "    /* {i} */ {},", pts.join(","));
+        }
+        o.push_str("};\n");
+        let plane = |p: &crate::ir::IrPlane| {
+            E_VPLANE.init(&[("h0", fx(p.h0)), ("gx", fx(p.gx)), ("gz", fx(p.gz))])
+        };
+        let mut off = 0usize;
+        let rows: Vec<String> = m
+            .volumes
+            .iter()
+            .map(|v| {
+                let r = E_VOLUME.init(&[
+                    ("pts", format!("&s_vol_pts[{off}]")),
+                    ("bottom", plane(&v.bottom)),
+                    ("top", plane(&v.top)),
+                    ("instance", v.instance.to_string()),
+                    ("npts", v.pts.len().to_string()),
+                    ("flags", v.flags.to_string()),
+                    ("tag", v.tag.to_string()),
+                ]);
+                off += v.pts.len();
+                r
+            })
+            .collect();
+        struct_array(&mut o, &E_VOLUME, "s_volumes", &rows, |i| {
+            let v = &m.volumes[i];
+            let id = m.instance_ids.iter().find(|(_, g)| *g == v.instance).map_or("", |x| &x.0);
+            format!("instance {} {}", v.instance, comment(id))
+        });
+    }
+    let nrefs: usize = m.chunks.iter().map(|c| c.vols.len()).sum();
+    if nrefs > 0 {
+        let _ = writeln!(
+            o,
+            "\n/* Volumes over each chunk, with the local cells (inclusive) of their bounding \
+             box; grouped by chunk. */"
+        );
+        let _ = writeln!(o, "static const e_volref s_volrefs[{nrefs}] = {{");
+        for (ci, c) in m.chunks.iter().enumerate() {
+            if c.vols.is_empty() {
+                continue;
+            }
+            let items: Vec<String> = c
+                .vols
+                .iter()
+                .map(|r| {
+                    E_VOLREF.init(&[
+                        ("volume", r.volume.to_string()),
+                        ("x0", r.x0.to_string()),
+                        ("z0", r.z0.to_string()),
+                        ("x1", r.x1.to_string()),
+                        ("z1", r.z1.to_string()),
+                    ])
+                })
+                .collect();
+            let _ = writeln!(o, "    /* chunk {ci} */ {},", items.join(","));
+        }
+        o.push_str("};\n");
+    }
+    if !m.props.is_empty() {
+        let rows: Vec<String> = m
+            .props
+            .iter()
+            .map(|p| {
+                E_PROP.init(&[
+                    ("instance", p.instance.to_string()),
+                    ("key", p.key.to_string()),
+                    ("value", format!("{}", p.value)),
+                ])
+            })
+            .collect();
+        let _ = writeln!(o, "\n/* Instance props, sorted by instance then key. */");
+        struct_array(&mut o, &E_PROP, "s_props", &rows, |i| {
+            comment(&m.prop_keys[usize::from(m.props[i].key)])
+        });
+    }
+
     // Chunks.
     let mut off = 0usize;
+    let mut vol_off = 0usize;
     let mut pvs_off = 0usize;
     let mut slope_off = 0usize;
     let rows: Vec<String> = g
@@ -752,6 +897,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ("packed", "NULL".into()),
                 ("pvs", ptr_or_null(!c.pvs.is_empty(), format!("&s_pvs[{pvs_off}]"))),
                 ("slopes", ptr_or_null(!c.slopes.is_empty(), format!("&s_slopes[{slope_off}]"))),
+                ("vols", ptr_or_null(!c.vols.is_empty(), format!("&s_volrefs[{vol_off}]"))),
                 ("packed_size", "0".into()),
                 ("ninstances", c.instances.len().to_string()),
                 ("npvs", c.pvs.len().to_string()),
@@ -759,7 +905,9 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ("bbox_max", vtx(c.bmax)),
                 ("flags", "0".into()),
                 ("nslopes", c.slopes.len().to_string()),
+                ("nvols", c.vols.len().to_string()),
             ]);
+            vol_off += c.vols.len();
             off += c.instances.len();
             pvs_off += c.pvs.len();
             slope_off += c.slopes.len();
@@ -867,6 +1015,12 @@ pub fn emit_data_c(g: &IrGame) -> String {
         ("fog_end", fx(g.fog_end)),
         ("fog_color", format!("0x{:04X} /* {} */", g.fog_color.to_rgb565(), g.fog_color)),
         ("pad3", "0".into()),
+        ("volumes", ptr_or_null(!g.map.volumes.is_empty(), "s_volumes".into())),
+        ("instances", ptr_or_null(ninst > 0, "s_instances".into())),
+        ("props", ptr_or_null(!g.map.props.is_empty(), "s_props".into())),
+        ("nvolumes", g.map.volumes.len().to_string()),
+        ("ninstances", ninst.to_string()),
+        ("nprops", g.map.props.len().to_string()),
     ]);
     let _ = writeln!(o, "\nconst e_game_data g_game_data = {gd};");
     o
@@ -918,6 +1072,30 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     );
     define(&mut o, "DATA_ROAD_NODE_COUNT".into(), g.roads.nodes.len().to_string())?;
     define(&mut o, "DATA_ROAD_LANE_COUNT".into(), g.roads.lanes.len().to_string())?;
+    let m = &g.map;
+    let _ = writeln!(o, "\n/* Zone tags (e_volume.tag, e_world_zone.tag), from 1. */");
+    for (i, t) in m.tags.iter().enumerate() {
+        define(&mut o, format!("DATA_TAG_{}", macro_name(t)), (i + 1).to_string())?;
+    }
+    let _ = writeln!(o, "\n/* Prop keys (e_prop.key, e_world_prop). */");
+    for (i, k) in m.prop_keys.iter().enumerate() {
+        define(&mut o, format!("DATA_PROP_{}", macro_name(k)), i.to_string())?;
+    }
+    let _ = writeln!(
+        o,
+        "\n/* Instances by id (index into g_game_data.instances, e_world_instance). */"
+    );
+    let ninst: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
+    define(&mut o, "DATA_INSTANCE_COUNT".into(), ninst.to_string())?;
+    let mut ids = m.instance_ids.clone();
+    ids.sort();
+    for (id, i) in ids {
+        define(
+            &mut o,
+            format!("DATA_INSTANCE_{}_{}", macro_name(&m.scene_name), macro_name(&id)),
+            i.to_string(),
+        )?;
+    }
     let _ = writeln!(o, "\n#endif /* DATA_H */");
     Ok(o)
 }
@@ -980,15 +1158,18 @@ mod tests {
         assert_eq!(E_TEXTURE.size(), 8);
         assert_eq!(E_PREFAB.size(), 24);
         assert_eq!(E_SLOPE.size(), 6);
-        assert_eq!(E_CHUNK.size(), 44);
-        assert_eq!(E_GAME_DATA.size(), 92);
+        assert_eq!(E_CHUNK.size(), 52);
+        assert_eq!(E_VOLUME.size(), 36);
+        assert_eq!(E_VOLREF.size(), 6);
+        assert_eq!(E_PROP.size(), 8);
+        assert_eq!(E_GAME_DATA.size(), 112);
         assert_eq!(E_ROAD_NODE.size(), 12);
         assert_eq!(E_ROAD_LANE.size(), 24);
         assert_eq!(E_ROAD_GRAPH.size(), 12);
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
-        assert_eq!(E_CHUNK.layout(8).0, 64);
-        assert_eq!(E_GAME_DATA.layout(8).0, 128);
+        assert_eq!(E_CHUNK.layout(8).0, 80);
+        assert_eq!(E_GAME_DATA.layout(8).0, 160);
         assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
     }
 

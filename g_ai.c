@@ -149,18 +149,26 @@ static e_fx g_ai_centre(int c)
     return (e_fx)((uint32_t)c << E_CELL_SHIFT) + G_AI_HALF_CELL;
 }
 
+/* Highest surface at the centre of cell (cx, cz): the cell top, or an
+ * object's blocking volume over it (a building). */
+static e_fx g_ai_top(const e_world *w, int cx, int cz)
+{
+    return e_world_height_at(w, g_ai_centre(cx), g_ai_centre(cz));
+}
+
 static int g_ai_sidewalk(const e_world *w, int cx, int cz)
 {
     const e_cell *c = e_world_cell_at(w, cx, cz);
     return c->ground == DATA_GROUND_SIDEWALK &&
-           !(c->flags & (E_CELL_SOLID | E_CELL_WATER));
+           !(c->flags & (E_CELL_SOLID | E_CELL_WATER)) &&
+           g_ai_top(w, cx, cz) <= e_cell_top(c) + E_STEP_MAX;
 }
 
 /* A cell a character cannot walk into from floor height y. */
 static int g_ai_blocked(const e_world *w, int cx, int cz, e_fx y)
 {
     const e_cell *c = e_world_cell_at(w, cx, cz);
-    return (c->flags & (E_CELL_SOLID | E_CELL_WATER)) || e_cell_top(c) > y + E_STEP_MAX;
+    return (c->flags & (E_CELL_SOLID | E_CELL_WATER)) || g_ai_top(w, cx, cz) > y + E_STEP_MAX;
 }
 
 /* 1 when cell (cx, cz) is in the active chunks. */

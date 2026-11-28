@@ -164,10 +164,11 @@ static e_fx g_free_dist(const e_world *w, e_vec3 from, e_vec3 dir, e_fx len)
     return e_fxmul(t, len) - G_CAM_WALL_MARGIN;
 }
 
-/* 1 when the cell at (x, z) rises above height y. */
+/* 1 when the surface at (x, z) (a cell, or a building's volume) rises above
+ * height y. */
 static int g_cell_above(const e_world *w, e_fx x, e_fx z, e_fx y)
 {
-    return e_cell_top(e_world_cell_at_pos(w, x, z)) > y;
+    return e_world_height_at(w, x, z) > y;
 }
 
 /* Keeps the camera G_CAM_CLEARANCE away from the sides of the neighbouring

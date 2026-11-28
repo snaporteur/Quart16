@@ -628,7 +628,14 @@ mod tests {
                 }
             }
         }
-        IrMap { src_width: w as u32, src_height: h as u32, cw: cw as u16, ch: ch as u16, chunks }
+        IrMap {
+            src_width: w as u32,
+            src_height: h as u32,
+            cw: cw as u16,
+            ch: ch as u16,
+            chunks,
+            ..Default::default()
+        }
     }
 
     /// A 16 x 16 cross: an east-west road (rows 6-9) and a north-south road (columns 6-9),

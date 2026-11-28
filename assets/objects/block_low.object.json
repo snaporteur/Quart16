@@ -1,6 +1,9 @@
 {
   "format": "tinyengine.object", "version": 1,
   "lod": [14, 20, 26],
+  "volumes": [
+    { "role": "collision", "base": [[-6, -6], [-6, 6], [6, 6], [6, -6]], "bottom": 0, "top": 8 }
+  ],
   "meshes": [
     {
       "name": "block_low",

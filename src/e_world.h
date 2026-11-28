@@ -16,7 +16,8 @@
  * The grid as a height field
  * ---------------------------------------------------------------------------
  * Every cell is a column from the ground up to its top. Collisions and the
- * raycast never look at instances (e_assets.h), only at the cells.
+ * raycast also use the blocking volumes of the placed objects (E_VOL_BLOCKS,
+ * e_assets.h), never their meshes; see "Volumes" below.
  *
  * Top of a cell: height * E_HEIGHT_STEP metres, whatever its flags (a SOLID cell
  * is a wall of that height, any other cell a floor at that height; WATER and
@@ -33,6 +34,20 @@
  * its surface inside the footprint is above the feet at all, so a body can
  * walk down or across it but not up. The raycast does not use the surface: for
  * the ray a sloped cell is a column of its highest corner.
+ *
+ * Volumes (version 6): each chunk lists the volumes over its cells. A body
+ * collides with a blocking volume over the part of the volume's base its
+ * footprint covers (lowest bottom, highest top there):
+ *   - a volume whose bottom is at or above the head (y + height) is overhead:
+ *     the body walks under it (a bridge deck, a tunnel roof);
+ *   - one whose top is above y + E_STEP_MAX is a wall: the body stops flush
+ *     against the base's extent in the footprint's band, and slides;
+ *   - otherwise its top is a floor (a bridge deck one walks onto, a step).
+ * Falling lands on the highest floor up to y + E_STEP_MAX, so a body under a
+ * bridge stays on the ground. A rising body stops below the bottom of a volume
+ * over its head (a ceiling). A body with height 0 never walks under anything.
+ * The ray hits the blocking volumes too (their prism, Cyrus-Beck), and zones
+ * (E_VOL_ZONE) are only found by e_world_zones_at.
  */
 #ifndef E_WORLD_H
 #define E_WORLD_H
@@ -75,7 +90,7 @@ typedef struct e_body {
     e_fx x, y, z;
     e_fx vy;
     e_fx half_w;    /* > 0 */
-    e_fx height;    /* not used by the grid collisions (no ceilings) */
+    e_fx height;    /* > 0: walking under volumes and ceilings (volumes only) */
     uint8_t on_ground;
 } e_body;
 
@@ -102,8 +117,9 @@ static E_INLINE e_fx e_cell_top(const e_cell *c)
     return (e_fx)c->height * E_HEIGHT_STEP;
 }
 
-/* Height of the walkable surface at (x, z), in metres: the cell top, or the
- * slope surface for E_CELL_SLOPED cells. */
+/* Highest surface at (x, z), in metres: the cell top (the slope surface for
+ * E_CELL_SLOPED cells), or the top of a blocking volume over the point, at any
+ * height (e_world_floor_at is the floor for feet at a given height). */
 e_fx e_world_height_at(const e_world *w, e_fx x, e_fx z);
 
 /* The corners of cell (cx, cz) when it is sloped, else NULL. */
@@ -112,6 +128,31 @@ const e_slope *e_world_slope_at(const e_world *w, int cx, int cz);
 /* Surface height of a slope at (u, v) metres from the cell's north-west
  * corner, u east and v south, both in [0, E_CELL_SIZE] (e_assets.h). */
 e_fx e_slope_eval(const e_slope *s, e_fx u, e_fx v);
+
+/* ---- Volumes, zones, instances and props ----------------------------------- */
+
+/* Height of plane p of volume v at (x, z), in metres. */
+e_fx e_vplane_eval(const e_volume *v, const e_vplane *p, e_fx x, e_fx z);
+
+/* One zone containing a point. */
+typedef struct e_world_zone {
+    const e_volume *volume;
+    uint8_t  tag;        /* DATA_TAG_<TAG> */
+    uint16_t instance;   /* index into e_game_data.instances: its props and position */
+} e_world_zone;
+
+/* The zones containing p (inside the base, between the bottom and the top):
+ * stores up to `max` in out and returns how many there are (it may be more
+ * than max). */
+int e_world_zones_at(const e_world *w, e_vec3 p, e_world_zone *out, int max);
+
+/* Instance i of e_game_data.instances; stores its world position in *pos when
+ * pos is not NULL (a search over the chunks: not for every frame). */
+const e_instance *e_world_instance(const e_world *w, uint16_t i, e_vec3 *pos);
+
+/* Integer property `key` (DATA_PROP_<KEY>) of instance i: 1 and *value when it
+ * has it, else 0 (value untouched). */
+int e_world_prop(const e_world *w, uint16_t instance, uint8_t key, int32_t *value);
 
 /* ---- Active chunks ------------------------------------------------------- */
 
@@ -156,15 +197,22 @@ const e_chunk *e_world_active_chunk(const e_world *w, uint32_t i, int *cx, int *
 void e_world_move_box(const e_world *w, e_body *b, e_fx dx, e_fx dz, e_fx dt);
 
 /* Highest floor under the footprint of half-width half_w centred on (x, z):
- * the value e_world_move_box lands on. */
+ * the cell tops and the tops of the blocking volumes, at any height (a car's
+ * probe compares it with its own height). */
 e_fx e_world_floor_under(const e_world *w, e_fx x, e_fx z, e_fx half_w);
+
+/* The floor a body with its feet at y lands on: like e_world_floor_under, but
+ * a volume counts only when its top is at most y + E_STEP_MAX (so the deck of
+ * a bridge is not the floor of the road under it). */
+e_fx e_world_floor_at(const e_world *w, e_fx x, e_fx z, e_fx half_w, e_fx y);
 
 /* ---- Raycast ------------------------------------------------------------- */
 
 /*
  * Casts the segment from -> to through the grid (a DDA over the cells it
  * crosses, in X/Z). A cell is hit when the segment, inside that cell, goes
- * strictly below the cell top, for every kind of cell (walls and raised floors
+ * strictly below the cell top (and a blocking volume when the segment enters
+ * its prism), for every kind of cell (walls and raised floors
  * alike; sloped cells at their highest corner; the border outside the map).
  * Returns 1 and stores in *hit_t (when not NULL) the fraction t in [0, 1] of
  * the first point that is below a cell top, truncated (never past the true

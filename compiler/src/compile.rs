@@ -72,6 +72,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
     // Objects: a full mesh, an impostor colour and maybe a far mesh.
     let mut meshes: Vec<IrMesh> = Vec::new();
     let mut prefabs = Vec::new();
+    let mut prefab_volumes = Vec::new();
     for (name, path) in project::scan(&assets_dir.join("objects"), ".object.json")? {
         let obj = Object::load(&path)?;
         let ctx = || format!("object {name:?} ({})", path.display());
@@ -119,6 +120,9 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
                 obj.lod[2]
             ));
         }
+        let volumes =
+            obj.volumes.iter().map(|v| v.check()).collect::<Result<Vec<_>>>().with_context(ctx)?;
+        prefab_volumes.push(volumes);
         let mesh_full = meshes.len() as u16;
         meshes.push(full);
         let mesh_box = far.map(|m| {
@@ -159,9 +163,11 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         prefab_spheres: &spheres,
         ground_materials: &ground_materials,
         light: &light,
+        prefab_volumes: &prefab_volumes,
     };
     let mut map =
         scene::build_map(&scene, &map_ctx).with_context(|| format!("scene {scene_name}"))?;
+    map.scene_name = scene_name.clone();
 
     // Road graph, from the cells of the terrain material named `road`.
     let road_material = grounds.iter().find(|g| g.name == ROAD_GROUND).map(|g| g.material);
@@ -189,7 +195,14 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
                 (m.bmin.map(|v| f64::from(v) / 256.0), m.bmax.map(|v| f64::from(v) / 256.0))
             })
             .collect();
-        pvs::compute(&mut map, &boxes)
+        // The PVS sees the cells under a hiding volume as opaque columns (pvs.rs).
+        let mut opaque = map.clone();
+        pvs::occlude_cells(&mut opaque);
+        let stats = pvs::compute(&mut opaque, &boxes);
+        for (c, o) in map.chunks.iter_mut().zip(opaque.chunks) {
+            c.pvs = o.pvs;
+        }
+        stats
     } else {
         pvs::PvsStats::default()
     };

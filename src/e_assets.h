@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 5u
+#define E_ASSETS_VERSION 6u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -243,7 +243,9 @@ typedef struct e_prefab {
  * chunk that holds the instance (its minimum X/Z corner, at Y = 0), in 8.8
  * metres; an instance belongs to the chunk that contains its position, and the
  * chunk bounding box includes the instance's bounding sphere.
- * Collisions never come from instances: they use the cell grid only.
+ * An instance's collisions and zones are its object's volumes, placed in the
+ * world by the compiler (e_volume, version 6). Instances are numbered in the
+ * order of e_game_data.instances: chunk after chunk, in each chunk's order.
  */
 typedef struct e_instance {
     uint16_t prefab;    /* index into e_game_data.prefabs */
@@ -335,6 +337,65 @@ typedef struct e_slope {
  * their footprint) and that the camera is never inside a SOLID column.
  */
 
+/* ------------------------------------------------------------------------- */
+/* Volumes, zones and props (version 6)                                      */
+/* ------------------------------------------------------------------------- */
+
+/* A point of a volume's base, world metres. */
+typedef struct e_vxz {
+    e_fx x, z;
+} e_vxz;
+
+/* A plane over the base of a volume: h(x, z) = h0 + gx (x - p0.x) +
+ * gz (z - p0.z), with p0 the volume's first point; metres, gx and gz in
+ * metres per metre (0 for a flat cap). */
+typedef struct e_vplane {
+    e_fx h0, gx, gz;
+} e_vplane;
+
+/* e_volume.flags */
+#define E_VOL_BLOCKS 0x01u /* a solid or collision volume: blocks movement and
+                              the ray */
+#define E_VOL_ZONE   0x02u /* a zone: found by e_world_zones_at, never blocks */
+
+/* Most points of a volume's base. */
+#define E_VOLUME_MAX_POINTS 8
+
+/*
+ * A volume of a placed object, in the world (docs/formats.md §5.1): a prism
+ * whose base is a convex polygon seen from above, between the bottom and top
+ * planes (bottom <= top over the whole base). 36 bytes on 32-bit targets.
+ * The points go counter-clockwise seen from above: for each edge a -> b, a
+ * point p is inside when (b.x - a.x)(p.z - a.z) - (b.z - a.z)(p.x - a.x) <= 0.
+ * Drawn volumes (role solid and detail) are also part of their object's mesh:
+ * the engine only uses these for collisions, the ray and the zones.
+ */
+typedef struct e_volume {
+    const e_vxz *pts;      /* npts points (3 to E_VOLUME_MAX_POINTS) */
+    e_vplane bottom, top;
+    uint16_t instance;     /* index into e_game_data.instances */
+    uint8_t  npts;
+    uint8_t  flags;        /* E_VOL_* */
+    uint8_t  tag;          /* zones: DATA_TAG_<TAG> in data.h, else 0 */
+    uint8_t  pad[3];
+} e_volume;
+
+/* A volume overlapping a chunk, with the cells of the chunk its base's
+ * bounding box covers (local cell coordinates 0-15, inclusive). 6 bytes. */
+typedef struct e_volref {
+    uint16_t volume;       /* index into e_game_data.volumes */
+    uint8_t  x0, z0, x1, z1;
+} e_volref;
+
+/* An integer property of an instance (the scene's `props`). Sorted by
+ * instance, then key. 8 bytes. */
+typedef struct e_prop {
+    uint16_t instance;     /* index into e_game_data.instances */
+    uint8_t  key;          /* DATA_PROP_<KEY> in data.h */
+    uint8_t  pad;
+    int32_t  value;
+} e_prop;
+
 /*
  * A 16 x 16 cell piece of the map. Chunk (cx, cz) covers world X in
  * [cx * E_CHUNK_SIZE, (cx + 1) * E_CHUNK_SIZE) and the same for Z.
@@ -350,6 +411,8 @@ typedef struct e_chunk {
                                      NULL: no PVS, draw every active chunk */
     const e_slope    *slopes;     /* nslopes corner sets of the sloped cells
                                      (version 5), or NULL */
+    const e_volref   *vols;       /* nvols volumes that overlap the chunk
+                                     (version 6), or NULL */
     uint32_t packed_size;         /* bytes of `packed`, 0 when uncompressed */
     uint16_t ninstances;
     uint16_t npvs;                /* entries of `pvs`: E_PVS_MASKS or 0 */
@@ -359,6 +422,8 @@ typedef struct e_chunk {
     uint8_t  flags;               /* E_CHUNK_* */
     uint8_t  pad;
     uint16_t nslopes;             /* at most 256 (e_cell.slope is a byte) */
+    uint16_t nvols;
+    uint16_t pad2;
 } e_chunk;
 
 /* ------------------------------------------------------------------------- */
@@ -520,6 +585,17 @@ typedef struct e_game_data {
     e_fx     fog_end;
     e_color  fog_color;            /* colour of full fog (default: sky_color) */
     uint16_t pad3;
+
+    /* Volumes, instances and props (version 6). */
+    const e_volume   *volumes;     /* nvolumes, or NULL */
+    const e_instance *instances;   /* every instance, chunk after chunk (each
+                                      chunk's `instances` points into it), or
+                                      NULL */
+    const e_prop     *props;       /* nprops, or NULL */
+    uint16_t nvolumes;
+    uint16_t ninstances;
+    uint16_t nprops;
+    uint16_t pad4;
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
@@ -533,6 +609,9 @@ E_STATIC_ASSERT(sizeof(e_material) == 4, e_material_is_4_bytes);
 E_STATIC_ASSERT(sizeof(e_instance) == 12, e_instance_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_cell) == 4, e_cell_is_4_bytes);
 E_STATIC_ASSERT(sizeof(e_slope) == 6, e_slope_is_6_bytes);
+E_STATIC_ASSERT(sizeof(e_vxz) == 8, e_vxz_is_8_bytes);
+E_STATIC_ASSERT(sizeof(e_volref) == 6, e_volref_is_6_bytes);
+E_STATIC_ASSERT(sizeof(e_prop) == 8, e_prop_is_8_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);
