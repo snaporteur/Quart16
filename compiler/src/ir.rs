@@ -64,8 +64,14 @@ pub const MAT_UNLIT: u8 = 0x01;
 pub const MAT_NO_FOG: u8 = 0x02;
 /// `E_NO_TEXTURE`.
 pub const NO_TEXTURE: u8 = 0xFF;
-/// Valid `e_cell.flags` bits (`E_CELL_SOLID | STAIR | NO_FLOOR | WATER`).
-pub const CELL_FLAGS_MASK: u8 = 0x0F;
+/// `E_CELL_SOLID`: an impassable column up to the cell top.
+pub const CELL_SOLID: u8 = 0x01;
+/// `E_CELL_NO_FLOOR`: the grid does not draw the cell top.
+pub const CELL_NO_FLOOR: u8 = 0x04;
+/// `E_CELL_SLOPED`: the corners differ; `IrCell::slope` indexes `IrChunk::slopes`.
+pub const CELL_SLOPED: u8 = 0x10;
+/// `E_CELL_STEEP`: a triangle of the slope rises more than 45 degrees (a wall).
+pub const CELL_STEEP: u8 = 0x20;
 
 /// Converts metres to 8.8 fixed point, or `None` when out of the `i16` range.
 pub fn m_to_8_8(m: f64) -> Option<i16> {
@@ -196,6 +202,18 @@ pub struct IrCell {
     pub ground: u8,
     /// `E_CELL_*` flags.
     pub flags: u8,
+    /// Index into [`IrChunk::slopes`] when `flags` has [`CELL_SLOPED`], else 0.
+    pub slope: u8,
+}
+
+/// The corners of a sloped cell (`e_slope`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct IrSlope {
+    /// Corner heights in steps of [`HEIGHT_STEP_M`]: north-west, north-east, south-west,
+    /// south-east.
+    pub h: [u8; 4],
+    /// Face light (0–255) of the triangles NW-NE-SE and NW-SE-SW.
+    pub light: [u8; 2],
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -215,6 +233,8 @@ pub struct IrChunk {
     /// `CHUNK_CELLS²` cells, row-major: `cells[z * CHUNK_CELLS + x]`.
     pub cells: Vec<IrCell>,
     pub instances: Vec<IrInstance>,
+    /// Corner sets of the sloped cells, at most 256.
+    pub slopes: Vec<IrSlope>,
     /// Bounding box of the cells and the instances' bounding spheres, chunk space, 8.8 m.
     pub bmin: [i16; 3],
     pub bmax: [i16; 3],
@@ -244,6 +264,17 @@ impl IrMap {
         }
         let chunk = &self.chunks[((z / n) * i64::from(self.cw) + x / n) as usize];
         Some(chunk.cells[((z % n) * n + x % n) as usize])
+    }
+
+    /// Corners of the cell at world cell coordinates, when it is sloped.
+    pub fn slope(&self, x: i64, z: i64) -> Option<IrSlope> {
+        let c = self.cell(x, z)?;
+        if c.flags & CELL_SLOPED == 0 {
+            return None;
+        }
+        let n = CHUNK_CELLS as i64;
+        let chunk = &self.chunks[((z / n) * i64::from(self.cw) + x / n) as usize];
+        Some(chunk.slopes[usize::from(c.slope)])
     }
 }
 

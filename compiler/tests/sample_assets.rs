@@ -271,10 +271,14 @@ fn sample_map_has_roads_sidewalks_buildings_and_a_ramp() {
     assert_eq!((cell(12, 3).height, cell(12, 3).ground), (1, sidewalk));
     // A building footprint: solid, no floor, 9 m above the kerb.
     assert_eq!((cell(5, 5).height, cell(5, 5).flags), (37, 0x05));
-    // Ramp: stair cells rising 2 steps (0.5 m) per cell, then the platform.
+    // Ramp: sloped cells rising east from the kerb (0.25 m) to the 2.25 m platform, not
+    // drawn (the ramp object covers them); `height` is the highest corner.
     let ramp: Vec<u8> = (21..=25).map(|x| cell(x, 24).height).collect();
-    assert_eq!(ramp, [3, 5, 7, 9, 9]);
-    assert_eq!(cell(22, 25).flags, 0x06);
+    assert_eq!(ramp, [4, 6, 8, 9, 9]);
+    assert_eq!(cell(22, 25).flags, 0x14);
+    let edges: Vec<[u8; 4]> = (21..=24).map(|x| m.slope(x, 24).unwrap().h).collect();
+    assert_eq!(edges, [[1, 4, 1, 4], [4, 6, 4, 6], [6, 8, 6, 8], [8, 9, 8, 9]]);
+    assert!(m.slope(25, 24).is_none());
     // Instances: 6, each in the chunk holding its position.
     let n: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
     assert_eq!(n, 6);

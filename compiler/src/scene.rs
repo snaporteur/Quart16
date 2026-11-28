@@ -1,12 +1,14 @@
 //! `scenes/<name>.scene.json` → [`IrMap`] (cells grouped in chunks, plus object instances),
 //! the environment and the spawns (`docs/formats.md` §4).
 //!
-//! Version 1 of this compiler reads flat cells only: an entry of `heights` is one number, or
-//! four equal corners. The `flags` bits are:
+//! An entry of `heights` is one number (a flat cell) or four corners `[nw, ne, sw, se]`.
+//! A cell whose corners differ is sloped: its `height` is the highest corner, its corners go
+//! to the chunk's slope table (`IrChunk::slopes`, at most 256 per chunk) with the light of
+//! its two triangles, and a triangle rising more than 45 degrees makes it `E_CELL_STEEP`.
+//! The `flags` bits are:
 //! * [`SCENE_FLAG_NO_DRAW`] (1): the cell top is not drawn (`E_CELL_NO_FLOOR`);
-//! * [`SCENE_FLAG_SOLID`] (2) and [`SCENE_FLAG_STAIR`] (4): **temporary**, the grid
-//!   collisions of today (`E_CELL_SOLID`, `E_CELL_STAIR`), until object volumes and sloped
-//!   terrain replace them (docs/formats.md §10, steps 3 and 4).
+//! * [`SCENE_FLAG_SOLID`] (2): **temporary**, the grid collisions of today (`E_CELL_SOLID`),
+//!   until object volumes replace them (docs/formats.md §10, step 4).
 //!
 //! Instance `props` are accepted only empty (they come with the zones, step 4).
 
@@ -17,9 +19,11 @@ use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
 use crate::ir::{
-    CELL_SIZE_M, CHUNK_CELLS, CHUNK_SIZE_M, DRAW_DISTANCE_M, HEIGHT_STEP_M, IrCell, IrChunk,
-    IrInstance, IrMap, m_to_8_8, rotate_y, to_fx,
+    CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_SOLID, CELL_STEEP, CHUNK_CELLS, CHUNK_SIZE_M,
+    DRAW_DISTANCE_M, HEIGHT_STEP_M, IrCell, IrChunk, IrInstance, IrMap, IrSlope, m_to_8_8,
+    rotate_y, to_fx,
 };
+use crate::mesh::Lighting;
 use crate::project::{check_header, check_name, degrees_to_angle};
 
 /// `format` value of a scene file.
@@ -29,13 +33,9 @@ pub const SCENE_FORMAT: &str = "tinyengine.scene";
 pub const SCENE_FLAG_NO_DRAW: u8 = 1;
 /// Scene `flags` bit, temporary: the cell is a wall for the grid collisions.
 pub const SCENE_FLAG_SOLID: u8 = 2;
-/// Scene `flags` bit, temporary: the cell is a stair step for the grid collisions.
-pub const SCENE_FLAG_STAIR: u8 = 4;
 
-/// `E_CELL_*` bits of `src/e_assets.h`.
-const E_CELL_SOLID: u8 = 0x01;
-const E_CELL_STAIR: u8 = 0x02;
-const E_CELL_NO_FLOOR: u8 = 0x04;
+/// Most sloped cells of one chunk (`e_cell.slope` is a byte).
+pub const MAX_SLOPES_PER_CHUNK: usize = 256;
 
 /// Most chunks of one scene (docs/formats.md §4.1).
 pub const MAX_CHUNKS: usize = 1023;
@@ -242,11 +242,12 @@ pub struct MapContext<'a> {
     pub prefab_spheres: &'a [Sphere],
     /// Library material index of each `terrain.materials` entry.
     pub ground_materials: &'a [u8],
+    /// The sun, for the light of sloped cells.
+    pub light: &'a Lighting,
 }
 
-/// One cell's height: a number, or four equal corners (the only slopes of version 1 are
-/// stair cells).
-fn flat_height(v: &serde_json::Value) -> Result<u8> {
+/// One cell's corner heights `[nw, ne, sw, se]`: a number is a flat cell.
+fn corners(v: &serde_json::Value) -> Result<[u8; 4]> {
     let one = |v: &serde_json::Value| -> Result<u8> {
         v.as_u64()
             .filter(|&h| h <= 255)
@@ -255,29 +256,58 @@ fn flat_height(v: &serde_json::Value) -> Result<u8> {
     };
     match v {
         serde_json::Value::Array(c) if c.len() == 4 => {
-            let c: Vec<u8> = c.iter().map(one).collect::<Result<_>>()?;
-            if c.iter().any(|&h| h != c[0]) {
-                bail!(
-                    "corner heights {c:?} differ; sloped cells are not implemented yet \
-                     (docs/formats.md §10, step 3)"
-                );
-            }
-            Ok(c[0])
+            Ok([one(&c[0])?, one(&c[1])?, one(&c[2])?, one(&c[3])?])
         }
         serde_json::Value::Array(_) => bail!("corner heights must be [nw, ne, sw, se]"),
-        _ => one(v),
+        _ => one(v).map(|h| [h; 4]),
     }
+}
+
+/// Slopes (dh/dx, dh/dz, metres per metre) of the triangles NW-NE-SE and NW-SE-SW.
+pub fn triangle_slopes(h: [u8; 4]) -> [[f64; 2]; 2] {
+    let k = HEIGHT_STEP_M / CELL_SIZE_M;
+    let d = |a: u8, b: u8| (f64::from(a) - f64::from(b)) * k;
+    let [nw, ne, sw, se] = h;
+    [[d(ne, nw), d(se, ne)], [d(se, sw), d(sw, nw)]]
+}
+
+/// Surface height of corners `h` at (u, v) in [0, 1] across the cell, in metres
+/// (e_assets.h: two triangles split along the NW-SE diagonal).
+pub fn surface_at(h: [u8; 4], u: f64, v: f64) -> f64 {
+    let f = |i: usize| f64::from(h[i]) * HEIGHT_STEP_M;
+    let (nw, ne, sw, se) = (f(0), f(1), f(2), f(3));
+    if u >= v { nw + (ne - nw) * u + (se - ne) * v } else { nw + (se - sw) * u + (sw - nw) * v }
+}
+
+/// The cell of corners `h`, with its slope entry when the corners differ.
+fn slope_cell(h: [u8; 4], ground: u8, flags: u8, light: &Lighting) -> (IrCell, Option<IrSlope>) {
+    let top = *h.iter().max().unwrap();
+    if h.iter().all(|&c| c == h[0]) {
+        return (IrCell { height: top, ground, flags, slope: 0 }, None);
+    }
+    let g = triangle_slopes(h);
+    let light = g.map(|[gx, gz]| {
+        let n = (gx * gx + gz * gz + 1.0).sqrt();
+        light.face_light([-gx / n, 1.0 / n, -gz / n])
+    });
+    let steep = g.iter().any(|[gx, gz]| gx * gx + gz * gz > 1.0);
+    let flags = flags | CELL_SLOPED | if steep { CELL_STEEP } else { 0 };
+    (IrCell { height: top, ground, flags, slope: 0 }, Some(IrSlope { h, light }))
 }
 
 /// Scene `flags` → `E_CELL_*` bits.
 fn cell_flags(f: u8) -> Result<u8> {
-    if f & !(SCENE_FLAG_NO_DRAW | SCENE_FLAG_SOLID | SCENE_FLAG_STAIR) != 0 {
-        bail!("flags {f}: only 1 (do not draw), 2 (solid) and 4 (stair) exist");
+    if f & 4 != 0 {
+        bail!(
+            "flags {f}: 4 (stair) no longer exists; give the cell four corner heights \
+             [nw, ne, sw, se] instead"
+        );
+    }
+    if f & !(SCENE_FLAG_NO_DRAW | SCENE_FLAG_SOLID) != 0 {
+        bail!("flags {f}: only 1 (do not draw) and 2 (solid) exist");
     }
     let bit = |b: u8, e: u8| if f & b != 0 { e } else { 0 };
-    Ok(bit(SCENE_FLAG_NO_DRAW, E_CELL_NO_FLOOR)
-        | bit(SCENE_FLAG_SOLID, E_CELL_SOLID)
-        | bit(SCENE_FLAG_STAIR, E_CELL_STAIR))
+    Ok(bit(SCENE_FLAG_NO_DRAW, CELL_NO_FLOOR) | bit(SCENE_FLAG_SOLID, CELL_SOLID))
 }
 
 /// Builds the chunks of a scene.
@@ -287,13 +317,13 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
     let mut cells = Vec::with_capacity(w * h);
     for i in 0..w * h {
         let (x, z) = (i % w, i / w);
-        let cell = (|| -> Result<IrCell> {
+        let cell = (|| -> Result<(IrCell, Option<IrSlope>)> {
             let g = t.ground[i];
             let material = *ctx.ground_materials.get(g).with_context(|| {
                 format!("ground {g}: terrain.materials has {} entries", t.materials.len())
             })?;
             let flags = cell_flags(t.flags.as_ref().map_or(0, |f| f[i]))?;
-            Ok(IrCell { height: flat_height(&t.heights[i])?, ground: material, flags })
+            Ok(slope_cell(corners(&t.heights[i])?, material, flags, ctx.light))
         })()
         .with_context(|| format!("terrain cell ({x}, {z})"))?;
         cells.push(cell);
@@ -303,12 +333,18 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
     let mut chunks = vec![IrChunk::default(); cw * ch];
     for (ci, chunk) in chunks.iter_mut().enumerate() {
         let (cx, cz) = (ci % cw, ci / cw);
-        chunk.cells = (0..CHUNK_CELLS * CHUNK_CELLS)
-            .map(|k| {
-                let (lx, lz) = (k % CHUNK_CELLS, k / CHUNK_CELLS);
-                cells[(cz * CHUNK_CELLS + lz) * w + cx * CHUNK_CELLS + lx]
-            })
-            .collect();
+        for k in 0..CHUNK_CELLS * CHUNK_CELLS {
+            let (lx, lz) = (k % CHUNK_CELLS, k / CHUNK_CELLS);
+            let (mut cell, slope) = cells[(cz * CHUNK_CELLS + lz) * w + cx * CHUNK_CELLS + lx];
+            if let Some(sl) = slope {
+                if chunk.slopes.len() >= MAX_SLOPES_PER_CHUNK {
+                    bail!("chunk ({cx}, {cz}) has more than {MAX_SLOPES_PER_CHUNK} sloped cells");
+                }
+                cell.slope = chunk.slopes.len() as u8;
+                chunk.slopes.push(sl);
+            }
+            chunk.cells.push(cell);
+        }
     }
 
     let chunk_m = CHUNK_SIZE_M;
@@ -344,7 +380,8 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
     Ok(IrMap { src_width: w as u32, src_height: h as u32, cw: cw as u16, ch: ch as u16, chunks })
 }
 
-/// The spawn `name` as a 16.16 position and an `e_angle`; a 2D position stands on its cell.
+/// The spawn `name` as a 16.16 position and an `e_angle`; a 2D position stands on the
+/// terrain surface.
 pub fn spawn(scene: &Scene, map: &IrMap, name: &str) -> Result<([i32; 3], u16)> {
     let s = scene.spawns.get(name).with_context(|| {
         let known: Vec<&str> = scene.spawns.keys().map(String::as_str).collect();
@@ -355,7 +392,14 @@ pub fn spawn(scene: &Scene, map: &IrMap, name: &str) -> Result<([i32; 3], u16)> 
     let cell = map
         .cell(cx, cz)
         .with_context(|| format!("spawn {name:?} ({x}, {z}) m is outside the scene"))?;
-    let y = if s.pos.len() == 3 { s.pos[1] } else { f64::from(cell.height) * HEIGHT_STEP_M };
+    let ground = match map.slope(cx, cz) {
+        Some(sl) => {
+            let (u, v) = (x / CELL_SIZE_M - cx as f64, z / CELL_SIZE_M - cz as f64);
+            surface_at(sl.h, u, v)
+        }
+        None => f64::from(cell.height) * HEIGHT_STEP_M,
+    };
+    let y = if s.pos.len() == 3 { s.pos[1] } else { ground };
     Ok(([to_fx(x), to_fx(y), to_fx(z)], degrees_to_angle(s.yaw)))
 }
 
@@ -428,10 +472,12 @@ mod tests {
             Sphere { center: [0.0, 1.0, 0.0], radius: 1.5 },
             Sphere { center: [2.0, 8.0, 0.0], radius: 9.0 },
         ];
+        let light = Lighting::new([0.0, -1.0, 0.0], 0.25);
         let ctx = MapContext {
             prefab_index: &index,
             prefab_spheres: &spheres,
             ground_materials: &GROUND_MATERIALS,
+            light: &light,
         };
         let m = build_map(&s, &ctx)?;
         Ok((s, m))
@@ -446,8 +492,8 @@ mod tests {
         let (s, m) = build(scene(32, 16, json!({}))).unwrap();
         assert_eq!((m.cw, m.ch), (2, 1));
         // Ground 0 → material 10; flags 3 = no draw | solid.
-        assert_eq!(m.cell(0, 0).unwrap(), IrCell { height: 1, ground: 10, flags: 0 });
-        assert_eq!(m.cell(1, 0).unwrap(), IrCell { height: 0, ground: 11, flags: 0x05 });
+        assert_eq!(m.cell(0, 0).unwrap(), IrCell { height: 1, ground: 10, flags: 0, slope: 0 });
+        assert_eq!(m.cell(1, 0).unwrap(), IrCell { height: 0, ground: 11, flags: 0x05, slope: 0 });
         // Cell (17, 3) is in chunk 1 at local (1, 3), ground 17 % 4 = 1.
         assert_eq!(m.chunks[1].cells[3 * CHUNK_CELLS + 1].ground, 11);
         assert_eq!(m.cell(16, 2).unwrap().height, 0);
@@ -463,10 +509,10 @@ mod tests {
     #[test]
     fn flags_map_to_the_cell_bits() {
         assert_eq!(cell_flags(0).unwrap(), 0);
-        assert_eq!(cell_flags(1).unwrap(), E_CELL_NO_FLOOR);
-        assert_eq!(cell_flags(2).unwrap(), E_CELL_SOLID);
-        assert_eq!(cell_flags(4).unwrap(), E_CELL_STAIR);
-        assert_eq!(cell_flags(7).unwrap(), 0x07);
+        assert_eq!(cell_flags(1).unwrap(), CELL_NO_FLOOR);
+        assert_eq!(cell_flags(2).unwrap(), CELL_SOLID);
+        assert_eq!(cell_flags(3).unwrap(), 0x05);
+        assert!(format!("{:#}", cell_flags(4).unwrap_err()).contains("four corner heights"));
         assert!(cell_flags(8).is_err());
     }
 
@@ -506,15 +552,48 @@ mod tests {
     }
 
     #[test]
-    fn heights_take_flat_corners_only() {
-        let mut s = scene(16, 16, json!({}));
+    fn corner_heights_make_sloped_cells() {
+        let mut s = scene(32, 16, json!({}));
         s["terrain"]["heights"][5] = json!([3, 3, 3, 3]);
-        let (_, m) = build(s.clone()).unwrap();
-        assert_eq!(m.cell(5, 0).unwrap().height, 3);
-        s["terrain"]["heights"][5] = json!([3, 3, 4, 4]);
-        assert!(err(s.clone()).contains("sloped cells are not implemented yet"));
+        // A ramp rising 1 m east, a steep cell (2.5 m over 2 m), and one in the next chunk.
+        s["terrain"]["heights"][6] = json!([0, 4, 0, 4]);
+        s["terrain"]["heights"][7] = json!([0, 10, 0, 10]);
+        s["terrain"]["heights"][20] = json!([2, 2, 0, 0]);
+        s["spawns"]["ramp"] = json!({ "pos": [13.0, 1.0] });
+        let (sc, m) = build(s.clone()).unwrap();
+        assert_eq!(m.cell(5, 0).unwrap(), IrCell { height: 3, ground: 11, flags: 0, slope: 0 });
+        let ramp = m.cell(6, 0).unwrap();
+        assert_eq!((ramp.height, ramp.flags, ramp.slope), (4, CELL_SLOPED, 0));
+        let steep = m.cell(7, 0).unwrap();
+        assert_eq!((steep.flags, steep.slope), (CELL_SLOPED | CELL_STEEP, 1));
+        assert_eq!(m.chunks[0].slopes.len(), 2);
+        assert_eq!(m.chunks[0].slopes[0].h, [0, 4, 0, 4]);
+        // Light: a 26.6 degree slope facing west under a vertical sun, ambient 0.25.
+        let n_y = 1.0 / (1.0f64 + 0.25).sqrt();
+        let expect = (255.0 * (0.25 + 0.75 * n_y)).round() as u8;
+        assert_eq!(m.chunks[0].slopes[0].light, [expect, expect]);
+        // The next chunk numbers its own slopes from 0.
+        assert_eq!(m.cell(20, 0).unwrap().slope, 0);
+        assert_eq!(m.chunks[1].slopes.len(), 1);
+        // The spawn stands on the surface: half way up the ramp.
+        assert_eq!(spawn(&sc, &m, "ramp").unwrap().0[1], 1 << 15);
+        s["terrain"]["heights"][5] = json!([3, 3, 4]);
+        assert!(err(s.clone()).contains("[nw, ne, sw, se]"));
         s["terrain"]["heights"][5] = json!(300);
         assert!(err(s).contains("cell (5, 0)"));
+    }
+
+    #[test]
+    fn the_surface_is_two_triangles() {
+        let h = [0, 4, 8, 0]; // nw 0, ne 1 m, sw 2 m, se 0
+        assert_eq!(surface_at(h, 0.0, 0.0), 0.0);
+        assert_eq!(surface_at(h, 1.0, 0.0), 1.0);
+        assert_eq!(surface_at(h, 0.0, 1.0), 2.0);
+        assert_eq!(surface_at(h, 1.0, 1.0), 0.0);
+        // Both triangles agree on the diagonal.
+        assert_eq!(surface_at(h, 0.5, 0.5), 0.0);
+        assert_eq!(surface_at(h, 0.75, 0.25), 0.5);
+        assert_eq!(surface_at(h, 0.25, 0.75), 1.0);
     }
 
     #[test]

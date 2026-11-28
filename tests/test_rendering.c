@@ -562,6 +562,101 @@ E_TEST(camera_inside_a_building_and_outside_the_map)
     }
 }
 
+/* Sloped cells (version 5) on a copy of the small map: a grass hill whose
+ * corners are welded to the flat grass around it (cells x 8-11, z 8-11, up to
+ * 2.25 m), and on the textured sidewalk (x 4-7, z 12-13) cells whose shared
+ * edges differ, crossing once, so that the sides between them are drawn. The
+ * view has no holes, and the hill changes what is drawn. */
+static e_cell g_slope_cells[E_CHUNK_CELL_COUNT];
+static e_slope g_slopes[32];
+static e_chunk g_slope_chunks[4];
+
+static void slope_cell(int x, int z, int nw, int ne, int sw, int se, uint16_t *n)
+{
+    e_cell *c = &g_slope_cells[z * E_CHUNK_CELLS + x];
+    e_slope *s = &g_slopes[*n];
+    int top = nw;
+    if (ne > top) top = ne;
+    if (sw > top) top = sw;
+    if (se > top) top = se;
+    s->h[E_SLOPE_NW] = (uint8_t)nw;
+    s->h[E_SLOPE_NE] = (uint8_t)ne;
+    s->h[E_SLOPE_SW] = (uint8_t)sw;
+    s->h[E_SLOPE_SE] = (uint8_t)se;
+    s->light[0] = 230;
+    s->light[1] = 170;
+    c->height = (uint8_t)top;
+    c->flags = E_CELL_SLOPED;
+    c->slope = (uint8_t)(*n)++;
+}
+
+static e_game_data slope_data(int with_slopes)
+{
+    /* Corner heights of the hill on the vertex grid x 8-12, z 8-12. */
+    static const int hill[5][5] = {
+        { 4, 4, 4, 4, 4 }, { 4, 8, 8, 6, 4 }, { 4, 8, 9, 7, 4 }, { 4, 6, 7, 5, 4 },
+        { 4, 4, 4, 4, 4 },
+    };
+    e_game_data d = hole_data();
+    uint16_t n = 0;
+    int x, z;
+    memcpy(g_slope_cells, g_game_data.chunks[0].cells, sizeof(g_slope_cells));
+    if (with_slopes) {
+        for (z = 0; z < 4; z++) {
+            for (x = 0; x < 4; x++) {
+                slope_cell(8 + x, 8 + z, hill[z][x] - 3, hill[z][x + 1] - 3, hill[z + 1][x] - 3,
+                           hill[z + 1][x + 1] - 3, &n);
+            }
+        }
+        slope_cell(5, 12, 1, 5, 1, 1, &n);  /* east edge above its flat neighbour */
+        slope_cell(5, 13, 1, 1, 1, 5, &n);  /* east edge (1, 5) ... */
+        slope_cell(6, 13, 5, 5, 1, 1, &n);  /* ... against west edge (5, 1): they cross */
+    }
+    memcpy(g_slope_chunks, g_game_data.chunks, sizeof(g_slope_chunks));
+    for (x = 0; x < 4; x++) {
+        g_slope_chunks[x].pvs = NULL;
+        g_slope_chunks[x].npvs = 0;
+    }
+    g_slope_chunks[0].cells = g_slope_cells;
+    g_slope_chunks[0].slopes = n ? g_slopes : NULL;
+    g_slope_chunks[0].nslopes = n;
+    d.chunks = g_slope_chunks;
+    return d;
+}
+
+E_TEST(sloped_cells_have_no_holes)
+{
+    static e_color flat[E_SCREEN_W * E_SCREEN_H];
+    static const double views[3][2][3] = {
+        { { 30, 4, 34 }, { 18, 1, 20 } },
+        { { 4, 3, 30 }, { 14, 1, 24 } },
+        { { 20, 6, 4 }, { 18, 1, 18 } },
+    };
+    present_log log;
+    e_game_data flat_d, d;
+    const e_stats *s;
+    int v, holes, changed, i;
+    for (v = 0; v < 3; v++) {
+        flat_d = slope_data(0);
+        s = render_view(&flat_d, views[v][0], views[v][1], 0, &log);
+        E_REQUIRE(s != NULL);
+        memcpy(flat, g_frame, sizeof(flat));
+        d = slope_data(1);
+        s = render_view(&d, views[v][0], views[v][1], 0, &log);
+        E_REQUIRE(s != NULL);
+        E_CHECK_EQ_INT(s->tris_dropped, 0);
+        holes = hole_pixels();
+        for (changed = 0, i = 0; i < E_SCREEN_W * E_SCREEN_H; i++) changed += g_frame[i] != flat[i];
+        printf("  slopes view %d: %u tris, %d pixels changed, %d holes\n", v, s->tris_drawn,
+               changed, holes);
+        E_CHECK_EQ_INT(holes, 0);
+        E_CHECK(changed > 500);
+        if (v == 0) write_ppm("slopes_0.ppm");
+        if (v == 1) write_ppm("slopes_1.ppm");
+        if (v == 2) write_ppm("slopes_2.ppm");
+    }
+}
+
 /* The small map tiled into a 4 x 4 chunk map (128 m) and a 32 x 32 one (1 km,
  * 64 times larger): from the same view of the same tile neighbourhood, the
  * engine uses exactly the same RAM and draws exactly the same pixels, so no

@@ -33,6 +33,7 @@ Each `.h` file opens with a comment that explains its module: read that before t
 
 | I want to… | Edit | Then |
 |---|---|---|
+| Make a slope, a hill or a ramp in the terrain | `[nw, ne, sw, se]` corner heights in `terrain.heights` of the scene (`docs/formats.md` §4.1). Drawn by `r_grid_slope` and `r_grid_side_slope` in `src/e_rendering.c`, walked on through `src/e_world.c` (`e_slope_eval`, `cell_top_over`); the 45° limit is `CELL_STEEP` in `compiler/src/scene.rs` | regenerate; at most 256 sloped cells per chunk |
 | Change the controls | `G_BTN_*` in `game.h`; input → intent in `g_intent_from_input` (`g_character.c`); the desktop keys in `main.c` (key table); NumWorks keys in `main_numworks.c`; the controls comment in `game.h` | rebuild |
 | Edit the city layout (heights, grounds, walls, placed objects) | `assets/scenes/city.scene.json` (format: `docs/formats.md` §4; the small test map is `test.scene.json`) | regenerate. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps' placement rules |
 | Add a 3D model (object) | `assets/objects/<name>.object.json` (format: `docs/formats.md` §5); its materials go in `materials` of `assets/project.json`. For a thin model whose bounding box looks wrong from afar, give it an authored `far_mesh` | regenerate; use it in C as `DATA_PREFAB_<NAME>`. Indices follow the alphabetical order of the files: never hard-code them |
@@ -87,7 +88,7 @@ end of `src/e_config.h`). Going further is an engine change:
 | `e_assets.h` | the data contract with the compiler (meshes, palettes and shade LUT, materials, prefabs, cells, chunks, road graph, `e_game_data` with fog) | `e_palette_row` |
 | `e_math.h` | vectors, 3×3 matrices, sin/cos LUT, `e_atan2`, `e_recip`, `e_fxsqrt` | header only |
 | `e_memory.*` | static heap: persistent arena, frame arena, pools | `e_mem_persistent`, `e_mem_frame`, `e_arena_alloc`, `E_ARENA_NEW` |
-| `e_world.*` | cell grid, 3×3 active chunks, box collisions, floor queries, raycast | `e_world_cell_at(_pos)`, `e_world_height_at`, `e_world_move_box`, `e_world_floor_under`, `e_world_raycast` |
+| `e_world.*` | cell grid, sloped cells, 3×3 active chunks, box collisions (steep cells block going up), floor queries, raycast | `e_world_cell_at(_pos)`, `e_world_slope_at`, `e_slope_eval`, `e_world_height_at`, `e_world_move_box` (`cell_top_over`, `scan_footprint`), `e_world_floor_under`, `e_world_raycast` |
 | `e_roads.*` | road-graph queries for AI drivers | `e_road_nearest_lane`, `e_road_lane_point`, `e_road_lane_info_get`, `e_road_next_lane`, `e_road_turn` |
 | `e_camera.*` | camera, view matrix, frustum tests | `e_camera_follow`, `e_view_setup`, `e_view_sphere_visible` |
 | `e_raster.*` | band rasterizer: flat, textured and floor triangles, spans; prepared triangles (setup once, draw per band; any colour row stride) and the guard-band clipper | `e_raster_tri_flat`, `e_raster_tri_tex`, `e_raster_tri_floor`; `e_raster_prep`, `e_raster_prep_tex`, `e_raster_draw_flat`/`_tex`/`_floor`, `e_raster_clip_guard` |
@@ -159,7 +160,7 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --project test.project.
 | Test | Covers |
 |---|---|
 | `test_types`, `test_math`, `test_memory`, `test_raster`, `test_world`, `test_camera`, `test_roads` | the engine modules, one each |
-| `test_rendering` | the pipeline, fog levels and RAM, on the small map |
+| `test_rendering` | the pipeline, fog levels and RAM, on the small map; sloped cells without holes (`sloped_cells_have_no_holes`, frames `slopes_*.ppm`) |
 | `test_game`, `test_character` | player, camera, character pool, `g_set_player` |
 | `test_vehicle` (+ `_city`) | car physics, collisions, enter/exit |
 | `test_ai` | pedestrians, drivers, spawner (on the city) |

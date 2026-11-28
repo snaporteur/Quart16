@@ -158,6 +158,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         prefab_index: &prefab_index,
         prefab_spheres: &spheres,
         ground_materials: &ground_materials,
+        light: &light,
     };
     let mut map =
         scene::build_map(&scene, &map_ctx).with_context(|| format!("scene {scene_name}"))?;

@@ -540,7 +540,7 @@ static const e_cell *r_row(const e_world *w, int ccx, int gz)
 static E_INLINE uint32_t r_cell_key(const e_cell *c)
 {
     return (uint32_t)c->height | ((uint32_t)c->ground << 8) |
-           ((uint32_t)(c->flags & E_CELL_NO_FLOOR) << 16);
+           ((uint32_t)(c->flags & (E_CELL_NO_FLOOR | E_CELL_SLOPED)) << 16);
 }
 
 /* Bits i (0..15) of the cells of `row` higher than the same cell of `other`
@@ -555,14 +555,17 @@ static uint32_t r_higher(const e_cell *row, const e_cell *other)
 }
 
 /* Run boundaries of a row: bit i set when a run starts at cell i (0..16);
- * bits 0 and 16 always (the chunk edges). */
+ * bits 0 and 16 always (the chunk edges). A sloped cell is always a run of
+ * its own. */
 static uint32_t r_row_breaks(const e_cell *row)
 {
     uint32_t m = 1u | (1u << 16);
     int i;
     if (row == NULL) return m;
     for (i = 1; i < 16; i++) {
-        if (r_cell_key(&row[i - 1]) != r_cell_key(&row[i])) m |= 1u << i;
+        if (r_cell_key(&row[i - 1]) != r_cell_key(&row[i]) ||
+            ((row[i - 1].flags | row[i].flags) & E_CELL_SLOPED))
+            m |= 1u << i;
     }
     return m;
 }
@@ -630,16 +633,18 @@ static void r_grid_top(r_ctx *c, int gx0, int gz, int a, int b, const e_cell *ce
     }
 }
 
-/* A vertical quad from (xa, za) to (xb, zb) between heights lo and hi, in the
- * ground material of `hi_cell`, with light dir (index into light_side). */
-static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e_fx hi,
-                        const e_cell *hi_cell, int dir)
+/* A vertical quad from (xa, za) to (xb, zb), from height loa up to hia at the
+ * first end and from lob up to hib at the second (lo <= hi at each end; one
+ * end may be a single point), in the ground material of `hi_cell`, with light
+ * dir (index into light_side). */
+static void r_grid_side4(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx loa, e_fx hia,
+                         e_fx lob, e_fx hib, const e_cell *hi_cell, int dir)
 {
     const e_material *m = &c->data->materials[hi_cell->ground];
     r_pv p[4];
     r_attr at;
-    e_vec3 bmin = e_v3(e_fxmin(xa, xb), lo, e_fxmin(za, zb));
-    e_vec3 bmax = e_v3(e_fxmax(xa, xb), hi, e_fxmax(za, zb));
+    e_vec3 bmin = e_v3(e_fxmin(xa, xb), e_fxmin(loa, lob), e_fxmin(za, zb));
+    e_vec3 bmax = e_v3(e_fxmax(xa, xb), e_fxmax(hia, hib), e_fxmax(za, zb));
 
     e_fx zfog;
 
@@ -654,11 +659,10 @@ static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e
         e_fx dz = e_fxmax(0, e_fxmax(bmin.z - c->view.pos.z, c->view.pos.z - bmax.z));
         zfog = e_fxmul(e_fxmax(dx, dz), R_DEPTH_PER_DISTANCE);
     }
-    lo -= R_SKIRT;
-    r_pv_world(c, &p[0], xa, lo, za);
-    r_pv_world(c, &p[1], xb, lo, zb);
-    r_pv_world(c, &p[2], xb, hi, zb);
-    r_pv_world(c, &p[3], xa, hi, za);
+    r_pv_world(c, &p[0], xa, loa - R_SKIRT, za);
+    r_pv_world(c, &p[1], xb, lob - R_SKIRT, zb);
+    r_pv_world(c, &p[2], xb, hib, zb);
+    r_pv_world(c, &p[3], xa, hia, za);
     at.kind = R_FLAT;
     at.mat = hi_cell->ground;
     at.light = r_light_level(m, c->r->light_side[dir]);
@@ -670,6 +674,133 @@ static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e
     at.fog = r_fog_level(c->r, m, zfog);
     r_emit(c, &p[0], &p[1], &p[2], &at);
     r_emit(c, &p[0], &p[2], &p[3], &at);
+}
+
+/* A vertical quad between heights lo and hi along the whole segment. */
+static E_INLINE void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo,
+                                 e_fx hi, const e_cell *hi_cell, int dir)
+{
+    r_grid_side4(c, xa, za, xb, zb, lo, hi, lo, hi, hi_cell, dir);
+}
+
+/* Corners of each edge of a cell, in the order of r_grid_side_slope: north and
+ * south from west to east, west and east from north to south. */
+enum { R_EDGE_N = 0, R_EDGE_S = 1, R_EDGE_W = 2, R_EDGE_E = 3 };
+static const uint8_t r_edge_corners[4][2] = {
+    { E_SLOPE_NW, E_SLOPE_NE }, { E_SLOPE_SW, E_SLOPE_SE },
+    { E_SLOPE_NW, E_SLOPE_SW }, { E_SLOPE_NE, E_SLOPE_SE },
+};
+
+/* Heights of the ends of edge `edge` of cell (gx, gz). */
+static void r_edge(const e_world *w, const e_cell *cell, int gx, int gz, int edge, e_fx *h0,
+                   e_fx *h1)
+{
+    const e_slope *s;
+    if (!(cell->flags & E_CELL_SLOPED)) {
+        *h0 = *h1 = e_cell_top(cell);
+        return;
+    }
+    s = e_world_slope_at(w, gx, gz);
+    *h0 = (e_fx)s->h[r_edge_corners[edge][0]] * E_HEIGHT_STEP;
+    *h1 = (e_fx)s->h[r_edge_corners[edge][1]] * E_HEIGHT_STEP;
+}
+
+/* One part of a sloped side: from p0 to p1, the low surface (lo0, lo1) up to
+ * the high one (hi0, hi1), in the higher cell `hc`. `plus` is 1 when the
+ * higher cell is on the plus side (south or east) of the edge, so the face
+ * looks to the minus side. */
+static void r_slope_part(r_ctx *c, e_fx x0, e_fx z0, e_fx x1, e_fx z1, e_fx lo0, e_fx hi0,
+                         e_fx lo1, e_fx hi1, const e_cell *hc, int plus, int along_x)
+{
+    const e_vec3 *cam = &c->view.pos;
+    if (hc->flags & E_CELL_NO_FLOOR) return;
+    if (along_x) {
+        /* north / south side: the face looks south (2) or north (3) */
+        if (plus ? cam->z >= z0 : cam->z <= z0) return;
+        r_grid_side4(c, x0, z0, x1, z1, lo0, hi0, lo1, hi1, hc, plus ? 3 : 2);
+    } else {
+        if (plus ? cam->x >= x0 : cam->x <= x0) return;
+        r_grid_side4(c, x0, z0, x1, z1, lo0, hi0, lo1, hi1, hc, plus ? 1 : 0);
+    }
+}
+
+/* The side on the edge from (x0, z0) to (x1, z1) between cell a (minus side,
+ * edge heights a0, a1) and cell b (plus side, b0, b1), when either is sloped:
+ * the higher cell's material, two parts with a triangle each when the edges
+ * cross. */
+static void r_grid_side_slope(r_ctx *c, e_fx x0, e_fx z0, e_fx x1, e_fx z1, e_fx a0, e_fx a1,
+                              e_fx b0, e_fx b1, const e_cell *ca, const e_cell *cb,
+                              int along_x)
+{
+    e_fx d0 = a0 - b0, d1 = a1 - b1;
+    if (d0 >= 0 && d1 >= 0) {
+        if (d0 != 0 || d1 != 0) r_slope_part(c, x0, z0, x1, z1, b0, a0, b1, a1, ca, 0, along_x);
+    } else if (d0 <= 0 && d1 <= 0) {
+        r_slope_part(c, x0, z0, x1, z1, a0, b0, a1, b1, cb, 1, along_x);
+    } else {
+        /* The edges cross at t = d0 / (d0 - d1), where both are at hx. */
+        int64_t den = (int64_t)d0 - d1;
+        e_fx xm = x0 + (e_fx)(((int64_t)(x1 - x0) * d0) / den);
+        e_fx zm = z0 + (e_fx)(((int64_t)(z1 - z0) * d0) / den);
+        e_fx hm = a0 + (e_fx)(((int64_t)(a1 - a0) * d0) / den);
+        if (d0 > 0) {
+            r_slope_part(c, x0, z0, xm, zm, b0, a0, hm, hm, ca, 0, along_x);
+            r_slope_part(c, xm, zm, x1, z1, hm, hm, a1, b1, cb, 1, along_x);
+        } else {
+            r_slope_part(c, x0, z0, xm, zm, a0, b0, hm, hm, cb, 1, along_x);
+            r_slope_part(c, xm, zm, x1, z1, hm, hm, b1, a1, ca, 0, along_x);
+        }
+    }
+}
+
+/* The top of sloped cell (gx, gz): its two triangles, textured like the flat
+ * tops (one repeat per cell, laid in world X/Z) with perspective-correct
+ * textured triangles, each with its own light and fog level. */
+static void r_grid_slope(r_ctx *c, int gx, int gz, const e_cell *cell)
+{
+    const e_slope *s = e_world_slope_at(c->w, gx, gz);
+    const e_material *m = &c->data->materials[cell->ground];
+    e_fx x0 = (e_fx)gx << E_CELL_SHIFT, z0 = (e_fx)gz << E_CELL_SHIFT;
+    e_fx lo = (e_fx)s->h[0], hi = lo;
+    r_pv p[4];
+    e_uv uv[2][3];
+    r_attr at;
+    int k, tex = m->texture != E_NO_TEXTURE;
+    int16_t span = 0;
+
+    for (k = 1; k < 4; k++) {
+        lo = e_fxmin(lo, (e_fx)s->h[k]);
+        hi = e_fxmax(hi, (e_fx)s->h[k]);
+    }
+    if (!e_view_box_visible(&c->view, e_v3(x0, lo * E_HEIGHT_STEP, z0),
+                            e_v3(x0 + E_CELL_SIZE, hi * E_HEIGHT_STEP, z0 + E_CELL_SIZE)))
+        return;
+    r_pv_world(c, &p[E_SLOPE_NW], x0, (e_fx)s->h[E_SLOPE_NW] * E_HEIGHT_STEP, z0);
+    r_pv_world(c, &p[E_SLOPE_NE], x0 + E_CELL_SIZE, (e_fx)s->h[E_SLOPE_NE] * E_HEIGHT_STEP, z0);
+    r_pv_world(c, &p[E_SLOPE_SW], x0, (e_fx)s->h[E_SLOPE_SW] * E_HEIGHT_STEP, z0 + E_CELL_SIZE);
+    r_pv_world(c, &p[E_SLOPE_SE], x0 + E_CELL_SIZE, (e_fx)s->h[E_SLOPE_SE] * E_HEIGHT_STEP,
+               z0 + E_CELL_SIZE);
+    if (tex) span = (int16_t)(1 << (c->data->textures[m->texture].log2w + E_UV_SHIFT));
+    /* Counter-clockwise from above: NW, SE, NE and NW, SW, SE. */
+    uv[0][0].u = 0;    uv[0][0].v = 0;
+    uv[0][1].u = span; uv[0][1].v = span;
+    uv[0][2].u = span; uv[0][2].v = 0;
+    uv[1][0].u = 0;    uv[1][0].v = 0;
+    uv[1][1].u = 0;    uv[1][1].v = span;
+    uv[1][2].u = span; uv[1][2].v = span;
+    at.mat = cell->ground;
+    at.plane = R_NO_PLANE;
+    at.cull = 1;
+    at.kind = tex ? R_TEX : R_FLAT;
+    for (k = 0; k < 2; k++) {
+        r_pv *a = &p[E_SLOPE_NW];
+        r_pv *b = k == 0 ? &p[E_SLOPE_SE] : &p[E_SLOPE_SW];
+        r_pv *d = k == 0 ? &p[E_SLOPE_NE] : &p[E_SLOPE_SE];
+        at.light = r_light_level(m, s->light[k]);
+        at.fog = r_fog_level(c->r, m, r_mean_z(a, b, d));
+        at.uv = tex ? uv[k] : NULL;
+        r_emit(c, a, b, d, &at);
+    }
 }
 
 /* All the grid surfaces of chunk (ccx, ccz). */
@@ -701,7 +832,10 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
             for (a = 0; a < 16; a = b) {
                 for (b = a + 1; !((mc >> b) & 1u); b++) {
                 }
-                if (!(row[a].flags & E_CELL_NO_FLOOR))
+                if (row[a].flags & E_CELL_NO_FLOOR) continue;
+                if (row[a].flags & E_CELL_SLOPED)
+                    r_grid_slope(c, gx0 + a, gz, &row[a]);
+                else
                     r_grid_top(c, gx0, gz, a, b, &row[a], mp | mc | hn, mn | mc | hs);
             }
         }
@@ -717,6 +851,16 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
                 }
                 ca = &rowp[a];
                 cb = &row[a];
+                if ((ca->flags | cb->flags) & E_CELL_SLOPED) {
+                    /* a piece next to a sloped cell is a single cell */
+                    e_fx a0, a1, b0, b1;
+                    r_edge(w, ca, gx0 + a, gz - 1, R_EDGE_S, &a0, &a1);
+                    r_edge(w, cb, gx0 + a, gz, R_EDGE_N, &b0, &b1);
+                    r_grid_side_slope(c, (e_fx)(gx0 + a) << E_CELL_SHIFT, zl,
+                                      (e_fx)(gx0 + a + 1) << E_CELL_SHIFT, zl, a0, a1, b0, b1,
+                                      ca, cb, 1);
+                    continue;
+                }
                 if (ca->height == cb->height) continue;
                 if (ca->height > cb->height) {
                     /* north cell higher: the face looks south (+Z) */
@@ -745,8 +889,15 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
                 ca = &row[a - 1];
             }
             cb = &row[a];
-            if (ca->height == cb->height) continue;
             xl = (e_fx)(gx0 + a) << E_CELL_SHIFT;
+            if ((ca->flags | cb->flags) & E_CELL_SLOPED) {
+                e_fx a0, a1, b0, b1;
+                r_edge(w, ca, gx0 + a - 1, gz, R_EDGE_E, &a0, &a1);
+                r_edge(w, cb, gx0 + a, gz, R_EDGE_W, &b0, &b1);
+                r_grid_side_slope(c, xl, zl, xl, zl + E_CELL_SIZE, a0, a1, b0, b1, ca, cb, 0);
+                continue;
+            }
+            if (ca->height == cb->height) continue;
             if (ca->height > cb->height) {
                 /* west cell higher: the face looks east (+X) */
                 if ((ca->flags & E_CELL_NO_FLOOR) || v->pos.x <= xl) continue;

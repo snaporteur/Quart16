@@ -23,6 +23,7 @@
 //! | `IrChunk::cells`           | `s_cells[256 * nchunks]`, chunk-major                     |
 //! | `IrChunk::instances`       | `s_instances[]`, grouped by chunk                         |
 //! | `IrChunk::pvs`             | `s_pvs[]`, grouped by chunk                               |
+//! | `IrChunk::slopes`          | `s_slopes[]` (`e_slope`), grouped by chunk                |
 //! | `IrChunk`                  | `s_chunks[]` (`e_chunk`, row-major `cz * cw + cx`)        |
 //! | `IrRoads`                  | `s_road_nodes[]`, `s_road_lanes[]`, `s_roads` (`e_road_graph`) |
 //! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
@@ -39,7 +40,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 4;
+pub const ASSETS_VERSION: u32 = 5;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -226,8 +227,10 @@ const E_INSTANCE: CStruct = CStruct {
 };
 const E_CELL: CStruct = CStruct {
     name: "e_cell",
-    fields: &[("height", U8), ("ground", U8), ("flags", U8), ("pad", U8)],
+    fields: &[("height", U8), ("ground", U8), ("flags", U8), ("slope", U8)],
 };
+const E_SLOPE: CStruct =
+    CStruct { name: "e_slope", fields: &[("h", Array(&U8, 4)), ("light", Array(&U8, 2))] };
 const E_CHUNK: CStruct = CStruct {
     name: "e_chunk",
     fields: &[
@@ -235,13 +238,15 @@ const E_CHUNK: CStruct = CStruct {
         ("instances", Ptr),
         ("packed", Ptr),
         ("pvs", Ptr),
+        ("slopes", Ptr),
         ("packed_size", U32),
         ("ninstances", U16),
         ("npvs", U16),
         ("bbox_min", Struct(&E_VTX16)),
         ("bbox_max", Struct(&E_VTX16)),
         ("flags", U8),
-        ("pad", Array(&U8, 3)),
+        ("pad", U8),
+        ("nslopes", U16),
     ],
 };
 const E_ROAD_NODE: CStruct = CStruct {
@@ -311,7 +316,7 @@ const E_GAME_DATA: CStruct = CStruct {
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 15] = [
+const ALL_STRUCTS: [&CStruct; 16] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -322,6 +327,7 @@ const ALL_STRUCTS: [&CStruct; 15] = [
     &E_PREFAB,
     &E_INSTANCE,
     &E_CELL,
+    &E_SLOPE,
     &E_CHUNK,
     &E_ROAD_NODE,
     &E_ROAD_LANE,
@@ -389,7 +395,8 @@ pub fn sizes(g: &IrGame) -> Sizes {
         textures: g.textures.iter().map(|t| t.texels.len() + E_TEXTURE.size()).sum(),
         palettes: E_PALETTE.size() + (g.shade_lut.shade.len() + g.shade_lut.rows.len()) * 2,
         chunks: g.map.chunks.len() * (CHUNK_CELLS * CHUNK_CELLS * E_CELL.size() + E_CHUNK.size())
-            + ninst * E_INSTANCE.size(),
+            + ninst * E_INSTANCE.size()
+            + g.map.chunks.iter().map(|c| c.slopes.len()).sum::<usize>() * E_SLOPE.size(),
         pvs: g.map.chunks.iter().map(|c| c.pvs.len() * 2).sum(),
         tables: g.materials.len() * E_MATERIAL.size()
             + g.prefabs.len() * E_PREFAB.size()
@@ -646,7 +653,8 @@ pub fn emit_data_c(g: &IrGame) -> String {
     let _ = writeln!(
         o,
         "\n/* Cells, {n} per chunk, chunk after chunk; in a chunk cells[z * {CHUNK_CELLS} + x].\n * \
-         height in 0.25 m steps, ground = material, flags E_CELL_*. */"
+         height in 0.25 m steps, ground = material, flags E_CELL_*, slope = index into the \
+         chunk's slopes. */"
     );
     let _ = writeln!(o, "static const e_cell s_cells[{}] = {{", g.map.chunks.len() * n);
     let cw = usize::from(g.map.cw);
@@ -655,7 +663,9 @@ pub fn emit_data_c(g: &IrGame) -> String {
         for row in c.cells.chunks(CHUNK_CELLS) {
             let cells: Vec<String> = row
                 .iter()
-                .map(|cell| format!("{{{},{},{},0}}", cell.height, cell.ground, cell.flags))
+                .map(|cell| {
+                    format!("{{{},{},{},{}}}", cell.height, cell.ground, cell.flags, cell.slope)
+                })
                 .collect();
             let _ = writeln!(o, "    {},", cells.join(","));
         }
@@ -708,9 +718,28 @@ pub fn emit_data_c(g: &IrGame) -> String {
         o.push_str("};\n");
     }
 
+    // Slopes.
+    let nslopes: usize = g.map.chunks.iter().map(|c| c.slopes.len()).sum();
+    if nslopes > 0 {
+        let _ = writeln!(
+            o,
+            "\n/* Sloped cells: corner heights {{nw, ne, sw, se}} (0.25 m steps) and the light of \
+             the triangles\n * NW-NE-SE and NW-SE-SW; grouped by chunk. */"
+        );
+        let _ = writeln!(o, "static const e_slope s_slopes[{nslopes}] = {{");
+        for (ci, c) in g.map.chunks.iter().enumerate() {
+            for sl in &c.slopes {
+                let v = E_SLOPE.init(&[("h", list(&sl.h)), ("light", list(&sl.light))]);
+                let _ = writeln!(o, "    {v}, /* chunk {ci} */");
+            }
+        }
+        o.push_str("};\n");
+    }
+
     // Chunks.
     let mut off = 0usize;
     let mut pvs_off = 0usize;
+    let mut slope_off = 0usize;
     let rows: Vec<String> = g
         .map
         .chunks
@@ -722,15 +751,18 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ("instances", ptr_or_null(!c.instances.is_empty(), format!("&s_instances[{off}]"))),
                 ("packed", "NULL".into()),
                 ("pvs", ptr_or_null(!c.pvs.is_empty(), format!("&s_pvs[{pvs_off}]"))),
+                ("slopes", ptr_or_null(!c.slopes.is_empty(), format!("&s_slopes[{slope_off}]"))),
                 ("packed_size", "0".into()),
                 ("ninstances", c.instances.len().to_string()),
                 ("npvs", c.pvs.len().to_string()),
                 ("bbox_min", vtx(c.bmin)),
                 ("bbox_max", vtx(c.bmax)),
                 ("flags", "0".into()),
+                ("nslopes", c.slopes.len().to_string()),
             ]);
             off += c.instances.len();
             pvs_off += c.pvs.len();
+            slope_off += c.slopes.len();
             s
         })
         .collect();
@@ -947,23 +979,28 @@ mod tests {
         assert_eq!(E_PALETTE.size(), 524);
         assert_eq!(E_TEXTURE.size(), 8);
         assert_eq!(E_PREFAB.size(), 24);
-        assert_eq!(E_CHUNK.size(), 40);
+        assert_eq!(E_SLOPE.size(), 6);
+        assert_eq!(E_CHUNK.size(), 44);
         assert_eq!(E_GAME_DATA.size(), 92);
         assert_eq!(E_ROAD_NODE.size(), 12);
         assert_eq!(E_ROAD_LANE.size(), 24);
         assert_eq!(E_ROAD_GRAPH.size(), 12);
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
-        assert_eq!(E_CHUNK.layout(8).0, 56);
+        assert_eq!(E_CHUNK.layout(8).0, 64);
         assert_eq!(E_GAME_DATA.layout(8).0, 128);
         assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
     }
 
     #[test]
     fn init_orders_fields_and_skips_padding() {
-        let s =
-            E_CELL.init(&[("flags", "3".into()), ("height", "1".into()), ("ground", "2".into())]);
-        assert_eq!(s, "{.height=1,.ground=2,.flags=3}");
+        let s = E_PALETTE.init(&[
+            ("ncolors", "3".into()),
+            ("colors", "c".into()),
+            ("shade", "s".into()),
+            ("rows", "r".into()),
+        ]);
+        assert_eq!(s, "{.colors=c,.shade=s,.rows=r,.ncolors=3}");
     }
 
     #[test]

@@ -422,7 +422,9 @@ mod tests {
                     .map(|k| {
                         let (x, z) = (bx * n + k % n, bz * n + k / n);
                         match f(x, z) {
-                            Some(hh) => IrCell { height: hh, ground: 0, flags: CELL_SOLID },
+                            Some(hh) => {
+                                IrCell { height: hh, ground: 0, flags: CELL_SOLID, slope: 0 }
+                            }
                             None => IrCell::default(),
                         }
                     })
