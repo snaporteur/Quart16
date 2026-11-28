@@ -153,6 +153,18 @@ e_world *e_engine_world(e_engine *e)
     return &e->world;
 }
 
+void e_draw_text(e_engine *e, int x, int y, const char *text, e_color color)
+{
+    E_ASSERT(e != NULL);
+    e_overlay_text(&e->renderer.overlay, e->data->font, x, y, text, color);
+}
+
+void e_draw_rect(e_engine *e, int x, int y, int w, int h, e_color color)
+{
+    E_ASSERT(e != NULL);
+    e_overlay_rect(&e->renderer.overlay, x, y, w, h, color);
+}
+
 void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw)
 {
     E_ASSERT(e != NULL);

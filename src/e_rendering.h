@@ -94,6 +94,8 @@
  *    its last band, so each later band only clips the prepared edges to its
  *    rows, and the slot is then recycled (task T10). With the arena full the
  *    setup is simply redone per band: same pixels, never a drop.
+ *    The 2D layer (e_text.h: e_draw_text, e_draw_rect) is drawn into each
+ *    band last, over the 3D and the sky, just before present.
  *
  * Memory: the band colour and depth buffers are persistent (allocated by
  * e_renderer_init); everything else lives in the frame arena, which the
@@ -120,6 +122,7 @@
 #include "e_camera.h"
 #include "e_world.h"
 #include "e_engine.h"
+#include "e_text.h"
 
 /* Distinct horizontal planes (height, texture width) per frame. A horizontal
  * face beyond that is drawn with one fog level for the whole triangle (and
@@ -169,6 +172,7 @@ typedef struct e_renderer {
     uint32_t  ndynamic;
     uint32_t  dynamic_dropped;      /* submissions beyond E_MAX_DYNAMIC */
     e_dynamic dynamic[E_MAX_DYNAMIC];
+    e_overlay overlay;              /* the 2D layer of the next frame */
 } e_renderer;
 
 /* Allocates the band buffers from `persistent` and precomputes the lighting
@@ -176,7 +180,8 @@ typedef struct e_renderer {
 int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent);
 
 /* Points the renderer at another scene of the same game (e_set_scene): the
- * fog range and the light levels of `data`, and no pending dynamic object.
+ * fog range and the light levels of `data`, and no pending dynamic object or
+ * 2D element.
  * Allocates nothing. */
 void e_renderer_set_data(e_renderer *r, const e_game_data *data);
 
@@ -192,7 +197,8 @@ int e_renderer_submit_anim(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle y
 int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
                           e_angle roll);
 
-/* Renders one frame (see above), then clears the dynamic queue. `frame` is
+/* Renders one frame (see above), then clears the dynamic queue and the 2D
+ * layer. `frame` is
  * the per-frame arena, already reset by the caller. target may be NULL (the
  * bands are drawn into the renderer's band buffer); otherwise it gives the
  * colour memory of each band (e_target_fn, e_engine.h). Fills the render fields of

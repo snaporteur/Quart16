@@ -17,6 +17,8 @@
  *                     values (T13; a stub until then)
  *   g_ai.c/.h         pedestrian and driver brains, the spawner (T14; a stub
  *                     until then)
+ *   g_hud.c/.h        health, weapon and rounds; frame rate and position in
+ *                     debug mode
  * Every g_*.c includes game.h, which includes the module headers. Units: see
  * g_character.h (16.16 metres, 65536 = one turn, 0 = north, CCW).
  *
@@ -60,7 +62,8 @@
  *      dead player it keeps orbiting the body, its focus lowered to
  *      G_CAM_DEAD_FOCUS above the floor.
  *   7. Drawing: g_characters_draw (characters on foot, corpses),
- *      g_vehicle_draw, g_weapon_draw (weapons in hand, impact markers).
+ *      g_vehicle_draw, g_weapon_draw (weapons in hand, impact markers), then
+ *      g_hud_draw (the 2D layer, over the 3D image).
  * In debug mode the player (and the car it drives) is frozen: not stepped,
  * still drawn; everything else keeps moving.
  *
@@ -106,6 +109,7 @@
 #include "g_vehicle.h"
 #include "g_ai.h"
 #include "g_weapon.h"
+#include "g_hud.h"
 
 /* The player's box and eye height: every character's (g_character.h). */
 #define G_PLAYER_HALF_W   G_CHAR_HALF_W

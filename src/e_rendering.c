@@ -180,6 +180,7 @@ void e_renderer_set_data(e_renderer *r, const e_game_data *data)
     int k;
     r->data = data;
     r->ndynamic = 0;
+    e_overlay_clear(&r->overlay);
 
     /* Fog level L at depth Z is round((L_max) * (Z - start) / (end - start)):
      * level k starts at start + (k - 1/2) / L_max * (end - start). start and
@@ -1611,6 +1612,7 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
             e_band_clear(&b, r->data->sky_color);
             for (k = 0; k < count[band]; k++) r_draw(&c, &b, band, bins[start[band] + k]);
         }
+        e_overlay_draw(&r->overlay, r->data->font, &b);
         tb = e_platform_time_us();
         present(user, b.y0, E_BAND_H, b.color);
         raster_us += tb - ta;
@@ -1630,4 +1632,5 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     st->verts_drawn = c.nverts;
     st->bin_entries = c.nbin;
     r->ndynamic = 0;
+    e_overlay_clear(&r->overlay);
 }

@@ -228,6 +228,36 @@ void e_draw_prefab_anim(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, i
 void e_draw_prefab_rot(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
                        e_angle roll);
 
+/* ------------------------------------------------------------------------- */
+/* Text (the 2D layer, drawn over the 3D image)                              */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * Draws the UTF-8 string `text` in the game's font with its top left corner at
+ * screen pixel (x, y), in the next e_render only: call it every frame. '\n'
+ * starts a new line (font->h + 1 pixels lower), a character the font lacks
+ * shows as '?', and what is off the screen is clipped. The string is copied.
+ * At most E_MAX_OVERLAY_ITEMS lines and rectangles and E_MAX_OVERLAY_CHARS
+ * characters per frame (e_config.h); what does not fit is dropped. Does
+ * nothing when the game data has no font.
+ */
+void e_draw_text(e_engine *e, int x, int y, const char *text, e_color color);
+
+/*
+ * Draws a filled rectangle of w x h pixels at (x, y), clipped to the screen, in
+ * the next e_render only. Rectangles and texts are drawn in call order: a box
+ * behind a text is drawn first.
+ */
+void e_draw_rect(e_engine *e, int x, int y, int w, int h, e_color color);
+
+/* Width in pixels of the widest line of `text` in the game's font (0 without a
+ * font), e.g. to right-align or centre it. */
+int e_text_width(const e_game_data *d, const char *text);
+
+/* The text `id` of the game data (DATA_TEXT_*, or a "text:" instance prop), or
+ * "" for an invalid index. The pointer stays valid until the end. */
+const char *e_text(const e_game_data *d, int id);
+
 /* Index of the animation called `name` of character prefab `prefab`, or -1
  * (no such animation, or not a character). */
 int e_character_anim(const e_game_data *d, uint16_t prefab, const char *name);

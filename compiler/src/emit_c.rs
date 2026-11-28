@@ -44,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 11;
+pub const ASSETS_VERSION: u32 = 12;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -402,11 +402,20 @@ const E_GAME_DATA: CStruct = CStruct {
         ("nscenes", U16),
         ("scene", U16),
         ("pad5", U16),
+        ("font", Ptr),
+        ("texts", Ptr),
+        ("ntexts", U16),
+        ("pad6", U16),
     ],
 };
 
+const E_FONT: CStruct = CStruct {
+    name: "e_font",
+    fields: &[("codes", Ptr), ("rows", Ptr), ("nglyphs", U16), ("w", U8), ("h", U8)],
+};
+
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 27] = [
+const ALL_STRUCTS: [&CStruct; 28] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -433,6 +442,7 @@ const ALL_STRUCTS: [&CStruct; 27] = [
     &E_ROAD_NODE,
     &E_ROAD_LANE,
     &E_ROAD_GRAPH,
+    &E_FONT,
     &E_GAME_DATA,
 ];
 
@@ -458,6 +468,8 @@ pub struct Sizes {
     pub roads: usize,
     /// Volumes, their points, the chunks' volume lists and the props.
     pub volumes: usize,
+    /// The font, its glyphs, and the texts with their table.
+    pub text: usize,
 }
 
 impl Sizes {
@@ -470,6 +482,7 @@ impl Sizes {
             + self.tables
             + self.roads
             + self.volumes
+            + self.text
     }
 }
 
@@ -528,6 +541,8 @@ pub fn sizes(g: &IrGame) -> Sizes {
                 .sum::<usize>(),
         ..Default::default()
     };
+    z.text = g.font.as_ref().map_or(0, |f| E_FONT.size() + f.codes.len() * 2 + f.rows.len())
+        + g.texts.iter().map(|(_, t)| TARGET_PTR_SIZE + t.len() + 1).sum::<usize>();
     for sc in &g.scenes {
         let m = &sc.map;
         let ninst: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
@@ -889,6 +904,8 @@ pub fn emit_data_c(g: &IrGame) -> String {
         writeln!(o, "\n/* Prefabs: mesh[full, box], lod_dist[full, box, impostor] in metres. */");
     struct_array(&mut o, &E_PREFAB, "s_prefabs", &rows, |i| comment(&g.prefabs[i].name));
 
+    emit_text(&mut o, g);
+
     for k in 0..g.scenes.len() {
         emit_scene(&mut o, g, k);
     }
@@ -901,6 +918,59 @@ pub fn emit_data_c(g: &IrGame) -> String {
         g.scenes.len(),
         names.join(", ")
     );
+    o
+}
+
+/// Emits the font and the texts, shared by every scene.
+fn emit_text(o: &mut String, g: &IrGame) {
+    if let Some(f) = &g.font {
+        let _ = writeln!(
+            o,
+            "\n/* The font: {} glyphs of {}x{} pixels sorted by code point, one byte per row (bit 7: \
+             left). */",
+            f.codes.len(),
+            f.w,
+            f.h
+        );
+        hex_array(o, "uint16_t", "s_font_codes", &f.codes, 4, 16);
+        hex_array(o, "uint8_t", "s_font_rows", &f.rows, 2, usize::from(f.h));
+        let font = E_FONT.init(&[
+            ("codes", "s_font_codes".into()),
+            ("rows", "s_font_rows".into()),
+            ("nglyphs", f.codes.len().to_string()),
+            ("w", f.w.to_string()),
+            ("h", f.h.to_string()),
+        ]);
+        let _ = writeln!(o, "static const e_font s_font = {font};");
+    }
+    if !g.texts.is_empty() {
+        let _ = writeln!(o, "\n/* The texts, UTF-8, alphabetical by name (DATA_TEXT_*). */");
+        let _ = writeln!(o, "static const char *const s_texts[{}] = {{", g.texts.len());
+        for (i, (name, text)) in g.texts.iter().enumerate() {
+            let _ = writeln!(o, "    {}, /* {i}: {} */", c_string(text), comment(name));
+        }
+        o.push_str("};\n");
+    }
+}
+
+/// A C string literal of the UTF-8 bytes of `s`, in plain ASCII (three-digit octal escapes,
+/// which no following digit can extend; `?` escaped against trigraphs).
+fn c_string(s: &str) -> String {
+    let mut o = String::from("\"");
+    for b in s.bytes() {
+        match b {
+            b'"' | b'\\' | b'?' => {
+                o.push('\\');
+                o.push(char::from(b));
+            }
+            b'\n' => o.push_str("\\n"),
+            0x20..=0x7e => o.push(char::from(b)),
+            _ => {
+                let _ = write!(o, "\\{b:03o}");
+            }
+        }
+    }
+    o.push('"');
     o
 }
 
@@ -1264,6 +1334,9 @@ fn emit_scene(o: &mut String, g: &IrGame, k: usize) {
         ("nspawns", sc.spawns.len().to_string()),
         ("nscenes", g.scenes.len().to_string()),
         ("scene", k.to_string()),
+        ("font", ptr_or_null(g.font.is_some(), "&s_font".into())),
+        ("texts", ptr_or_null(!g.texts.is_empty(), "s_texts".into())),
+        ("ntexts", g.texts.len().to_string()),
     ]);
     let _ = writeln!(o, "\nconst e_game_data {} = {gd};", scene_symbol(g, k));
 }
@@ -1341,6 +1414,11 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     let _ = writeln!(o, "\n/* Prop keys (e_prop.key, e_world_prop). */");
     for (i, k) in st.map.prop_keys.iter().enumerate() {
         define(&mut o, format!("DATA_PROP_{}", macro_name(k)), i.to_string())?;
+    }
+    let _ = writeln!(o, "\n/* Texts of the project (e_text, instance props). */");
+    define(&mut o, "DATA_TEXT_COUNT".into(), g.texts.len().to_string())?;
+    for (i, (name, _)) in g.texts.iter().enumerate() {
+        define(&mut o, format!("DATA_TEXT_{}", macro_name(name)), i.to_string())?;
     }
     let _ =
         writeln!(o, "\n/* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */");
@@ -1445,7 +1523,8 @@ mod tests {
         assert_eq!(E_VOLUME.size(), 36);
         assert_eq!(E_VOLREF.size(), 6);
         assert_eq!(E_PROP.size(), 8);
-        assert_eq!(E_GAME_DATA.size(), 132);
+        assert_eq!(E_GAME_DATA.size(), 144);
+        assert_eq!(E_FONT.size(), 12);
         assert_eq!(E_SPAWN.size(), 16);
         assert_eq!(E_ROAD_NODE.size(), 12);
         assert_eq!(E_ROAD_LANE.size(), 24);
@@ -1453,8 +1532,15 @@ mod tests {
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 80);
-        assert_eq!(E_GAME_DATA.layout(8).0, 192);
+        assert_eq!(E_GAME_DATA.layout(8).0, 216);
+        assert_eq!(E_FONT.layout(8).0, 24);
         assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
+    }
+
+    #[test]
+    fn c_strings_are_plain_ascii() {
+        assert_eq!(c_string("a \"b\"\n?"), r#""a \"b\"\n\?""#);
+        assert_eq!(c_string("é1\\"), r#""\303\2511\\""#);
     }
 
     #[test]

@@ -59,6 +59,14 @@ extern const e_game_data *const g_scenes[1];
 
 /* Prop keys (e_prop.key, e_world_prop). */
 
+/* Texts of the project (e_text, instance props). */
+#define DATA_TEXT_COUNT 5
+#define DATA_TEXT_DEBUG_FPS 0
+#define DATA_TEXT_HUD_HEALTH 1
+#define DATA_TEXT_WEAPON_NONE 2
+#define DATA_TEXT_WEAPON_PISTOL 3
+#define DATA_TEXT_WEAPON_RIFLE 4
+
 /* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */
 #define DATA_SCENE_COUNT 1
 #define DATA_SCENE_CITY 0

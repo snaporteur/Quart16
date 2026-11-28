@@ -1,10 +1,11 @@
 # tinyengine: source formats for scenes, objects and cutscenes (v1)
 
-**Status: steps 1 to 6 of §10 are done** (2026-11-28). The compiler reads `project.json`,
-its scenes (terrain grids, instances with props, spawns, camera) and the objects (`meshes`,
-`far_mesh`, `volumes`, `character`, `impostor`); `game.toml`, Tiled and OBJ are gone. The
-data format is `src/e_assets.h` version 11. Attachments, text and cutscenes are not
-implemented yet: the compiler rejects them.
+**Status: steps 1 to 7 of §10 are done** (2026-11-28). The compiler reads `project.json`
+(with the `font` and the `texts`), its scenes (terrain grids, instances with props, spawns,
+camera) and the objects (`meshes`, `far_mesh`, `volumes`, `character`, `impostor`);
+`game.toml`, Tiled and OBJ are gone. The data format is `src/e_assets.h` version 12.
+Attachments and cutscenes (hence subtitles) are not implemented yet: the compiler rejects
+attachments and reads no cutscene file.
 
 This document is the contract between the compiler, the engine and the owner's future editor
 (Hammer-like).
@@ -66,7 +67,9 @@ Common rules:
     "grass":    { "color": "#5b8c3a" },
     "lamp":     { "color": "#fff0c0", "unlit": true }
   },
-  "budget": { "flash_kb": 512, "max_tris_per_object": 256, "max_verts_per_object": 512 }
+  "budget": { "flash_kb": 512, "max_tris_per_object": 256, "max_verts_per_object": 512 },
+  "font":  { "image": "default", "glyph": [6, 9], "chars": " !?ABC…abc…éèàç…" },
+  "texts": { "hud_health": "Vie", "weapon_pistol": "Pistolet" }
 }
 ```
 
@@ -80,6 +83,8 @@ Common rules:
   replaced by those of this one (whole values, no deep merge). The small test map is
   `test.project.json`, which extends `project.json` and changes `start`, so both builds have
   the same objects, materials and `DATA_*` values.
+- `font` and `texts`: see section 7. `texts` maps a name to a string; the game reads it as
+  `DATA_TEXT_<NAME>`. Texts need a font.
 - `"scenes": [...]` lists the scenes to compile (default: every file of `scenes/`); the start
   scene must be one of them. `project.json` lists `["city"]`, `test.project.json`
   `["test", "test_room"]`.
@@ -169,12 +174,13 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
   (optional, degrees, assets version 8) tilt it: R = Ry(yaw) Rx(pitch) Rz(roll), each
   right-handed (pitch > 0 raises the −Z front, roll > 0 the +X side). An object with blocking
   volumes or zones cannot be tilted (they are upright prisms). No scale.
-- `props`: integer values, or references `"scene:<name>"` and `"spawn:<name>"`, which the
+- `props`: integer values, or references `"scene:<name>"`, `"spawn:<name>"` and
+  `"text:<name>"` (a text of the project file, §7; it becomes `DATA_TEXT_<NAME>`), which the
   compiler turns into indices (a spawn is looked up in the scene given by the same props).
   Keys become `DATA_PROP_<KEY>` (alphabetical), read with `e_world_prop`. Values are 32-bit
   integers; `"scene:<name>"` becomes the scene's index (`DATA_SCENE_<NAME>`) and
-  `"spawn:<name>"` the spawn's index in it (`DATA_SPAWN_<SCENE>_<NAME>`). Text values are not
-  in version 1.
+  `"spawn:<name>"` the spawn's index in it (`DATA_SPAWN_<SCENE>_<NAME>`). Free strings are not
+  prop values: put them in `texts`.
 
 ## 5. Object file
 
@@ -391,17 +397,39 @@ There is no audio, so subtitles carry all the dialogue. Each one sets its own pa
   through several lines.
 
 
-- Sources are UTF-8. The project file names the font:
-  `"font": { "image": "default", "glyph": [6, 9], "chars": "ABC…abc…éèàç…" }`.
-  `chars` lists the glyphs of `fonts/default.png` in reading order; the compiler stores them
-  with 1 bit per pixel (about 1 KB of flash for 120 glyphs) and **fails on a character the
-  font lacks**.
-- The compiler wraps each subtitle in at most two lines of the 320-pixel screen and fails if
-  it does not fit.
-- The engine gains a small 2D layer: `e_draw_text` queues text for the next frame, like
-  `e_draw_prefab`. It is drawn into each band after the 3D (and after the sky fill), before
-  `present`. Subtitles sit at the bottom, on a plain box so that they stay readable.
-- The same layer is what a later HUD, menus and shop names need.
+The font, the text table and the 2D layer exist (step 7); the subtitles come with the
+cutscenes (step 8).
+
+**Font.** Sources are UTF-8. The project file names the font:
+`"font": { "image": "default", "glyph": [6, 9], "chars": " !?ABC…abc…éèàç…" }`.
+
+- `fonts/<image>.png` is a sheet of `glyph`-sized cells read left to right, top to bottom
+  (any number of columns). A pixel is set when it is opaque and bright (white on black).
+- `chars` gives the character of each cell: at most 256, each once, with the space and `?`
+  (shown for a missing character). A cell is at most 8 × 16 pixels; its width is the
+  advance between characters.
+- The compiler stores the glyphs sorted by code point, 1 bit per pixel (one byte per row:
+  1.6 KB of flash for the 145 glyphs of `default`, their code points and the texts of the
+  game).
+- `fonts/default.png` is the 6×9 font of X.Org `misc-fixed` (public domain, converted from
+  `6x9.bdf`): ASCII, the French letters and a few punctuation marks.
+
+**Texts.** `"texts": { "<name>": "<string>" }` in the project file.
+
+- The compiler **fails on a character the font lacks**, on a line wider than the 320-pixel
+  screen and above 128 characters. `\n` breaks a line.
+- C reads one with `e_text(data, DATA_TEXT_<NAME>)`; an instance can carry one as the prop
+  `"text:<name>"` (§4.2), for a shop name or a sign.
+- Strings built or written in C work too (numbers, for instance); a character without a
+  glyph then shows as `?`.
+
+**2D layer.** `e_draw_text` and `e_draw_rect` queue text and plain rectangles for the next
+frame, like `e_draw_prefab`. They are drawn in call order into each band after the 3D (and
+after the sky fill), before `present`: at most 24 lines or rectangles and 256 characters per
+frame. `e_text_width` measures a string.
+
+**Subtitles** (step 8) sit at the bottom, on a plain box so that they stay readable. The
+compiler will wrap each one in at most two lines and fail if it does not fit.
 
 ## 8. Runtime behaviour
 
@@ -486,7 +514,7 @@ already lets the game move the camera, and `G_CTRL_SCRIPT` and `g_ai_set_enabled
 | `e_rendering` | sloped terrain triangles and side faces; flat cells keep the fast floor path |
 | PVS | occluder volumes replace the solid cells; the eye levels are absolute heights today and must follow the ground. It gains about 7% now, so it may be switched off at first |
 | Game | box collisions against the volumes for cars and characters, floor under each car, scene changes, `g_cutscene.c` |
-| Text | font and subtitle data in `e_assets.h` and the compiler, a 2D text pass in the renderer |
+| Text | version 12 (step 7): `e_font`, `e_game_data.font` / `texts`, `compiler/src/font.rs`, the 2D layer `e_text.*` drawn by the renderer, the HUD `g_hud.c`. Later: subtitle data |
 
 Sloped textured ground cannot use the horizontal-span rasterizer: it uses the
 perspective-correct textured triangles (exact every 16 pixels), which cost more than a flat
@@ -526,7 +554,11 @@ in the city today: its ramps are covered by the ramp object).
    every level, for placed instances too; `e_draw_character` became `e_draw_prefab_anim`. A
    character takes one dynamic object (28 B, 28 of them), so the persistent heap is 48.6 KB;
    N0120 emulator 49.3 fps. Not measured on the Casio.
-7. Text drawing (independent: it can come earlier).
+7. Text drawing (independent: it can come earlier). **Done** (assets version 12): font,
+   text table, 2D layer, and a HUD (health, weapon; frame rate and position in the debug
+   camera). Frames without the 2D layer are byte-identical; the layer takes 544 B of the
+   persistent heap (49.2 KB now), NumWorks static RAM is unchanged, N0120 emulator 48.7 fps
+   (49.1 before). Not measured on the calculators.
 8. Cutscenes and subtitles (after 6 and 7).
 
 ## 11. Open questions
@@ -537,5 +569,5 @@ in the city today: its ramps are covered by the ramp object).
   face and scene).
 - Pedestrians and traffic on bridges need objects to declare sidewalks and lanes (not in
   version 1).
-- Text outside cutscenes (shop names, dialogue started by a zone) needs a text file or text
-  props, and a string table.
+- Text outside cutscenes: decided at step 7, a `texts` table in the project file, with
+  `"text:<name>"` props.

@@ -203,6 +203,13 @@
  * persistent arena of the engine heap: 784 B. */
 #define E_MAX_DYNAMIC 28
 
+/* The 2D layer of one frame (e_draw_text, e_draw_rect; e_text.h): how many
+ * elements (a rectangle, or one line of text) and how many characters. A full
+ * screen line is 53 characters of the 6 px font. RAM: 12 B per element and
+ * 1 B per character, in the renderer (persistent arena): 544 B. */
+#define E_MAX_OVERLAY_ITEMS 24
+#define E_MAX_OVERLAY_CHARS 256
+
 /* Most parts of a limbed character (the renderer poses them on the stack:
  * 48 B each). */
 #define E_CHARACTER_MAX_PARTS 16

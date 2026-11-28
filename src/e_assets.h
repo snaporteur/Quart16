@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 11u
+#define E_ASSETS_VERSION 12u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -633,6 +633,23 @@ typedef struct e_road_graph {
 } e_road_graph;
 
 /* ------------------------------------------------------------------------- */
+/* Text                                                                      */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The bitmap font (version 12): `nglyphs` glyphs of w x h pixels, one bit per
+ * pixel. 12 bytes on the devices.
+ */
+typedef struct e_font {
+    const uint16_t *codes;  /* code point of each glyph, ascending */
+    const uint8_t  *rows;   /* nglyphs * h bytes, top row first; bit 7 is the
+                               leftmost pixel */
+    uint16_t nglyphs;       /* 1 to 256 */
+    uint8_t  w;             /* 1 to 8: also the advance between characters */
+    uint8_t  h;             /* 1 to 16 */
+} e_font;
+
+/* ------------------------------------------------------------------------- */
 /* The whole game                                                            */
 /* ------------------------------------------------------------------------- */
 
@@ -723,6 +740,14 @@ typedef struct e_game_data {
     uint16_t nscenes;
     uint16_t scene;                /* this scene's index in `scenes` */
     uint16_t pad5;
+
+    /* Text (version 12), the same in every scene. */
+    const e_font *font;            /* NULL: the game draws no text */
+    const char *const *texts;      /* ntexts UTF-8 strings, alphabetical by
+                                      name (DATA_TEXT_*), or NULL; read them
+                                      with e_text */
+    uint16_t ntexts;
+    uint16_t pad6;
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
@@ -740,6 +765,7 @@ E_STATIC_ASSERT(sizeof(e_vxz) == 8, e_vxz_is_8_bytes);
 E_STATIC_ASSERT(sizeof(e_volref) == 6, e_volref_is_6_bytes);
 E_STATIC_ASSERT(sizeof(e_prop) == 8, e_prop_is_8_bytes);
 E_STATIC_ASSERT(sizeof(e_spawn) == 16, e_spawn_is_16_bytes);
+E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_font) == 12, e_font_is_12_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);
