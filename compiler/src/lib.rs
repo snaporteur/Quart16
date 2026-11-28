@@ -1,8 +1,9 @@
-//! tinyengine asset compiler: OBJ + PNG + Tiled maps → `data.c` / `data.h`.
+//! tinyengine asset compiler: JSON project, scenes and objects + PNG textures → `data.c` /
+//! `data.h`. The source formats are specified in `docs/formats.md`.
 //!
 //! Two layers:
-//! * the front-end (`manifest`, `mesh`, `texture`, `palette`, `map`, `compile`) loads and
-//!   validates the assets into the C-independent IR of [`ir`];
+//! * the front-end (`project`, `scene`, `object`, `mesh`, `texture`, `palette`, `compile`)
+//!   loads and validates the assets into the C-independent IR of [`ir`];
 //! * [`emit_c`] lays the IR out as the `static const` structs of `src/e_assets.h`.
 
 pub mod color;
@@ -10,13 +11,14 @@ pub mod compile;
 pub mod emit_c;
 pub mod ir;
 pub mod library;
-pub mod manifest;
-pub mod map;
 pub mod mesh;
+pub mod object;
 pub mod palette;
+pub mod project;
 pub mod pvs;
 pub mod report;
 pub mod roads;
+pub mod scene;
 pub mod texture;
 
 use std::path::Path;

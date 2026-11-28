@@ -1,9 +1,13 @@
-# tinyengine: source formats for scenes, objects and cutscenes (draft v1)
+# tinyengine: source formats for scenes, objects and cutscenes (v1)
 
-**Status: draft, nothing here is implemented.** The engine still reads `game.toml`, Tiled
-`.tmx` maps and OBJ models, compiled to the data format of `src/e_assets.h` (version 4).
-This document describes what replaces them, so that the compiler, the engine and the owner's
-future editor (Hammer-like) agree on one contract.
+**Status: steps 1 and 2 of §10 are done** (2026-11-28). The compiler reads `project.json`,
+the start scene (flat terrain) and the objects' `meshes`; `game.toml`, Tiled and OBJ are gone.
+The data format is still `src/e_assets.h` version 4, and the game is unchanged (same frames).
+Volumes, zones, props, sloped terrain, several scenes, characters, text and cutscenes are
+not implemented yet: the compiler rejects them with a message naming their step.
+
+This document is the contract between the compiler, the engine and the owner's future editor
+(Hammer-like).
 
 ## 1. Decisions
 
@@ -37,7 +41,8 @@ Common rules:
 
 - UTF-8 JSON. Each file starts with `"format"` and `"version"`. Unknown keys are errors.
 - **Names, never indices.** A file name is the resource name (`[a-z0-9_]+`). The compiler
-  assigns indices in alphabetical order; C code only uses the generated `DATA_*` macros.
+  assigns indices in alphabetical order; C code only uses the generated `DATA_*` macros
+  (an object is a prefab of the engine: `DATA_PREFAB_<NAME>`).
 - Units: metres, Y up, X east, Z south. Angles in degrees, counter-clockwise seen from above,
   0 = north (−Z), like `e_angle`. **This differs from today's files**, which are clockwise.
 - Colours are `"#rrggbb"`.
@@ -66,8 +71,12 @@ Common rules:
 - Textures: PNG, power-of-two sides from 8 to 128; alpha below 128 is transparent.
 - The materials named `road` and `sidewalk` keep their meaning for the traffic and the
   pedestrians.
-- The small test map becomes a second project file, `test.project.json`, which may name
-  the scenes it compiles: `"scenes": ["test"]`.
+- `"extends": "project.json"` starts from another project file: its top-level keys are
+  replaced by those of this one (whole values, no deep merge). The small test map is
+  `test.project.json`, which extends `project.json` and changes `start`, so both builds have
+  the same objects, materials and `DATA_*` values.
+- Until scenes (step 5), only the start scene is compiled. Step 5 adds an optional
+  `"scenes": [...]` list (default: every file of `scenes/`).
 
 ## 4. Scene file
 
@@ -75,6 +84,8 @@ Common rules:
 {
   "format": "tinyengine.scene", "version": 1,
   "size": [128, 128],
+  "pvs": true,
+  "roads": true,
   "environment": {
     "sky": "#8cb8e0",
     "fog": { "enabled": true, "start": 12, "end": 26, "color": "#8cb8e0" }
@@ -95,6 +106,12 @@ Common rules:
 
 (The three terrain arrays are shortened here: each holds `size[0] * size[1]` entries.)
 
+- `pvs` (default true): compute the potentially visible sets of the chunks.
+- `roads` (default true): build the road graph from the cells of the material `road`.
+- `environment`: `sky` (default `#8cb8e0`) and `fog` (`enabled`, `start` 12, `end` 26 at
+  most, `color` defaulting to the sky).
+- `spawns`: `pos` is `[x, z]` (standing on the cell) or `[x, y, z]`; `yaw` in degrees.
+
 ### 4.1 Terrain
 
 - Cells are 2 m. `size` is in cells, each side a multiple of 16 (one chunk), at most 1023
@@ -111,9 +128,12 @@ Common rules:
     - otherwise: `h = nw + (se - sw) u + (sw - nw) v`.
   - Where two neighbours' shared edges differ, the engine draws the vertical face between
     them (two triangles when the edges cross).
-- `flags`: `1` = do not draw the cell (an object covers it). `E_CELL_SOLID` and
-  `E_CELL_STAIR` disappear: walls come from objects, stairs from slopes. Water stays
-  reserved.
+- `flags`: `1` = do not draw the cell (an object covers it). Optional (default all 0).
+  `E_CELL_SOLID` and `E_CELL_STAIR` disappear: walls come from objects, stairs from slopes.
+  Water stays reserved.
+  - **Temporary** until steps 3 and 4: `2` = solid and `4` = stair, the grid collisions of
+    today. The city still uses them.
+  - Until step 3 a `heights` entry with four corners must have four equal values.
 - The map border is a wall.
 - To leave room for digging, the editor should create new terrain at height 16 (4 m).
 
@@ -124,7 +144,8 @@ Common rules:
 - `pos`: the object's origin, absolute metres. `yaw`: any angle. No pitch, roll or scale.
 - `props`: integer values, or references `"scene:<name>"` and `"spawn:<name>"`, which the
   compiler turns into indices (a spawn is looked up in the scene given by the same props).
-  Keys become `DATA_PROP_<KEY>`. Text values are not in version 1.
+  Keys become `DATA_PROP_<KEY>`. Text values are not in version 1. Props come with the zones
+  (step 4); until then the compiler only accepts an empty `props`.
 
 ## 5. Object file
 
@@ -144,6 +165,7 @@ Common rules:
 ```
 
 The origin and the −Z front are whatever the editor puts there (no automatic pivot).
+`volumes` and `attachments` come with steps 4 and 6: until then they must be empty.
 
 ### 5.1 Volumes
 
@@ -185,16 +207,22 @@ faces that join them. Here, the front of a torso:
 - Coordinates are metres **from the object's origin**, as the editor shows them, within
   ±128 m (stored in 8.8 fixed point, 1/256 m).
 - `v` lists vertex numbers of a **convex** polygon, **counter-clockwise seen from outside**.
-- `material`: a name of the project file. A textured face adds `uv`, one `[u, v]` per vertex.
+- `material`: a name of the project file. A textured face adds `uv`, one `[u, v]` per vertex,
+  in **texture repeats**: `[0, 0]` is the top left corner of the image, `[1, 1]` its bottom
+  right corner, `v` grows downward, and `[4, 1]` repeats the image 4 times across.
+  An untextured face ignores `uv`.
 - `double_sided` is optional, false by default.
-- The compiler triangulates and computes the normals and the lighting.
+- The compiler triangulates each face as a fan around its first vertex, and computes the
+  normals and the lighting. All the meshes of an object are merged into its full mesh.
 - Engine limits: 1024 vertices and faces per mesh. A character should use a few dozen.
 
 ### 5.3 LOD
 
 - `lod`: `[full, far, impostor]` maximum depths in metres, increasing, the last at most 26.
 - `far_mesh` (optional): authored far version, same shape as one entry of `meshes`, inside
-  the full bounds. Without it the compiler generates a box.
+  the full bounds. Without it the compiler generates a box in the object's mean colour when
+  the full mesh has more than 12 triangles (below that, the full mesh is drawn up to `far`).
+  `"far_mesh": "none"` asks for no far mesh at all.
 - An object should be at most 16 m across; the compiler warns above that. A long bridge is
   several instances (culling and fog work per chunk).
 
@@ -369,11 +397,12 @@ distort slightly. **Measure on the Casio** before building much content on slope
 
 ## 10. Order of work
 
-1. Fix this document.
+1. Fix this document. **Done.**
 2. New readers, flat terrain only, same game. The current city, test map and models are
    converted to JSON once, with a throwaway script, because the game and the C tests need
    them. The cell flags `solid` and `stair` stay accepted until steps 3 and 4 replace them.
    Then remove the TMX, OBJ and TOML readers, their files and `gen_sample_assets.rs`.
+   **Done**: frames byte-identical (`tests/bench_city.c` hashes and every test frame).
 3. Terrain with four heights; stair cells become slopes.
 4. Volume collisions and zones; solid cells become `solid` volumes of their buildings.
 5. Scenes.
@@ -391,4 +420,3 @@ distort slightly. **Measure on the Casio** before building much content on slope
   version 1).
 - Text outside cutscenes (shop names, dialogue started by a zone) needs a text file or text
   props, and a string table.
-- Texture coordinates of mesh faces: unit (texels or repeats) and direction of `v`.

@@ -1,0 +1,46 @@
+{
+  "format": "tinyengine.object", "version": 1,
+  "lod": [14, 20, 26],
+  "meshes": [
+    {
+      "name": "block",
+      "vertices": [
+        [-4, 0, -4],
+        [4, 0, -4],
+        [4, 0, 4],
+        [-4, 0, 4],
+        [-4, 9, -4],
+        [4, 9, -4],
+        [4, 9, 4],
+        [-4, 9, 4]
+      ],
+      "faces": [
+        { "v": [2, 1, 5, 6], "material": "building_a_wall" },
+        { "v": [0, 3, 7, 4], "material": "building_a_wall" },
+        { "v": [3, 2, 6, 7], "material": "building_a_wall" },
+        { "v": [1, 0, 4, 5], "material": "building_a_wall" },
+        { "v": [4, 7, 6, 5], "material": "building_a_roof" }
+      ]
+    },
+    {
+      "name": "rooftop",
+      "vertices": [
+        [-1.5, 9, -1.5],
+        [1.5, 9, -1.5],
+        [1.5, 9, 1.5],
+        [-1.5, 9, 1.5],
+        [-1.5, 10.5, -1.5],
+        [1.5, 10.5, -1.5],
+        [1.5, 10.5, 1.5],
+        [-1.5, 10.5, 1.5]
+      ],
+      "faces": [
+        { "v": [2, 1, 5, 6], "material": "building_a_rooftop" },
+        { "v": [0, 3, 7, 4], "material": "building_a_rooftop" },
+        { "v": [3, 2, 6, 7], "material": "building_a_rooftop" },
+        { "v": [1, 0, 4, 5], "material": "building_a_rooftop" },
+        { "v": [4, 7, 6, 5], "material": "building_a_rooftop" }
+      ]
+    }
+  ]
+}

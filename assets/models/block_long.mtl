@@ -1,6 +1,0 @@
-# block_long: flat colours.
-newmtl wall
-Kd 0.69 0.54 0.42
-
-newmtl roof
-Kd 0.29 0.29 0.31

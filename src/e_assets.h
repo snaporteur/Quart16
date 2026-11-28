@@ -15,7 +15,7 @@
  * ---------------------------------------------------------------------------
  * World axes: right-handed, Y up. X points east, Z points south, so a map seen
  * from above (looking down -Y) has +X to the right and +Z towards the bottom,
- * exactly like the Tiled view: Tiled column -> X, Tiled row -> Z. North is -Z.
+ * like the scene arrays (docs/formats.md): column -> X, row -> Z. North is -Z.
  *
  * Units: world positions are metres. In the assets they are stored compactly:
  *   - 8.8 fixed point int16_t (1 unit = 1/256 m, range +-128 m) for mesh
@@ -477,10 +477,10 @@ typedef struct e_game_data {
     uint16_t pad2;
 
     const e_road_graph *roads;     /* road graph (version 3), or NULL when the
-                                      map has no road (or the manifest says
-                                      roads = false); see e_roads.h */
+                                      map has no road (or the scene says
+                                      "roads": false); see e_roads.h */
 
-    /* Distance fog (version 4, `[fog]` in game.toml). Faces blend towards
+    /* Distance fog (version 4, the scene's environment.fog). Faces blend towards
      * fog_color from view depth fog_start (fog level 0) to fog_end (the last
      * level, pure fog_color), and the shade LUT is built for fog_color.
      * 0 <= fog_start < fog_end <= E_DRAW_DISTANCE; fog off is

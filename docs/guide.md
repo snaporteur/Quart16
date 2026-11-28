@@ -12,9 +12,10 @@ Each `.h` file opens with a comment that explains its module: read that before t
 
 | I want to… | Edit | Then |
 |---|---|---|
-| Change the fog (start, end, colour, off) | `[fog]` in `assets/game.toml` | regenerate `data.c` (§4) |
-| Change the sky colour, the sun or the ambient light | `sky`, `[sun]` in `assets/game.toml` | regenerate |
-| Move the player spawn point | `[spawn]` in `assets/game.toml` | regenerate |
+| Change the fog (start, end, colour, off) | `environment.fog` in `assets/scenes/city.scene.json` | regenerate `data.c` (§4) |
+| Change the sky colour | `environment.sky` in the scene file | regenerate |
+| Change the sun or the ambient light | `sun` in `assets/project.json` | regenerate |
+| Move the player spawn point | `spawns.start` in `assets/scenes/city.scene.json` (`yaw` in degrees counter-clockwise, 0 = north); `start` in `assets/project.json` names the scene and the spawn | regenerate |
 | Change player walk/run/jump speeds | `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`… in `g_character.h` | rebuild |
 | Change the follow camera | `G_CAM_*` in `game.h` (on foot), `G_VEH_CAM_*` in `g_vehicle.h` (driving) | rebuild |
 | Tune car handling | `G_VEH_MAX_SPEED`, `G_VEH_ACCEL`, `G_VEH_BRAKE`, `G_VEH_TURN_RADIUS`… in `g_vehicle.h` | rebuild |
@@ -33,12 +34,11 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | I want to… | Edit | Then |
 |---|---|---|
 | Change the controls | `G_BTN_*` in `game.h`; input → intent in `g_intent_from_input` (`g_character.c`); the desktop keys in `main.c` (key table); NumWorks keys in `main_numworks.c`; the controls comment in `game.h` | rebuild |
-| Edit the city layout (heights, grounds, walls, objects) | `assets/maps/city.tmx` in Tiled, **or** the generator `compiler/tests/gen_sample_assets.rs` (it rewrites city.tmx; the generator is the source of truth today) | regenerate. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions |
-| Add a 3D model (prefab) | `assets/models/<name>.obj/.mtl`, plus a `[[prefab]]` **at the end** of `assets/game.toml` (keeps indices). For a thin model whose bounding box looks wrong from afar, set `lod_model = "x.obj"` (needs `pivot = "origin"`) | regenerate; use it in C as `DATA_PREFAB_<NAME>` |
-| Change the corpse, weapon, impact or lamp models | `corpse_obj`, `pistol_obj`, `rifle_obj`, `impact_obj`, `streetlamp_obj` / `streetlamp_far_obj` in `compiler/tests/gen_sample_assets.rs` (pivots documented in `assets/game.toml`: everything faces −Z at yaw 0) | regenerate assets (`--ignored`), then data; C uses `DATA_PREFAB_CORPSE`/`PISTOL`/`RIFLE`/`IMPACT`/`STREETLAMP` |
-| Change the street lamp placement (spacing, inset, rules) | `LAMP_SPACING`, `LAMP_CLEAR`, `LAMP_INSET_PX` and `city_lamps()` in `compiler/tests/gen_sample_assets.rs` | regenerate assets (`--ignored`), then data. Lamps are instances: no collision |
-| Make a material unlit (glows in the shade) | `illum 0` in its `.mtl` (`E_MAT_UNLIT`; there is no no-fog convention) | regenerate |
-| Add a ground type | `[[ground]]` at the end of `assets/game.toml` | regenerate; the macro is `DATA_GROUND_<NAME>` |
+| Edit the city layout (heights, grounds, walls, placed objects) | `assets/scenes/city.scene.json` (format: `docs/formats.md` §4; the small test map is `test.scene.json`) | regenerate. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps' placement rules |
+| Add a 3D model (object) | `assets/objects/<name>.object.json` (format: `docs/formats.md` §5); its materials go in `materials` of `assets/project.json`. For a thin model whose bounding box looks wrong from afar, give it an authored `far_mesh` | regenerate; use it in C as `DATA_PREFAB_<NAME>`. Indices follow the alphabetical order of the files: never hard-code them |
+| Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z) | regenerate; C uses `DATA_PREFAB_CORPSE`/`PISTOL`/`RIFLE`/`IMPACT`/`STREETLAMP` |
+| Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` on it in `assets/project.json` (`E_MAT_UNLIT`, `E_MAT_NO_FOG`) | regenerate |
+| Add a ground type | a material in `assets/project.json`, then its name in `terrain.materials` of the scene | regenerate; the macro is `DATA_GROUND_<NAME>` |
 | Change the RAM heap size | `E_HEAP_SIZE` in `src/e_config.h` | NumWorks has only ~149 KB in all: run `make -f Makefile.numworks size` |
 | Make the NumWorks emulator's speed match the calculator | `nw_timing_defaults` in `platform/numworks/emu/timing.c`; try values first with the `NW_*` variables | `make -f Makefile.numworks sim-shots` (report) |
 | Speed up or profile the rasterizer | the fills in `src/e_raster.c` (`r_fill_*`, `r_span_*`), the setup (`e_raster_prep*`), the setup cache and bin-time guard-band clipping in `src/e_rendering.c` (`r_draw`, `r_store_clipped`) | measure on the host with `tests/bench_city.c` (whole city frames, frame hash) and `tests/bench_raster.c` (ns/px); on the Casio with TinyBench (`platform/casio/README.md`); `test_raster_city` checks every raster path draws the same pixels |
@@ -47,7 +47,7 @@ Each `.h` file opens with a comment that explains its module: read that before t
 
 ### Draw distance
 
-To change only how far one sees through the haze, edit `[fog]` (row "Change the fog"):
+To change only how far one sees through the haze, edit the scene's fog (row "Change the fog"):
 geometry is still processed up to the draw distance.
 
 To change the distance itself (`D`, in metres):
@@ -55,9 +55,9 @@ To change the distance itself (`D`, in metres):
 | Where | What |
 |---|---|
 | `E_DRAW_DISTANCE` in `src/e_config.h` | the far plane. `E_FOG_START` (12 m, same file) must stay below it |
-| `DRAW_DISTANCE_M` in `compiler/src/ir.rs` | the same value (the PVS and the manifest checks use it) |
-| `assets/game.toml` | `[fog] end` and the third `lod` value of every `[[prefab]]` must be ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects `D`); update the comments quoting 26 |
-| `compiler/src/manifest.rs` | `default_lod` is `[16, 24, D]`: below 24 m, lower the first two for prefabs without `lod` |
+| `DRAW_DISTANCE_M` in `compiler/src/ir.rs` | the same value (the PVS and the scene and object checks use it) |
+| `assets/scenes/*.scene.json`, `assets/objects/*.object.json` | `environment.fog.end` and the third `lod` value of every object must be ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects `D`) |
+| `compiler/src/object.rs`, `compiler/src/scene.rs` | `default_lod` is `[16, 24, D]` (below 24 m, lower the first two for objects without `lod`); `default_fog_end` is `D` |
 | `G_AI_SPAWN_MIN_DIST` in `g_ai.h` | 18 m; must stay below `G_AI_SPAWN_MAX_DIST` (`D` − 2 m), so lower it when `D` ≤ 20 |
 | `g_wpn_defs` in `g_weapon.c` | the rifle range is a literal `E_FX(26)`, the pistol's `E_FX(20)`: keep both ≤ `D` so nothing is hit unseen |
 | Tests that write 26 | `tests/test_weapon.c` (range check, test prefab LODs), `tests/test_rendering.c` (`fog_range_comes_from_the_game_data`), `compiler/tests/sample_assets.rs` (street lamp `lod_dist`) |
@@ -119,24 +119,24 @@ end of `src/e_config.h`). Going further is an engine change:
 
 | File | Role |
 |---|---|
-| `main.rs` | CLI (`assets/ -o <dir> [--manifest x.toml] [--report]`) |
-| `manifest.rs` | `game.toml` schema and validation (`[fog]`, `[sun]`, `[spawn]`, `[[prefab]]` with `lod`, `pivot`, `box_lod`, `lod_model`, `[[ground]]`, `[budget]`, `extends`) |
-| `compile.rs` | the pipeline: manifest → library → map → roads → PVS → palette/LUT → `IrGame` |
+| `main.rs` | CLI (`assets/ -o <dir> [--project x.project.json] [--report]`) |
+| `project.rs` | `project.json` schema (`start`, `player`, `sun`, `materials`, `budget`, `extends`) and the helpers of every reader: `read_json`, `check_header`, `check_name`, `scan` (alphabetical order), `degrees_to_angle` |
+| `scene.rs` | `*.scene.json` → cells, chunks, instances, spawn; `environment` (sky, fog); the `flags` bits (`SCENE_FLAG_*`) |
+| `object.rs` | `*.object.json` → triangles (fan of each face, `double_sided`, UVs), `far_mesh`, project materials (`Materials`) |
+| `compile.rs` | the pipeline: project → start scene → terrain materials → objects → map → roads → PVS → palette/LUT → `IrGame` |
 | `ir.rs` | the intermediate representation and the shared constants (`DRAW_DISTANCE_M`, …) |
-| `library.rs`, `mesh.rs`, `texture.rs` | OBJ/MTL loading, mesh quantization and lighting, PNG textures |
-| `map.rs` | Tiled `.tmx` → cells, chunks, instances |
+| `library.rs`, `mesh.rs`, `texture.rs` | texture and material registry, mesh quantization and lighting, generated box LOD, PNG textures |
 | `roads.rs` | road graph from the `road` cells |
 | `pvs.rs` | per-chunk potentially visible sets |
 | `palette.rs`, `color.rs` | shared palette, light × fog shade LUT (blends to the fog colour) |
 | `emit_c.rs` | writes `data.c`/`data.h`; `ASSETS_VERSION`; the C struct layouts (keep them in sync with `e_assets.h`) |
 | `report.rs` | the `--report` budget table |
-| `tests/gen_sample_assets.rs` | generates the models (boxes, car, M6 props, street lamps), textures, `test.tmx` and `city.tmx` with its street lamps (`cargo test … --test gen_sample_assets -- --ignored`) |
-| `tests/sample_assets.rs` | integration tests on both maps |
+| `tests/sample_assets.rs` | integration tests on both scenes, and the error paths of the object and project files |
 
 Regenerate after any asset or compiler change:
 ```bash
 cargo run --manifest-path compiler/Cargo.toml -- assets/ -o . --report
-cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o tests/small
+cargo run --manifest-path compiler/Cargo.toml -- assets/ --project test.project.json -o tests/small
 ```
 
 ## 5. Platforms
@@ -152,7 +152,7 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 | `tests/bench_city.c`, `tests/bench_raster.c` | host benchmarks, built by hand (commands in their header): whole city frames with the pipeline counters and a frame hash; raster ns/px |
 | `docs/bench/` | saved TinyBench reports (Casio measurements) |
 | `docs/devices.md` | device setup, the hardware checklist and the measured numbers |
-| `docs/formats.md` | **draft, not implemented**: the scene and object formats that will replace `game.toml`, Tiled and OBJ, with volume collisions, zones, scenes, characters, cutscenes and subtitles |
+| `docs/formats.md` | the source formats (project, scene, object, cutscene) and the order of work; its status line says which steps are implemented |
 
 ## 6. Tests (`tests/`)
 

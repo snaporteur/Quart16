@@ -160,7 +160,7 @@ int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
 
     /* Fog level L at depth Z is round((L_max) * (Z - start) / (end - start)):
      * level k starts at start + (k - 1/2) / L_max * (end - start). start and
-     * end come from the game data ([fog] in game.toml); fog_end == 0 (hand-built
+     * end come from the game data (the scene's fog); fog_end == 0 (hand-built
      * data) means the E_FOG_START / E_DRAW_DISTANCE defaults. With the fog off
      * (start == end == E_DRAW_DISTANCE) every level starts at the far plane, so
      * nothing on screen is fogged. */

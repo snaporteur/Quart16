@@ -5,18 +5,18 @@
 //!
 //! # Conventions (the same as `src/e_assets.h`)
 //!
-//! * **Axes.** Right-handed, **+Y is up**, X east, Z south. The ground plane is X/Z. A Tiled
-//!   map is the view from above: Tiled column → world **+X**, Tiled row → world **+Z**.
-//!   Models face **-Z** (north; Blender's default OBJ export: forward -Z, up Y).
+//! * **Axes.** Right-handed, **+Y is up**, X east, Z south. The ground plane is X/Z. Scene
+//!   arrays are row-major from the north-west corner: column → world **+X**, row → world
+//!   **+Z**. Objects face **-Z** (north).
 //! * **Units.** Mesh vertices and chunk-local positions are metres in 8.8 fixed point (`i16`,
 //!   1 unit = 1/256 m, ±128 m). Radii, distances, world positions and directions are 16.16
 //!   (`e_fx`). Texture coordinates are texels in 12.4 fixed point.
 //! * **Grid.** A cell is [`CELL_SIZE_M`] wide; cell heights are in steps of
 //!   [`HEIGHT_STEP_M`]; a chunk is [`CHUNK_CELLS`]×[`CHUNK_CELLS`] cells.
 //! * **Angles.** Emitted angles are `e_angle` (65536 per turn), counter-clockwise seen from
-//!   above (+X towards -Z). Authored angles (Tiled `rot`, Tiled object rotation, manifest
-//!   `yaw`) are degrees **clockwise on the map view**, like Tiled itself, and are converted.
-//! * **Winding.** Front faces are counter-clockwise seen from outside (OBJ convention).
+//!   above (+X towards -Z). Authored angles (`yaw` of instances and spawns) are degrees in the
+//!   same direction, 0 = north (`project::degrees_to_angle`).
+//! * **Winding.** Front faces are counter-clockwise seen from outside.
 
 use crate::color::Rgb;
 
@@ -58,8 +58,10 @@ pub const TRANSPARENT_INDEX: u8 = 0;
 pub const FACE_HORIZONTAL: u8 = 0x01;
 /// `E_TEX_TRANSPARENT`: texel index 0 is transparent.
 pub const TEX_TRANSPARENT: u8 = 0x01;
-/// `E_MAT_UNLIT`: always full light (OBJ `illum 0`).
+/// `E_MAT_UNLIT`: always full light (material `"unlit": true`).
 pub const MAT_UNLIT: u8 = 0x01;
+/// `E_MAT_NO_FOG`: never fogged (material `"no_fog": true`).
+pub const MAT_NO_FOG: u8 = 0x02;
 /// `E_NO_TEXTURE`.
 pub const NO_TEXTURE: u8 = 0xFF;
 /// Valid `e_cell.flags` bits (`E_CELL_SOLID | STAIR | NO_FLOOR | WATER`).
@@ -74,11 +76,6 @@ pub fn m_to_8_8(m: f64) -> Option<i16> {
 /// Converts a real number to 16.16 fixed point (saturating).
 pub fn to_fx(v: f64) -> i32 {
     (v * 65536.0).round().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32
-}
-
-/// Converts authored degrees (clockwise on the map) to a counter-clockwise `e_angle`.
-pub fn map_degrees_to_angle(deg: f64) -> u16 {
-    ((-deg / 360.0 * 65536.0).round() as i64).rem_euclid(65536) as u16
 }
 
 /// Rotates (x, z) by an `e_angle` counter-clockwise seen from above (+X towards -Z).
@@ -228,7 +225,7 @@ pub struct IrChunk {
 
 #[derive(Debug, Clone)]
 pub struct IrMap {
-    /// Source size in cells (before padding).
+    /// Scene size in cells (a multiple of `CHUNK_CELLS`).
     pub src_width: u32,
     pub src_height: u32,
     /// Size in chunks.
@@ -280,10 +277,10 @@ pub struct IrGame {
     pub materials: Vec<IrMaterial>,
     pub meshes: Vec<IrMesh>,
     pub prefabs: Vec<IrPrefab>,
-    /// Ground types of the manifest (for `data.h` names; cells store the material).
+    /// Terrain materials of the scene (for `data.h` names; cells store the material).
     pub grounds: Vec<IrGround>,
     pub map: IrMap,
-    /// Road graph (`roads.rs`); empty when the map has no road or the manifest disables it.
+    /// Road graph (`roads.rs`); empty when the scene has no road or disables it.
     pub roads: crate::roads::IrRoads,
     pub spawn: IrSpawn,
     pub player_prefab: u16,

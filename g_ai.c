@@ -29,8 +29,9 @@
 
 #include <string.h>
 
-/* The ground index of sidewalk cells (e_cell.ground). The compiler emits it
- * in data.h; 1 is its place in assets/game.toml, kept as a fallback. */
+/* The ground value of sidewalk cells (e_cell.ground). The compiler emits it
+ * in data.h; 1 is its place in the city's terrain materials, kept as a
+ * fallback for data without it. */
 #ifndef DATA_GROUND_SIDEWALK
 #define DATA_GROUND_SIDEWALK 1
 #endif

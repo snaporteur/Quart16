@@ -10,30 +10,30 @@
 /* Root of all game content, in flash. Pass it to e_init. */
 extern const e_game_data g_game_data;
 
-/* Map size in cells (2 m and 0.25 m per cell and height step; source map 128x128). */
+/* Map size in cells (2 m and 0.25 m per cell and height step; scene 128x128). */
 #define DATA_MAP_CELLS_W 128
 #define DATA_MAP_CELLS_H 128
 
-/* Prefab indices (e_game_data.prefabs). */
-#define DATA_PREFAB_BUILDING_A 0
-#define DATA_PREFAB_BUILDING_B 1
-#define DATA_PREFAB_RAMP 2
-#define DATA_PREFAB_PLAYER 3
-#define DATA_PREFAB_BLOCK_TALL 4
-#define DATA_PREFAB_BLOCK_LONG 5
-#define DATA_PREFAB_BLOCK_LOW 6
-#define DATA_PREFAB_PEDESTRIAN 7
-#define DATA_PREFAB_CAR 8
-#define DATA_PREFAB_CORPSE 9
-#define DATA_PREFAB_PISTOL 10
-#define DATA_PREFAB_RIFLE 11
-#define DATA_PREFAB_IMPACT 12
+/* Prefab indices (e_game_data.prefabs): one per object file, in alphabetical order. */
+#define DATA_PREFAB_BLOCK_LONG 0
+#define DATA_PREFAB_BLOCK_LOW 1
+#define DATA_PREFAB_BLOCK_TALL 2
+#define DATA_PREFAB_BUILDING_A 3
+#define DATA_PREFAB_BUILDING_B 4
+#define DATA_PREFAB_CAR 5
+#define DATA_PREFAB_CORPSE 6
+#define DATA_PREFAB_IMPACT 7
+#define DATA_PREFAB_PEDESTRIAN 8
+#define DATA_PREFAB_PISTOL 9
+#define DATA_PREFAB_PLAYER 10
+#define DATA_PREFAB_RAMP 11
+#define DATA_PREFAB_RIFLE 12
 #define DATA_PREFAB_STREETLAMP 13
 #define DATA_PREFAB_COUNT 14
-#define DATA_PLAYER_PREFAB 3
+#define DATA_PLAYER_PREFAB 10
 
-/* Ground types: the e_cell.ground value (a material index) of the cells of each [[ground]]
- * of the manifest, e.g. cell->ground == DATA_GROUND_SIDEWALK. */
+/* Ground types: the e_cell.ground value (a material index) of the cells of each terrain
+ * material of the scene, e.g. cell->ground == DATA_GROUND_SIDEWALK. */
 #define DATA_GROUND_ROAD 0
 #define DATA_GROUND_SIDEWALK 1
 #define DATA_GROUND_GRASS 2
