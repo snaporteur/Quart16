@@ -132,6 +132,30 @@ void e_band_clear(const e_band *b, e_color sky)
     R_PROF_ADD(clear_us, t0);
 }
 
+void e_band_clear_depth(const e_band *b)
+{
+    R_PROF_T0(t0);
+    if (b->h <= 0) return;
+    memset(b->depth, 0, (size_t)b->h * E_SCREEN_W * sizeof(uint16_t));
+    R_PROF_ADD(clear_us, t0);
+}
+
+void e_band_fill_sky(const e_band *b, e_color sky)
+{
+    const uint16_t *d = b->depth;
+    e_color *c = b->color;
+    int x, r;
+    R_PROF_T0(t0);
+    for (r = 0; r < b->h; r++) {
+        for (x = 0; x < E_SCREEN_W; x++) {
+            if (d[x] == 0) c[x] = sky;
+        }
+        d += E_SCREEN_W;
+        c += b->stride;
+    }
+    R_PROF_ADD(clear_us, t0);
+}
+
 /* ---- inner loops ---------------------------------------------------------------------- */
 
 /* Depth plane values are invz in 16.15, kept in [0, 2^31). Near the triangle edges a value

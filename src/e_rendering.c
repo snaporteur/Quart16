@@ -1283,8 +1283,16 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
             b.color = r->band_color;
             b.stride = E_SCREEN_W;
         }
-        e_band_clear(&b, r->data->sky_color);
-        for (k = 0; k < count[band]; k++) r_draw(&c, &b, band, bins[start[band] + k]);
+        if (b.color != r->band_color) {
+            /* Platform memory (often slow VRAM): write each colour pixel once, the
+             * sky only where nothing was drawn (e_band_fill_sky). Same pixels. */
+            e_band_clear_depth(&b);
+            for (k = 0; k < count[band]; k++) r_draw(&c, &b, band, bins[start[band] + k]);
+            e_band_fill_sky(&b, r->data->sky_color);
+        } else {
+            e_band_clear(&b, r->data->sky_color);
+            for (k = 0; k < count[band]; k++) r_draw(&c, &b, band, bins[start[band] + k]);
+        }
         tb = e_platform_time_us();
         present(user, b.y0, E_BAND_H, b.color);
         raster_us += tb - ta;

@@ -23,15 +23,15 @@ header opens with a comment describing its module.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
   - the Casio add-in runs correctly on the owner's Graph 90+E (fxSDK installed on the dev Mac,
-    see `platform/casio/README.md`): 11.7 fps at 117 MHz, 20.0 fps overclocked to 191 MHz
-    (TinyBench, `docs/bench/`); T10 optimisation for 24 fps is in progress.
-  - T10 raster work on `feature/T10-raster` (host-tested, not yet run on the calculator):
-    guard-band clipping once per triangle at bin time, triangle setup once per frame (a
-    setup cache in the frame arena), and the Casio bands drawn straight into the VRAM
-    (`e_render_to`), so its `present` copy is gone. Host: 374 → 92 setups and 82 → 9
-    guard-band clips per frame on the `bench_city` drive, frames byte-identical.
+    see `platform/casio/README.md`). **T10 done: 25.5 fps overclocked to 191 MHz** (15.3 fps
+    at 117 MHz; it was 11.7 / 20.0 before T10), measured with TinyBench (`docs/bench/`).
+    T10 clips each triangle once per frame at bin time, sets it up once per frame (setup
+    cache in the frame arena), draws the Casio bands straight into the VRAM (`e_render_to`,
+    no `present` copy) and writes the sky only where nothing was drawn
+    (`e_band_fill_sky`). Frames are byte-identical. Next target if needed: floors, 13 ms of
+    the 39 ms frame at 191 MHz.
 - **Open (tracked in AlPjM):**
-  - T4/T10: hardware tests and profiling on the devices (the owner runs them);
+  - T4: the owner runs the hardware tests (NumWorks and Casio both run the game);
   - `G_MAX_CHARACTERS` is 12, which allows only 6 pedestrians once 4 AI cars exist;
   - AI cars respawn often (`G_AI_HIDDEN_LIMIT`, `G_AI_DESPAWN_DIST`);
   - the NE map edge shows the void;

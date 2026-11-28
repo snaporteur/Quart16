@@ -144,6 +144,15 @@ typedef struct e_floor {
 /* Fills the band with the sky colour and its depth with 0. */
 void e_band_clear(const e_band *b, e_color sky);
 
+/* Deferred sky, for a band whose colour lives in slow platform memory (a
+ * VRAM through e_render_to): e_band_clear_depth zeroes the depth only, the
+ * triangles are drawn, then e_band_fill_sky writes the sky colour into the
+ * pixels no triangle wrote (depth still 0). Every drawn pixel stores a depth
+ * >= 1, so the result is the same as e_band_clear before drawing, with one
+ * colour write per pixel instead of two where geometry covers the sky. */
+void e_band_clear_depth(const e_band *b);
+void e_band_fill_sky(const e_band *b, e_color sky);
+
 /* Flat triangle with a depth test. c is the final colour (light and fog
  * already applied, e.g. from the palette LUT). */
 void e_raster_tri_flat(const e_band *b, const e_rvert *v0, const e_rvert *v1,
