@@ -1,7 +1,9 @@
-//! `scenes/<name>.scene.json` → [`IrMap`] (cells grouped in chunks, plus object instances),
-//! the environment and the spawns (`docs/formats.md` §4).
+//! `scenes/<name>.scene.json` and its terrain grids → [`IrMap`] (cells grouped in chunks,
+//! plus object instances), the environment and the spawns (`docs/formats.md` §4).
 //!
-//! An entry of `heights` is one number (a flat cell) or four corners `[nw, ne, sw, se]`.
+//! The grids are binary PGM images next to the scene file ([`TerrainGrids`]):
+//! `<name>.scene.ground.pgm` (one pixel per cell), `<name>.scene.heights.pgm` (a 2 x 2 block
+//! of corners `nw ne / sw se` per cell) and the optional `<name>.scene.flags.pgm`.
 //! A cell whose corners differ is sloped: its `height` is the highest corner, its corners go
 //! to the chunk's slope table (`IrChunk::slopes`, at most 256 per chunk) with the light of
 //! its two triangles, and a triangle rising more than 45 degrees makes it `E_CELL_STEEP`.
@@ -24,6 +26,7 @@ use crate::ir::{
     rotate_y, to_fx,
 };
 use crate::mesh::Lighting;
+use crate::pgm::Pgm;
 use crate::project::{check_header, check_name, degrees_to_angle};
 
 /// `format` value of a scene file.
@@ -61,6 +64,76 @@ pub struct Scene {
     pub spawns: BTreeMap<String, Spawn>,
     #[serde(default)]
     pub instances: Vec<Instance>,
+    /// The terrain grids, read from the PGM files by [`Scene::load`].
+    #[serde(skip)]
+    pub grids: TerrainGrids,
+}
+
+/// The terrain of a scene, one entry per cell, row-major from the north-west corner.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerrainGrids {
+    /// Index into `terrain.materials`.
+    pub ground: Vec<u8>,
+    /// Corner heights `[nw, ne, sw, se]`, in 0.25 m steps.
+    pub corners: Vec<[u8; 4]>,
+    /// `SCENE_FLAG_*` bits.
+    pub flags: Vec<u8>,
+}
+
+impl TerrainGrids {
+    /// Reads the grids of `<prefix>.ground.pgm`, `<prefix>.heights.pgm` and the optional
+    /// `<prefix>.flags.pgm`, for a scene of `w` x `h` cells.
+    pub fn load(prefix: &Path, w: usize, h: usize) -> Result<Self> {
+        let file = |kind: &str| {
+            let mut name = prefix.file_name().unwrap_or_default().to_os_string();
+            name.push(format!(".{kind}.pgm"));
+            prefix.with_file_name(name)
+        };
+        let sized = |p: Pgm, kind: &str, k: usize| -> Result<Vec<u8>> {
+            if (p.width, p.height) != (k * w, k * h) {
+                bail!(
+                    "the {kind} image is {}x{} pixels, expected {}x{} for a {w}x{h} scene",
+                    p.width,
+                    p.height,
+                    k * w,
+                    k * h
+                );
+            }
+            Ok(p.pixels)
+        };
+        let ground = sized(Pgm::load(&file("ground"))?, "ground", 1)?;
+        let heights = sized(Pgm::load(&file("heights"))?, "heights", 2)?;
+        let flags_path = file("flags");
+        let flags = if flags_path.exists() {
+            sized(Pgm::load(&flags_path)?, "flags", 1)?
+        } else {
+            vec![0; w * h]
+        };
+        let corners = (0..w * h)
+            .map(|i| {
+                let (x, z) = (i % w, i / w);
+                let at = |dx: usize, dz: usize| heights[(2 * z + dz) * 2 * w + 2 * x + dx];
+                [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
+            })
+            .collect();
+        Ok(Self { ground, corners, flags })
+    }
+
+    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells.
+    pub fn to_images(&self, w: usize, h: usize) -> [Pgm; 3] {
+        let mut heights = vec![0u8; 4 * w * h];
+        for (i, c) in self.corners.iter().enumerate() {
+            let (x, z) = (i % w, i / w);
+            for (k, &v) in c.iter().enumerate() {
+                heights[(2 * z + k / 2) * 2 * w + 2 * x + k % 2] = v;
+            }
+        }
+        [
+            Pgm { width: w, height: h, pixels: self.ground.clone() },
+            Pgm { width: 2 * w, height: 2 * h, pixels: heights },
+            Pgm { width: w, height: h, pixels: self.flags.clone() },
+        ]
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -115,15 +188,8 @@ impl Fog {
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Terrain {
-    /// Project material names; `ground` indexes this list.
+    /// Project material names; the ground grid indexes this list.
     pub materials: Vec<String>,
-    /// One entry per cell, row-major from the north-west corner.
-    pub ground: Vec<usize>,
-    /// One entry per cell: a height in 0.25 m steps, or `[nw, ne, sw, se]`.
-    pub heights: Vec<serde_json::Value>,
-    /// One entry per cell: `SCENE_FLAG_*` bits. Default: all 0.
-    #[serde(default)]
-    pub flags: Option<Vec<u8>>,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -167,9 +233,13 @@ fn default_fog_end() -> f64 {
 }
 
 impl Scene {
+    /// Loads `<name>.scene.json` and the terrain grids next to it.
     pub fn load(path: &Path) -> Result<Self> {
-        let s: Scene = crate::project::read_json(path)?;
+        let mut s: Scene = crate::project::read_json(path)?;
         s.validate().with_context(|| format!("invalid scene {}", path.display()))?;
+        let prefix = path.with_extension(""); // <name>.scene
+        s.grids = TerrainGrids::load(&prefix, s.size[0], s.size[1])
+            .with_context(|| format!("scene {}: terrain", path.display()))?;
         Ok(s)
     }
 
@@ -194,16 +264,6 @@ impl Scene {
         let t = &self.terrain;
         if t.materials.is_empty() || t.materials.len() > 256 {
             bail!("terrain.materials must list 1 to 256 materials");
-        }
-        let n = w * h;
-        for (what, len) in [
-            ("ground", t.ground.len()),
-            ("heights", t.heights.len()),
-            ("flags", t.flags.as_ref().map_or(n, Vec::len)),
-        ] {
-            if len != n {
-                bail!("terrain.{what} has {len} entries, expected {w} x {h} = {n}");
-            }
         }
         for (name, s) in &self.spawns {
             check_name(name).with_context(|| format!("spawn {name:?}"))?;
@@ -244,23 +304,6 @@ pub struct MapContext<'a> {
     pub ground_materials: &'a [u8],
     /// The sun, for the light of sloped cells.
     pub light: &'a Lighting,
-}
-
-/// One cell's corner heights `[nw, ne, sw, se]`: a number is a flat cell.
-fn corners(v: &serde_json::Value) -> Result<[u8; 4]> {
-    let one = |v: &serde_json::Value| -> Result<u8> {
-        v.as_u64()
-            .filter(|&h| h <= 255)
-            .map(|h| h as u8)
-            .with_context(|| format!("height {v} is not an integer in 0..=255 (0.25 m steps)"))
-    };
-    match v {
-        serde_json::Value::Array(c) if c.len() == 4 => {
-            Ok([one(&c[0])?, one(&c[1])?, one(&c[2])?, one(&c[3])?])
-        }
-        serde_json::Value::Array(_) => bail!("corner heights must be [nw, ne, sw, se]"),
-        _ => one(v).map(|h| [h; 4]),
-    }
 }
 
 /// Slopes (dh/dx, dh/dz, metres per metre) of the triangles NW-NE-SE and NW-SE-SW.
@@ -313,17 +356,17 @@ fn cell_flags(f: u8) -> Result<u8> {
 /// Builds the chunks of a scene.
 pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
     let [w, h] = scene.size;
-    let t = &scene.terrain;
+    let (t, grids) = (&scene.terrain, &scene.grids);
     let mut cells = Vec::with_capacity(w * h);
     for i in 0..w * h {
         let (x, z) = (i % w, i / w);
         let cell = (|| -> Result<(IrCell, Option<IrSlope>)> {
-            let g = t.ground[i];
-            let material = *ctx.ground_materials.get(g).with_context(|| {
+            let g = grids.ground[i];
+            let material = *ctx.ground_materials.get(usize::from(g)).with_context(|| {
                 format!("ground {g}: terrain.materials has {} entries", t.materials.len())
             })?;
-            let flags = cell_flags(t.flags.as_ref().map_or(0, |f| f[i]))?;
-            Ok(slope_cell(corners(&t.heights[i])?, material, flags, ctx.light))
+            let flags = cell_flags(grids.flags[i])?;
+            Ok(slope_cell(grids.corners[i], material, flags, ctx.light))
         })()
         .with_context(|| format!("terrain cell ({x}, {z})"))?;
         cells.push(cell);
@@ -461,11 +504,42 @@ mod tests {
         s
     }
 
+    /// Writes `t.scene.json` and its terrain images into `dir`: the test scenes keep their
+    /// grids in `terrain.ground` / `heights` (a number or 4 corners) / `flags` for brevity.
+    fn write(dir: &Path, mut v: serde_json::Value) -> std::path::PathBuf {
+        let t = v["terrain"].as_object_mut().unwrap();
+        let take = |t: &mut serde_json::Map<String, serde_json::Value>, k: &str| {
+            t.remove(k).map(|a| a.as_array().unwrap().clone()).unwrap_or_default()
+        };
+        let (ground, heights, flags) = (take(t, "ground"), take(t, "heights"), take(t, "flags"));
+        let byte = |v: &serde_json::Value| v.as_u64().unwrap() as u8;
+        let grids = TerrainGrids {
+            ground: ground.iter().map(byte).collect(),
+            corners: heights
+                .iter()
+                .map(|h| match h.as_array() {
+                    Some(c) => [byte(&c[0]), byte(&c[1]), byte(&c[2]), byte(&c[3])],
+                    None => [byte(h); 4],
+                })
+                .collect(),
+            flags: flags.iter().map(byte).collect(),
+        };
+        let size = v["size"].as_array().unwrap().clone();
+        let (w, h) = (size[0].as_u64().unwrap() as usize, size[1].as_u64().unwrap() as usize);
+        let path = dir.join("t.scene.json");
+        std::fs::write(&path, v.to_string()).unwrap();
+        let [g, hs, fl] = grids.to_images(w, h);
+        g.save(&dir.join("t.scene.ground.pgm")).unwrap();
+        hs.save(&dir.join("t.scene.heights.pgm")).unwrap();
+        if !grids.flags.is_empty() {
+            fl.save(&dir.join("t.scene.flags.pgm")).unwrap();
+        }
+        path
+    }
+
     fn build(v: serde_json::Value) -> Result<(Scene, IrMap)> {
         let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("t.scene.json");
-        std::fs::write(&path, v.to_string()).unwrap();
-        let s = Scene::load(&path)?;
+        let s = Scene::load(&write(dir.path(), v))?;
         let index: HashMap<String, u16> =
             [("box".to_string(), 0u16), ("tower".to_string(), 1)].into();
         let spheres = [
@@ -577,10 +651,34 @@ mod tests {
         assert_eq!(m.chunks[1].slopes.len(), 1);
         // The spawn stands on the surface: half way up the ramp.
         assert_eq!(spawn(&sc, &m, "ramp").unwrap().0[1], 1 << 15);
-        s["terrain"]["heights"][5] = json!([3, 3, 4]);
-        assert!(err(s.clone()).contains("[nw, ne, sw, se]"));
-        s["terrain"]["heights"][5] = json!(300);
-        assert!(err(s).contains("cell (5, 0)"));
+    }
+
+    #[test]
+    fn the_terrain_comes_from_pgm_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut v = scene(16, 16, json!({}));
+        v["terrain"]["heights"][17] = json!([1, 2, 3, 4]);
+        let path = write(dir.path(), v);
+        let s = Scene::load(&path).unwrap();
+        assert_eq!(s.grids.corners[17], [1, 2, 3, 4]);
+        assert_eq!(s.grids.flags[1], 3);
+        // The heights image holds the corners as 2 x 2 blocks: cell (1, 1) at pixels 2-3.
+        let img = Pgm::load(&dir.path().join("t.scene.heights.pgm")).unwrap();
+        assert_eq!((img.width, img.height), (32, 32));
+        assert_eq!(&img.pixels[2 * 32 + 2..2 * 32 + 4], &[1, 2]);
+        assert_eq!(&img.pixels[3 * 32 + 2..3 * 32 + 4], &[3, 4]);
+        // Without the flags image every flag is 0.
+        std::fs::remove_file(dir.path().join("t.scene.flags.pgm")).unwrap();
+        assert!(Scene::load(&path).unwrap().grids.flags.iter().all(|&f| f == 0));
+        // A wrong size or a missing grid is an error.
+        Pgm { width: 16, height: 16, pixels: vec![0; 256] }
+            .save(&dir.path().join("t.scene.heights.pgm"))
+            .unwrap();
+        let e = format!("{:#}", Scene::load(&path).unwrap_err());
+        assert!(e.contains("heights image is 16x16 pixels, expected 32x32"), "{e}");
+        std::fs::remove_file(dir.path().join("t.scene.ground.pgm")).unwrap();
+        let e = format!("{:#}", Scene::load(&path).unwrap_err());
+        assert!(e.contains("t.scene.ground.pgm"), "{e}");
     }
 
     #[test]
@@ -611,8 +709,8 @@ mod tests {
         s["terrain"]["flags"][2] = json!(8);
         assert!(err(s).contains("cell (2, 0)"));
         let mut s = scene(16, 16, json!({}));
-        s["terrain"]["ground"].as_array_mut().unwrap().pop();
-        assert!(err(s).contains("terrain.ground has 255 entries"));
+        s["terrain"]["ground"][3] = json!(9);
+        assert!(err(s).contains("ground 9: terrain.materials has 4 entries"));
         assert!(err(scene(16, 16, json!({ "colour": 1 }))).contains("unknown field"));
         let p = json!({ "instances": [{ "id": "a", "object": "box", "pos": [1, 0, 1],
                                          "props": { "price": 2 } }] });
