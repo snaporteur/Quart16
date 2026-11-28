@@ -21,8 +21,9 @@ header opens with a comment describing its module.
   - M6: fog settings in game.toml, weapons (pistol, rifle), health and death, crushing by
     cars, alerts and fleeing, player respawn, corpse/weapon/impact props, 150 street lamps.
 - **Not verified on hardware:**
-  - the NumWorks build fits the device RAM but its fps were never measured on the calculator;
-  - the Casio build was never compiled, because the fxSDK is not installed on the dev Mac.
+  - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
+  - the Casio add-in now compiles (fxSDK installed on the dev Mac, see
+    `platform/casio/README.md` for the macOS fixes) but has not been run on the calculator yet.
 - **Open (tracked in AlPjM):**
   - T4/T10: hardware tests and profiling on the devices (the owner runs them);
   - `G_MAX_CHARACTERS` is 12, which allows only 6 pedestrians once 4 AI cars exist;
@@ -195,7 +196,8 @@ docs/devices.md Device setup, the hardware checklist and the measured device num
 ## Commands
 
 Update this section when the build changes.
-- The Casio command needs the fxSDK (not installed on the dev Mac).
+- The Casio command needs the fxSDK (installed on the dev Mac in `~/.local`; put
+  `~/.local/bin` on the PATH).
 - The NumWorks device commands need `arm-none-eabi-gcc` (Homebrew) and Node.js; nwlink 1.0.0
   comes through `npx`, since 0.0.16 crashes on recent Node.
 - The NumWorks emulator needs raylib (Homebrew).

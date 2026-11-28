@@ -29,6 +29,37 @@ giteapc install Lephenixnoir/OpenLibm Lephenixnoir/fxlibc Lephenixnoir/gint
 These are the steps of the fxSDK README at the time of writing; if one fails, check the
 current [GiteaPC](https://git.planet-casio.com/Lephenixnoir/GiteaPC) and fxSDK READMEs.
 
+### macOS notes (measured on the dev Mac, Apple Silicon, November 2026)
+
+The commands above do not work as-is on a recent macOS. What it took:
+
+- **Pillow:** `pip3 install --user` is refused by Homebrew's Python (PEP 668); use
+  `brew install pillow` instead.
+- **Extra Homebrew packages** for binutils and GCC: `brew install texinfo flex bison isl`, and
+  put them first on the PATH while building:
+  `export PATH="/opt/homebrew/opt/texinfo/bin:/opt/homebrew/opt/bison/bin:/opt/homebrew/opt/flex/bin:$PATH"`.
+- **The GiteaPC installer** asks to append `~/.local/bin` to a shell startup file; answering
+  `-` skips it when `~/.local/bin` is already on the PATH.
+- **fxSDK:** install it as `Lephenixnoir/fxsdk:noudisks2` (udisks2 is Linux-only).
+  `fxsdk/gdb-bridge.c` also misses `#include <string.h>`: add it at the top of
+  `~/.local/share/giteapc/Lephenixnoir/fxsdk/fxsdk/gdb-bridge.c`, then
+  `giteapc build -i --skip-configure Lephenixnoir/fxsdk:noudisks2`.
+- **binutils 2.42 and GCC 14.1 bundle a zlib** whose `zutil.h` redefines `fdopen` on macOS,
+  which the current SDK rejects. In both `binutils-2.42/zlib/zutil.h` and
+  `gcc-14.1.0/zlib/zutil.h` (under `~/.local/share/giteapc/Lephenixnoir/sh-elf-*`), change
+  `#if defined(MACOS) || defined(TARGET_OS_MAC)` to `#if defined(MACOS)`, then resume with
+  `giteapc build -i --skip-configure Lephenixnoir/sh-elf-binutils` (or `sh-elf-gcc`). Do not
+  rerun the configure step: it extracts the sources again and drops the fix.
+- **GCC's libgcc** can fail once with `libgcc_tm.h: No such file or directory` (a parallel
+  build race); rerunning the same `giteapc build -i --skip-configure` finishes it.
+- **fxlibc** moved to `Vhex-Kernel-Core/fxlibc`: `giteapc install Lephenixnoir/fxlibc` fails
+  with `KeyError: 'full_name'`, but `giteapc install Lephenixnoir/gint` pulls the right one.
+- The gint installed this way has no `<gint/prof.h>`, so the add-in uses the 1 kHz
+  timer fallback (see below).
+
+Result: `sh-elf-gcc` 14.1.0 and fxSDK 2.11; `fxsdk build-cg` builds the add-in with no
+warning (`.text` 205 KB, `.bss` 203 KB including the 200 KB engine heap).
+
 ### Microsecond timing
 
 The front-end times frames with the TMU of gint's profiler, `<gint/prof.h>`. That header
