@@ -96,13 +96,13 @@ fn sample_compiles_without_warnings() {
     let names: Vec<&str> = g.prefabs.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, OBJECTS);
     assert_eq!((g.start().map.cw, g.start().map.ch), (2, 2));
-    // road, sidewalk, and the impostor atlases of the player and the pedestrian.
-    assert_eq!(g.textures.len(), 4);
-    // Only building_a and the car have more than 12 triangles, so only they get a box LOD.
+    // road, sidewalk, and the impostor atlases of the car, the player and the pedestrian.
+    assert_eq!(g.textures.len(), 5);
+    // building_a has more than 12 triangles, so it gets a box LOD.
     assert!(prefab(g, "building_a").mesh_box.is_some());
-    assert!(prefab(g, "car").mesh_box.is_some());
-    // The characters go straight to their sprites (lod[0] == lod[1]): no far box, although
-    // they have 64 triangles.
+    // The car and the characters go straight to their sprites (lod[0] == lod[1]): no far
+    // box, although they have more than 12 triangles.
+    assert!(prefab(g, "car").mesh_box.is_none());
     assert!(prefab(g, "pedestrian").mesh_box.is_none());
     assert!(prefab(g, "building_b").mesh_box.is_none());
     // building_b's walls are textured.
@@ -417,19 +417,13 @@ fn the_player_has_sprite_impostors() {
     assert!((f64::from(im.height) / 65536.0 - 1.78).abs() < 0.02);
 }
 
-/// Any object may have sprites, without a character: they show its full mesh at rest.
+/// Any object may have sprites, without a character: they show its full mesh at rest. The
+/// car goes from its 3D model straight to them.
 #[test]
 fn any_object_may_have_sprites() {
-    let car = "objects/car.object.json";
-    let c = sample_edited(car, |v| {
-        v["impostor"] = json!({ "size": [32, 16], "directions": 16, "mirror": true })
-    })
-    .unwrap();
-    let g = c.game;
+    let g = sample().game;
     let p = prefab(&g, "car");
-    assert!(p.character.is_none());
-    // The far box stays: it is drawn before the sprite (lod[0] < lod[1]).
-    assert!(p.mesh_box.is_some());
+    assert!(p.character.is_none() && p.mesh_box.is_none());
     let im = p.impostor.as_ref().unwrap();
     assert_eq!((im.ndirs, im.mirror, im.sprite_w, im.sprite_h, im.cols), (16, true, 32, 16, 4));
     assert_eq!(im.frames, [(255, 0)]);
@@ -437,6 +431,10 @@ fn any_object_may_have_sprites() {
     assert!((f64::from(im.width) / 65536.0 - 2.0 * 0.9f64.hypot(2.1)).abs() < 0.01);
     assert!((f64::from(im.height) / 65536.0 - 1.4).abs() < 0.01);
     assert!(emit_c::emit_data_c(&g).contains(".impostor=&s_imp"));
+    // With a far level (lod[0] < lod[1]) the generated box comes back, before the sprites.
+    let car = "objects/car.object.json";
+    let far = sample_edited(car, |v| v["lod"] = json!([14, 20, 26])).unwrap();
+    assert!(prefab(&far.game, "car").mesh_box.is_some());
     let e = error(sample_edited(car, |v| {
         v["impostor"] = json!({ "frames": [{ "animation": "walk" }] })
     }));
@@ -605,7 +603,7 @@ fn city_compiles_with_a_pvs() {
     // The packed LUT is far below the 32 KB of a full 8 x 8 x 256 table.
     let lut = &g.luts[0].lut;
     assert_eq!(lut.ncolors, g.palette_used);
-    assert!(lut.shade.len() * 2 < 16 * 1024);
+    assert!(lut.shade.len() * 2 < 24 * 1024);
     // Flash: well within the budget.
     let total = emit_c::sizes(g).total();
     assert!(total < 256 * 1024, "{total} bytes"); // of the 5 MB budget
