@@ -1,5 +1,6 @@
 {
   "format": "tinyengine.project", "version": 1,
+  "scenes": ["city"],
   "start": { "scene": "city", "spawn": "start" },
   "player": "player",
   "sun": { "direction": [-0.4, -1.0, -0.3], "ambient": 0.35 },

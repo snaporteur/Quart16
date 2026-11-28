@@ -24,8 +24,8 @@ header opens with a comment describing its module.
   §10). Done: step 2, JSON project, scene and object files instead of `game.toml`, Tiled and
   OBJ; step 3, terrain with four corner heights (sloped cells); the terrain grids in PGM
   images; step 4, object volumes (collisions, bridges, ceilings), zones and instance props
-  (assets version 6). Next: scenes, characters with limbs and impostors, text, cutscenes
-  with subtitles (no audio).
+  (assets version 6); step 5, scenes and doors (assets version 7). Next: characters with
+  limbs and impostors, text, cutscenes with subtitles (no audio).
   Gameplay stays in C.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
@@ -113,7 +113,8 @@ header opens with a comment describing its module.
   - `assets/objects/<name>.object.json`: `lod`, `meshes` (vertices in metres, convex CCW
     faces, UVs in texture repeats with v downward), optional `far_mesh`, `volumes`
     (convex prisms: `solid`, `detail`, `collision`, `zone` with a `tag`, `occluder`).
-  - Only the start scene is compiled until scenes exist (step 5).
+  - The project's `scenes` list says which scenes are compiled (`["city"]`; the test project
+    `["test", "test_room"]`); a scene may set its follow camera distance (`camera`).
   - The compiler emits chunks, the PVS, palettes and the **road graph**. Roads must be straight,
     ≤ 8 cells wide, with rectangular junctions; otherwise the compiler stops with a clear
     error, or set `"roads": false` in the scene.
@@ -124,7 +125,12 @@ header opens with a comment describing its module.
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 6.
+- **Assets version** is `E_ASSETS_VERSION` 7.
+- **Scenes** (version 7): every scene of the project is an `e_game_data` (`g_game_data` is
+  the start scene, the others `g_scene_<name>`, all in `g_scenes`, `DATA_SCENE_*`,
+  `DATA_SPAWN_<SCENE>_<NAME>`). `e_set_scene` switches the engine; `g_scene_switch` (game.c)
+  keeps only the player's state; a door is a zone tagged `door` with the props `to_scene`
+  and `to_spawn`, used with USE.
 - **Combat (M6):** characters have `health` (100), `weapon`, `ammo[2]`; X fires, SELECT
   switches weapons (and respawns in debug mode). Hitscan with auto-aim (`g_weapon.c`); a car
   above 3 m/s hurts and above 6 m/s kills; the dead lie as the `corpse` prefab, ignore intents,

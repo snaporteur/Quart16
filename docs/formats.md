@@ -1,11 +1,11 @@
 # tinyengine: source formats for scenes, objects and cutscenes (v1)
 
-**Status: steps 1 to 4 of §10 are done** (2026-11-28). The compiler reads `project.json`,
-the start scene (terrain grids with four corner heights per cell, instances with integer
-props) and the objects (`meshes`, `far_mesh`, `volumes`); `game.toml`, Tiled and OBJ are
-gone. The data format is `src/e_assets.h` version 6. Several scenes, scene and spawn
-references in props, characters, text and cutscenes are not implemented yet: the compiler
-rejects them with a message naming their step.
+**Status: steps 1 to 5 of §10 are done** (2026-11-28). The compiler reads `project.json`,
+its scenes (terrain grids, instances with props, spawns, camera) and the objects (`meshes`,
+`far_mesh`, `volumes`); `game.toml`, Tiled and OBJ are gone. The data format is
+`src/e_assets.h` version 7: every scene is an `e_game_data`, and the game moves between them
+through doors. Characters, text and cutscenes are not implemented yet: the compiler rejects
+them with a message naming their step.
 
 This document is the contract between the compiler, the engine and the owner's future editor
 (Hammer-like).
@@ -81,8 +81,9 @@ Common rules:
   replaced by those of this one (whole values, no deep merge). The small test map is
   `test.project.json`, which extends `project.json` and changes `start`, so both builds have
   the same objects, materials and `DATA_*` values.
-- Until scenes (step 5), only the start scene is compiled. Step 5 adds an optional
-  `"scenes": [...]` list (default: every file of `scenes/`).
+- `"scenes": [...]` lists the scenes to compile (default: every file of `scenes/`); the start
+  scene must be one of them. `project.json` lists `["city"]`, `test.project.json`
+  `["test", "test_room"]`.
 
 ## 4. Scene file
 
@@ -112,7 +113,12 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 - `roads` (default true): build the road graph from the cells of the material `road`.
 - `environment`: `sky` (default `#8cb8e0`) and `fog` (`enabled`, `start` 12, `end` 26 at
   most, `color` defaulting to the sky).
-- `spawns`: `pos` is `[x, z]` (standing on the cell) or `[x, y, z]`; `yaw` in degrees.
+- `spawns` (at least one): `pos` is `[x, z]` (standing on the terrain) or `[x, y, z]`; `yaw`
+  in degrees. Sorted by name they are `e_game_data.spawns` (`DATA_SPAWN_<SCENE>_<NAME>`); the
+  default one (`spawn_pos`) is the project's start spawn in the start scene, else `start`,
+  else the first.
+- `camera` (optional): `{ "distance": 3 }`, the follow camera's distance in metres in this
+  scene (0.5 to 20; the game's default is 4.5 m), for small interiors.
 
 ### 4.1 Terrain
 
@@ -164,7 +170,9 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 - `props`: integer values, or references `"scene:<name>"` and `"spawn:<name>"`, which the
   compiler turns into indices (a spawn is looked up in the scene given by the same props).
   Keys become `DATA_PROP_<KEY>` (alphabetical), read with `e_world_prop`. Values are 32-bit
-  integers. Text values are not in version 1; references come with the scenes (step 5).
+  integers; `"scene:<name>"` becomes the scene's index (`DATA_SCENE_<NAME>`) and
+  `"spawn:<name>"` the spawn's index in it (`DATA_SPAWN_<SCENE>_<NAME>`). Text values are not
+  in version 1.
 
 ## 5. Object file
 
@@ -390,13 +398,24 @@ between the bottom and the top), each result giving the tag and the instance, he
 
 ### 8.3 Scenes
 
-- All scenes are in flash. Switching scene repoints the world data, recomputes the fog and
-  lighting constants and empties the active chunks: no loading time, no extra RAM.
-- The engine only changes the world. The game decides what follows: remove the AI, keep the
-  persistent characters, remember where the player left a car.
+- All scenes are in flash. Each is an `e_game_data` sharing the textures, materials, meshes
+  and prefabs; `scenes` lists them all (`g_scenes`, `DATA_SCENE_*`), the start scene being
+  `g_game_data` and the others `g_scene_<name>`. `e_set_scene` repoints the world and the
+  renderer (fog and light constants, active chunks, no pending dynamic object): no loading
+  time, no extra RAM.
+- The engine only changes the world. The game decides what follows: `g_scene_switch` (game.c)
+  keeps **only the player's state** (health, weapons and ammo; out of its car first) and
+  removes every other character, every car, the AI and the impacts; the AI starts again in
+  the new scene, and the camera snaps behind the player at the scene's distance.
+- **Doors** (game.c): a `zone` tagged `door` on an instance with the props `to_scene` and
+  `to_spawn`. The player on foot inside it pressing USE goes there at the end of the frame
+  (a door wins over entering a car). The test project has one each way between `test` and
+  `test_room` (object `door`); the city has none yet. The code is compiled in only when the
+  data has `DATA_TAG_DOOR`, `DATA_PROP_TO_SCENE` and `DATA_PROP_TO_SPAWN`.
 - Sun and ambient light are global (face light is precomputed by the compiler).
 - Fog and sky are per scene. The shade table includes the fog colour, so **each different fog
-  colour costs one more table, up to 64 KB of flash**. A scene without fog adds none.
+  colour costs one more table, up to 64 KB of flash** (13 KB for the city's palette). A scene
+  without fog adds none: it shares the start scene's table.
 - Roads are derived per scene from the `road` cells, with today's constraints (straight, at
   most 8 cells wide, rectangular junctions).
 
@@ -450,17 +469,19 @@ in the city today: its ramps are covered by the ramp object).
    identical; with the ground, 1 to 5 pixels of 71 040 change in some test frames, where the
    floors are cut into other triangles). `test_world` covers bridges, ramps, ceilings, a
    turned wall, the ray, zones and props.
-5. Scenes.
+5. Scenes. **Done**: every scene compiles to an `e_game_data` (assets version 7), doors
+   switch between them (`g_scene_switch`), `test_scenes` walks through both doors; the city
+   is unchanged (bench hashes 73e8daf0, a33569fc).
 6. Characters and impostors (a hard-coded prototype can be measured before this).
 7. Text drawing (independent: it can come earlier).
 8. Cutscenes and subtitles (after 6 and 7).
 
 ## 11. Open questions
 
-- What persists when the player leaves a scene (cars, pedestrians, dropped state)?
-- The follow camera (4.5 m) is probably too far for small rooms: per-scene or per-zone
-  camera settings?
-- Do interiors need their own light, instead of the global sun?
+- Decided at step 5: only the player's state follows into another scene; the camera
+  distance is set per scene. Still open: per-zone camera settings, and whether interiors need
+  their own light instead of the global sun (it would mean one more precomputed light per
+  face and scene).
 - Pedestrians and traffic on bridges need objects to declare sidewalks and lanes (not in
   version 1).
 - Text outside cutscenes (shop names, dialogue started by a zone) needs a text file or text

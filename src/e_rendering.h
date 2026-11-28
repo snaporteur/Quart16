@@ -166,6 +166,11 @@ typedef struct e_renderer {
  * and fog constants of the game. Returns 0 when the arena is full. */
 int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent);
 
+/* Points the renderer at another scene of the same game (e_set_scene): the
+ * fog range and the light levels of `data`, and no pending dynamic object.
+ * Allocates nothing. */
+void e_renderer_set_data(e_renderer *r, const e_game_data *data);
+
 /* Queues a prefab for the next frame. Returns 0 (and counts it) when the
  * queue is full or the prefab index is invalid. */
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);

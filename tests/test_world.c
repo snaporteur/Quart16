@@ -683,6 +683,7 @@ static const e_game_data map_d = {
     .ninstances = 2,
     .nprops = 3,
 };
+/* (no scenes table: hand-built data) */
 
 static e_world world_d(void)
 {

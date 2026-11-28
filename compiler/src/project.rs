@@ -24,6 +24,8 @@ pub struct Project {
     pub version: u32,
     /// Where the game starts.
     pub start: Start,
+    /// The scenes to compile (default: every file of `scenes/`); the start one must be in it.
+    pub scenes: Option<Vec<String>>,
     /// Name of the object used for the player.
     pub player: String,
     #[serde(default)]

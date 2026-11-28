@@ -81,6 +81,23 @@ e_engine *e_init(const e_game_data *data)
     return e;
 }
 
+int e_set_scene(e_engine *e, const e_game_data *scene)
+{
+    const e_game_data *d;
+    E_ASSERT(e != NULL);
+    d = e->data;
+    if (scene == NULL || scene->version != E_ASSETS_VERSION || scene->materials != d->materials ||
+        scene->textures != d->textures || scene->meshes != d->meshes ||
+        scene->prefabs != d->prefabs || scene->nprefabs != d->nprefabs) {
+        return 0;
+    }
+    e->data = scene;
+    e_renderer_set_data(&e->renderer, scene);
+    e_world_init(&e->world, scene);
+    e_world_update_active(&e->world, scene->spawn_pos[0], scene->spawn_pos[2]);
+    return 1;
+}
+
 void e_update(e_engine *e, const e_input *in, e_fx dt)
 {
     uint32_t t0;
