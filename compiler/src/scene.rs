@@ -60,6 +60,9 @@ pub struct Scene {
     pub roads: bool,
     #[serde(default)]
     pub environment: Environment,
+    /// The follow camera in this scene (a small interior wants it closer).
+    #[serde(default)]
+    pub camera: Option<Camera>,
     pub terrain: Terrain,
     #[serde(default)]
     pub spawns: BTreeMap<String, Spawn>,
@@ -135,6 +138,13 @@ impl TerrainGrids {
             Pgm { width: w, height: h, pixels: self.flags.clone() },
         ]
     }
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Camera {
+    /// Distance behind the player, metres (the game's default is 4.5).
+    pub distance: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -266,6 +276,14 @@ impl Scene {
         if t.materials.is_empty() || t.materials.len() > 256 {
             bail!("terrain.materials must list 1 to 256 materials");
         }
+        if let Some(c) = &self.camera
+            && !(0.5..=20.0).contains(&c.distance)
+        {
+            bail!("camera.distance must be in 0.5..=20 m, got {}", c.distance);
+        }
+        if self.spawns.is_empty() {
+            bail!("a scene needs at least one spawn");
+        }
         for (name, s) in &self.spawns {
             check_name(name).with_context(|| format!("spawn {name:?}"))?;
             if s.pos.len() != 2 && s.pos.len() != 3 {
@@ -285,14 +303,7 @@ impl Scene {
                     serde_json::Value::Number(n)
                         if n.as_i64().is_some_and(|x| i32::try_from(x).is_ok()) => {}
                     serde_json::Value::String(r)
-                        if r.starts_with("scene:") || r.starts_with("spawn:") =>
-                    {
-                        bail!(
-                            "{}: references to scenes and spawns come with the scenes \
-                             (docs/formats.md §10, step 5)",
-                            ctx()
-                        )
-                    }
+                        if r.starts_with("scene:") || r.starts_with("spawn:") => {}
                     _ => bail!("{}: {v} is not a 32-bit integer", ctx()),
                 }
             }
@@ -318,6 +329,51 @@ pub struct MapContext<'a> {
     pub light: &'a Lighting,
     /// The checked volumes of each prefab's object, indexed like the prefabs.
     pub prefab_volumes: &'a [Vec<Volume>],
+    /// Prop keys of every scene, alphabetical (`DATA_PROP_<KEY>`).
+    pub prop_keys: &'a [String],
+    /// The compiled scenes, alphabetical, and the spawn names of each (alphabetical): what
+    /// `"scene:<name>"` and `"spawn:<name>"` props become.
+    pub scene_names: &'a [String],
+    pub spawn_names: &'a [Vec<String>],
+    /// Index of this scene in `scene_names`.
+    pub scene_index: usize,
+}
+
+/// A prop value: an integer, or a scene or spawn reference turned into its index. A spawn is
+/// looked up in the scene named by the instance's `"scene:"` prop, else in `own` (the
+/// instance's scene).
+fn prop_value(
+    v: &serde_json::Value,
+    props: &serde_json::Map<String, serde_json::Value>,
+    own: usize,
+    ctx: &MapContext,
+) -> Result<i32> {
+    if let Some(n) = v.as_i64() {
+        return Ok(n as i32);
+    }
+    let r = v.as_str().unwrap_or_default();
+    let scene_of = |name: &str| {
+        ctx.scene_names.iter().position(|s| s == name).with_context(|| {
+            format!("scene {name:?} is not compiled (scenes: {})", ctx.scene_names.join(", "))
+        })
+    };
+    if let Some(name) = r.strip_prefix("scene:") {
+        return Ok(scene_of(name)? as i32);
+    }
+    let name = r.strip_prefix("spawn:").unwrap_or_default();
+    let refs: Vec<&str> =
+        props.values().filter_map(|p| p.as_str()?.strip_prefix("scene:")).collect();
+    let scene = match refs.as_slice() {
+        [] => own,
+        [one] => scene_of(one)?,
+        _ => bail!("{r:?}: the instance names several scenes, so the spawn's scene is unclear"),
+    };
+    let spawns = &ctx.spawn_names[scene];
+    let i = spawns
+        .iter()
+        .position(|s| s == name)
+        .with_context(|| format!("spawn {name:?} is not in scene {:?}", ctx.scene_names[scene]))?;
+    Ok(i as i32)
 }
 
 /// Slopes (dh/dx, dh/dz, metres per metre) of the triangles NW-NE-SE and NW-SE-SW.
@@ -476,22 +532,17 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
     if tags.len() > 255 {
         bail!("more than 255 zone tags");
     }
-    let keys: Vec<String> = scene
-        .instances
-        .iter()
-        .flat_map(|i| i.props.keys().cloned())
-        .collect::<std::collections::BTreeSet<_>>()
-        .into_iter()
-        .collect();
-    if keys.len() > 256 {
-        bail!("more than 256 prop keys");
-    }
+    let keys = ctx.prop_keys.to_vec();
+    let own = ctx.scene_index;
+    map.scene_name = ctx.scene_names.get(own).cloned().unwrap_or_default();
 
     // Props.
     for (inst, &g) in scene.instances.iter().zip(&index) {
         for (k, v) in &inst.props {
-            let key = keys.binary_search(k).unwrap() as u8;
-            map.props.push(IrProp { instance: g, key, value: v.as_i64().unwrap() as i32 });
+            let key = keys.binary_search(k).ok().with_context(|| format!("prop key {k:?}"))? as u8;
+            let value = prop_value(v, &inst.props, own, ctx)
+                .with_context(|| format!("instance {:?}: prop {k:?}", inst.id))?;
+            map.props.push(IrProp { instance: g, key, value });
         }
     }
     map.props.sort();
@@ -717,12 +768,29 @@ mod tests {
                         "bottom": 0, "top": 1 })),
         ];
         let prefab_volumes = vec![Vec::new(), tower];
+        // Prop keys of the scene, its name and spawns, and a second scene "shop".
+        let keys: Vec<String> = s
+            .instances
+            .iter()
+            .flat_map(|i| i.props.keys().cloned())
+            .collect::<std::collections::BTreeSet<_>>()
+            .into_iter()
+            .collect();
+        let names = vec!["t".to_string(), "u_shop".to_string()];
+        let spawns = vec![
+            s.spawns.keys().cloned().collect::<Vec<_>>(),
+            vec!["back".to_string(), "entrance".to_string()],
+        ];
         let ctx = MapContext {
             prefab_index: &index,
             prefab_spheres: &spheres,
             ground_materials: &GROUND_MATERIALS,
             light: &light,
             prefab_volumes: &prefab_volumes,
+            prop_keys: &keys,
+            scene_names: &names,
+            spawn_names: &spawns,
+            scene_index: 0,
         };
         let m = build_map(&s, &ctx)?;
         Ok((s, m))
@@ -827,10 +895,22 @@ mod tests {
         };
         assert_eq!(refs(0), [(0, 14, 1, 15, 2)]);
         assert_eq!(refs(1), [(0, 0, 1, 0, 2), (1, 0, 1, 0, 2)]);
-        // Scene references come with step 5.
+        // Scene and spawn references become indices; a spawn is looked up in the scene the
+        // same instance names, else in its own.
+        let refs = json!({ "instances": [
+            { "id": "d1", "object": "box", "pos": [1, 0, 1],
+              "props": { "to": "scene:u_shop", "at": "spawn:entrance" } },
+            { "id": "d2", "object": "box", "pos": [3, 0, 1], "props": { "at": "spawn:start" } },
+        ]});
+        let (_, m) = build(scene(16, 16, refs)).unwrap();
+        let v: Vec<i32> = m.props.iter().map(|p| p.value).collect();
+        assert_eq!(v, [1, 1, 0]); // d1: at = entrance (1 in u_shop), to = scene 1; d2: start
         let bad = json!({ "instances": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
-                                          "props": { "to": "scene:shop" } }] });
-        assert!(err(scene(16, 16, bad)).contains("step 5"));
+                                          "props": { "to": "scene:nowhere" } }] });
+        assert!(err(scene(16, 16, bad)).contains("is not compiled"));
+        let bad = json!({ "instances": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
+                                          "props": { "to": "scene:u_shop", "at": "spawn:start" } }] });
+        assert!(err(scene(16, 16, bad)).contains("is not in scene \"u_shop\""));
     }
 
     #[test]

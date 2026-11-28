@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 6u
+#define E_ASSETS_VERSION 7u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -542,6 +542,20 @@ typedef struct e_road_graph {
  *     chunk (cx, cz) = chunks[cz * chunks_w + cx]
  * so the world spans X in [0, chunks_w * E_CHUNK_SIZE) and Z likewise.
  */
+/* A spawn point of a scene (version 7). 16 bytes. */
+typedef struct e_spawn {
+    e_fx     pos[3];               /* feet position, world metres */
+    e_angle  yaw;
+    uint16_t pad;
+} e_spawn;
+
+/*
+ * One scene (version 7: every scene of the project is an e_game_data). The
+ * scenes share their palettes' colours, textures, materials, meshes and
+ * prefabs (the same pointers); each has its own map, roads, volumes, props,
+ * spawns, sky and fog (and the palette whose shade LUT blends to its fog
+ * colour). The game switches with e_set_scene (e_engine.h).
+ */
 typedef struct e_game_data {
     uint32_t version;              /* E_ASSETS_VERSION */
 
@@ -596,6 +610,19 @@ typedef struct e_game_data {
     uint16_t ninstances;
     uint16_t nprops;
     uint16_t pad4;
+
+    /* Scenes (version 7). */
+    const e_spawn *spawns;         /* nspawns, alphabetical: DATA_SPAWN_<SCENE>_<NAME>
+                                      in data.h (spawn_pos is one of them) */
+    const struct e_game_data *const *scenes; /* nscenes, alphabetical:
+                                      DATA_SCENE_<NAME>; the same table in every
+                                      scene, NULL in hand-built data */
+    e_fx     camera_dist;          /* follow camera distance in this scene,
+                                      metres; 0: the game's default */
+    uint16_t nspawns;
+    uint16_t nscenes;
+    uint16_t scene;                /* this scene's index in `scenes` */
+    uint16_t pad5;
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
@@ -612,6 +639,7 @@ E_STATIC_ASSERT(sizeof(e_slope) == 6, e_slope_is_6_bytes);
 E_STATIC_ASSERT(sizeof(e_vxz) == 8, e_vxz_is_8_bytes);
 E_STATIC_ASSERT(sizeof(e_volref) == 6, e_volref_is_6_bytes);
 E_STATIC_ASSERT(sizeof(e_prop) == 8, e_prop_is_8_bytes);
+E_STATIC_ASSERT(sizeof(e_spawn) == 16, e_spawn_is_16_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);

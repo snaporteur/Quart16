@@ -349,20 +349,44 @@ pub struct IrSpawn {
     pub yaw: u16,
 }
 
+/// One scene: its world, its environment and its spawns.
 #[derive(Debug, Clone)]
-pub struct IrGame {
+pub struct IrScene {
+    pub name: String,
     pub sky: Rgb,
     /// Colour of full fog (the shade LUT blends towards it).
     pub fog_color: Rgb,
     /// View depths where the fog starts and where it is full, 16.16 metres.
     pub fog_start: i32,
     pub fog_end: i32,
+    /// Index into [`IrGame::luts`].
+    pub lut: usize,
+    pub map: IrMap,
+    /// Road graph (`roads.rs`); empty when the scene has no road or disables it.
+    pub roads: crate::roads::IrRoads,
+    /// The default spawn (`start`, else the first one): `e_game_data.spawn_pos`.
+    pub spawn: IrSpawn,
+    /// Every spawn, alphabetical: `DATA_SPAWN_<SCENE>_<NAME>` is the index.
+    pub spawns: Vec<(String, IrSpawn)>,
+    /// Follow camera distance, 16.16 metres; 0 = the game's default.
+    pub camera_dist: i32,
+}
+
+/// A shade LUT and the fog colour it blends to.
+#[derive(Debug, Clone)]
+pub struct IrLut {
+    pub fog: Rgb,
+    pub lut: crate::palette::ShadeLut,
+}
+
+#[derive(Debug, Clone)]
+pub struct IrGame {
     /// RGB565 palette, always [`PALETTE_SIZE`] entries; entry 0 is transparent (holds the sky).
     pub palette: Vec<u16>,
     /// Number of palette entries actually used (the rest are padding).
     pub palette_used: usize,
-    /// The packed light × fog LUT, see `palette::build_shade_lut`.
-    pub shade_lut: crate::palette::ShadeLut,
+    /// One shade LUT per distinct fog colour (scenes without fog share the first).
+    pub luts: Vec<IrLut>,
     /// Unit vector pointing towards the sun, 16.16.
     pub sun_dir: [i32; 3],
     /// Ambient light, 0–255.
@@ -371,11 +395,18 @@ pub struct IrGame {
     pub materials: Vec<IrMaterial>,
     pub meshes: Vec<IrMesh>,
     pub prefabs: Vec<IrPrefab>,
-    /// Terrain materials of the scene (for `data.h` names; cells store the material).
+    /// Terrain materials of every scene (for `data.h` names; cells store the material).
     pub grounds: Vec<IrGround>,
-    pub map: IrMap,
-    /// Road graph (`roads.rs`); empty when the scene has no road or disables it.
-    pub roads: crate::roads::IrRoads,
-    pub spawn: IrSpawn,
     pub player_prefab: u16,
+    /// Scenes in alphabetical order (`DATA_SCENE_<NAME>`).
+    pub scenes: Vec<IrScene>,
+    /// Index of the start scene (`g_game_data`).
+    pub start: usize,
+}
+
+impl IrGame {
+    /// The start scene.
+    pub fn start(&self) -> &IrScene {
+        &self.scenes[self.start]
+    }
 }

@@ -150,13 +150,20 @@ static E_INLINE uint8_t r_fog_level(const e_renderer *r, const e_material *m, e_
 
 int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
 {
-    int k;
     memset(r, 0, sizeof(*r));
-    r->data = data;
     r->use_pvs = 1;
     r->band_color = E_ARENA_NEW(persistent, e_color, E_SCREEN_W * E_BAND_H);
     r->band_depth = E_ARENA_NEW(persistent, uint16_t, E_SCREEN_W * E_BAND_H);
     if (r->band_color == NULL || r->band_depth == NULL) return 0;
+    e_renderer_set_data(r, data);
+    return 1;
+}
+
+void e_renderer_set_data(e_renderer *r, const e_game_data *data)
+{
+    int k;
+    r->data = data;
+    r->ndynamic = 0;
 
     /* Fog level L at depth Z is round((L_max) * (Z - start) / (end - start)):
      * level k starts at start + (k - 1/2) / L_max * (end - start). start and
@@ -183,7 +190,6 @@ int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
     r->light_side[1] = r_light(data, -E_FX_ONE, 0, 0);
     r->light_side[2] = r_light(data, 0, 0, E_FX_ONE);
     r->light_side[3] = r_light(data, 0, 0, -E_FX_ONE);
-    return 1;
 }
 
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)

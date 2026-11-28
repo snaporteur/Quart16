@@ -153,6 +153,17 @@ typedef struct e_engine e_engine;
  */
 e_engine *e_init(const e_game_data *data);
 
+/*
+ * Switches to another scene of the same game (an entry of data->scenes, see
+ * e_assets.h): the world and the renderer read `scene` from now on, the
+ * active chunks move to its default spawn, and pending dynamic objects are
+ * dropped. Nothing is allocated or loaded. The game moves its characters and
+ * the camera itself (g_scene_switch in game.c). Returns 0 and changes nothing
+ * when scene is NULL, has another version, or does not share this game's
+ * textures, materials, meshes and prefabs.
+ */
+int e_set_scene(e_engine *e, const e_game_data *scene);
+
 /* Advances the game by dt seconds (e_fx, e.g. E_FX_FRAC(1, 24)); calls
  * g_update. `in` must not be NULL. */
 void e_update(e_engine *e, const e_input *in, e_fx dt);

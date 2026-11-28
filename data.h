@@ -7,10 +7,12 @@
 
 #include "e_assets.h"
 
-/* Root of all game content, in flash. Pass it to e_init. */
+/* Root of all game content, in flash: the start scene. Pass it to e_init. */
 extern const e_game_data g_game_data;
+/* The other scenes (e_set_scene), and every scene in DATA_SCENE_* order. */
+extern const e_game_data *const g_scenes[1];
 
-/* Map size in cells (2 m and 0.25 m per cell and height step; scene 128x128). */
+/* Start scene size in cells (2 m and 0.25 m per cell and height step; scene 128x128). */
 #define DATA_MAP_CELLS_W 128
 #define DATA_MAP_CELLS_H 128
 
@@ -22,32 +24,39 @@ extern const e_game_data g_game_data;
 #define DATA_PREFAB_BUILDING_B 4
 #define DATA_PREFAB_CAR 5
 #define DATA_PREFAB_CORPSE 6
-#define DATA_PREFAB_IMPACT 7
-#define DATA_PREFAB_PEDESTRIAN 8
-#define DATA_PREFAB_PISTOL 9
-#define DATA_PREFAB_PLAYER 10
-#define DATA_PREFAB_RAMP 11
-#define DATA_PREFAB_RIFLE 12
-#define DATA_PREFAB_STREETLAMP 13
-#define DATA_PREFAB_COUNT 14
-#define DATA_PLAYER_PREFAB 10
+#define DATA_PREFAB_DOOR 7
+#define DATA_PREFAB_IMPACT 8
+#define DATA_PREFAB_PEDESTRIAN 9
+#define DATA_PREFAB_PISTOL 10
+#define DATA_PREFAB_PLAYER 11
+#define DATA_PREFAB_RAMP 12
+#define DATA_PREFAB_RIFLE 13
+#define DATA_PREFAB_STREETLAMP 14
+#define DATA_PREFAB_COUNT 15
+#define DATA_PLAYER_PREFAB 11
 
 /* Ground types: the e_cell.ground value (a material index) of the cells of each terrain
- * material of the scene, e.g. cell->ground == DATA_GROUND_SIDEWALK. */
+ * material of the scenes, e.g. cell->ground == DATA_GROUND_SIDEWALK. */
 #define DATA_GROUND_ROAD 0
 #define DATA_GROUND_SIDEWALK 1
 #define DATA_GROUND_GRASS 2
 #define DATA_GROUND_CONCRETE 3
 
-/* Road graph size (g_game_data.roads, NULL when both are 0; see e_roads.h). */
+/* Road graph size of the start scene (g_game_data.roads, NULL when both are 0). */
 #define DATA_ROAD_NODE_COUNT 52
 #define DATA_ROAD_LANE_COUNT 136
 
 /* Zone tags (e_volume.tag, e_world_zone.tag), from 1. */
+#define DATA_TAG_DOOR 1
 
 /* Prop keys (e_prop.key, e_world_prop). */
 
-/* Instances by id (index into g_game_data.instances, e_world_instance). */
+/* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */
+#define DATA_SCENE_COUNT 1
+#define DATA_SCENE_CITY 0
+#define DATA_SPAWN_CITY_START 0
+
+/* Instances by id (index into the scene's instances, e_world_instance). */
 #define DATA_INSTANCE_COUNT 489
 #define DATA_INSTANCE_CITY_BLOCK_LONG_001 78
 #define DATA_INSTANCE_CITY_BLOCK_LONG_002 84

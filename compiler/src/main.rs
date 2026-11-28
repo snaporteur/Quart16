@@ -44,11 +44,14 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
     };
     if cli.report {
         print!("{}", report::report(&c.game, &limits));
-        if c.scene.pvs {
-            println!("{}", report::pvs_line(&c.pvs));
-        }
-        if c.scene.roads {
-            println!("{}", report::roads_line(&c.game.roads));
+        for (k, sc) in c.game.scenes.iter().enumerate() {
+            println!("Scene {}:", sc.name);
+            if c.scenes[k].pvs {
+                println!("{}", report::pvs_line(&c.pvs[k]));
+            }
+            if c.scenes[k].roads {
+                println!("{}", report::roads_line(&sc.roads));
+            }
         }
     }
     report::check(&c.game, &limits)?;

@@ -94,8 +94,8 @@ E_TEST(graph_is_present)
     /* The prefab and ground macros: one prefab per object file, in
      * alphabetical order. */
     E_CHECK_EQ_INT(DATA_PREFAB_CAR, 5);
-    E_CHECK_EQ_INT(DATA_PREFAB_PEDESTRIAN, 8);
-    E_CHECK_EQ_INT(DATA_PREFAB_COUNT, 14);
+    E_CHECK_EQ_INT(DATA_PREFAB_PEDESTRIAN, 9);
+    E_CHECK_EQ_INT(DATA_PREFAB_COUNT, 15);
     E_CHECK(DATA_GROUND_SIDEWALK != DATA_GROUND_ROAD);
 }
 

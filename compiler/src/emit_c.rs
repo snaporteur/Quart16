@@ -44,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 6;
+pub const ASSETS_VERSION: u32 = 7;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -233,6 +233,8 @@ const E_CELL: CStruct = CStruct {
     name: "e_cell",
     fields: &[("height", U8), ("ground", U8), ("flags", U8), ("slope", U8)],
 };
+const E_SPAWN: CStruct =
+    CStruct { name: "e_spawn", fields: &[("pos", Array(&Fx, 3)), ("yaw", Angle), ("pad", U16)] };
 const E_VXZ: CStruct = CStruct { name: "e_vxz", fields: &[("x", Fx), ("z", Fx)] };
 const E_VPLANE: CStruct =
     CStruct { name: "e_vplane", fields: &[("h0", Fx), ("gx", Fx), ("gz", Fx)] };
@@ -350,11 +352,18 @@ const E_GAME_DATA: CStruct = CStruct {
         ("ninstances", U16),
         ("nprops", U16),
         ("pad4", U16),
+        ("spawns", Ptr),
+        ("scenes", Ptr),
+        ("camera_dist", Fx),
+        ("nspawns", U16),
+        ("nscenes", U16),
+        ("scene", U16),
+        ("pad5", U16),
     ],
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 21] = [
+const ALL_STRUCTS: [&CStruct; 22] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -366,6 +375,7 @@ const ALL_STRUCTS: [&CStruct; 21] = [
     &E_INSTANCE,
     &E_CELL,
     &E_SLOPE,
+    &E_SPAWN,
     &E_VXZ,
     &E_VPLANE,
     &E_VOLUME,
@@ -435,28 +445,34 @@ pub fn mesh_bytes(m: &IrMesh) -> usize {
 }
 
 pub fn sizes(g: &IrGame) -> Sizes {
-    let ninst: usize = g.map.chunks.iter().map(|c| c.instances.len()).sum();
-    Sizes {
+    let mut z = Sizes {
         meshes: g.meshes.iter().map(mesh_bytes).sum(),
         textures: g.textures.iter().map(|t| t.texels.len() + E_TEXTURE.size()).sum(),
-        palettes: E_PALETTE.size() + (g.shade_lut.shade.len() + g.shade_lut.rows.len()) * 2,
-        chunks: g.map.chunks.len() * (CHUNK_CELLS * CHUNK_CELLS * E_CELL.size() + E_CHUNK.size())
-            + ninst * E_INSTANCE.size()
-            + g.map.chunks.iter().map(|c| c.slopes.len()).sum::<usize>() * E_SLOPE.size(),
-        pvs: g.map.chunks.iter().map(|c| c.pvs.len() * 2).sum(),
+        palettes: g
+            .luts
+            .iter()
+            .map(|l| E_PALETTE.size() + (l.lut.shade.len() + l.lut.rows.len()) * 2)
+            .sum(),
         tables: g.materials.len() * E_MATERIAL.size()
             + g.prefabs.len() * E_PREFAB.size()
-            + E_GAME_DATA.size(),
-        roads: roads_bytes(&g.roads),
-        volumes: g
-            .map
-            .volumes
-            .iter()
-            .map(|v| E_VOLUME.size() + v.pts.len() * E_VXZ.size())
-            .sum::<usize>()
-            + g.map.chunks.iter().map(|c| c.vols.len()).sum::<usize>() * E_VOLREF.size()
-            + g.map.props.len() * E_PROP.size(),
+            + g.scenes.len() * TARGET_PTR_SIZE,
+        ..Default::default()
+    };
+    for sc in &g.scenes {
+        let m = &sc.map;
+        let ninst: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
+        z.chunks += m.chunks.len() * (CHUNK_CELLS * CHUNK_CELLS * E_CELL.size() + E_CHUNK.size())
+            + ninst * E_INSTANCE.size()
+            + m.chunks.iter().map(|c| c.slopes.len()).sum::<usize>() * E_SLOPE.size();
+        z.pvs += m.chunks.iter().map(|c| c.pvs.len() * 2).sum::<usize>();
+        z.tables += E_GAME_DATA.size() + sc.spawns.len() * E_SPAWN.size();
+        z.roads += roads_bytes(&sc.roads);
+        z.volumes +=
+            m.volumes.iter().map(|v| E_VOLUME.size() + v.pts.len() * E_VXZ.size()).sum::<usize>()
+                + m.chunks.iter().map(|c| c.vols.len()).sum::<usize>() * E_VOLREF.size()
+                + m.props.len() * E_PROP.size();
     }
+    z
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -532,37 +548,41 @@ pub fn emit_data_c(g: &IrGame) -> String {
     );
     layout_checks(&mut o);
 
-    // Palette and shade LUT.
-    let lut = &g.shade_lut;
-    let _ = writeln!(
-        o,
-        "/* Shade LUT: {} rows of {} colours (the palette entries in use), deduplicated.\n * Row \
-         (fog << {lb}) + light starts at s_shade[s_shade_rows[row]]; {FOG_LEVELS} fog x \
-         {LIGHT_LEVELS} light levels.\n * Light level l scales by (l + 1) / {LIGHT_LEVELS}; fog \
-         level f blends towards the fog colour by f / {}. */",
-        lut.shade.len() / lut.ncolors,
-        lut.ncolors,
-        FOG_LEVELS - 1,
-        lb = LIGHT_LEVELS.trailing_zeros(),
-    );
-    hex_array(&mut o, "e_color", "s_shade", &lut.shade, 4, 16);
-    let rows: Vec<String> = lut.rows.iter().map(|r| r.to_string()).collect();
-    rows_array(&mut o, "uint16_t", "s_shade_rows", &rows, LIGHT_LEVELS);
-    let _ = writeln!(
-        o,
-        "\n/* The shared palette, RGB565. Index 0 is transparent (it holds the sky colour). \
-         {} of {PALETTE_SIZE} entries used. */",
-        g.palette_used
-    );
+    // Palettes and shade LUTs: one per fog colour (scenes without fog share the first).
     let colors: Vec<String> = g.palette.iter().map(|c| format!("0x{c:04X}")).collect();
     let colors: Vec<String> = colors.chunks(16).map(|l| l.join(",")).collect();
-    let pal = E_PALETTE.init_pretty(&[
-        ("colors", format!("{{\n        {}\n    }}", colors.join(",\n        "))),
-        ("shade", "s_shade".into()),
-        ("rows", "s_shade_rows".into()),
-        ("ncolors", lut.ncolors.to_string()),
-    ]);
-    let _ = writeln!(o, "static const e_palette s_palettes[1] = {{\n{pal}\n}};");
+    for (k, l) in g.luts.iter().enumerate() {
+        let lut = &l.lut;
+        let sfx = lut_suffix(k);
+        let _ = writeln!(
+            o,
+            "/* Shade LUT {k} (fog {}): {} rows of {} colours (the palette entries in use), \
+             deduplicated.\n * Row (fog << {lb}) + light starts at s_shade[s_shade_rows[row]]; \
+             {FOG_LEVELS} fog x {LIGHT_LEVELS} light levels.\n * Light level l scales by \
+             (l + 1) / {LIGHT_LEVELS}; fog level f blends towards the fog colour by f / {}. */",
+            l.fog,
+            lut.shade.len() / lut.ncolors,
+            lut.ncolors,
+            FOG_LEVELS - 1,
+            lb = LIGHT_LEVELS.trailing_zeros(),
+        );
+        hex_array(&mut o, "e_color", &format!("s_shade{sfx}"), &lut.shade, 4, 16);
+        let rows: Vec<String> = lut.rows.iter().map(|r| r.to_string()).collect();
+        rows_array(&mut o, "uint16_t", &format!("s_shade_rows{sfx}"), &rows, LIGHT_LEVELS);
+        let _ = writeln!(
+            o,
+            "\n/* The shared palette, RGB565. Index 0 is transparent (it holds the sky colour). \
+             {} of {PALETTE_SIZE} entries used. */",
+            g.palette_used
+        );
+        let pal = E_PALETTE.init_pretty(&[
+            ("colors", format!("{{\n        {}\n    }}", colors.join(",\n        "))),
+            ("shade", format!("s_shade{sfx}")),
+            ("rows", format!("s_shade_rows{sfx}")),
+            ("ncolors", lut.ncolors.to_string()),
+        ]);
+        let _ = writeln!(o, "static const e_palette s_palettes{sfx}[1] = {{\n{pal}\n}};\n");
+    }
 
     // Textures.
     for (i, t) in g.textures.iter().enumerate() {
@@ -702,6 +722,37 @@ pub fn emit_data_c(g: &IrGame) -> String {
         writeln!(o, "\n/* Prefabs: mesh[full, box], lod_dist[full, box, impostor] in metres. */");
     struct_array(&mut o, &E_PREFAB, "s_prefabs", &rows, |i| comment(&g.prefabs[i].name));
 
+    for k in 0..g.scenes.len() {
+        emit_scene(&mut o, g, k);
+    }
+    let names: Vec<String> =
+        (0..g.scenes.len()).map(|k| format!("&{}", scene_symbol(g, k))).collect();
+    let _ = writeln!(
+        o,
+        "\n/* Every scene, alphabetical (DATA_SCENE_*). */\nconst e_game_data *const g_scenes[{}] = \
+         {{{}}};",
+        g.scenes.len(),
+        names.join(", ")
+    );
+    o
+}
+
+/// Suffix of the symbols of shade LUT `k`: none for the first one.
+fn lut_suffix(k: usize) -> String {
+    if k == 0 { String::new() } else { k.to_string() }
+}
+
+/// The C object of scene `k`: `g_game_data` for the start scene, else `g_scene_<name>`.
+fn scene_symbol(g: &IrGame, k: usize) -> String {
+    if k == g.start { "g_game_data".into() } else { format!("g_scene_{}", g.scenes[k].name) }
+}
+
+/// Emits the arrays and the `e_game_data` of scene `k`. The start scene's arrays keep the
+/// plain names (`s_cells`…), the others' carry the scene name (`s_<scene>_cells`…).
+fn emit_scene(o: &mut String, g: &IrGame, k: usize) {
+    let sc = &g.scenes[k];
+    let p = if k == g.start { String::new() } else { format!("{}_", sc.name) };
+    let _ = writeln!(o, "\n/* ===== Scene {k}: {} ===== */", comment(&sc.name));
     // Cells.
     let n = CHUNK_CELLS * CHUNK_CELLS;
     let _ = writeln!(
@@ -710,9 +761,9 @@ pub fn emit_data_c(g: &IrGame) -> String {
          height in 0.25 m steps, ground = material, flags E_CELL_*, slope = index into the \
          chunk's slopes. */"
     );
-    let _ = writeln!(o, "static const e_cell s_cells[{}] = {{", g.map.chunks.len() * n);
-    let cw = usize::from(g.map.cw);
-    for (ci, c) in g.map.chunks.iter().enumerate() {
+    let _ = writeln!(o, "static const e_cell s_{p}cells[{}] = {{", sc.map.chunks.len() * n);
+    let cw = usize::from(sc.map.cw);
+    for (ci, c) in sc.map.chunks.iter().enumerate() {
         let _ = writeln!(o, "    /* chunk {ci} ({}, {}) */", ci % cw, ci / cw);
         for row in c.cells.chunks(CHUNK_CELLS) {
             let cells: Vec<String> = row
@@ -727,15 +778,15 @@ pub fn emit_data_c(g: &IrGame) -> String {
     o.push_str("};\n");
 
     // Instances.
-    let ninst: usize = g.map.chunks.iter().map(|c| c.instances.len()).sum();
+    let ninst: usize = sc.map.chunks.iter().map(|c| c.instances.len()).sum();
     if ninst > 0 {
         let _ = writeln!(
             o,
             "\n/* Instances: x, y, z relative to the chunk's min corner (8.8 m); yaw: 65536 = one \
              turn, counter-clockwise from above. */"
         );
-        let _ = writeln!(o, "static const e_instance s_instances[{ninst}] = {{");
-        for (ci, c) in g.map.chunks.iter().enumerate() {
+        let _ = writeln!(o, "static const e_instance s_{p}instances[{ninst}] = {{");
+        for (ci, c) in sc.map.chunks.iter().enumerate() {
             for i in &c.instances {
                 let v = E_INSTANCE.init(&[
                     ("prefab", i.prefab.to_string()),
@@ -753,7 +804,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
     }
 
     // PVS.
-    let npvs: usize = g.map.chunks.iter().map(|c| c.pvs.len()).sum();
+    let npvs: usize = sc.map.chunks.iter().map(|c| c.pvs.len()).sum();
     if npvs > 0 {
         let _ = writeln!(
             o,
@@ -762,8 +813,8 @@ pub fn emit_data_c(g: &IrGame) -> String {
              dx, cz + dz). */",
             crate::pvs::PVS_MASKS
         );
-        let _ = writeln!(o, "static const uint16_t s_pvs[{npvs}] = {{");
-        for (ci, c) in g.map.chunks.iter().enumerate() {
+        let _ = writeln!(o, "static const uint16_t s_{p}pvs[{npvs}] = {{");
+        for (ci, c) in sc.map.chunks.iter().enumerate() {
             if !c.pvs.is_empty() {
                 let items: Vec<String> = c.pvs.iter().map(|v| format!("0x{v:03X}")).collect();
                 let _ = writeln!(o, "    /* {ci} */ {},", items.join(","));
@@ -773,15 +824,15 @@ pub fn emit_data_c(g: &IrGame) -> String {
     }
 
     // Slopes.
-    let nslopes: usize = g.map.chunks.iter().map(|c| c.slopes.len()).sum();
+    let nslopes: usize = sc.map.chunks.iter().map(|c| c.slopes.len()).sum();
     if nslopes > 0 {
         let _ = writeln!(
             o,
             "\n/* Sloped cells: corner heights {{nw, ne, sw, se}} (0.25 m steps) and the light of \
              the triangles\n * NW-NE-SE and NW-SE-SW; grouped by chunk. */"
         );
-        let _ = writeln!(o, "static const e_slope s_slopes[{nslopes}] = {{");
-        for (ci, c) in g.map.chunks.iter().enumerate() {
+        let _ = writeln!(o, "static const e_slope s_{p}slopes[{nslopes}] = {{");
+        for (ci, c) in sc.map.chunks.iter().enumerate() {
             for sl in &c.slopes {
                 let v = E_SLOPE.init(&[("h", list(&sl.h)), ("light", list(&sl.light))]);
                 let _ = writeln!(o, "    {v}, /* chunk {ci} */");
@@ -791,7 +842,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
     }
 
     // Volumes, the chunks' volume lists and the props.
-    let m = &g.map;
+    let m = &sc.map;
     if !m.volumes.is_empty() {
         let _ = writeln!(
             o,
@@ -799,7 +850,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
              from above. */"
         );
         let npts: usize = m.volumes.iter().map(|v| v.pts.len()).sum();
-        let _ = writeln!(o, "static const e_vxz s_vol_pts[{npts}] = {{");
+        let _ = writeln!(o, "static const e_vxz s_{p}vol_pts[{npts}] = {{");
         for (i, v) in m.volumes.iter().enumerate() {
             let pts: Vec<String> =
                 v.pts.iter().map(|p| E_VXZ.init(&[("x", fx(p[0])), ("z", fx(p[1]))])).collect();
@@ -815,7 +866,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
             .iter()
             .map(|v| {
                 let r = E_VOLUME.init(&[
-                    ("pts", format!("&s_vol_pts[{off}]")),
+                    ("pts", format!("&s_{p}vol_pts[{off}]")),
                     ("bottom", plane(&v.bottom)),
                     ("top", plane(&v.top)),
                     ("instance", v.instance.to_string()),
@@ -827,7 +878,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 r
             })
             .collect();
-        struct_array(&mut o, &E_VOLUME, "s_volumes", &rows, |i| {
+        struct_array(o, &E_VOLUME, &format!("s_{p}volumes"), &rows, |i| {
             let v = &m.volumes[i];
             let id = m.instance_ids.iter().find(|(_, g)| *g == v.instance).map_or("", |x| &x.0);
             format!("instance {} {}", v.instance, comment(id))
@@ -840,7 +891,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
             "\n/* Volumes over each chunk, with the local cells (inclusive) of their bounding \
              box; grouped by chunk. */"
         );
-        let _ = writeln!(o, "static const e_volref s_volrefs[{nrefs}] = {{");
+        let _ = writeln!(o, "static const e_volref s_{p}volrefs[{nrefs}] = {{");
         for (ci, c) in m.chunks.iter().enumerate() {
             if c.vols.is_empty() {
                 continue;
@@ -875,7 +926,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
             })
             .collect();
         let _ = writeln!(o, "\n/* Instance props, sorted by instance then key. */");
-        struct_array(&mut o, &E_PROP, "s_props", &rows, |i| {
+        struct_array(o, &E_PROP, &format!("s_{p}props"), &rows, |i| {
             comment(&m.prop_keys[usize::from(m.props[i].key)])
         });
     }
@@ -885,19 +936,22 @@ pub fn emit_data_c(g: &IrGame) -> String {
     let mut vol_off = 0usize;
     let mut pvs_off = 0usize;
     let mut slope_off = 0usize;
-    let rows: Vec<String> = g
+    let rows: Vec<String> = sc
         .map
         .chunks
         .iter()
         .enumerate()
         .map(|(ci, c)| {
             let s = E_CHUNK.init(&[
-                ("cells", format!("&s_cells[{}]", ci * n)),
-                ("instances", ptr_or_null(!c.instances.is_empty(), format!("&s_instances[{off}]"))),
+                ("cells", format!("&s_{p}cells[{}]", ci * n)),
+                (
+                    "instances",
+                    ptr_or_null(!c.instances.is_empty(), format!("&s_{p}instances[{off}]")),
+                ),
                 ("packed", "NULL".into()),
-                ("pvs", ptr_or_null(!c.pvs.is_empty(), format!("&s_pvs[{pvs_off}]"))),
-                ("slopes", ptr_or_null(!c.slopes.is_empty(), format!("&s_slopes[{slope_off}]"))),
-                ("vols", ptr_or_null(!c.vols.is_empty(), format!("&s_volrefs[{vol_off}]"))),
+                ("pvs", ptr_or_null(!c.pvs.is_empty(), format!("&s_{p}pvs[{pvs_off}]"))),
+                ("slopes", ptr_or_null(!c.slopes.is_empty(), format!("&s_{p}slopes[{slope_off}]"))),
+                ("vols", ptr_or_null(!c.vols.is_empty(), format!("&s_{p}volrefs[{vol_off}]"))),
                 ("packed_size", "0".into()),
                 ("ninstances", c.instances.len().to_string()),
                 ("npvs", c.pvs.len().to_string()),
@@ -918,10 +972,12 @@ pub fn emit_data_c(g: &IrGame) -> String {
         o,
         "\n/* Chunks, row-major: chunks[cz * chunks_w + cx]. Boxes in chunk space, 8.8 m. */"
     );
-    struct_array(&mut o, &E_CHUNK, "s_chunks", &rows, |i| format!("({}, {})", i % cw, i / cw));
+    struct_array(o, &E_CHUNK, &format!("s_{p}chunks"), &rows, |i| {
+        format!("({}, {})", i % cw, i / cw)
+    });
 
     // Road graph.
-    let r = &g.roads;
+    let r = &sc.roads;
     let has_roads = !r.nodes.is_empty();
     if has_roads {
         let _ = writeln!(
@@ -948,7 +1004,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ])
             })
             .collect();
-        struct_array(&mut o, &E_ROAD_NODE, "s_road_nodes", &rows, |i| {
+        struct_array(o, &E_ROAD_NODE, &format!("s_{p}road_nodes"), &rows, |i| {
             let n = &r.nodes[i];
             let kind =
                 if n.flags & crate::roads::NODE_DEAD_END != 0 { "dead end" } else { "junction" };
@@ -975,71 +1031,98 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ])
             })
             .collect();
-        struct_array(&mut o, &E_ROAD_LANE, "s_road_lanes", &rows, |i| {
+        struct_array(o, &E_ROAD_LANE, &format!("s_{p}road_lanes"), &rows, |i| {
             let l = &r.lanes[i];
             format!("node {} -> {}, {:.1} m", l.from, l.to, f64::from(l.length) / 16.0)
         });
         let graph = E_ROAD_GRAPH.init(&[
-            ("nodes", "s_road_nodes".into()),
-            ("lanes", "s_road_lanes".into()),
+            ("nodes", format!("s_{p}road_nodes")),
+            ("lanes", format!("s_{p}road_lanes")),
             ("nnodes", r.nodes.len().to_string()),
             ("nlanes", r.lanes.len().to_string()),
         ]);
         let _ = writeln!(o, "static const e_road_graph s_roads = {graph};");
     }
 
-    // Root.
-    let s = &g.spawn;
+    // Spawns and the root.
+    let rows: Vec<String> = sc
+        .spawns
+        .iter()
+        .map(|(_, s)| {
+            E_SPAWN.init(&[
+                ("pos", format!("{{{}}}", s.pos.map(fx).join(", "))),
+                ("yaw", s.yaw.to_string()),
+            ])
+        })
+        .collect();
+    let _ = writeln!(o, "\n/* Spawns of the scene, alphabetical. */");
+    struct_array(o, &E_SPAWN, &format!("s_{p}spawns"), &rows, |i| comment(&sc.spawns[i].0));
+    let s = &sc.spawn;
     let gd = E_GAME_DATA.init_pretty(&[
         ("version", "E_ASSETS_VERSION".into()),
-        ("palettes", "s_palettes".into()),
+        ("palettes", format!("s_palettes{}", lut_suffix(sc.lut))),
         ("textures", ptr_or_null(!g.textures.is_empty(), "s_textures".into())),
         ("materials", "s_materials".into()),
         ("meshes", "s_meshes".into()),
         ("prefabs", ptr_or_null(!g.prefabs.is_empty(), "s_prefabs".into())),
-        ("chunks", "s_chunks".into()),
+        ("chunks", format!("s_{p}chunks")),
         ("npalettes", "1".into()),
         ("ntextures", g.textures.len().to_string()),
         ("nmaterials", g.materials.len().to_string()),
         ("nmeshes", g.meshes.len().to_string()),
         ("nprefabs", g.prefabs.len().to_string()),
-        ("chunks_w", g.map.cw.to_string()),
-        ("chunks_h", g.map.ch.to_string()),
-        ("sky_color", format!("0x{:04X} /* {} */", g.sky.to_rgb565(), g.sky)),
+        ("chunks_w", sc.map.cw.to_string()),
+        ("chunks_h", sc.map.ch.to_string()),
+        ("sky_color", format!("0x{:04X} /* {} */", sc.sky.to_rgb565(), sc.sky)),
         ("ambient", g.ambient.to_string()),
         ("sun_dir", format!("{{{}}}", g.sun_dir.map(fx).join(", "))),
         ("spawn_pos", format!("{{{}}}", s.pos.map(fx).join(", "))),
         ("spawn_yaw", s.yaw.to_string()),
-        ("roads", ptr_or_null(has_roads, "&s_roads".into())),
-        ("fog_start", fx(g.fog_start)),
-        ("fog_end", fx(g.fog_end)),
-        ("fog_color", format!("0x{:04X} /* {} */", g.fog_color.to_rgb565(), g.fog_color)),
+        ("roads", ptr_or_null(has_roads, format!("&s_{p}roads"))),
+        ("fog_start", fx(sc.fog_start)),
+        ("fog_end", fx(sc.fog_end)),
+        ("fog_color", format!("0x{:04X} /* {} */", sc.fog_color.to_rgb565(), sc.fog_color)),
         ("pad3", "0".into()),
-        ("volumes", ptr_or_null(!g.map.volumes.is_empty(), "s_volumes".into())),
-        ("instances", ptr_or_null(ninst > 0, "s_instances".into())),
-        ("props", ptr_or_null(!g.map.props.is_empty(), "s_props".into())),
-        ("nvolumes", g.map.volumes.len().to_string()),
+        ("volumes", ptr_or_null(!sc.map.volumes.is_empty(), format!("s_{p}volumes"))),
+        ("instances", ptr_or_null(ninst > 0, format!("s_{p}instances"))),
+        ("props", ptr_or_null(!sc.map.props.is_empty(), format!("s_{p}props"))),
+        ("nvolumes", sc.map.volumes.len().to_string()),
         ("ninstances", ninst.to_string()),
-        ("nprops", g.map.props.len().to_string()),
+        ("nprops", sc.map.props.len().to_string()),
+        ("spawns", format!("s_{p}spawns")),
+        ("scenes", "g_scenes".into()),
+        ("camera_dist", fx(sc.camera_dist)),
+        ("nspawns", sc.spawns.len().to_string()),
+        ("nscenes", g.scenes.len().to_string()),
+        ("scene", k.to_string()),
     ]);
-    let _ = writeln!(o, "\nconst e_game_data g_game_data = {gd};");
-    o
+    let _ = writeln!(o, "\nconst e_game_data {} = {gd};", scene_symbol(g, k));
 }
 
 /// Emits `data.h`. Fails when two names map to the same macro.
 pub fn emit_data_h(g: &IrGame) -> Result<String> {
     let mut o = String::new();
+    let st = g.start();
     o.push_str(HEADER);
     let _ = writeln!(o, "#ifndef DATA_H\n#define DATA_H\n\n#include \"{ASSETS_INCLUDE}\"\n");
-    let _ = writeln!(o, "/* Root of all game content, in flash. Pass it to e_init. */");
-    let _ = writeln!(o, "extern const e_game_data g_game_data;\n");
     let _ = writeln!(
         o,
-        "/* Map size in cells ({} m and {} m per cell and height step; scene {}x{}). */",
-        CELL_SIZE_M, HEIGHT_STEP_M, g.map.src_width, g.map.src_height
+        "/* Root of all game content, in flash: the start scene. Pass it to e_init. */"
     );
-    let _ = writeln!(o, "#define DATA_MAP_CELLS_W {}", usize::from(g.map.cw) * CHUNK_CELLS);
-    let _ = writeln!(o, "#define DATA_MAP_CELLS_H {}\n", usize::from(g.map.ch) * CHUNK_CELLS);
+    let _ = writeln!(o, "extern const e_game_data g_game_data;");
+    let _ =
+        writeln!(o, "/* The other scenes (e_set_scene), and every scene in DATA_SCENE_* order. */");
+    for k in (0..g.scenes.len()).filter(|&k| k != g.start) {
+        let _ = writeln!(o, "extern const e_game_data {};", scene_symbol(g, k));
+    }
+    let _ = writeln!(o, "extern const e_game_data *const g_scenes[{}];\n", g.scenes.len());
+    let _ = writeln!(
+        o,
+        "/* Start scene size in cells ({} m and {} m per cell and height step; scene {}x{}). */",
+        CELL_SIZE_M, HEIGHT_STEP_M, st.map.src_width, st.map.src_height
+    );
+    let _ = writeln!(o, "#define DATA_MAP_CELLS_W {}", usize::from(st.map.cw) * CHUNK_CELLS);
+    let _ = writeln!(o, "#define DATA_MAP_CELLS_H {}\n", usize::from(st.map.ch) * CHUNK_CELLS);
 
     let mut seen = HashSet::new();
     let mut define = |o: &mut String, m: String, v: String| -> Result<()> {
@@ -1061,40 +1144,56 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     let _ = writeln!(
         o,
         "\n/* Ground types: the e_cell.ground value (a material index) of the cells of each \
-         terrain\n * material of the scene, e.g. cell->ground == DATA_GROUND_SIDEWALK. */"
+         terrain\n * material of the scenes, e.g. cell->ground == DATA_GROUND_SIDEWALK. */"
     );
     for gr in &g.grounds {
         define(&mut o, format!("DATA_GROUND_{}", macro_name(&gr.name)), gr.material.to_string())?;
     }
     let _ = writeln!(
         o,
-        "\n/* Road graph size (g_game_data.roads, NULL when both are 0; see e_roads.h). */"
+        "\n/* Road graph size of the start scene (g_game_data.roads, NULL when both are 0). */"
     );
-    define(&mut o, "DATA_ROAD_NODE_COUNT".into(), g.roads.nodes.len().to_string())?;
-    define(&mut o, "DATA_ROAD_LANE_COUNT".into(), g.roads.lanes.len().to_string())?;
-    let m = &g.map;
+    define(&mut o, "DATA_ROAD_NODE_COUNT".into(), st.roads.nodes.len().to_string())?;
+    define(&mut o, "DATA_ROAD_LANE_COUNT".into(), st.roads.lanes.len().to_string())?;
     let _ = writeln!(o, "\n/* Zone tags (e_volume.tag, e_world_zone.tag), from 1. */");
-    for (i, t) in m.tags.iter().enumerate() {
+    for (i, t) in st.map.tags.iter().enumerate() {
         define(&mut o, format!("DATA_TAG_{}", macro_name(t)), (i + 1).to_string())?;
     }
     let _ = writeln!(o, "\n/* Prop keys (e_prop.key, e_world_prop). */");
-    for (i, k) in m.prop_keys.iter().enumerate() {
+    for (i, k) in st.map.prop_keys.iter().enumerate() {
         define(&mut o, format!("DATA_PROP_{}", macro_name(k)), i.to_string())?;
+    }
+    let _ =
+        writeln!(o, "\n/* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */");
+    define(&mut o, "DATA_SCENE_COUNT".into(), g.scenes.len().to_string())?;
+    for (k, sc) in g.scenes.iter().enumerate() {
+        define(&mut o, format!("DATA_SCENE_{}", macro_name(&sc.name)), k.to_string())?;
+    }
+    for sc in &g.scenes {
+        for (i, (name, _)) in sc.spawns.iter().enumerate() {
+            define(
+                &mut o,
+                format!("DATA_SPAWN_{}_{}", macro_name(&sc.name), macro_name(name)),
+                i.to_string(),
+            )?;
+        }
     }
     let _ = writeln!(
         o,
-        "\n/* Instances by id (index into g_game_data.instances, e_world_instance). */"
+        "\n/* Instances by id (index into the scene's instances, e_world_instance). */"
     );
-    let ninst: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
+    let ninst: usize = st.map.chunks.iter().map(|c| c.instances.len()).sum();
     define(&mut o, "DATA_INSTANCE_COUNT".into(), ninst.to_string())?;
-    let mut ids = m.instance_ids.clone();
-    ids.sort();
-    for (id, i) in ids {
-        define(
-            &mut o,
-            format!("DATA_INSTANCE_{}_{}", macro_name(&m.scene_name), macro_name(&id)),
-            i.to_string(),
-        )?;
+    for sc in &g.scenes {
+        let mut ids = sc.map.instance_ids.clone();
+        ids.sort();
+        for (id, i) in ids {
+            define(
+                &mut o,
+                format!("DATA_INSTANCE_{}_{}", macro_name(&sc.name), macro_name(&id)),
+                i.to_string(),
+            )?;
+        }
     }
     let _ = writeln!(o, "\n#endif /* DATA_H */");
     Ok(o)
@@ -1162,14 +1261,15 @@ mod tests {
         assert_eq!(E_VOLUME.size(), 36);
         assert_eq!(E_VOLREF.size(), 6);
         assert_eq!(E_PROP.size(), 8);
-        assert_eq!(E_GAME_DATA.size(), 112);
+        assert_eq!(E_GAME_DATA.size(), 132);
+        assert_eq!(E_SPAWN.size(), 16);
         assert_eq!(E_ROAD_NODE.size(), 12);
         assert_eq!(E_ROAD_LANE.size(), 24);
         assert_eq!(E_ROAD_GRAPH.size(), 12);
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 80);
-        assert_eq!(E_GAME_DATA.layout(8).0, 160);
+        assert_eq!(E_GAME_DATA.layout(8).0, 192);
         assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
     }
 

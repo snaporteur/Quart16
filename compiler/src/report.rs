@@ -21,7 +21,8 @@ fn kib(b: usize) -> String {
 pub fn report(g: &IrGame, limits: &Limits) -> String {
     let s = emit_c::sizes(g);
     let total = s.total();
-    let ninst: usize = g.map.chunks.iter().map(|c| c.instances.len()).sum();
+    let sum = |f: &dyn Fn(&crate::ir::IrScene) -> usize| g.scenes.iter().map(f).sum::<usize>();
+    let ninst = sum(&|sc| sc.map.chunks.iter().map(|c| c.instances.len()).sum());
     let ntris: usize = g.meshes.iter().map(|m| m.faces.len()).sum();
     let nverts: usize = g.meshes.iter().map(|m| m.verts.len()).sum();
     let texels: usize = g.textures.iter().map(|t| t.texels.len()).sum();
@@ -33,25 +34,29 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
     };
     row("meshes", s.meshes, format!("{} meshes, {ntris} tris, {nverts} verts", g.meshes.len()));
     row("textures", s.textures, format!("{} textures, {texels} texels", g.textures.len()));
+    let l0 = &g.luts[0].lut;
     row(
         "palettes",
         s.palettes,
         format!(
-            "1 palette, 256 colours ({} used) + shade LUT {FOG_LEVELS}x{LIGHT_LEVELS} rows \
+            "{} palette(s), 256 colours ({} used) + shade LUT {FOG_LEVELS}x{LIGHT_LEVELS} rows \
              ({} unique) x {}",
+            g.luts.len(),
             g.palette_used,
-            g.shade_lut.shade.len() / g.shade_lut.ncolors,
-            g.shade_lut.ncolors
+            l0.shade.len() / l0.ncolors,
+            l0.ncolors
         ),
     );
+    let st = g.start();
     row(
         "chunks",
         s.chunks,
         format!(
-            "{}x{} chunks, {} cells, {ninst} instances",
-            g.map.cw,
-            g.map.ch,
-            g.map.chunks.len() * 256
+            "{} scene(s); start {}x{} chunks, {} cells; {ninst} instances",
+            g.scenes.len(),
+            st.map.cw,
+            st.map.ch,
+            st.map.chunks.len() * 256
         ),
     );
     row("pvs", s.pvs, format!("{} visibility masks (64 B per chunk)", s.pvs / 2));
@@ -59,11 +64,11 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
         "roads",
         s.roads,
         format!(
-            "{} nodes ({} dead ends), {} lanes, {} component(s)",
-            g.roads.nodes.len(),
-            g.roads.dead_ends(),
-            g.roads.lanes.len(),
-            g.roads.components.len()
+            "start scene: {} nodes ({} dead ends), {} lanes, {} component(s)",
+            st.roads.nodes.len(),
+            st.roads.dead_ends(),
+            st.roads.lanes.len(),
+            st.roads.components.len()
         ),
     );
     row(
@@ -71,16 +76,21 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
         s.volumes,
         format!(
             "{} volumes, {} chunk refs, {} props, {} zone tags",
-            g.map.volumes.len(),
-            g.map.chunks.iter().map(|c| c.vols.len()).sum::<usize>(),
-            g.map.props.len(),
-            g.map.tags.len()
+            sum(&|sc| sc.map.volumes.len()),
+            sum(&|sc| sc.map.chunks.iter().map(|c| c.vols.len()).sum()),
+            sum(&|sc| sc.map.props.len()),
+            st.map.tags.len()
         ),
     );
     row(
         "tables",
         s.tables,
-        format!("{} materials, {} objects, game data", g.materials.len(), g.prefabs.len()),
+        format!(
+            "{} materials, {} objects, {} scene(s) with their spawns",
+            g.materials.len(),
+            g.prefabs.len(),
+            g.scenes.len()
+        ),
     );
     let _ = writeln!(
         o,
