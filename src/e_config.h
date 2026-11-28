@@ -139,7 +139,7 @@
 #define E_CHUNK_SIZE  (E_CELL_SIZE * E_CHUNK_CELLS)   /* 32 m */
 
 /* Highest step the player climbs without jumping: 0.5 m (2 height units).
- * Grid stairs rise by at most this much per cell. */
+ * A slope may rise by more per cell: steepness is E_CELL_STEEP. */
 #define E_STEP_MAX E_FX_FRAC(1, 2)
 
 /* Gravity used by e_world_move_box, in m/s^2. */

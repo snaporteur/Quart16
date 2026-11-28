@@ -28,7 +28,10 @@
  *    - Grid surfaces, generated from the cells of the kept chunks:
  *        tops: each row of a chunk is cut into runs of identical cells
  *          (height, ground, NO_FLOOR), one polygon per run, skipped for
- *          E_CELL_NO_FLOOR and when the camera is not above it. The long edges
+ *          E_CELL_NO_FLOOR and when the camera is not above it. A sloped
+ *          cell (E_CELL_SLOPED) is a run of its own, drawn as its two
+ *          triangles, textured (R_TEX, one repeat per cell) and back-face
+ *          culled, with the light of its e_slope and one fog level each. The long edges
  *          of a run also get a vertex at every run boundary of the
  *          neighbouring row, so that no vertex of a neighbour lies inside an
  *          edge (no T-junction, hence no crack between rows);
@@ -36,7 +39,9 @@
  *          height, facing the lower cell, in the higher cell's ground
  *          material, flat; skipped when the higher cell is NO_FLOOR (its
  *          instance mesh has its own walls) and when the camera is behind it.
- *          Nothing is drawn against the outside of the map. North and south
+ *          Next to a sloped cell the side follows both edges (one cell per
+ *          piece, two triangles when the edges cross, in the higher cell's
+ *          material). Nothing is drawn against the outside of the map. North and south
  *          sides are cut into 2-cell pieces (the top above them gets the
  *          matching vertices), so that each piece gets its own fog level.
  *    - Meshes: vertices are rotated camera-relative (view = Rview * (Ryaw p +

@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 4u
+#define E_ASSETS_VERSION 5u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -262,12 +262,16 @@ typedef struct e_instance {
 #define E_CELL_SOLID    0x01u /* impassable column from the ground up to `height`
                                  (walls, building footprints); it blocks the
                                  player and the camera ray */
-#define E_CELL_STAIR    0x02u /* part of a staircase or ramp: the walkable height
-                                 is interpolated with the neighbours for smooth
-                                 movement; a ramp mesh instance draws it */
+                              /* 0x02: reserved (E_CELL_STAIR until version 4;
+                                 stairs are now sloped cells) */
 #define E_CELL_NO_FLOOR 0x04u /* the grid does not draw this cell's top: an
                                  instance mesh covers it (buildings, ramps) */
 #define E_CELL_WATER    0x08u /* reserved for later (not walkable, no floor) */
+#define E_CELL_SLOPED   0x10u /* the corners differ (version 5): `slope` indexes
+                                 the chunk's e_slope table */
+#define E_CELL_STEEP    0x20u /* a triangle of the slope rises more than 45
+                                 degrees: a wall for movement (e_world.h); only
+                                 with E_CELL_SLOPED */
 
 /*
  * One 2 m x 2 m grid cell. 4 bytes.
@@ -276,13 +280,36 @@ typedef struct e_instance {
  * of the cell's top surface, which the renderer draws as a horizontal face at
  * that height (unless E_CELL_NO_FLOOR); the vertical sides between cells of
  * different heights use the same material.
+ *
+ * A sloped cell (E_CELL_SLOPED, version 5) has four corner heights, stored in
+ * chunk->slopes[slope]; its `height` is the highest corner (what the raycast,
+ * the PVS and the bounding boxes use). Its surface is two triangles split
+ * along the north-west / south-east diagonal; with u east and v south in
+ * [0, 1] across the cell:
+ *   u >= v: h = nw + (ne - nw) u + (se - ne) v   (triangle NW, NE, SE)
+ *   u <  v: h = nw + (se - sw) u + (sw - nw) v   (triangle NW, SE, SW)
  */
 typedef struct e_cell {
     uint8_t height;   /* top, in E_HEIGHT_STEP units */
     uint8_t ground;   /* index into e_game_data.materials */
     uint8_t flags;    /* E_CELL_* */
-    uint8_t pad;      /* 0 */
+    uint8_t slope;    /* index into the chunk's slopes when E_CELL_SLOPED,
+                         else 0 */
 } e_cell;
+
+/* Indices of e_slope.h. */
+enum { E_SLOPE_NW = 0, E_SLOPE_NE = 1, E_SLOPE_SW = 2, E_SLOPE_SE = 3 };
+
+/*
+ * The corners of a sloped cell (version 5). 6 bytes. Heights in E_HEIGHT_STEP
+ * units, at least one of them differs from the others. light[] is the
+ * precomputed face light (0-255, as e_face.light) of the two triangles:
+ * [0] NW-NE-SE, [1] NW-SE-SW.
+ */
+typedef struct e_slope {
+    uint8_t h[4];     /* E_SLOPE_NW, NE, SW, SE */
+    uint8_t light[2];
+} e_slope;
 
 /* Number of cells in a chunk. */
 #define E_CHUNK_CELL_COUNT (E_CHUNK_CELLS * E_CHUNK_CELLS)
@@ -321,6 +348,8 @@ typedef struct e_chunk {
     const uint8_t    *packed;     /* compressed payload, or NULL */
     const uint16_t   *pvs;        /* E_PVS_MASKS visibility masks (above), or
                                      NULL: no PVS, draw every active chunk */
+    const e_slope    *slopes;     /* nslopes corner sets of the sloped cells
+                                     (version 5), or NULL */
     uint32_t packed_size;         /* bytes of `packed`, 0 when uncompressed */
     uint16_t ninstances;
     uint16_t npvs;                /* entries of `pvs`: E_PVS_MASKS or 0 */
@@ -328,7 +357,8 @@ typedef struct e_chunk {
                                      instances, chunk space, 8.8 metres */
     e_vtx16  bbox_max;
     uint8_t  flags;               /* E_CHUNK_* */
-    uint8_t  pad[3];
+    uint8_t  pad;
+    uint16_t nslopes;             /* at most 256 (e_cell.slope is a byte) */
 } e_chunk;
 
 /* ------------------------------------------------------------------------- */
@@ -502,6 +532,7 @@ E_STATIC_ASSERT(sizeof(e_uv) == 4, e_uv_is_4_bytes);
 E_STATIC_ASSERT(sizeof(e_material) == 4, e_material_is_4_bytes);
 E_STATIC_ASSERT(sizeof(e_instance) == 12, e_instance_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_cell) == 4, e_cell_is_4_bytes);
+E_STATIC_ASSERT(sizeof(e_slope) == 6, e_slope_is_6_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);

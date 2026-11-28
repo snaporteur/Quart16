@@ -26,25 +26,13 @@
  * (63.75 m), so the map edges are walls for the raycast. e_world_move_box
  * treats the border as blocking at any height.
  *
- * Stairs (E_CELL_STAIR): the walkable surface is a plane sloping along one axis,
- * so that walking up a staircase is smooth. The rule:
- *   1. For each side of the cell (west/east along X, north/south along Z), the
- *      edge height e is:
- *        - (h + hn) / 2 if the neighbour on that side is a STAIR cell that
- *          connects (see below): the two stair cells meet half way;
- *        - hn           if the neighbour connects but is not a STAIR: the ramp
- *          meets that floor flush;
- *        - h            otherwise (a wall, a cliff, the map border: no slope).
- *      A neighbour connects when it is not SOLID and |hn - h| <= E_STEP_MAX,
- *      where h is this cell's top and hn the neighbour's.
- *   2. The slope axis is the one whose two edges differ the most,
- *      |e_east - e_west| against |e_south - e_north|; X wins ties.
- *   3. Across the cell the surface goes linearly from the low-side edge to the
- *      high-side edge along that axis and is constant along the other one.
- * The surface is continuous between two stair cells and between a stair and the
- * flat floor it connects to. It only depends on the cell and its 4 neighbours.
- * The raycast does not use it: for the ray a stair cell is a column of its
- * stored height (the camera does not need ramps).
+ * Sloped cells (E_CELL_SLOPED, e_assets.h): the surface is the two triangles of
+ * the cell's corners (e_slope_eval); the floor under a footprint is the highest
+ * point of that surface inside it. A steep cell (E_CELL_STEEP: a triangle
+ * rises more than 45 degrees) is a wall for movement: it blocks a body when
+ * its surface inside the footprint is above the feet at all, so a body can
+ * walk down or across it but not up. The raycast does not use the surface: for
+ * the ray a sloped cell is a column of its highest corner.
  */
 #ifndef E_WORLD_H
 #define E_WORLD_H
@@ -115,8 +103,15 @@ static E_INLINE e_fx e_cell_top(const e_cell *c)
 }
 
 /* Height of the walkable surface at (x, z), in metres: the cell top, or the
- * stair surface described above for E_CELL_STAIR cells. */
+ * slope surface for E_CELL_SLOPED cells. */
 e_fx e_world_height_at(const e_world *w, e_fx x, e_fx z);
+
+/* The corners of cell (cx, cz) when it is sloped, else NULL. */
+const e_slope *e_world_slope_at(const e_world *w, int cx, int cz);
+
+/* Surface height of a slope at (u, v) metres from the cell's north-west
+ * corner, u east and v south, both in [0, E_CELL_SIZE] (e_assets.h). */
+e_fx e_slope_eval(const e_slope *s, e_fx u, e_fx v);
 
 /* ---- Active chunks ------------------------------------------------------- */
 
@@ -145,8 +140,8 @@ const e_chunk *e_world_active_chunk(const e_world *w, uint32_t i, int *cx, int *
  *     each axis, so a wall is never skipped.
  *   - Each sub-step moves along X, then along Z. The footprint covers
  *     [x - half_w, x + half_w) x [z - half_w, z + half_w). A covered cell
- *     blocks when its top within the footprint (the stair surface for stairs)
- *     is above y + E_STEP_MAX. When the destination has blocking cells the body
+ *     blocks when its top within the footprint (the slope surface for sloped
+ *     cells) is above y + E_STEP_MAX, or above y for a steep cell. When the destination has blocking cells the body
  *     stops flush against the first one and keeps its motion on the other axis
  *     (sliding). Otherwise, if the highest covered floor is above y, the body
  *     steps up onto it (vy is cleared if negative and on_ground is set).
@@ -154,7 +149,7 @@ const e_chunk *e_world_active_chunk(const e_world *w, uint32_t i, int *cx, int *
  *     highest floor under the footprint, the body lands there (vy = 0,
  *     on_ground = 1). A body that was on the ground and is not moving up
  *     instead sticks to a floor up to E_STEP_MAX below it (walking down stairs
- *     without bouncing). Otherwise it is in the air (on_ground = 0).
+ *     or slopes without bouncing). Otherwise it is in the air (on_ground = 0).
  * A body that starts inside a blocking cell can still move away from it.
  * Fixed point only; no division per sub-step.
  */
@@ -170,7 +165,7 @@ e_fx e_world_floor_under(const e_world *w, e_fx x, e_fx z, e_fx half_w);
  * Casts the segment from -> to through the grid (a DDA over the cells it
  * crosses, in X/Z). A cell is hit when the segment, inside that cell, goes
  * strictly below the cell top, for every kind of cell (walls and raised floors
- * alike; stairs at their stored height; the border outside the map).
+ * alike; sloped cells at their highest corner; the border outside the map).
  * Returns 1 and stores in *hit_t (when not NULL) the fraction t in [0, 1] of
  * the first point that is below a cell top, truncated (never past the true
  * point); returns 0 and stores E_FX_ONE when nothing is hit.

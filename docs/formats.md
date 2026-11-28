@@ -1,10 +1,10 @@
 # tinyengine: source formats for scenes, objects and cutscenes (v1)
 
-**Status: steps 1 and 2 of §10 are done** (2026-11-28). The compiler reads `project.json`,
-the start scene (flat terrain) and the objects' `meshes`; `game.toml`, Tiled and OBJ are gone.
-The data format is still `src/e_assets.h` version 4, and the game is unchanged (same frames).
-Volumes, zones, props, sloped terrain, several scenes, characters, text and cutscenes are
-not implemented yet: the compiler rejects them with a message naming their step.
+**Status: steps 1 to 3 of §10 are done** (2026-11-28). The compiler reads `project.json`,
+the start scene (terrain with four corner heights per cell) and the objects' `meshes`;
+`game.toml`, Tiled and OBJ are gone. The data format is `src/e_assets.h` version 5.
+Volumes, zones, props, several scenes, characters, text and cutscenes are not implemented
+yet: the compiler rejects them with a message naming their step.
 
 This document is the contract between the compiler, the engine and the owner's future editor
 (Hammer-like).
@@ -128,12 +128,18 @@ Common rules:
     - otherwise: `h = nw + (se - sw) u + (sw - nw) v`.
   - Where two neighbours' shared edges differ, the engine draws the vertical face between
     them (two triangles when the edges cross).
+  - A sloped top is drawn as two perspective-correct textured triangles (one texture repeat
+    per cell, like the flat tops), each with its own light and fog level. Flat cells keep
+    the fast floor path.
+  - A triangle rising more than 45° makes the cell steep: a wall going up, walkable going
+    down or across. The camera ray sees a sloped cell as a column of its highest corner.
 - `flags`: `1` = do not draw the cell (an object covers it). Optional (default all 0).
   `E_CELL_SOLID` and `E_CELL_STAIR` disappear: walls come from objects, stairs from slopes.
   Water stays reserved.
-  - **Temporary** until steps 3 and 4: `2` = solid and `4` = stair, the grid collisions of
-    today. The city still uses them.
-  - Until step 3 a `heights` entry with four corners must have four equal values.
+  - **Temporary** until step 4: `2` = solid, the grid collisions of today. The city still
+    uses it.
+  - `4` (stair) was removed at step 3: the compiler asks for corner heights instead. The
+    ramps of the city and the test map became sloped cells.
 - The map border is a wall.
 - To leave room for digging, the editor should create new terrain at height 16 (4 m).
 
@@ -385,15 +391,17 @@ already lets the game move the camera, and `G_CTRL_SCRIPT` and `g_ai_set_enabled
 | Part | Change |
 |---|---|
 | `compiler/` | new readers (replace `manifest.rs`, `map.rs`, OBJ loading), volume → mesh, per-cell volume lists, scenes, one shade table per fog colour, later the impostor renderer |
-| `e_assets.h` | version 5: `e_cell` grows from 4 to 6 bytes (city: about 64 → 96 KB of flash), volumes, zones, props, an array of scenes |
+| `e_assets.h` | version 5 (step 3): `e_cell` stays 4 bytes; a sloped cell has `E_CELL_SLOPED` and its `slope` byte indexes the chunk's `e_slope` table (4 corners and the light of its 2 triangles, 6 bytes, at most 256 per chunk), so flat terrain costs nothing more (city: +400 B). Later: volumes, zones, props, an array of scenes |
 | `e_world` | sloped floors, volume collisions, ceilings, zone queries, scene switch |
 | `e_rendering` | sloped terrain triangles and side faces; flat cells keep the fast floor path |
 | PVS | occluder volumes replace the solid cells; the eye levels are absolute heights today and must follow the ground. It gains about 7% now, so it may be switched off at first |
 | Game | cylinder collisions for cars and characters, floor under each car, scene changes, `g_cutscene.c` |
 | Text | font and subtitle data in `e_assets.h` and the compiler, a 2D text pass in the renderer |
 
-Sloped textured ground cannot use the horizontal-span rasterizer: it will cost more or
-distort slightly. **Measure on the Casio** before building much content on slopes.
+Sloped textured ground cannot use the horizontal-span rasterizer: it uses the
+perspective-correct textured triangles (exact every 16 pixels), which cost more than a flat
+floor. **Measure on the Casio** before building much content on slopes (no slope is drawn
+in the city today: its ramps are covered by the ramp object).
 
 ## 10. Order of work
 
@@ -403,7 +411,8 @@ distort slightly. **Measure on the Casio** before building much content on slope
    them. The cell flags `solid` and `stair` stay accepted until steps 3 and 4 replace them.
    Then remove the TMX, OBJ and TOML readers, their files and `gen_sample_assets.rs`.
    **Done**: frames byte-identical (`tests/bench_city.c` hashes and every test frame).
-3. Terrain with four heights; stair cells become slopes.
+3. Terrain with four heights; stair cells become slopes. **Done**: frames of the city and
+   of every test unchanged; `test_rendering` draws a hill and crossing edges, without holes.
 4. Volume collisions and zones; solid cells become `solid` volumes of their buildings.
 5. Scenes.
 6. Characters and impostors (a hard-coded prototype can be measured before this).

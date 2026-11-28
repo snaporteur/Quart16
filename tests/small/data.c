@@ -4,8 +4,8 @@
  */
 #include "data.h"
 
-#if E_ASSETS_VERSION != 4
-#error "data.c was generated for E_ASSETS_VERSION 4: regenerate it with compiler/"
+#if E_ASSETS_VERSION != 5
+#error "data.c was generated for E_ASSETS_VERSION 5: regenerate it with compiler/"
 #endif
 
 /* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */
@@ -19,7 +19,8 @@ E_STATIC_ASSERT(sizeof(e_material) == 4, data_layout_e_material);
 E_STATIC_ASSERT(sizeof(e_prefab) == (sizeof(void *) == 4 ? 24u : sizeof(void *) == 8 ? 32u : sizeof(e_prefab)), data_layout_e_prefab);
 E_STATIC_ASSERT(sizeof(e_instance) == 12, data_layout_e_instance);
 E_STATIC_ASSERT(sizeof(e_cell) == 4, data_layout_e_cell);
-E_STATIC_ASSERT(sizeof(e_chunk) == (sizeof(void *) == 4 ? 40u : sizeof(void *) == 8 ? 56u : sizeof(e_chunk)), data_layout_e_chunk);
+E_STATIC_ASSERT(sizeof(e_slope) == 6, data_layout_e_slope);
+E_STATIC_ASSERT(sizeof(e_chunk) == (sizeof(void *) == 4 ? 44u : sizeof(void *) == 8 ? 64u : sizeof(e_chunk)), data_layout_e_chunk);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, data_layout_e_road_node);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, data_layout_e_road_lane);
 E_STATIC_ASSERT(sizeof(e_road_graph) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_road_graph)), data_layout_e_road_graph);
@@ -964,7 +965,7 @@ static const e_prefab s_prefabs[14] = {
 };
 
 /* Cells, 256 per chunk, chunk after chunk; in a chunk cells[z * 16 + x].
- * height in 0.25 m steps, ground = material, flags E_CELL_*. */
+ * height in 0.25 m steps, ground = material, flags E_CELL_*, slope = index into the chunk's slopes. */
 static const e_cell s_cells[1024] = {
     /* chunk 0 (0, 0) */
     {1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},
@@ -1026,8 +1027,8 @@ static const e_cell s_cells[1024] = {
     {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
-    {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
-    {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
+    {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{4,3,20,0},{6,3,20,1},{8,3,20,2},{9,3,20,3},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
+    {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{4,3,20,4},{6,3,20,5},{8,3,20,6},{9,3,20,7},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{37,3,5,0},{37,3,5,0},{37,3,5,0},{37,3,5,0},{1,2,0,0},
     {0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{37,3,5,0},{37,3,5,0},{37,3,5,0},{37,3,5,0},{1,2,0,0},
@@ -1055,12 +1056,25 @@ static const uint16_t s_pvs[128] = {
     /* 3 */ 0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01A,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,
 };
 
+/* Sloped cells: corner heights {nw, ne, sw, se} (0.25 m steps) and the light of the triangles
+ * NW-NE-SE and NW-SE-SW; grouped by chunk. */
+static const e_slope s_slopes[8] = {
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 3 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 3 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 3 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 3 */
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 3 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 3 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 3 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 3 */
+};
+
 /* Chunks, row-major: chunks[cz * chunks_w + cx]. Boxes in chunk space, 8.8 m. */
 static const e_chunk s_chunks[4] = {
-    {.cells=&s_cells[0],.instances=&s_instances[0],.packed=NULL,.pvs=&s_pvs[0],.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=0,.y=-568,.z=0},.bbox_max={.x=8192,.y=3384,.z=8192},.flags=0}, /* 0: (0, 0) */
-    {.cells=&s_cells[256],.instances=&s_instances[1],.packed=NULL,.pvs=&s_pvs[32],.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=0,.y=-240,.z=0},.bbox_max={.x=8192,.y=3952,.z=8192},.flags=0}, /* 1: (1, 0) */
-    {.cells=&s_cells[512],.instances=&s_instances[2],.packed=NULL,.pvs=&s_pvs[64],.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=-568,.z=0},.bbox_max={.x=8192,.y=3952,.z=8192},.flags=0}, /* 2: (0, 1) */
-    {.cells=&s_cells[768],.instances=&s_instances[4],.packed=NULL,.pvs=&s_pvs[96],.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=-854,.z=0},.bbox_max={.x=8632,.y=3384,.z=8632},.flags=0}, /* 3: (1, 1) */
+    {.cells=&s_cells[0],.instances=&s_instances[0],.packed=NULL,.pvs=&s_pvs[0],.slopes=NULL,.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=0,.y=-568,.z=0},.bbox_max={.x=8192,.y=3384,.z=8192},.flags=0,.nslopes=0}, /* 0: (0, 0) */
+    {.cells=&s_cells[256],.instances=&s_instances[1],.packed=NULL,.pvs=&s_pvs[32],.slopes=NULL,.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=0,.y=-240,.z=0},.bbox_max={.x=8192,.y=3952,.z=8192},.flags=0,.nslopes=0}, /* 1: (1, 0) */
+    {.cells=&s_cells[512],.instances=&s_instances[2],.packed=NULL,.pvs=&s_pvs[64],.slopes=NULL,.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=-568,.z=0},.bbox_max={.x=8192,.y=3952,.z=8192},.flags=0,.nslopes=0}, /* 2: (0, 1) */
+    {.cells=&s_cells[768],.instances=&s_instances[4],.packed=NULL,.pvs=&s_pvs[96],.slopes=&s_slopes[0],.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=-854,.z=0},.bbox_max={.x=8632,.y=3384,.z=8632},.flags=0,.nslopes=8}, /* 3: (1, 1) */
 };
 
 /* Road graph (compiler/src/roads.rs): 5 nodes, 8 lanes, 1 component(s). Positions in 1/16 m,

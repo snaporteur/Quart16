@@ -1,5 +1,5 @@
 /*
- * test_world.c - tests for src/e_world.h: cells and borders, height and stairs,
+ * test_world.c - tests for src/e_world.h: cells and borders, height and slopes,
  * active chunks, box movement and collisions, raycast.
  *
  * The maps are hand-written here with the real e_assets.h types. Map A is 2 x 2
@@ -9,11 +9,13 @@
  *   corner       SOLID 3 m, cells x 14, z 0-3 and x 11-14, z 4: an inner
  *                corner at X 28 m, Z 8 m, opening towards -X / -Z
  *   steps        floors at cell x 4: z 8 -> 0.25 m, z 10 -> 0.5 m, z 12 -> 0.75 m
- *   stairs X     STAIR cells x 3-6, z 14: 0.5, 1, 1.5, 2 m, then floors of 2 m
- *                at x 7-8
+ *   stairs X     sloped cells x 3-6, z 14, rising east from 0 to 2 m (edges 0,
+ *                0.75, 1.25, 1.75, 2 m), then floors of 2 m at x 7-8
  *   thin wall    SOLID 1 m, cells x 26, z 0-7 (one cell thick)
  *   ledge        floor 2 m, cells x 20-23, z 10-13
- *   stairs Z     STAIR cells x 5, z 19-21: 0.5, 1, 1.5 m, then a 2 m floor at z 22
+ *   stairs Z     sloped cells x 5, z 19-21, rising south from 0 to 2 m (edges 0,
+ *                0.75, 1.25, 2 m), then a 2 m floor at z 22
+ *   steep        a sloped cell x 10, z 20 rising 2.5 m east (51 degrees)
  */
 #include "e_test.h"
 #include "e_world.h"
@@ -25,7 +27,19 @@
 #define C(x, z)  ((z) * E_CHUNK_CELLS + (x))
 #define WALL(h)  { (h), 1, E_CELL_SOLID, 0 }
 #define FLOOR(h) { (h), 0, 0, 0 }
-#define STAIR(h) { (h), 2, E_CELL_STAIR, 0 }
+#define SLOPE(top, i) { (top), 2, E_CELL_SLOPED, (i) }
+#define STEEP(top, i) { (top), 2, E_CELL_SLOPED | E_CELL_STEEP, (i) }
+
+/* Corners {nw, ne, sw, se} of the sloped cells: the staircases of version 4
+ * (E_CELL_STAIR) as the compiler converts them. */
+static const e_slope slopes_a_00[4] = {
+    { { 0, 3, 0, 3 }, { 255, 255 } }, { { 3, 5, 3, 5 }, { 255, 255 } },
+    { { 5, 7, 5, 7 }, { 255, 255 } }, { { 7, 8, 7, 8 }, { 255, 255 } },
+};
+static const e_slope slopes_a_01[4] = {
+    { { 0, 0, 3, 3 }, { 255, 255 } }, { { 3, 3, 5, 5 }, { 255, 255 } },
+    { { 5, 5, 8, 8 }, { 255, 255 } }, { { 0, 10, 0, 10 }, { 255, 255 } },
+};
 
 /* Chunk (0, 0): cells x 0-15, z 0-15. */
 static const e_cell map_a_00[E_CHUNK_CELL_COUNT] = {
@@ -40,8 +54,8 @@ static const e_cell map_a_00[E_CHUNK_CELL_COUNT] = {
     /* single steps */
     [C(4, 8)] = FLOOR(1), [C(4, 10)] = FLOOR(2), [C(4, 12)] = FLOOR(3),
     /* staircase along +X */
-    [C(3, 14)] = STAIR(2), [C(4, 14)] = STAIR(4), [C(5, 14)] = STAIR(6),
-    [C(6, 14)] = STAIR(8), [C(7, 14)] = FLOOR(8), [C(8, 14)] = FLOOR(8),
+    [C(3, 14)] = SLOPE(3, 0), [C(4, 14)] = SLOPE(5, 1), [C(5, 14)] = SLOPE(7, 2),
+    [C(6, 14)] = SLOPE(8, 3), [C(7, 14)] = FLOOR(8), [C(8, 14)] = FLOOR(8),
 };
 
 /* Chunk (1, 0): global cells x 16-31, z 0-15 (local x = global - 16). */
@@ -60,16 +74,21 @@ static const e_cell map_a_10[E_CHUNK_CELL_COUNT] = {
 /* Chunk (0, 1): global cells x 0-15, z 16-31 (local z = global - 16). */
 static const e_cell map_a_01[E_CHUNK_CELL_COUNT] = {
     /* staircase along +Z at global x 5, z 19-21, then a 2 m floor at z 22 */
-    [C(5, 3)] = STAIR(2), [C(5, 4)] = STAIR(4), [C(5, 5)] = STAIR(6),
+    [C(5, 3)] = SLOPE(3, 0), [C(5, 4)] = SLOPE(5, 1), [C(5, 5)] = SLOPE(8, 2),
     [C(5, 6)] = FLOOR(8),
+    /* steep cell at global x 10, z 20 */
+    [C(10, 4)] = STEEP(10, 3),
 };
 
 static const e_cell map_flat[E_CHUNK_CELL_COUNT] = { FLOOR(0) };
 
-#define CHUNK(cells) { (cells), NULL, NULL, NULL, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 0, { 0, 0, 0 } }
+#define CHUNK_S(cells, slopes, n) \
+    { (cells), NULL, NULL, NULL, (slopes), 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 0, 0, (n) }
+#define CHUNK(cells) CHUNK_S(cells, NULL, 0)
 
 static const e_chunk map_a_chunks[4] = {
-    CHUNK(map_a_00), CHUNK(map_a_10), CHUNK(map_a_01), CHUNK(map_flat),
+    CHUNK_S(map_a_00, slopes_a_00, 4), CHUNK(map_a_10), CHUNK_S(map_a_01, slopes_a_01, 4),
+    CHUNK(map_flat),
 };
 
 static const e_game_data map_a = {
@@ -159,7 +178,7 @@ static int overlaps_blocking(const e_world *w, const e_body *b)
     for (cz = cz0; cz <= cz1; ++cz) {
         for (cx = cx0; cx <= cx1; ++cx) {
             const e_cell *c = e_world_cell_at(w, cx, cz);
-            if (!(c->flags & E_CELL_STAIR) && e_cell_top(c) > b->y + E_STEP_MAX) return 1;
+            if (!(c->flags & E_CELL_SLOPED) && e_cell_top(c) > b->y + E_STEP_MAX) return 1;
         }
     }
     return 0;
@@ -216,7 +235,7 @@ E_TEST(cell_border)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Height and stairs                                                         */
+/* Height and slopes                                                         */
 /* ------------------------------------------------------------------------- */
 
 E_TEST(height_plain_cells)
@@ -468,6 +487,28 @@ E_TEST(move_stairs)
     b = body_at(E_FX(11), 0, E_FX(25), HW);
     walk(&w, &b, 0, E_FX(4), 8);
     E_CHECK_EQ_INT(b.z, E_FX(28) - HW);
+    E_CHECK_EQ_INT(b.y, 0);
+}
+
+/* A steep cell (a triangle above 45 degrees) is a wall going up, not down. */
+E_TEST(move_steep_slope)
+{
+    e_world w = world_a();
+    e_body b = body_at(E_FX(17), 0, E_FX(41), HW);
+    /* 2.5 m over 2 m: the surface rises 0.0625 m in the first 0.05 m, less than a
+     * step, and still blocks. */
+    E_CHECK_EQ_INT(e_world_height_at(&w, E_FX(21), E_FX(41)), E_FX_FRAC(5, 4));
+    walk(&w, &b, E_FX(3), 0, 30);
+    E_CHECK_EQ_INT(b.x, E_FX(20) - HW);
+    E_CHECK_EQ_INT(b.y, 0);
+    /* Standing on it, a body walks down (west) and across (north), not up. */
+    b = body_at(E_FX(21), e_world_floor_under(&w, E_FX(21), E_FX(41), HW), E_FX(41), HW);
+    walk(&w, &b, E_FX_FRAC(1, 2), 0, 5);
+    E_CHECK_EQ_INT(b.x, E_FX(21));
+    walk(&w, &b, 0, -E_FX_FRAC(1, 2), 5);
+    E_CHECK_EQ_INT(b.z, E_FX_FRAC(81, 2));
+    walk(&w, &b, -E_FX(3), 0, 30);
+    E_CHECK(b.x < E_FX(20) - HW);
     E_CHECK_EQ_INT(b.y, 0);
 }
 

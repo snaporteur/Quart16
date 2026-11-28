@@ -22,8 +22,9 @@ header opens with a comment describing its module.
     cars, alerts and fleeing, player respawn, corpse/weapon/impact props, 150 street lamps.
 - **In progress: the source formats of [docs/formats.md](docs/formats.md)** (steps of its
   §10). Done: step 2, JSON project, scene and object files instead of `game.toml`, Tiled and
-  OBJ (same frames, data format unchanged). Next: sloped terrain, volume collisions and zones,
-  scenes, characters with limbs and impostors, text, cutscenes with subtitles (no audio).
+  OBJ; step 3, terrain with four corner heights (sloped cells, assets version 5). Next: volume
+  collisions and zones, scenes, characters with limbs and impostors, text, cutscenes with
+  subtitles (no audio).
   Gameplay stays in C.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
@@ -84,8 +85,9 @@ header opens with a comment describing its module.
 - **World grid** (`e_world.h`):
   - cells are 2 m, heights in 0.25 m steps, 16×16-cell chunks (32 m);
   - a 3×3 window of active chunks around the camera;
-  - collisions use the grid only (Doom-like), never meshes: `E_CELL_SOLID`, stairs via
-    `E_CELL_STAIR`, `E_STEP_MAX` = 0.5 m;
+  - collisions use the grid only (Doom-like), never meshes: `E_CELL_SOLID`, sloped cells
+    (`E_CELL_SLOPED`, four corners in the chunk's `e_slope` table; `E_CELL_STEEP` above
+    45° is a wall going up), `E_STEP_MAX` = 0.5 m;
   - outside the map is a solid wall.
 - **Rendering:**
   - 6 horizontal bands of 37 lines, RGB565 plus a 16-bit 1/z depth;
@@ -97,8 +99,9 @@ header opens with a comment describing its module.
   - `assets/project.json`: start scene and spawn, player object, sun, materials by name,
     budgets. `assets/test.project.json` extends it with the small test scene.
   - `assets/scenes/<name>.scene.json`: size, `pvs`, `roads`, sky and fog, terrain arrays
-    (`materials`, `ground`, `heights` in 0.25 m steps, `flags`: 1 no draw, 2 solid and 4 stair
-    until steps 3–4), `spawns`, `instances` (`id`, `object`, `pos`, `yaw` in degrees CCW).
+    (`materials`, `ground`, `heights` in 0.25 m steps, one number or `[nw, ne, sw, se]`,
+    `flags`: 1 no draw, 2 solid until step 4), `spawns`, `instances` (`id`, `object`, `pos`,
+    `yaw` in degrees CCW).
   - `assets/objects/<name>.object.json`: `lod`, `meshes` (vertices in metres, convex CCW
     faces, UVs in texture repeats with v downward), optional `far_mesh`.
   - Only the start scene is compiled until scenes exist (step 5).
@@ -112,7 +115,7 @@ header opens with a comment describing its module.
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 4.
+- **Assets version** is `E_ASSETS_VERSION` 5.
 - **Combat (M6):** characters have `health` (100), `weapon`, `ammo[2]`; X fires, SELECT
   switches weapons (and respawns in debug mode). Hitscan with auto-aim (`g_weapon.c`); a car
   above 3 m/s hurts and above 6 m/s kills; the dead lie as the `corpse` prefab, ignore intents,

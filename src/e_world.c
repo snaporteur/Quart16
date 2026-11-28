@@ -63,81 +63,74 @@ const e_cell *e_world_cell_at_pos(const e_world *w, e_fx x, e_fx z)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Stair surface                                                             */
+/* Sloped cells                                                              */
 /* ------------------------------------------------------------------------- */
 
-/* Height of the edge a stair cell of top h shares with neighbour n. */
-static e_fx stair_edge(e_fx h, const e_cell *n)
+const e_slope *e_world_slope_at(const e_world *w, int cx, int cz)
 {
-    e_fx hn = e_cell_top(n);
-    if ((n->flags & E_CELL_SOLID) || e_fxabs(hn - h) > E_STEP_MAX) return h;
-    if (n->flags & E_CELL_STAIR) return (h + hn) >> 1;
-    return hn;
+    const e_cell *c = e_world_cell_at(w, cx, cz);
+    const e_chunk *ch;
+    if (!(c->flags & E_CELL_SLOPED)) return NULL;
+    ch = &w->data->chunks[(cz >> 4) * w->chunks_w + (cx >> 4)];
+    E_ASSERT(ch->slopes != NULL && c->slope < ch->nslopes);
+    return &ch->slopes[c->slope];
 }
 
-/* The slope of stair cell (cx, cz): the axis (0 = X, 1 = Z) and the edge
- * heights on its minus side (west / north) and plus side (east / south). */
-typedef struct {
-    int axis_z;
-    e_fx e0, e1;
-} e_stair;
-
-static e_stair stair_profile(const e_world *w, int cx, int cz, const e_cell *c)
+/* Corner k of a slope, in metres. */
+static E_INLINE e_fx slope_h(const e_slope *s, int k)
 {
-    e_fx h = e_cell_top(c);
-    e_fx w0 = stair_edge(h, e_world_cell_at(w, cx - 1, cz));
-    e_fx w1 = stair_edge(h, e_world_cell_at(w, cx + 1, cz));
-    e_fx n0 = stair_edge(h, e_world_cell_at(w, cx, cz - 1));
-    e_fx n1 = stair_edge(h, e_world_cell_at(w, cx, cz + 1));
-    e_stair s;
-    if (e_fxabs(n1 - n0) > e_fxabs(w1 - w0)) {
-        s.axis_z = 1;
-        s.e0 = n0;
-        s.e1 = n1;
-    } else {
-        s.axis_z = 0;
-        s.e0 = w0;
-        s.e1 = w1;
-    }
-    return s;
+    return (e_fx)s->h[k] * E_HEIGHT_STEP;
 }
 
-/* Stair surface at offset t (0 .. E_CELL_SIZE) from the minus edge. */
-static e_fx stair_eval(const e_stair *s, e_fx t)
+/* (a * t) / E_CELL_SIZE for a height difference a and an offset t in a cell. */
+static E_INLINE e_fx slope_scale(e_fx a, e_fx t)
 {
-    return s->e0 + (e_fx)(((int64_t)(s->e1 - s->e0) * t) >> E_CELL_SHIFT);
+    return (e_fx)(((int64_t)a * t) >> E_CELL_SHIFT);
+}
+
+e_fx e_slope_eval(const e_slope *s, e_fx u, e_fx v)
+{
+    e_fx nw = slope_h(s, E_SLOPE_NW);
+    if (u >= v)
+        return nw + slope_scale(slope_h(s, E_SLOPE_NE) - nw, u) +
+               slope_scale(slope_h(s, E_SLOPE_SE) - slope_h(s, E_SLOPE_NE), v);
+    return nw + slope_scale(slope_h(s, E_SLOPE_SE) - slope_h(s, E_SLOPE_SW), u) +
+           slope_scale(slope_h(s, E_SLOPE_SW) - nw, v);
 }
 
 e_fx e_world_height_at(const e_world *w, e_fx x, e_fx z)
 {
     int cx = (int)(x >> E_CELL_SHIFT), cz = (int)(z >> E_CELL_SHIFT);
     const e_cell *c = e_world_cell_at(w, cx, cz);
-    e_stair s;
-    if (!(c->flags & E_CELL_STAIR)) return e_cell_top(c);
-    s = stair_profile(w, cx, cz, c);
-    return stair_eval(&s, s.axis_z ? (z & (E_CELL_SIZE - 1)) : (x & (E_CELL_SIZE - 1)));
+    if (!(c->flags & E_CELL_SLOPED)) return e_cell_top(c);
+    return e_slope_eval(e_world_slope_at(w, cx, cz), x & (E_CELL_SIZE - 1),
+                        z & (E_CELL_SIZE - 1));
 }
 
 /* Highest point of cell (cx, cz) inside the footprint [x0, x1) x [z0, z1). */
 static e_fx cell_top_over(const e_world *w, int cx, int cz, const e_cell *c, e_fx x0,
                           e_fx x1, e_fx z0, e_fx z1)
 {
-    e_stair s;
-    e_fx lo, hi, base;
-    if (!(c->flags & E_CELL_STAIR)) return e_cell_top(c);
-    s = stair_profile(w, cx, cz, c);
-    if (s.axis_z) {
-        base = (e_fx)cz * E_CELL_SIZE;
-        lo = z0;
-        hi = z1;
-    } else {
-        base = (e_fx)cx * E_CELL_SIZE;
-        lo = x0;
-        hi = x1;
+    const e_slope *s;
+    e_fx bx, bz, u0, u1, v0, v1, top, t0, t1;
+    if (!(c->flags & E_CELL_SLOPED)) return e_cell_top(c);
+    s = e_world_slope_at(w, cx, cz);
+    bx = (e_fx)cx * E_CELL_SIZE;
+    bz = (e_fx)cz * E_CELL_SIZE;
+    u0 = e_fxmax(x0 - bx, 0);
+    u1 = e_fxmin(x1 - bx, E_CELL_SIZE);
+    v0 = e_fxmax(z0 - bz, 0);
+    v1 = e_fxmin(z1 - bz, E_CELL_SIZE);
+    /* Each triangle is a plane, so the highest point of the covered rectangle
+     * is one of its corners or a point where the diagonal u == v crosses it. */
+    top = e_fxmax(e_fxmax(e_slope_eval(s, u0, v0), e_slope_eval(s, u1, v0)),
+                  e_fxmax(e_slope_eval(s, u0, v1), e_slope_eval(s, u1, v1)));
+    t0 = e_fxmax(u0, v0);
+    t1 = e_fxmin(u1, v1);
+    if (t0 <= t1) {
+        top = e_fxmax(top, e_fxmax(e_slope_eval(s, t0, t0), e_slope_eval(s, t1, t1)));
     }
-    /* A linear function peaks at one end of the part of the cell covered. */
-    if (s.e1 >= s.e0) return stair_eval(&s, e_fxmin(hi - base, E_CELL_SIZE));
-    return stair_eval(&s, e_fxmax(lo - base, 0));
+    return top;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -152,7 +145,8 @@ typedef struct {
 } e_scan;
 
 /* Scans the footprint [x0, x1) x [z0, z1). A cell blocks when it is the border
- * or its top within the footprint is above `limit`. bmin / bmax are cell
+ * or its top within the footprint is above `limit`, or above
+ * `limit - E_STEP_MAX` (the feet) for a steep cell. bmin / bmax are cell
  * indices along X (axis_z == 0) or Z (axis_z == 1). */
 static e_scan scan_footprint(const e_world *w, e_fx x0, e_fx x1, e_fx z0, e_fx z1,
                              e_fx limit, int axis_z)
@@ -169,7 +163,8 @@ static e_scan scan_footprint(const e_world *w, e_fx x0, e_fx x1, e_fx z0, e_fx z
         for (cx = cx0; cx <= cx1; ++cx) {
             const e_cell *c = e_world_cell_at(w, cx, cz);
             e_fx top = cell_top_over(w, cx, cz, c, x0, x1, z0, z1);
-            if (c == &e_world_border || top > limit) {
+            if (c == &e_world_border || top > limit ||
+                ((c->flags & E_CELL_STEEP) && top > limit - E_STEP_MAX)) {
                 int k = axis_z ? cz : cx;
                 r.blocked = 1;
                 if (k < r.bmin) r.bmin = k;

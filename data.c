@@ -4,8 +4,8 @@
  */
 #include "data.h"
 
-#if E_ASSETS_VERSION != 4
-#error "data.c was generated for E_ASSETS_VERSION 4: regenerate it with compiler/"
+#if E_ASSETS_VERSION != 5
+#error "data.c was generated for E_ASSETS_VERSION 5: regenerate it with compiler/"
 #endif
 
 /* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */
@@ -19,7 +19,8 @@ E_STATIC_ASSERT(sizeof(e_material) == 4, data_layout_e_material);
 E_STATIC_ASSERT(sizeof(e_prefab) == (sizeof(void *) == 4 ? 24u : sizeof(void *) == 8 ? 32u : sizeof(e_prefab)), data_layout_e_prefab);
 E_STATIC_ASSERT(sizeof(e_instance) == 12, data_layout_e_instance);
 E_STATIC_ASSERT(sizeof(e_cell) == 4, data_layout_e_cell);
-E_STATIC_ASSERT(sizeof(e_chunk) == (sizeof(void *) == 4 ? 40u : sizeof(void *) == 8 ? 56u : sizeof(e_chunk)), data_layout_e_chunk);
+E_STATIC_ASSERT(sizeof(e_slope) == 6, data_layout_e_slope);
+E_STATIC_ASSERT(sizeof(e_chunk) == (sizeof(void *) == 4 ? 44u : sizeof(void *) == 8 ? 64u : sizeof(e_chunk)), data_layout_e_chunk);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, data_layout_e_road_node);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, data_layout_e_road_lane);
 E_STATIC_ASSERT(sizeof(e_road_graph) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_road_graph)), data_layout_e_road_graph);
@@ -964,7 +965,7 @@ static const e_prefab s_prefabs[14] = {
 };
 
 /* Cells, 256 per chunk, chunk after chunk; in a chunk cells[z * 16 + x].
- * height in 0.25 m steps, ground = material, flags E_CELL_*. */
+ * height in 0.25 m steps, ground = material, flags E_CELL_*, slope = index into the chunk's slopes. */
 static const e_cell s_cells[16384] = {
     /* chunk 0 (0, 0) */
     {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},
@@ -1342,8 +1343,8 @@ static const e_cell s_cells[16384] = {
     {49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},
     /* chunk 22 (6, 2) */
     {1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
-    {3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
-    {3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
+    {4,3,20,0},{6,3,20,1},{8,3,20,2},{9,3,20,3},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
+    {4,3,20,4},{6,3,20,5},{8,3,20,6},{9,3,20,7},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
@@ -1388,8 +1389,8 @@ static const e_cell s_cells[16384] = {
     {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},
-    {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},
-    {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},
+    {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{4,3,20,0},{6,3,20,1},{8,3,20,2},{9,3,20,3},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},
+    {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{4,3,20,4},{6,3,20,5},{8,3,20,6},{9,3,20,7},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},
     {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},{9,3,0,0},
     /* chunk 25 (1, 3) */
     {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{81,3,5,0},{81,3,5,0},{81,3,5,0},{81,3,5,0},
@@ -1847,8 +1848,8 @@ static const e_cell s_cells[16384] = {
     {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
-    {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},
-    {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{3,3,6,0},{5,3,6,0},{7,3,6,0},{9,3,6,0},
+    {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{4,3,20,0},{6,3,20,1},{8,3,20,2},{9,3,20,3},
+    {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{4,3,20,4},{6,3,20,5},{8,3,20,6},{9,3,20,7},
     {49,3,5,0},{49,3,5,0},{1,1,0,0},{1,1,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},{1,2,0,0},
     /* chunk 52 (4, 6) */
     {0,0,0,0},{0,0,0,0},{0,0,0,0},{0,0,0,0},{1,1,0,0},{1,1,0,0},{81,3,5,0},{81,3,5,0},{81,3,5,0},{81,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},{49,3,5,0},
@@ -2618,72 +2619,101 @@ static const uint16_t s_pvs[2048] = {
     /* 63 */ 0x010,0x010,0x012,0x01A,0x010,0x010,0x012,0x01A,0x019,0x018,0x01A,0x01A,0x019,0x01A,0x01A,0x01A,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x01B,0x019,0x018,0x01B,0x01B,0x019,0x01A,0x01A,0x01A,
 };
 
+/* Sloped cells: corner heights {nw, ne, sw, se} (0.25 m steps) and the light of the triangles
+ * NW-NE-SE and NW-SE-SW; grouped by chunk. */
+static const e_slope s_slopes[24] = {
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 22 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 22 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 22 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 22 */
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 22 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 22 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 22 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 22 */
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 24 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 24 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 24 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 24 */
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 24 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 24 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 24 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 24 */
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 51 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 51 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 51 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 51 */
+    {.h={1,4,1,4},.light={207,207}}, /* chunk 51 */
+    {.h={4,6,4,6},.light={219,219}}, /* chunk 51 */
+    {.h={6,8,6,8},.light={219,219}}, /* chunk 51 */
+    {.h={8,9,8,9},.light={229,229}}, /* chunk 51 */
+};
+
 /* Chunks, row-major: chunks[cz * chunks_w + cx]. Boxes in chunk space, 8.8 m. */
 static const e_chunk s_chunks[64] = {
-    {.cells=&s_cells[0],.instances=&s_instances[0],.packed=NULL,.pvs=&s_pvs[0],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-802,.z=0},.bbox_max={.x=9086,.y=5566,.z=10110},.flags=0}, /* 0: (0, 0) */
-    {.cells=&s_cells[256],.instances=&s_instances[6],.packed=NULL,.pvs=&s_pvs[32],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=0},.bbox_max={.x=8192,.y=4002,.z=9570},.flags=0}, /* 1: (1, 0) */
-    {.cells=&s_cells[512],.instances=&s_instances[13],.packed=NULL,.pvs=&s_pvs[64],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-1328,.y=-1314,.z=0},.bbox_max={.x=9570,.y=4002,.z=10082},.flags=0}, /* 2: (2, 0) */
-    {.cells=&s_cells[768],.instances=&s_instances[21],.packed=NULL,.pvs=&s_pvs[96],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=0},.bbox_max={.x=10082,.y=4002,.z=10082},.flags=0}, /* 3: (3, 0) */
-    {.cells=&s_cells[1024],.instances=&s_instances[27],.packed=NULL,.pvs=&s_pvs[128],.packed_size=0,.ninstances=11,.npvs=32,.bbox_min={.x=-354,.y=-802,.z=0},.bbox_max={.x=8192,.y=4002,.z=10082},.flags=0}, /* 4: (4, 0) */
-    {.cells=&s_cells[1280],.instances=&s_instances[38],.packed=NULL,.pvs=&s_pvs[160],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=0,.y=-802,.z=0},.bbox_max={.x=10082,.y=5566,.z=9086},.flags=0}, /* 5: (5, 0) */
-    {.cells=&s_cells[1536],.instances=&s_instances[46],.packed=NULL,.pvs=&s_pvs[192],.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-350,.y=-802,.z=0},.bbox_max={.x=8546,.y=4002,.z=9058},.flags=0}, /* 6: (6, 0) */
-    {.cells=&s_cells[1792],.instances=&s_instances[51],.packed=NULL,.pvs=&s_pvs[224],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=0},.bbox_max={.x=8192,.y=4002,.z=9520},.flags=0}, /* 7: (7, 0) */
-    {.cells=&s_cells[2048],.instances=&s_instances[61],.packed=NULL,.pvs=&s_pvs[256],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1328},.bbox_max={.x=10032,.y=4002,.z=8192},.flags=0}, /* 8: (0, 1) */
-    {.cells=&s_cells[2304],.instances=&s_instances[68],.packed=NULL,.pvs=&s_pvs[288],.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-816,.y=-802,.z=-1328},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0}, /* 9: (1, 1) */
-    {.cells=&s_cells[2560],.instances=&s_instances[73],.packed=NULL,.pvs=&s_pvs[320],.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-1328,.y=-802,.z=-1840},.bbox_max={.x=10110,.y=5566,.z=8192},.flags=0}, /* 10: (2, 1) */
-    {.cells=&s_cells[2816],.instances=&s_instances[78],.packed=NULL,.pvs=&s_pvs[352],.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-354},.bbox_max={.x=10082,.y=5184,.z=8192},.flags=0}, /* 11: (3, 1) */
-    {.cells=&s_cells[3072],.instances=&s_instances[83],.packed=NULL,.pvs=&s_pvs[384],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-1976,.y=-802,.z=-1840},.bbox_max={.x=8192,.y=5566,.z=10032},.flags=0}, /* 12: (4, 1) */
-    {.cells=&s_cells[3328],.instances=&s_instances[93],.packed=NULL,.pvs=&s_pvs[416],.packed_size=0,.ninstances=9,.npvs=32,.bbox_min={.x=-1328,.y=-802,.z=-2402},.bbox_max={.x=10082,.y=5566,.z=10032},.flags=0}, /* 13: (5, 1) */
-    {.cells=&s_cells[3584],.instances=&s_instances[102],.packed=NULL,.pvs=&s_pvs[448],.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-350,.y=-802,.z=-866},.bbox_max={.x=8546,.y=4002,.z=8192},.flags=0}, /* 14: (6, 1) */
-    {.cells=&s_cells[3840],.instances=&s_instances[107],.packed=NULL,.pvs=&s_pvs[480],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=-866},.bbox_max={.x=8192,.y=3490,.z=8192},.flags=0}, /* 15: (7, 1) */
-    {.cells=&s_cells[4096],.instances=&s_instances[113],.packed=NULL,.pvs=&s_pvs[512],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1890},.bbox_max={.x=9086,.y=5566,.z=8192},.flags=0}, /* 16: (0, 2) */
-    {.cells=&s_cells[4352],.instances=&s_instances[123],.packed=NULL,.pvs=&s_pvs[544],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-2402},.bbox_max={.x=10110,.y=5566,.z=9086},.flags=0}, /* 17: (1, 2) */
-    {.cells=&s_cells[4608],.instances=&s_instances[133],.packed=NULL,.pvs=&s_pvs[576],.packed_size=0,.ninstances=13,.npvs=32,.bbox_min={.x=-1918,.y=-1314,.z=-2402},.bbox_max={.x=10082,.y=5566,.z=10082},.flags=0}, /* 18: (2, 2) */
-    {.cells=&s_cells[4864],.instances=&s_instances[146],.packed=NULL,.pvs=&s_pvs[608],.packed_size=0,.ninstances=16,.npvs=32,.bbox_min={.x=-1840,.y=-802,.z=-2942},.bbox_max={.x=8854,.y=5566,.z=10082},.flags=0}, /* 19: (3, 2) */
-    {.cells=&s_cells[5120],.instances=&s_instances[162],.packed=NULL,.pvs=&s_pvs[640],.packed_size=0,.ninstances=12,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1890},.bbox_max={.x=10110,.y=5566,.z=8496},.flags=0}, /* 20: (4, 2) */
-    {.cells=&s_cells[5376],.instances=&s_instances[174],.packed=NULL,.pvs=&s_pvs[672],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-1328,.y=-1314,.z=-816},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0}, /* 21: (5, 2) */
-    {.cells=&s_cells[5632],.instances=&s_instances[182],.packed=NULL,.pvs=&s_pvs[704],.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=-150,.y=-854,.z=-150},.bbox_max={.x=8192,.y=1494,.z=8192},.flags=0}, /* 22: (6, 2) */
-    {.cells=&s_cells[5888],.instances=&s_instances[183],.packed=NULL,.pvs=&s_pvs[736],.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=0,.z=0},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0}, /* 23: (7, 2) */
-    {.cells=&s_cells[6144],.instances=&s_instances[185],.packed=NULL,.pvs=&s_pvs[768],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-854,.z=-2942},.bbox_max={.x=9086,.y=5566,.z=8342},.flags=0}, /* 24: (0, 3) */
-    {.cells=&s_cells[6400],.instances=&s_instances[191],.packed=NULL,.pvs=&s_pvs[800],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-2942},.bbox_max={.x=10110,.y=5566,.z=8192},.flags=0}, /* 25: (1, 3) */
-    {.cells=&s_cells[6656],.instances=&s_instances[197],.packed=NULL,.pvs=&s_pvs[832],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1918,.y=-1314,.z=-2942},.bbox_max={.x=9008,.y=5566,.z=9520},.flags=0}, /* 26: (2, 3) */
-    {.cells=&s_cells[6912],.instances=&s_instances[204],.packed=NULL,.pvs=&s_pvs[864],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1840,.y=-802,.z=0},.bbox_max={.x=8546,.y=4002,.z=9520},.flags=0}, /* 27: (3, 3) */
-    {.cells=&s_cells[7168],.instances=&s_instances[210],.packed=NULL,.pvs=&s_pvs[896],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=-2402},.bbox_max={.x=9144,.y=4002,.z=9058},.flags=0}, /* 28: (4, 3) */
-    {.cells=&s_cells[7424],.instances=&s_instances[217],.packed=NULL,.pvs=&s_pvs[928],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-894,.y=-802,.z=-2402},.bbox_max={.x=8192,.y=5566,.z=9086},.flags=0}, /* 29: (5, 3) */
-    {.cells=&s_cells[7680],.instances=&s_instances[223],.packed=NULL,.pvs=&s_pvs[960],.packed_size=0,.ninstances=4,.npvs=32,.bbox_min={.x=-1890,.y=-802,.z=0},.bbox_max={.x=10110,.y=5566,.z=9086},.flags=0}, /* 30: (6, 3) */
-    {.cells=&s_cells[7936],.instances=&s_instances[227],.packed=NULL,.pvs=&s_pvs[992],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1918,.y=-802,.z=0},.bbox_max={.x=8192,.y=5566,.z=9086},.flags=0}, /* 31: (7, 3) */
-    {.cells=&s_cells[8192],.instances=&s_instances[233],.packed=NULL,.pvs=&s_pvs[1024],.packed_size=0,.ninstances=3,.npvs=32,.bbox_min={.x=0,.y=0,.z=-350},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0}, /* 32: (0, 4) */
-    {.cells=&s_cells[8448],.instances=&s_instances[236],.packed=NULL,.pvs=&s_pvs[1056],.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=0,.y=0,.z=0},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0}, /* 33: (1, 4) */
-    {.cells=&s_cells[8704],.instances=&s_instances[237],.packed=NULL,.pvs=&s_pvs[1088],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-662,.y=-802,.z=-1378},.bbox_max={.x=10082,.y=4002,.z=8192},.flags=0}, /* 34: (2, 4) */
-    {.cells=&s_cells[8960],.instances=&s_instances[245],.packed=NULL,.pvs=&s_pvs[1120],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-350,.y=-568,.z=-1918},.bbox_max={.x=9086,.y=5566,.z=8192},.flags=0}, /* 35: (3, 4) */
-    {.cells=&s_cells[9216],.instances=&s_instances[251],.packed=NULL,.pvs=&s_pvs[1152],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1890,.y=-802,.z=-1378},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0}, /* 36: (4, 4) */
-    {.cells=&s_cells[9472],.instances=&s_instances[257],.packed=NULL,.pvs=&s_pvs[1184],.packed_size=0,.ninstances=9,.npvs=32,.bbox_min={.x=-662,.y=-802,.z=-1890},.bbox_max={.x=9086,.y=5566,.z=8546},.flags=0}, /* 37: (5, 4) */
-    {.cells=&s_cells[9728],.instances=&s_instances[266],.packed=NULL,.pvs=&s_pvs[1216],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=-1976},.bbox_max={.x=9570,.y=4002,.z=8546},.flags=0}, /* 38: (6, 4) */
-    {.cells=&s_cells[9984],.instances=&s_instances[273],.packed=NULL,.pvs=&s_pvs[1248],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-1918,.y=-1314,.z=-2942},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0}, /* 39: (7, 4) */
-    {.cells=&s_cells[10240],.instances=&s_instances[281],.packed=NULL,.pvs=&s_pvs[1280],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-866},.bbox_max={.x=9570,.y=4002,.z=10082},.flags=0}, /* 40: (0, 5) */
-    {.cells=&s_cells[10496],.instances=&s_instances[289],.packed=NULL,.pvs=&s_pvs[1312],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-1378},.bbox_max={.x=8192,.y=5184,.z=10082},.flags=0}, /* 41: (1, 5) */
-    {.cells=&s_cells[10752],.instances=&s_instances[296],.packed=NULL,.pvs=&s_pvs[1344],.packed_size=0,.ninstances=11,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-952},.bbox_max={.x=8192,.y=5566,.z=10082},.flags=0}, /* 42: (2, 5) */
-    {.cells=&s_cells[11008],.instances=&s_instances[307],.packed=NULL,.pvs=&s_pvs[1376],.packed_size=0,.ninstances=14,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-952},.bbox_max={.x=8854,.y=5566,.z=9086},.flags=0}, /* 43: (3, 5) */
-    {.cells=&s_cells[11264],.instances=&s_instances[321],.packed=NULL,.pvs=&s_pvs[1408],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1378},.bbox_max={.x=9520,.y=5566,.z=9086},.flags=0}, /* 44: (4, 5) */
-    {.cells=&s_cells[11520],.instances=&s_instances[331],.packed=NULL,.pvs=&s_pvs[1440],.packed_size=0,.ninstances=9,.npvs=32,.bbox_min={.x=-1378,.y=-802,.z=-952},.bbox_max={.x=8192,.y=5184,.z=8192},.flags=0}, /* 45: (5, 5) */
-    {.cells=&s_cells[11776],.instances=&s_instances[340],.packed=NULL,.pvs=&s_pvs[1472],.packed_size=0,.ninstances=14,.npvs=32,.bbox_min={.x=-1328,.y=-1314,.z=-866},.bbox_max={.x=9570,.y=4002,.z=10082},.flags=0}, /* 46: (6, 5) */
-    {.cells=&s_cells[12032],.instances=&s_instances[354],.packed=NULL,.pvs=&s_pvs[1504],.packed_size=0,.ninstances=14,.npvs=32,.bbox_min={.x=-1378,.y=-1314,.z=-1328},.bbox_max={.x=8192,.y=4002,.z=10082},.flags=0}, /* 47: (7, 5) */
-    {.cells=&s_cells[12288],.instances=&s_instances[368],.packed=NULL,.pvs=&s_pvs[1536],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-1840},.bbox_max={.x=9058,.y=4002,.z=9058},.flags=0}, /* 48: (0, 6) */
-    {.cells=&s_cells[12544],.instances=&s_instances[375],.packed=NULL,.pvs=&s_pvs[1568],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-1328,.y=-240,.z=-350},.bbox_max={.x=8192,.y=3952,.z=9520},.flags=0}, /* 49: (1, 6) */
-    {.cells=&s_cells[12800],.instances=&s_instances[385],.packed=NULL,.pvs=&s_pvs[1600],.packed_size=0,.ninstances=3,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-350},.bbox_max={.x=8546,.y=4002,.z=9058},.flags=0}, /* 50: (2, 6) */
-    {.cells=&s_cells[13056],.instances=&s_instances[388],.packed=NULL,.pvs=&s_pvs[1632],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-2402,.y=-854,.z=-1976},.bbox_max={.x=8342,.y=4002,.z=9058},.flags=0}, /* 51: (3, 6) */
-    {.cells=&s_cells[13312],.instances=&s_instances[398],.packed=NULL,.pvs=&s_pvs[1664],.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-2942},.bbox_max={.x=9058,.y=5566,.z=8192},.flags=0}, /* 52: (4, 6) */
-    {.cells=&s_cells[13568],.instances=&s_instances[403],.packed=NULL,.pvs=&s_pvs[1696],.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-952,.y=-1314,.z=-2942},.bbox_max={.x=8546,.y=5566,.z=9058},.flags=0}, /* 53: (5, 6) */
-    {.cells=&s_cells[13824],.instances=&s_instances[408],.packed=NULL,.pvs=&s_pvs[1728],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-2402,.y=-802,.z=-1840},.bbox_max={.x=8192,.y=5184,.z=9058},.flags=0}, /* 54: (6, 6) */
-    {.cells=&s_cells[14080],.instances=&s_instances[416],.packed=NULL,.pvs=&s_pvs[1760],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1976,.y=-568,.z=0},.bbox_max={.x=8192,.y=5566,.z=9086},.flags=0}, /* 55: (7, 6) */
-    {.cells=&s_cells[14336],.instances=&s_instances[423],.packed=NULL,.pvs=&s_pvs[1792],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1328},.bbox_max={.x=9520,.y=5566,.z=8192},.flags=0}, /* 56: (0, 7) */
-    {.cells=&s_cells[14592],.instances=&s_instances[433],.packed=NULL,.pvs=&s_pvs[1824],.packed_size=0,.ninstances=12,.npvs=32,.bbox_min={.x=-1328,.y=-802,.z=-1328},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0}, /* 57: (1, 7) */
-    {.cells=&s_cells[14848],.instances=&s_instances[445],.packed=NULL,.pvs=&s_pvs[1856],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1378},.bbox_max={.x=8546,.y=5184,.z=8192},.flags=0}, /* 58: (2, 7) */
-    {.cells=&s_cells[15104],.instances=&s_instances[455],.packed=NULL,.pvs=&s_pvs[1888],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-1918},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0}, /* 59: (3, 7) */
-    {.cells=&s_cells[15360],.instances=&s_instances[461],.packed=NULL,.pvs=&s_pvs[1920],.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=0,.z=0},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0}, /* 60: (4, 7) */
-    {.cells=&s_cells[15616],.instances=&s_instances[463],.packed=NULL,.pvs=&s_pvs[1952],.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-866},.bbox_max={.x=8546,.y=5184,.z=8192},.flags=0}, /* 61: (5, 7) */
-    {.cells=&s_cells[15872],.instances=&s_instances[470],.packed=NULL,.pvs=&s_pvs[1984],.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-866},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0}, /* 62: (6, 7) */
-    {.cells=&s_cells[16128],.instances=&s_instances[478],.packed=NULL,.pvs=&s_pvs[2016],.packed_size=0,.ninstances=11,.npvs=32,.bbox_min={.x=-2942,.y=-568,.z=-2942},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0}, /* 63: (7, 7) */
+    {.cells=&s_cells[0],.instances=&s_instances[0],.packed=NULL,.pvs=&s_pvs[0],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-802,.z=0},.bbox_max={.x=9086,.y=5566,.z=10110},.flags=0,.nslopes=0}, /* 0: (0, 0) */
+    {.cells=&s_cells[256],.instances=&s_instances[6],.packed=NULL,.pvs=&s_pvs[32],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=0},.bbox_max={.x=8192,.y=4002,.z=9570},.flags=0,.nslopes=0}, /* 1: (1, 0) */
+    {.cells=&s_cells[512],.instances=&s_instances[13],.packed=NULL,.pvs=&s_pvs[64],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-1328,.y=-1314,.z=0},.bbox_max={.x=9570,.y=4002,.z=10082},.flags=0,.nslopes=0}, /* 2: (2, 0) */
+    {.cells=&s_cells[768],.instances=&s_instances[21],.packed=NULL,.pvs=&s_pvs[96],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=0},.bbox_max={.x=10082,.y=4002,.z=10082},.flags=0,.nslopes=0}, /* 3: (3, 0) */
+    {.cells=&s_cells[1024],.instances=&s_instances[27],.packed=NULL,.pvs=&s_pvs[128],.slopes=NULL,.packed_size=0,.ninstances=11,.npvs=32,.bbox_min={.x=-354,.y=-802,.z=0},.bbox_max={.x=8192,.y=4002,.z=10082},.flags=0,.nslopes=0}, /* 4: (4, 0) */
+    {.cells=&s_cells[1280],.instances=&s_instances[38],.packed=NULL,.pvs=&s_pvs[160],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=0,.y=-802,.z=0},.bbox_max={.x=10082,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 5: (5, 0) */
+    {.cells=&s_cells[1536],.instances=&s_instances[46],.packed=NULL,.pvs=&s_pvs[192],.slopes=NULL,.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-350,.y=-802,.z=0},.bbox_max={.x=8546,.y=4002,.z=9058},.flags=0,.nslopes=0}, /* 6: (6, 0) */
+    {.cells=&s_cells[1792],.instances=&s_instances[51],.packed=NULL,.pvs=&s_pvs[224],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=0},.bbox_max={.x=8192,.y=4002,.z=9520},.flags=0,.nslopes=0}, /* 7: (7, 0) */
+    {.cells=&s_cells[2048],.instances=&s_instances[61],.packed=NULL,.pvs=&s_pvs[256],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1328},.bbox_max={.x=10032,.y=4002,.z=8192},.flags=0,.nslopes=0}, /* 8: (0, 1) */
+    {.cells=&s_cells[2304],.instances=&s_instances[68],.packed=NULL,.pvs=&s_pvs[288],.slopes=NULL,.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-816,.y=-802,.z=-1328},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0,.nslopes=0}, /* 9: (1, 1) */
+    {.cells=&s_cells[2560],.instances=&s_instances[73],.packed=NULL,.pvs=&s_pvs[320],.slopes=NULL,.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-1328,.y=-802,.z=-1840},.bbox_max={.x=10110,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 10: (2, 1) */
+    {.cells=&s_cells[2816],.instances=&s_instances[78],.packed=NULL,.pvs=&s_pvs[352],.slopes=NULL,.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-354},.bbox_max={.x=10082,.y=5184,.z=8192},.flags=0,.nslopes=0}, /* 11: (3, 1) */
+    {.cells=&s_cells[3072],.instances=&s_instances[83],.packed=NULL,.pvs=&s_pvs[384],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-1976,.y=-802,.z=-1840},.bbox_max={.x=8192,.y=5566,.z=10032},.flags=0,.nslopes=0}, /* 12: (4, 1) */
+    {.cells=&s_cells[3328],.instances=&s_instances[93],.packed=NULL,.pvs=&s_pvs[416],.slopes=NULL,.packed_size=0,.ninstances=9,.npvs=32,.bbox_min={.x=-1328,.y=-802,.z=-2402},.bbox_max={.x=10082,.y=5566,.z=10032},.flags=0,.nslopes=0}, /* 13: (5, 1) */
+    {.cells=&s_cells[3584],.instances=&s_instances[102],.packed=NULL,.pvs=&s_pvs[448],.slopes=NULL,.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-350,.y=-802,.z=-866},.bbox_max={.x=8546,.y=4002,.z=8192},.flags=0,.nslopes=0}, /* 14: (6, 1) */
+    {.cells=&s_cells[3840],.instances=&s_instances[107],.packed=NULL,.pvs=&s_pvs[480],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=-866},.bbox_max={.x=8192,.y=3490,.z=8192},.flags=0,.nslopes=0}, /* 15: (7, 1) */
+    {.cells=&s_cells[4096],.instances=&s_instances[113],.packed=NULL,.pvs=&s_pvs[512],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1890},.bbox_max={.x=9086,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 16: (0, 2) */
+    {.cells=&s_cells[4352],.instances=&s_instances[123],.packed=NULL,.pvs=&s_pvs[544],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-2402},.bbox_max={.x=10110,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 17: (1, 2) */
+    {.cells=&s_cells[4608],.instances=&s_instances[133],.packed=NULL,.pvs=&s_pvs[576],.slopes=NULL,.packed_size=0,.ninstances=13,.npvs=32,.bbox_min={.x=-1918,.y=-1314,.z=-2402},.bbox_max={.x=10082,.y=5566,.z=10082},.flags=0,.nslopes=0}, /* 18: (2, 2) */
+    {.cells=&s_cells[4864],.instances=&s_instances[146],.packed=NULL,.pvs=&s_pvs[608],.slopes=NULL,.packed_size=0,.ninstances=16,.npvs=32,.bbox_min={.x=-1840,.y=-802,.z=-2942},.bbox_max={.x=8854,.y=5566,.z=10082},.flags=0,.nslopes=0}, /* 19: (3, 2) */
+    {.cells=&s_cells[5120],.instances=&s_instances[162],.packed=NULL,.pvs=&s_pvs[640],.slopes=NULL,.packed_size=0,.ninstances=12,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1890},.bbox_max={.x=10110,.y=5566,.z=8496},.flags=0,.nslopes=0}, /* 20: (4, 2) */
+    {.cells=&s_cells[5376],.instances=&s_instances[174],.packed=NULL,.pvs=&s_pvs[672],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-1328,.y=-1314,.z=-816},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0,.nslopes=0}, /* 21: (5, 2) */
+    {.cells=&s_cells[5632],.instances=&s_instances[182],.packed=NULL,.pvs=&s_pvs[704],.slopes=&s_slopes[0],.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=-150,.y=-854,.z=-150},.bbox_max={.x=8192,.y=1494,.z=8192},.flags=0,.nslopes=8}, /* 22: (6, 2) */
+    {.cells=&s_cells[5888],.instances=&s_instances[183],.packed=NULL,.pvs=&s_pvs[736],.slopes=NULL,.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=0,.z=0},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0,.nslopes=0}, /* 23: (7, 2) */
+    {.cells=&s_cells[6144],.instances=&s_instances[185],.packed=NULL,.pvs=&s_pvs[768],.slopes=&s_slopes[8],.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-854,.z=-2942},.bbox_max={.x=9086,.y=5566,.z=8342},.flags=0,.nslopes=8}, /* 24: (0, 3) */
+    {.cells=&s_cells[6400],.instances=&s_instances[191],.packed=NULL,.pvs=&s_pvs[800],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-2942},.bbox_max={.x=10110,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 25: (1, 3) */
+    {.cells=&s_cells[6656],.instances=&s_instances[197],.packed=NULL,.pvs=&s_pvs[832],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1918,.y=-1314,.z=-2942},.bbox_max={.x=9008,.y=5566,.z=9520},.flags=0,.nslopes=0}, /* 26: (2, 3) */
+    {.cells=&s_cells[6912],.instances=&s_instances[204],.packed=NULL,.pvs=&s_pvs[864],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1840,.y=-802,.z=0},.bbox_max={.x=8546,.y=4002,.z=9520},.flags=0,.nslopes=0}, /* 27: (3, 3) */
+    {.cells=&s_cells[7168],.instances=&s_instances[210],.packed=NULL,.pvs=&s_pvs[896],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=-2402},.bbox_max={.x=9144,.y=4002,.z=9058},.flags=0,.nslopes=0}, /* 28: (4, 3) */
+    {.cells=&s_cells[7424],.instances=&s_instances[217],.packed=NULL,.pvs=&s_pvs[928],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-894,.y=-802,.z=-2402},.bbox_max={.x=8192,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 29: (5, 3) */
+    {.cells=&s_cells[7680],.instances=&s_instances[223],.packed=NULL,.pvs=&s_pvs[960],.slopes=NULL,.packed_size=0,.ninstances=4,.npvs=32,.bbox_min={.x=-1890,.y=-802,.z=0},.bbox_max={.x=10110,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 30: (6, 3) */
+    {.cells=&s_cells[7936],.instances=&s_instances[227],.packed=NULL,.pvs=&s_pvs[992],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1918,.y=-802,.z=0},.bbox_max={.x=8192,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 31: (7, 3) */
+    {.cells=&s_cells[8192],.instances=&s_instances[233],.packed=NULL,.pvs=&s_pvs[1024],.slopes=NULL,.packed_size=0,.ninstances=3,.npvs=32,.bbox_min={.x=0,.y=0,.z=-350},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0,.nslopes=0}, /* 32: (0, 4) */
+    {.cells=&s_cells[8448],.instances=&s_instances[236],.packed=NULL,.pvs=&s_pvs[1056],.slopes=NULL,.packed_size=0,.ninstances=1,.npvs=32,.bbox_min={.x=0,.y=0,.z=0},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0,.nslopes=0}, /* 33: (1, 4) */
+    {.cells=&s_cells[8704],.instances=&s_instances[237],.packed=NULL,.pvs=&s_pvs[1088],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-662,.y=-802,.z=-1378},.bbox_max={.x=10082,.y=4002,.z=8192},.flags=0,.nslopes=0}, /* 34: (2, 4) */
+    {.cells=&s_cells[8960],.instances=&s_instances[245],.packed=NULL,.pvs=&s_pvs[1120],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-350,.y=-568,.z=-1918},.bbox_max={.x=9086,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 35: (3, 4) */
+    {.cells=&s_cells[9216],.instances=&s_instances[251],.packed=NULL,.pvs=&s_pvs[1152],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-1890,.y=-802,.z=-1378},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0,.nslopes=0}, /* 36: (4, 4) */
+    {.cells=&s_cells[9472],.instances=&s_instances[257],.packed=NULL,.pvs=&s_pvs[1184],.slopes=NULL,.packed_size=0,.ninstances=9,.npvs=32,.bbox_min={.x=-662,.y=-802,.z=-1890},.bbox_max={.x=9086,.y=5566,.z=8546},.flags=0,.nslopes=0}, /* 37: (5, 4) */
+    {.cells=&s_cells[9728],.instances=&s_instances[266],.packed=NULL,.pvs=&s_pvs[1216],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1890,.y=-1314,.z=-1976},.bbox_max={.x=9570,.y=4002,.z=8546},.flags=0,.nslopes=0}, /* 38: (6, 4) */
+    {.cells=&s_cells[9984],.instances=&s_instances[273],.packed=NULL,.pvs=&s_pvs[1248],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-1918,.y=-1314,.z=-2942},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 39: (7, 4) */
+    {.cells=&s_cells[10240],.instances=&s_instances[281],.packed=NULL,.pvs=&s_pvs[1280],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-866},.bbox_max={.x=9570,.y=4002,.z=10082},.flags=0,.nslopes=0}, /* 40: (0, 5) */
+    {.cells=&s_cells[10496],.instances=&s_instances[289],.packed=NULL,.pvs=&s_pvs[1312],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-1378},.bbox_max={.x=8192,.y=5184,.z=10082},.flags=0,.nslopes=0}, /* 41: (1, 5) */
+    {.cells=&s_cells[10752],.instances=&s_instances[296],.packed=NULL,.pvs=&s_pvs[1344],.slopes=NULL,.packed_size=0,.ninstances=11,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-952},.bbox_max={.x=8192,.y=5566,.z=10082},.flags=0,.nslopes=0}, /* 42: (2, 5) */
+    {.cells=&s_cells[11008],.instances=&s_instances[307],.packed=NULL,.pvs=&s_pvs[1376],.slopes=NULL,.packed_size=0,.ninstances=14,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-952},.bbox_max={.x=8854,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 43: (3, 5) */
+    {.cells=&s_cells[11264],.instances=&s_instances[321],.packed=NULL,.pvs=&s_pvs[1408],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1378},.bbox_max={.x=9520,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 44: (4, 5) */
+    {.cells=&s_cells[11520],.instances=&s_instances[331],.packed=NULL,.pvs=&s_pvs[1440],.slopes=NULL,.packed_size=0,.ninstances=9,.npvs=32,.bbox_min={.x=-1378,.y=-802,.z=-952},.bbox_max={.x=8192,.y=5184,.z=8192},.flags=0,.nslopes=0}, /* 45: (5, 5) */
+    {.cells=&s_cells[11776],.instances=&s_instances[340],.packed=NULL,.pvs=&s_pvs[1472],.slopes=NULL,.packed_size=0,.ninstances=14,.npvs=32,.bbox_min={.x=-1328,.y=-1314,.z=-866},.bbox_max={.x=9570,.y=4002,.z=10082},.flags=0,.nslopes=0}, /* 46: (6, 5) */
+    {.cells=&s_cells[12032],.instances=&s_instances[354],.packed=NULL,.pvs=&s_pvs[1504],.slopes=NULL,.packed_size=0,.ninstances=14,.npvs=32,.bbox_min={.x=-1378,.y=-1314,.z=-1328},.bbox_max={.x=8192,.y=4002,.z=10082},.flags=0,.nslopes=0}, /* 47: (7, 5) */
+    {.cells=&s_cells[12288],.instances=&s_instances[368],.packed=NULL,.pvs=&s_pvs[1536],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-1840},.bbox_max={.x=9058,.y=4002,.z=9058},.flags=0,.nslopes=0}, /* 48: (0, 6) */
+    {.cells=&s_cells[12544],.instances=&s_instances[375],.packed=NULL,.pvs=&s_pvs[1568],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-1328,.y=-240,.z=-350},.bbox_max={.x=8192,.y=3952,.z=9520},.flags=0,.nslopes=0}, /* 49: (1, 6) */
+    {.cells=&s_cells[12800],.instances=&s_instances[385],.packed=NULL,.pvs=&s_pvs[1600],.slopes=NULL,.packed_size=0,.ninstances=3,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-350},.bbox_max={.x=8546,.y=4002,.z=9058},.flags=0,.nslopes=0}, /* 50: (2, 6) */
+    {.cells=&s_cells[13056],.instances=&s_instances[388],.packed=NULL,.pvs=&s_pvs[1632],.slopes=&s_slopes[16],.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=-2402,.y=-854,.z=-1976},.bbox_max={.x=8342,.y=4002,.z=9058},.flags=0,.nslopes=8}, /* 51: (3, 6) */
+    {.cells=&s_cells[13312],.instances=&s_instances[398],.packed=NULL,.pvs=&s_pvs[1664],.slopes=NULL,.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-2942},.bbox_max={.x=9058,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 52: (4, 6) */
+    {.cells=&s_cells[13568],.instances=&s_instances[403],.packed=NULL,.pvs=&s_pvs[1696],.slopes=NULL,.packed_size=0,.ninstances=5,.npvs=32,.bbox_min={.x=-952,.y=-1314,.z=-2942},.bbox_max={.x=8546,.y=5566,.z=9058},.flags=0,.nslopes=0}, /* 53: (5, 6) */
+    {.cells=&s_cells[13824],.instances=&s_instances[408],.packed=NULL,.pvs=&s_pvs[1728],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-2402,.y=-802,.z=-1840},.bbox_max={.x=8192,.y=5184,.z=9058},.flags=0,.nslopes=0}, /* 54: (6, 6) */
+    {.cells=&s_cells[14080],.instances=&s_instances[416],.packed=NULL,.pvs=&s_pvs[1760],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=-1976,.y=-568,.z=0},.bbox_max={.x=8192,.y=5566,.z=9086},.flags=0,.nslopes=0}, /* 55: (7, 6) */
+    {.cells=&s_cells[14336],.instances=&s_instances[423],.packed=NULL,.pvs=&s_pvs[1792],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1328},.bbox_max={.x=9520,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 56: (0, 7) */
+    {.cells=&s_cells[14592],.instances=&s_instances[433],.packed=NULL,.pvs=&s_pvs[1824],.slopes=NULL,.packed_size=0,.ninstances=12,.npvs=32,.bbox_min={.x=-1328,.y=-802,.z=-1328},.bbox_max={.x=8192,.y=4002,.z=8192},.flags=0,.nslopes=0}, /* 57: (1, 7) */
+    {.cells=&s_cells[14848],.instances=&s_instances[445],.packed=NULL,.pvs=&s_pvs[1856],.slopes=NULL,.packed_size=0,.ninstances=10,.npvs=32,.bbox_min={.x=0,.y=-802,.z=-1378},.bbox_max={.x=8546,.y=5184,.z=8192},.flags=0,.nslopes=0}, /* 58: (2, 7) */
+    {.cells=&s_cells[15104],.instances=&s_instances[455],.packed=NULL,.pvs=&s_pvs[1888],.slopes=NULL,.packed_size=0,.ninstances=6,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-1918},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 59: (3, 7) */
+    {.cells=&s_cells[15360],.instances=&s_instances[461],.packed=NULL,.pvs=&s_pvs[1920],.slopes=NULL,.packed_size=0,.ninstances=2,.npvs=32,.bbox_min={.x=0,.y=0,.z=0},.bbox_max={.x=8192,.y=1241,.z=8192},.flags=0,.nslopes=0}, /* 60: (4, 7) */
+    {.cells=&s_cells[15616],.instances=&s_instances[463],.packed=NULL,.pvs=&s_pvs[1952],.slopes=NULL,.packed_size=0,.ninstances=7,.npvs=32,.bbox_min={.x=0,.y=-1314,.z=-866},.bbox_max={.x=8546,.y=5184,.z=8192},.flags=0,.nslopes=0}, /* 61: (5, 7) */
+    {.cells=&s_cells[15872],.instances=&s_instances[470],.packed=NULL,.pvs=&s_pvs[1984],.slopes=NULL,.packed_size=0,.ninstances=8,.npvs=32,.bbox_min={.x=-2942,.y=-802,.z=-866},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 62: (6, 7) */
+    {.cells=&s_cells[16128],.instances=&s_instances[478],.packed=NULL,.pvs=&s_pvs[2016],.slopes=NULL,.packed_size=0,.ninstances=11,.npvs=32,.bbox_min={.x=-2942,.y=-568,.z=-2942},.bbox_max={.x=8192,.y=5566,.z=8192},.flags=0,.nslopes=0}, /* 63: (7, 7) */
 };
 
 /* Road graph (compiler/src/roads.rs): 52 nodes, 136 lanes, 1 component(s). Positions in 1/16 m,
