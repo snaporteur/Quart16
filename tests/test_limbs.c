@@ -17,6 +17,7 @@ E_TEST_GAME_STUBS()
 #include <string.h>
 
 static e_color g_frame[E_SCREEN_W * E_SCREEN_H];
+static e_color g_empty[E_SCREEN_W * E_SCREEN_H];
 
 static void present_band(void *user, int y, int h, const e_color *pixels)
 {
@@ -84,11 +85,58 @@ E_TEST(near_characters_draw_their_parts)
     s = pose(-1, 0, 0, 1, 0);
     E_CHECK_EQ_INT(s->instances_drawn, base + 6);
     E_CHECK_EQ_INT(s->tris_dropped, 0);
-    /* 15 m away (beyond the full LOD, 12 m): one prefab, the parts at rest. */
+    /* 15 m away (beyond the full LOD, 12 m): its impostor sprite, a quad of
+     * two triangles and no instance. */
     s = pose(-1, 0, 0, 0, E_FX(15));
-    base_far = s->instances_drawn;
+    base_far = s->tris_drawn;
+    base = s->instances_drawn;
+    memcpy(g_empty, g_frame, sizeof(g_empty));
     s = pose(-1, 0, 0, 1, E_FX(15));
-    E_CHECK_EQ_INT(s->instances_drawn, base_far + 1);
+    E_CHECK_EQ_INT(s->instances_drawn, base);
+    E_CHECK(s->tris_drawn >= base_far + 1 && s->tris_drawn <= base_far + 2);
+    E_CHECK(memcmp(g_empty, g_frame, sizeof(g_empty)) != 0);
+    write_ppm("limbs_far.ppm");
+}
+
+/* From afar, the sprite of the side the camera sees: turning a character
+ * changes its sprite. (East and west match: the idle character is
+ * symmetric, west being the mirrored sprite of east.) */
+E_TEST(impostors_turn_with_the_view)
+{
+    static e_color front[E_SCREEN_W * E_SCREEN_H], side[E_SCREEN_W * E_SCREEN_H];
+    e_engine *e;
+    e_camera *cam;
+    int k;
+    for (k = 0; k < 3; k++) {
+        e = e_init(&g_game_data);
+        cam = e_engine_camera(e);
+        cam->pos = e_v3(E_FX(30), E_FX_FRAC(13, 10), E_FX(46));
+        e_camera_look_at(cam, e_v3(E_FX(30), E_FX(1), E_FX(30)));
+        /* faces the camera (south), then turned east, then west */
+        e_draw_character(e, DATA_PREFAB_PLAYER, e_v3(E_FX(30), 0, E_FX(30)),
+                         k == 0 ? E_ANGLE_HALF : k == 1 ? E_ANGLE_3QUARTER : E_ANGLE_QUARTER,
+                         DATA_ANIM_PLAYER_IDLE, 0);
+        e_render(e, present_band, NULL);
+        if (k == 0) memcpy(front, g_frame, sizeof(front));
+        if (k == 1) memcpy(side, g_frame, sizeof(side));
+    }
+    E_CHECK(memcmp(front, side, sizeof(front)) != 0);
+    E_CHECK(memcmp(side, g_frame, sizeof(side)) == 0);
+    /* For the eye: a row of walkers 12.5 m away (sprites) next to one at 11 m
+     * (parts), turned every 45 degrees. */
+    e = e_init(&g_game_data);
+    cam = e_engine_camera(e);
+    cam->pos = e_v3(E_FX(30), E_FX_FRAC(13, 10), E_FX(43));
+    e_camera_look_at(cam, e_v3(E_FX(30), E_FX(1), E_FX(30)));
+    for (k = 0; k < 8; k++) {
+        e_draw_character(e, DATA_PREFAB_PLAYER,
+                         e_v3(E_FX(25) + k * E_FX_FRAC(13, 10), 0, E_FX_FRAC(61, 2)),
+                         (e_angle)(k * 8192), DATA_ANIM_PLAYER_WALK, E_FX_FRAC(1, 4));
+    }
+    e_draw_character(e, DATA_PREFAB_PLAYER, e_v3(E_FX(36), 0, E_FX(32)), E_ANGLE_3QUARTER,
+                     DATA_ANIM_PLAYER_WALK, E_FX_FRAC(1, 4));
+    e_render(e, present_band, NULL);
+    write_ppm("limbs_impostors.ppm");
 }
 
 E_TEST(walking_moves_the_limbs)

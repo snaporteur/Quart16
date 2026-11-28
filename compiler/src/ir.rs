@@ -212,11 +212,30 @@ pub struct IrAnim {
     pub looping: bool,
 }
 
+/// The sprite impostors of a character (`e_impostor`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrImpostor {
+    /// Index into [`IrGame::materials`]: the atlas, unlit.
+    pub material: u8,
+    pub ndirs: u8,
+    pub mirror: bool,
+    /// `(anim, t ms)` per frame, sorted; anim 255 is the rest pose.
+    pub frames: Vec<(u8, u16)>,
+    /// Quad width, height and bottom, 16.16 metres.
+    pub width: i32,
+    pub height: i32,
+    pub bottom: i32,
+    pub sprite_w: u8,
+    pub sprite_h: u8,
+    pub cols: u8,
+}
+
 /// The skeleton and animations of a character prefab (`e_character`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IrCharacter {
     pub parts: Vec<IrPart>,
     pub anims: Vec<IrAnim>,
+    pub impostor: Option<IrImpostor>,
 }
 
 #[derive(Debug, Clone)]

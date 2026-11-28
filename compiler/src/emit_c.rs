@@ -44,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 9;
+pub const ASSETS_VERSION: u32 = 10;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -234,9 +234,35 @@ const E_ANIMATION: CStruct = CStruct {
         ("pad", U8),
     ],
 };
+const E_IMPOSTOR_FRAME: CStruct =
+    CStruct { name: "e_impostor_frame", fields: &[("t", U16), ("anim", U8), ("pad", U8)] };
+const E_IMPOSTOR: CStruct = CStruct {
+    name: "e_impostor",
+    fields: &[
+        ("frames", Ptr),
+        ("width", Fx),
+        ("height", Fx),
+        ("bottom", Fx),
+        ("material", U8),
+        ("ndirs", U8),
+        ("nframes", U8),
+        ("flags", U8),
+        ("sprite_w", U8),
+        ("sprite_h", U8),
+        ("cols", U8),
+        ("pad", U8),
+    ],
+};
 const E_CHARACTER: CStruct = CStruct {
     name: "e_character",
-    fields: &[("parts", Ptr), ("anims", Ptr), ("nparts", U8), ("nanims", U8), ("pad", U16)],
+    fields: &[
+        ("parts", Ptr),
+        ("anims", Ptr),
+        ("impostor", Ptr),
+        ("nparts", U8),
+        ("nanims", U8),
+        ("pad", U16),
+    ],
 };
 const E_INSTANCE: CStruct = CStruct {
     name: "e_instance",
@@ -386,7 +412,7 @@ const E_GAME_DATA: CStruct = CStruct {
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 25] = [
+const ALL_STRUCTS: [&CStruct; 27] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -398,6 +424,8 @@ const ALL_STRUCTS: [&CStruct; 25] = [
     &E_PART,
     &E_ANIMATION,
     &E_CHARACTER,
+    &E_IMPOSTOR_FRAME,
+    &E_IMPOSTOR,
     &E_INSTANCE,
     &E_CELL,
     &E_SLOPE,
@@ -798,9 +826,38 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 comment(&ch.anims[i].name)
             });
         }
+        if let Some(im) = &ch.impostor {
+            let rows: Vec<String> = im
+                .frames
+                .iter()
+                .map(|&(a, t)| {
+                    E_IMPOSTOR_FRAME.init(&[("t", t.to_string()), ("anim", a.to_string())])
+                })
+                .collect();
+            struct_array(&mut o, &E_IMPOSTOR_FRAME, &format!("s_char{pi}_frames"), &rows, |i| {
+                let (a, t) = im.frames[i];
+                let name = ch.anims.get(usize::from(a)).map_or("rest", |x| x.name.as_str());
+                format!("{} at {t} ms", comment(name))
+            });
+            let v = E_IMPOSTOR.init(&[
+                ("frames", format!("s_char{pi}_frames")),
+                ("width", fx(im.width)),
+                ("height", fx(im.height)),
+                ("bottom", fx(im.bottom)),
+                ("material", im.material.to_string()),
+                ("ndirs", im.ndirs.to_string()),
+                ("nframes", im.frames.len().to_string()),
+                ("flags", if im.mirror { "E_IMPOSTOR_MIRROR".into() } else { "0".to_string() }),
+                ("sprite_w", im.sprite_w.to_string()),
+                ("sprite_h", im.sprite_h.to_string()),
+                ("cols", im.cols.to_string()),
+            ]);
+            let _ = writeln!(o, "static const e_impostor s_char{pi}_impostor = {v};");
+        }
         let c = E_CHARACTER.init(&[
             ("parts", format!("s_char{pi}_parts")),
             ("anims", ptr_or_null(!anims.is_empty(), format!("s_char{pi}_anims"))),
+            ("impostor", ptr_or_null(ch.impostor.is_some(), format!("&s_char{pi}_impostor"))),
             ("nparts", ch.parts.len().to_string()),
             ("nanims", ch.anims.len().to_string()),
         ]);
@@ -1385,7 +1442,9 @@ mod tests {
         assert_eq!(E_PREFAB.size(), 28);
         assert_eq!(E_PART.size(), 12);
         assert_eq!(E_ANIMATION.size(), 20);
-        assert_eq!(E_CHARACTER.size(), 12);
+        assert_eq!(E_CHARACTER.size(), 16);
+        assert_eq!(E_IMPOSTOR.size(), 24);
+        assert_eq!(E_IMPOSTOR_FRAME.size(), 4);
         assert_eq!(E_SLOPE.size(), 6);
         assert_eq!(E_CHUNK.size(), 52);
         assert_eq!(E_VOLUME.size(), 36);
