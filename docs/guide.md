@@ -43,7 +43,32 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | Make the NumWorks emulator's speed match the calculator | `nw_timing_defaults` in `platform/numworks/emu/timing.c`; try values first with the `NW_*` variables | `make -f Makefile.numworks sim-shots` (report) |
 | Speed up or profile the rasterizer | the fills in `src/e_raster.c` (`r_fill_*`, `r_span_*`), the setup (`e_raster_prep*`), the setup cache and bin-time guard-band clipping in `src/e_rendering.c` (`r_draw`, `r_store_clipped`) | measure on the host with `tests/bench_city.c` (whole city frames, frame hash) and `tests/bench_raster.c` (ns/px); on the Casio with TinyBench (`platform/casio/README.md`); `test_raster_city` checks every raster path draws the same pixels |
 | Change the per-frame buffer limits | `E_MAX_VERTS`, `E_MAX_TRIS`, `E_MAX_BIN_ENTRIES` in `src/e_config.h` (measured worst cases in the comments) | rerun `tests/bench_city.c` (prints the maxima) and `test_city` |
-| Change the draw distance | `E_DRAW_DISTANCE` in `src/e_config.h`, `DRAW_DISTANCE_M` in `compiler/src/ir.rs` (keep them equal) | it is bounded by the 3×3 chunk window (see the comment); the LOD lists in game.toml end at it |
+| Change the draw distance (26 m today) | every item of [Draw distance](#draw-distance) below | regenerate both data sets, rebuild, `ctest`, `cargo test` |
+
+### Draw distance
+
+To change only how far one sees through the haze, edit `[fog]` (row "Change the fog"):
+geometry is still processed up to the draw distance.
+
+To change the distance itself (`D`, in metres):
+
+| Where | What |
+|---|---|
+| `E_DRAW_DISTANCE` in `src/e_config.h` | the far plane. `E_FOG_START` (12 m, same file) must stay below it |
+| `DRAW_DISTANCE_M` in `compiler/src/ir.rs` | the same value (the PVS and the manifest checks use it) |
+| `assets/game.toml` | `[fog] end` and the third `lod` value of every `[[prefab]]` must be ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects `D`); update the comments quoting 26 |
+| `compiler/src/manifest.rs` | `default_lod` is `[16, 24, D]`: below 24 m, lower the first two for prefabs without `lod` |
+| `G_AI_SPAWN_MIN_DIST` in `g_ai.h` | 18 m; must stay below `G_AI_SPAWN_MAX_DIST` (`D` − 2 m), so lower it when `D` ≤ 20 |
+| `g_wpn_defs` in `g_weapon.c` | the rifle range is a literal `E_FX(26)`, the pistol's `E_FX(20)`: keep both ≤ `D` so nothing is hit unseen |
+| Tests that write 26 | `tests/test_weapon.c` (range check, test prefab LODs), `tests/test_rendering.c` (`fog_range_comes_from_the_game_data`), `compiler/tests/sample_assets.rs` (street lamp `lod_dist`) |
+
+**Upper limit:** `D` ≤ 32 m × 9/11 ≈ **26.18 m** with the 3×3 chunk window (static assert at the
+end of `src/e_config.h`). Going further is an engine change:
+- `E_ACTIVE_CHUNKS_SIDE` 5 (`D` ≤ ~52 m) and `ACTIVE_CHUNKS_SIDE` in `compiler/src/ir.rs`;
+- the PVS masks are 16 bits (`e_chunk.pvs`, `compiler/src/pvs.rs`) and 25 are needed: widen
+  them and bump `E_ASSETS_VERSION`;
+- measure again the frame buffers (`E_MAX_VERTS`, `E_MAX_TRIS`, `E_MAX_BIN_ENTRIES`), the
+  NumWorks RAM and the Casio frame rate.
 
 ### New features
 
@@ -127,6 +152,7 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 | `tests/bench_city.c`, `tests/bench_raster.c` | host benchmarks, built by hand (commands in their header): whole city frames with the pipeline counters and a frame hash; raster ns/px |
 | `docs/bench/` | saved TinyBench reports (Casio measurements) |
 | `docs/devices.md` | device setup, the hardware checklist and the measured numbers |
+| `docs/formats.md` | **draft, not implemented**: the scene and object formats that will replace `game.toml`, Tiled and OBJ, with volume collisions, zones, scenes, characters, cutscenes and subtitles |
 
 ## 6. Tests (`tests/`)
 

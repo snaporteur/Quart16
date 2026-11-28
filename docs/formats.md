@@ -1,0 +1,394 @@
+# tinyengine: source formats for scenes, objects and cutscenes (draft v1)
+
+**Status: draft, nothing here is implemented.** The engine still reads `game.toml`, Tiled
+`.tmx` maps and OBJ models, compiled to the data format of `src/e_assets.h` (version 4).
+This document describes what replaces them, so that the compiler, the engine and the owner's
+future editor (Hammer-like) agree on one contract.
+
+## 1. Decisions
+
+- The editor writes our own **scene** and **object** files. Tiled and OBJ are removed.
+- The ground is a **height level** (terrain) used for the base collisions.
+- **Objects** are placed on it and add their own collisions. A bridge is an object: its
+  collisions take over from the ground. A tunnel is lowered ground under such an object.
+- The grid stays, to stream the world, to index collisions and for the PVS.
+- Interiors are **other scenes**; the game switches from one to another.
+- The game plays **cutscenes** by name, with **subtitles**. There is **no audio**.
+- Gameplay stays in C (`game.c`, `g_*.c`). The files carry content and tagged **zones**;
+  the code decides what they do.
+- The compiler stays and still emits C arrays (`data.c`, `data.h`): C handles pointers and
+  the byte order of each target (big-endian Casio, little-endian NumWorks).
+- It does one thing: read these JSON files and write those arrays. The sample generator
+  (`gen_sample_assets.rs`) and every other example-content tool are removed.
+
+## 2. Layout
+
+```
+assets/
+  project.json                  global settings and the list of start values
+  scenes/<name>.scene.json      one world: terrain, environment, placed objects
+  objects/<name>.object.json    one model: shapes, collisions, zones, LOD
+  cutscenes/<name>.cutscene.json  camera, actors, events and subtitles over time
+  textures/<name>.png
+  fonts/<name>.png              glyph sheet for the text
+```
+
+Common rules:
+
+- UTF-8 JSON. Each file starts with `"format"` and `"version"`. Unknown keys are errors.
+- **Names, never indices.** A file name is the resource name (`[a-z0-9_]+`). The compiler
+  assigns indices in alphabetical order; C code only uses the generated `DATA_*` macros.
+- Units: metres, Y up, X east, Z south. Angles in degrees, counter-clockwise seen from above,
+  0 = north (−Z), like `e_angle`. **This differs from today's files**, which are clockwise.
+- Colours are `"#rrggbb"`.
+
+## 3. Project file
+
+```json
+{
+  "format": "tinyengine.project", "version": 1,
+  "start": { "scene": "city", "spawn": "start" },
+  "player": "player",
+  "sun": { "direction": [-0.4, -1.0, -0.3], "ambient": 0.35 },
+  "materials": {
+    "road":     { "texture": "road" },
+    "sidewalk": { "texture": "sidewalk" },
+    "grass":    { "color": "#5b8c3a" },
+    "lamp":     { "color": "#fff0c0", "unlit": true }
+  },
+  "budget": { "flash_kb": 512, "max_tris_per_object": 256, "max_verts_per_object": 512 }
+}
+```
+
+- Scenes and objects are found by scanning their folders.
+- A material has exactly one of `color` or `texture`; `unlit` and `no_fog` are optional
+  (`E_MAT_UNLIT`, `E_MAT_NO_FOG`). At most 256 materials.
+- Textures: PNG, power-of-two sides from 8 to 128; alpha below 128 is transparent.
+- The materials named `road` and `sidewalk` keep their meaning for the traffic and the
+  pedestrians.
+- The small test map becomes a second project file, `test.project.json`, which may name
+  the scenes it compiles: `"scenes": ["test"]`.
+
+## 4. Scene file
+
+```json
+{
+  "format": "tinyengine.scene", "version": 1,
+  "size": [128, 128],
+  "environment": {
+    "sky": "#8cb8e0",
+    "fog": { "enabled": true, "start": 12, "end": 26, "color": "#8cb8e0" }
+  },
+  "terrain": {
+    "materials": ["road", "sidewalk", "grass"],
+    "ground":  [0, 0, 1],
+    "heights": [8, [8, 8, 9, 9], 9],
+    "flags":   [0, 0, 0]
+  },
+  "spawns": { "start": { "pos": [131.0, 108.0], "yaw": 270 } },
+  "instances": [
+    { "id": "shop_01", "object": "shop", "pos": [120.0, 2.0, 96.0], "yaw": 90,
+      "props": { "price_level": 2 } }
+  ]
+}
+```
+
+(The three terrain arrays are shortened here: each holds `size[0] * size[1]` entries.)
+
+### 4.1 Terrain
+
+- Cells are 2 m. `size` is in cells, each side a multiple of 16 (one chunk), at most 1023
+  chunks.
+- Arrays are row-major, west to east, then north to south.
+- `ground`: index into the scene's `terrain.materials`.
+- `heights`: **four corner heights per cell**, `[nw, ne, sw, se]`, in 0.25 m steps (0–255).
+  A single number means a flat cell.
+  - The editor welds the corners of neighbouring cells by default (smooth slopes, like a
+    Hammer displacement) and can separate them (kerb, cliff).
+  - A cell is two triangles split along the NW–SE diagonal. With `u` east and `v` south in
+    `[0, 1]`:
+    - `u >= v`: `h = nw + (ne - nw) u + (se - ne) v`;
+    - otherwise: `h = nw + (se - sw) u + (sw - nw) v`.
+  - Where two neighbours' shared edges differ, the engine draws the vertical face between
+    them (two triangles when the edges cross).
+- `flags`: `1` = do not draw the cell (an object covers it). `E_CELL_SOLID` and
+  `E_CELL_STAIR` disappear: walls come from objects, stairs from slopes. Water stays
+  reserved.
+- The map border is a wall.
+- To leave room for digging, the editor should create new terrain at height 16 (4 m).
+
+### 4.2 Instances
+
+- `id`: unique in the scene and **stable** (the editor never renumbers). C code reaches a
+  named instance through `DATA_INSTANCE_<SCENE>_<ID>`.
+- `pos`: the object's origin, absolute metres. `yaw`: any angle. No pitch, roll or scale.
+- `props`: integer values, or references `"scene:<name>"` and `"spawn:<name>"`, which the
+  compiler turns into indices (a spawn is looked up in the scene given by the same props).
+  Keys become `DATA_PROP_<KEY>`. Text values are not in version 1.
+
+## 5. Object file
+
+```json
+{
+  "format": "tinyengine.object", "version": 1,
+  "lod": [14, 20, 26],
+  "volumes": [
+    { "role": "solid", "base": [[0, 0], [6, 0], [6, 0.3], [0, 0.3]],
+      "bottom": 0, "top": 3, "material": "brick" },
+    { "role": "zone", "tag": "shop", "base": [[1, 1], [5, 1], [5, 3], [1, 3]],
+      "bottom": 0, "top": 2 }
+  ],
+  "meshes": [],
+  "attachments": []
+}
+```
+
+The origin and the −Z front are whatever the editor puts there (no automatic pivot).
+
+### 5.1 Volumes
+
+A volume is a prism with a **convex base** seen from above.
+
+- `base`: 3 to 8 points `[x, z]`, counter-clockwise seen from above.
+- `bottom`, `top`: a height, or one height per base point (the points of a cap must be
+  coplanar). `top >= bottom` everywhere, so a wedge (ramp) is allowed.
+- `material`: one name, or `{ "top": …, "sides": …, "bottom": … }`. `"none"` hides a face.
+- `uv_scale`: metres per texture repeat. Caps are mapped from X/Z, sides along the edge and
+  the height.
+
+| Role | Drawn | Blocks | Other |
+|---|---|---|---|
+| `solid` | yes | yes | walls, floors, ramps, bridge decks |
+| `detail` | yes | no | decoration |
+| `collision` | no | yes | simple shape around a free mesh |
+| `zone` | no | no | has a `tag` (`DATA_TAG_<TAG>`) |
+| `occluder` | no | no | hides what is behind it, for the PVS |
+
+### 5.2 Free meshes
+
+For shapes that volumes cannot describe (cars, props). Drawn, never blocking.
+
+An object's `meshes` is a list. Each mesh has a `name` (unique in the object), points, and
+faces that join them. Here, the front of a torso:
+
+```json
+{
+  "name": "torso",
+  "vertices": [[-0.25, 0.9, -0.15], [0.25, 0.9, -0.15],
+               [0.25, 1.5, -0.15], [-0.25, 1.5, -0.15]],
+  "faces": [
+    { "v": [3, 2, 1, 0], "material": "shirt", "double_sided": false }
+  ]
+}
+```
+
+- Coordinates are metres **from the object's origin**, as the editor shows them, within
+  ±128 m (stored in 8.8 fixed point, 1/256 m).
+- `v` lists vertex numbers of a **convex** polygon, **counter-clockwise seen from outside**.
+- `material`: a name of the project file. A textured face adds `uv`, one `[u, v]` per vertex.
+- `double_sided` is optional, false by default.
+- The compiler triangulates and computes the normals and the lighting.
+- Engine limits: 1024 vertices and faces per mesh. A character should use a few dozen.
+
+### 5.3 LOD
+
+- `lod`: `[full, far, impostor]` maximum depths in metres, increasing, the last at most 26.
+- `far_mesh` (optional): authored far version, same shape as one entry of `meshes`, inside
+  the full bounds. Without it the compiler generates a box.
+- An object should be at most 16 m across; the compiler warns above that. A long bridge is
+  several instances (culling and fog work per chunk).
+
+### 5.4 Attachments
+
+Named points used by the code: `{ "name": "hand_r", "part": "arm_r", "pos": [x, y, z],
+"yaw": 0 }` (`part` only for characters). Examples: weapon in hand, driver seat, car door.
+
+### 5.5 Characters (to confirm with a prototype)
+
+A character is an object with a `character` section; its meshes and volumes are grouped in
+rigid parts.
+
+```json
+"character": {
+  "parts": [
+    { "name": "torso", "parent": null,    "joint": [0, 0.9, 0],    "mesh": "torso" },
+    { "name": "head",  "parent": "torso", "joint": [0, 1.5, 0],    "mesh": "head" },
+    { "name": "arm_r", "parent": "torso", "joint": [0.3, 1.45, 0], "mesh": "arm_r" }
+  ],
+  "animations": [
+    { "name": "walk", "duration": 0.8, "loop": true,
+      "keys": [ { "t": 0.0, "angles": { "arm_r": [30, 0, 0] } },
+                { "t": 0.4, "angles": { "arm_r": [-30, 0, 0] } } ] }
+  ],
+  "impostor": { "size": [16, 32], "directions": 8, "mirror": true,
+                "frames": [ { "animation": "walk", "t": 0.0 } ] }
+}
+```
+
+- `mesh` is the name of one of the object's meshes. Meshes and joints are both measured from
+  the character's origin (between its feet); the compiler makes each mesh relative to its
+  joint.
+- `joint` is the point the part turns around; `parent` is the part it follows.
+- Angles are `[pitch, yaw, roll]` in degrees around the joint. The engine interpolates them
+  between two keys.
+- The compiler renders the impostor sprites from the model; the engine draws them as
+  camera-facing images at the far LOD.
+
+## 6. Cutscene file
+
+`g_cutscene_play(DATA_CUTSCENE_INTRO)` starts `cutscenes/intro.cutscene.json`. No file is
+read while the game runs: the compiler turns each cutscene into constant C arrays, and its
+name into a constant.
+
+```json
+{
+  "format": "tinyengine.cutscene", "version": 1,
+  "scene": "city",
+  "duration": 6.0,
+  "camera": [
+    { "t": 0.0, "pos": [120, 4, 100], "target": [128, 1.5, 108] },
+    { "t": 4.0, "pos": [126, 2, 104], "target": [131, 1.5, 108], "ease": "smooth" }
+  ],
+  "actors": {
+    "vendor": {
+      "object": "pedestrian",
+      "keys": [
+        { "t": 0.0, "pos": [134, 0, 108], "yaw": 90, "animation": "walk" },
+        { "t": 3.0, "pos": [132, 0, 108], "yaw": 90, "animation": "idle" }
+      ]
+    }
+  },
+  "events": [ { "t": 4.5, "name": "give_pistol" } ],
+  "subtitles": [
+    { "t": 1.0, "duration": 2.5, "speaker": "Vendeur", "text": "Salut." },
+    { "t": 4.0, "wait": true, "speaker": "Vendeur", "text": "Tu cherches quelque chose ?" }
+  ]
+}
+```
+
+- Times are seconds from the start; each list is sorted by `t`.
+- `camera`: position and point looked at. `ease` says how to reach this key from the previous
+  one: `"linear"` (default), `"smooth"`, or `"cut"` (jump at `t`).
+- `actors`: characters or cars moved along their keys, without physics or collisions. An
+  actor with an `object` exists only during the cutscene. The reserved name `player` moves
+  the player's character and takes no `object`.
+- `events`: names the game reacts to in C (`DATA_EVENT_<NAME>`), like zone tags.
+- `subtitles`: see section 7. `speaker` is optional. Each one has **exactly one** of
+  `duration` or `"wait": true`. Two subtitles may not overlap, nor share a `t`.
+- The top-level `duration` does not count the time spent waiting for the player.
+
+## 7. Text and subtitles
+
+There is no audio, so subtitles carry all the dialogue. Each one sets its own pace:
+
+- `duration`: it disappears by itself and the cutscene goes on.
+- `wait`: at `t` the cutscene time stops until the player presses the advance button. The
+  camera and the actors stay where they are; looping animations go on. A small mark on screen
+  shows that the game is waiting. Only a **new press** counts, so a held button does not run
+  through several lines.
+
+
+- Sources are UTF-8. The project file names the font:
+  `"font": { "image": "default", "glyph": [6, 9], "chars": "ABC…abc…éèàç…" }`.
+  `chars` lists the glyphs of `fonts/default.png` in reading order; the compiler stores them
+  with 1 bit per pixel (about 1 KB of flash for 120 glyphs) and **fails on a character the
+  font lacks**.
+- The compiler wraps each subtitle in at most two lines of the 320-pixel screen and fails if
+  it does not fit.
+- The engine gains a small 2D layer: `e_draw_text` queues text for the next frame, like
+  `e_draw_prefab`. It is drawn into each band after the 3D (and after the sky fill), before
+  `present`. Subtitles sit at the bottom, on a plain box so that they stay readable.
+- The same layer is what a later HUD, menus and shop names need.
+
+## 8. Runtime behaviour
+
+### 8.1 Collisions
+
+- A character is a vertical cylinder (radius, height); the step limit stays 0.5 m.
+- **Floor:** the highest surface under it (terrain, or the top of a `solid` / `collision`
+  volume) that is not above feet + step. So one walks on a bridge deck, or on the ground
+  below it.
+- **Wall:** a volume blocks horizontally when its height range overlaps
+  `(feet + step, feet + height)`.
+- **Ceiling:** the bottom of a volume stops an upward move.
+- A terrain triangle steeper than 45° counts as a wall.
+- The ends of a bridge must meet the ground within the step limit.
+- The camera and the weapons raycast against the terrain and the blocking volumes.
+- The compiler lists, for every cell, the volumes that overlap it. The list stays in flash,
+  and collisions use it whatever the PVS says: hidden objects still block.
+
+### 8.2 Zones
+
+The engine answers "which zones contain this point?", each result giving the tag and the
+instance (hence its `props`). The game reacts in C. A door, for instance, is a zone tagged
+`door` on an instance with `"to_scene": "scene:shop"` and `"to_spawn": "spawn:entrance"`.
+
+### 8.3 Scenes
+
+- All scenes are in flash. Switching scene repoints the world data, recomputes the fog and
+  lighting constants and empties the active chunks: no loading time, no extra RAM.
+- The engine only changes the world. The game decides what follows: remove the AI, keep the
+  persistent characters, remember where the player left a car.
+- Sun and ambient light are global (face light is precomputed by the compiler).
+- Fog and sky are per scene. The shade table includes the fog colour, so **each different fog
+  colour costs one more table, up to 64 KB of flash**. A scene without fog adds none.
+- Roads are derived per scene from the `road` cells, with today's constraints (straight, at
+  most 8 cells wide, rectangular junctions).
+
+### 8.4 Cutscenes
+
+Nothing of this exists today. The player is a new game module, `g_cutscene.c`: the engine
+already lets the game move the camera, and `G_CTRL_SCRIPT` and `g_ai_set_enabled(0)` exist.
+
+- API: `g_cutscene_play(id)`, `g_cutscene_running()`, `g_cutscene_skip()`, and a function of
+  the game that receives the events.
+- The game must be in the cutscene's scene, otherwise `g_cutscene_play` refuses.
+- While it plays, the input is ignored except two distinct buttons chosen in `game.h`: one
+  advances a waiting subtitle, one skips the whole cutscene (waiting subtitles included). The
+  AI and the spawner are paused, and the camera and the actors follow their tracks.
+- Actors use the character and car pools (12 and 8 slots).
+- At the end, or when skipped, **every remaining event fires, in order**; the temporary
+  actors are removed, the player stays at its last key and the follow camera snaps back.
+- Camera limits: no roll, no zoom (the field of view is fixed), pitch within ±80°, and the
+  draw distance stays 26 m around the camera.
+
+## 9. Impact on the code
+
+| Part | Change |
+|---|---|
+| `compiler/` | new readers (replace `manifest.rs`, `map.rs`, OBJ loading), volume → mesh, per-cell volume lists, scenes, one shade table per fog colour, later the impostor renderer |
+| `e_assets.h` | version 5: `e_cell` grows from 4 to 6 bytes (city: about 64 → 96 KB of flash), volumes, zones, props, an array of scenes |
+| `e_world` | sloped floors, volume collisions, ceilings, zone queries, scene switch |
+| `e_rendering` | sloped terrain triangles and side faces; flat cells keep the fast floor path |
+| PVS | occluder volumes replace the solid cells; the eye levels are absolute heights today and must follow the ground. It gains about 7% now, so it may be switched off at first |
+| Game | cylinder collisions for cars and characters, floor under each car, scene changes, `g_cutscene.c` |
+| Text | font and subtitle data in `e_assets.h` and the compiler, a 2D text pass in the renderer |
+
+Sloped textured ground cannot use the horizontal-span rasterizer: it will cost more or
+distort slightly. **Measure on the Casio** before building much content on slopes.
+
+## 10. Order of work
+
+1. Fix this document.
+2. New readers, flat terrain only, same game. The current city, test map and models are
+   converted to JSON once, with a throwaway script, because the game and the C tests need
+   them. The cell flags `solid` and `stair` stay accepted until steps 3 and 4 replace them.
+   Then remove the TMX, OBJ and TOML readers, their files and `gen_sample_assets.rs`.
+3. Terrain with four heights; stair cells become slopes.
+4. Volume collisions and zones; solid cells become `solid` volumes of their buildings.
+5. Scenes.
+6. Characters and impostors (a hard-coded prototype can be measured before this).
+7. Text drawing (independent: it can come earlier).
+8. Cutscenes and subtitles (after 6 and 7).
+
+## 11. Open questions
+
+- What persists when the player leaves a scene (cars, pedestrians, dropped state)?
+- The follow camera (4.5 m) is probably too far for small rooms: per-scene or per-zone
+  camera settings?
+- Do interiors need their own light, instead of the global sun?
+- Pedestrians and traffic on bridges need objects to declare sidewalks and lanes (not in
+  version 1).
+- Text outside cutscenes (shop names, dialogue started by a zone) needs a text file or text
+  props, and a string table.
+- Texture coordinates of mesh faces: unit (texels or repeats) and direction of `v`.
