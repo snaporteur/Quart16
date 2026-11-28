@@ -1,6 +1,10 @@
 /*
  * eadk_sim.c - EADK emulator on raylib, to run main_numworks.c on the Mac.
  *
+ * Used twice: by the host build (make host-run / host-shots: this Mac's CPU,
+ * with UBSan) and as the screen and keyboard of the N0120 emulator
+ * (platform/numworks/emu/host.c, which sets the clock and the timings itself:
+ * EADK_SIM_DT_MS and the report below do not apply there).
  * Host-only code (it uses floats, libc and raylib; it is never built for the
  * calculator). It keeps a 320x240 RGB565 screen like the NumWorks one and
  * checks every rectangle against it like the OS would. One call to
@@ -205,6 +209,9 @@ static void build_glyphs(glyphs *g)
     }
 }
 
+/* The N0120 emulator (platform/numworks/emu) builds this file as its screen and
+ * keyboard, with EADK_SIM_NO_REPORT: it reports the calculator's timings. */
+#ifndef EADK_SIM_NO_REPORT
 static void print_report(void)
 {
     if (timed > 0) {
@@ -215,6 +222,7 @@ static void print_report(void)
                 (double)timed / sum_s);
     }
 }
+#endif
 
 static void ensure(void)
 {
@@ -226,7 +234,9 @@ static void ensure(void)
     ready = 1;
     parse_env();
     start_s = now_s();
+#ifndef EADK_SIM_NO_REPORT
     atexit(print_report);
+#endif
 
     headless = getenv("EADK_SIM_HEADLESS");
     if (headless != NULL && headless[0] == '1') {

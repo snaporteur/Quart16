@@ -40,6 +40,7 @@ Each `.h` file opens with a comment that explains its module: read that before t
 | Make a material unlit (glows in the shade) | `illum 0` in its `.mtl` (`E_MAT_UNLIT`; there is no no-fog convention) | regenerate |
 | Add a ground type | `[[ground]]` at the end of `assets/game.toml` | regenerate; the macro is `DATA_GROUND_<NAME>` |
 | Change the RAM heap size | `E_HEAP_SIZE` in `src/e_config.h` | NumWorks has only ~149 KB in all: run `make -f Makefile.numworks size` |
+| Make the NumWorks emulator's speed match the calculator | `nw_timing_defaults` in `platform/numworks/emu/timing.c`; try values first with the `NW_*` variables | `make -f Makefile.numworks sim-shots` (report) |
 | Speed up or profile the rasterizer | the fills in `src/e_raster.c` (`r_fill_*`, `r_span_*`), the setup (`e_raster_prep*`), the setup cache and bin-time guard-band clipping in `src/e_rendering.c` (`r_draw`, `r_store_clipped`) | measure on the host with `tests/bench_city.c` (whole city frames, frame hash) and `tests/bench_raster.c` (ns/px); on the Casio with TinyBench (`platform/casio/README.md`); `test_raster_city` checks every raster path draws the same pixels |
 | Change the per-frame buffer limits | `E_MAX_VERTS`, `E_MAX_TRIS`, `E_MAX_BIN_ENTRIES` in `src/e_config.h` (measured worst cases in the comments) | rerun `tests/bench_city.c` (prints the maxima) and `test_city` |
 | Change the draw distance | `E_DRAW_DISTANCE` in `src/e_config.h`, `DRAW_DISTANCE_M` in `compiler/src/ir.rs` (keep them equal) | it is bounded by the 3×3 chunk window (see the comment); the LOD lists in game.toml end at it |
@@ -118,7 +119,9 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 | File | Role |
 |---|---|
 | `main.c` | desktop raylib: window ×3, the key table, `--frames N --screenshot out.png` |
-| `main_numworks.c` + `Makefile.numworks` | NumWorks app; `platform/numworks/sim/` is our EADK emulator (UBSan); RAM limit `NW_RAM_*` |
+| `main_numworks.c` + `Makefile.numworks` | NumWorks app; RAM limit `NW_RAM_*` |
+| `platform/numworks/emu/` | N0120 emulator (`sim-run`): hardware numbers in `nw_timing_defaults` (`timing.c`), memory map in `nwemu.h` + `guest.ld` |
+| `platform/numworks/sim/` | EADK on raylib: screen and keys of both emulators; host UBSan build (`host-run`) |
 | `main_casio.c` + `platform/casio/` | Casio fxSDK/gint: bands drawn straight into the VRAM (`band_target`, `e_render_to`), overclock (`CASIO_OVERCLOCK`, `speed_enter`/`speed_leave`, `clock_resync`) and the TinyBench benchmark (`CASIO_BENCH`, `bench_main`, report in `TEBENCH.txt`); see `platform/casio/README.md` |
 | `src/e_raster.h` `e_raster_profile` | fine raster timings, pixel counts, setups and guard-band clips, compiled in only with `E_PROFILE_RASTER` (TinyBench, `tests/bench_city.c`) |
 | `tests/bench_city.c`, `tests/bench_raster.c` | host benchmarks, built by hand (commands in their header): whole city frames with the pipeline counters and a frame hash; raster ns/px |
