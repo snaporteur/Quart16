@@ -668,19 +668,23 @@ pub fn spawn(scene: &Scene, map: &IrMap, name: &str) -> Result<([i32; 3], u16)> 
         format!("spawn {name:?} is not in the scene (spawns: {})", known.join(", "))
     })?;
     let (x, z) = (s.pos[0], s.pos[s.pos.len() - 1]);
-    let (cx, cz) = ((x / CELL_SIZE_M).floor() as i64, (z / CELL_SIZE_M).floor() as i64);
-    let cell = map
-        .cell(cx, cz)
+    let ground = ground_height(map, x, z)
         .with_context(|| format!("spawn {name:?} ({x}, {z}) m is outside the scene"))?;
-    let ground = match map.slope(cx, cz) {
+    let y = if s.pos.len() == 3 { s.pos[1] } else { ground };
+    Ok(([to_fx(x), to_fx(y), to_fx(z)], degrees_to_angle(s.yaw)))
+}
+
+/// Height of the terrain surface at (x, z) in metres, or `None` outside the map.
+pub fn ground_height(map: &IrMap, x: f64, z: f64) -> Option<f64> {
+    let (cx, cz) = ((x / CELL_SIZE_M).floor() as i64, (z / CELL_SIZE_M).floor() as i64);
+    let cell = map.cell(cx, cz)?;
+    Some(match map.slope(cx, cz) {
         Some(sl) => {
             let (u, v) = (x / CELL_SIZE_M - cx as f64, z / CELL_SIZE_M - cz as f64);
             surface_at(sl.h, u, v)
         }
         None => f64::from(cell.height) * HEIGHT_STEP_M,
-    };
-    let y = if s.pos.len() == 3 { s.pos[1] } else { ground };
-    Ok(([to_fx(x), to_fx(y), to_fx(z)], degrees_to_angle(s.yaw)))
+    })
 }
 
 /// Bounding box of the cells (the whole chunk footprint, from the lowest to the highest cell

@@ -55,6 +55,13 @@
 #define E_BTN_SELECT (1u << 11)
 #define E_BTN_COUNT  12
 
+/* The buttons e_cutscene_step reads; define them before including this header
+ * (or in e_config.h) to change them. */
+#ifndef E_CUTSCENE_BTN_NEXT
+#  define E_CUTSCENE_BTN_NEXT E_BTN_A       /* past a waiting subtitle */
+#  define E_CUTSCENE_BTN_SKIP E_BTN_SELECT  /* end the whole cutscene */
+#endif
+
 /* State of the buttons for one update. */
 typedef struct e_input {
     uint32_t held;     /* E_BTN_* bits of the buttons down now */
@@ -261,6 +268,74 @@ const char *e_text(const e_game_data *d, int id);
 /* Index of the animation called `name` of character prefab `prefab`, or -1
  * (no such animation, or not a character). */
 int e_character_anim(const e_game_data *d, uint16_t prefab, const char *name);
+
+/* ------------------------------------------------------------------------- */
+/* Cutscenes                                                                 */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The engine plays one cutscene at a time (e_assets.h, docs/formats.md section
+ * 6). It owns the clock, the camera, the actors and the subtitles; the game
+ * decides what happens around it. A game does, from g_update:
+ *
+ *     e_cutscene_play(e, DATA_CUTSCENE_INTRO);      once, to start it
+ *     ...
+ *     if (e_cutscene_step(e, in, dt)) {             every frame while it runs
+ *         draw what stays visible (not the player, if the cutscene has one),
+ *         and move nothing;
+ *     }
+ *     while ((ev = e_cutscene_event(e)) >= 0) react to DATA_EVENT_*;
+ *     once it has ended: put the player at e_cutscene_player's pose and take
+ *     the camera back.
+ *
+ * g_cutscene.c does all of this for the demo game.
+ */
+
+/*
+ * Starts cutscene `id` (DATA_CUTSCENE_*) at its beginning and places the camera
+ * on it. Returns 0, changing nothing, when the id is invalid, the cutscene
+ * belongs to another scene than the current one, one is already running, or
+ * events of the last one have not all been taken (e_cutscene_event).
+ */
+int e_cutscene_play(e_engine *e, int id);
+
+/* Same with a cutscene given directly, e.g. one written in C. It must stay
+ * valid while it plays, set its `scene`, and have a duration > 0 and at most
+ * E_CUTSCENE_MAX_ACTORS actors. */
+int e_cutscene_play_data(e_engine *e, const e_cutscene *cut);
+
+/*
+ * One frame of the running cutscene; call it from g_update. A new press of
+ * E_CUTSCENE_BTN_SKIP ends it; a new press of E_CUTSCENE_BTN_NEXT resumes
+ * after a waiting subtitle (`in` may be NULL: no button). Then the clock moves
+ * on by dt (it stops at a waiting subtitle; looping animations go on), the
+ * camera is placed, and the actors and the subtitle are queued for the next
+ * e_render. Returns 1 while the cutscene goes on, 0 when none runs or it has
+ * just ended (nothing queued then: the game draws its own frame).
+ */
+int e_cutscene_step(e_engine *e, const e_input *in, e_fx dt);
+
+/* Resumes after a waiting subtitle, or ends the cutscene, without a button. */
+void e_cutscene_advance(e_engine *e);
+void e_cutscene_skip(e_engine *e);
+
+/* 1 while a cutscene runs; and while it waits for the player. */
+int e_cutscene_running(const e_engine *e);
+int e_cutscene_waiting(const e_engine *e);
+
+/*
+ * The id (DATA_EVENT_*) of the next event that happened and has not been taken,
+ * or -1. Events come in order; ending or skipping a cutscene makes all the
+ * remaining ones happen. Changing scene (e_set_scene) forgets them.
+ */
+int e_cutscene_event(e_engine *e);
+
+/*
+ * The pose of the `player` actor of the running cutscene, or, after its end,
+ * the one it ended with. pos and yaw may be NULL. Returns 0 when there is no
+ * cutscene or it has no such actor.
+ */
+int e_cutscene_player(const e_engine *e, e_vec3 *pos, e_angle *yaw);
 
 /* ------------------------------------------------------------------------- */
 /* Hooks                                                                     */

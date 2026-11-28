@@ -19,6 +19,8 @@
  *                     until then)
  *   g_hud.c/.h        health, weapon and rounds; frame rate and position in
  *                     debug mode
+ *   g_cutscene.c/.h   cutscenes: the game's side of e_cutscene_*, the
+ *                     reactions to their events
  * Every g_*.c includes game.h, which includes the module headers. Units: see
  * g_character.h (16.16 metres, 65536 = one turn, 0 = north, CCW).
  *
@@ -31,6 +33,9 @@
  * ---------------------------------------------------------------------------
  * Frame order (g_update)
  * ---------------------------------------------------------------------------
+ *   0. A cutscene (g_cutscene_update): while one plays, it is the whole frame
+ *      (the world stands still, only its two buttons act); in the frame it
+ *      ends the steps below follow.
  *   1. START toggles the debug free camera.
  *   2. Respawn, then the player controller. In debug mode SELECT respawns
  *      the player at the spawn point (revived if dead, out of its car); in
@@ -85,6 +90,9 @@
  *   LEFT / RIGHT steer
  *   Y            leave the car
  *   L / R, START as on foot (no shooting from a car)
+ * Cutscene:
+ *   A            [Z]          go on after a waiting subtitle
+ *   SELECT       [Backspace]  skip the cutscene
  * Debug free camera (the player is frozen but still drawn):
  *   UP / DOWN    fly forward / backward along the view direction
  *   LEFT / RIGHT turn the camera
@@ -110,6 +118,7 @@
 #include "g_ai.h"
 #include "g_weapon.h"
 #include "g_hud.h"
+#include "g_cutscene.h"
 
 /* The player's box and eye height: every character's (g_character.h). */
 #define G_PLAYER_HALF_W   G_CHAR_HALF_W
@@ -162,6 +171,7 @@ typedef struct g_state {
 
     /* Debug. */
     uint8_t  debug;         /* 1: free camera */
+    uint8_t  cutscene;      /* 1: a cutscene has the screen (g_cutscene.c) */
     uint32_t frames;        /* g_update calls since g_init */
 } g_state;
 

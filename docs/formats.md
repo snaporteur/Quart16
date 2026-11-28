@@ -1,11 +1,11 @@
 # tinyengine: source formats for scenes, objects and cutscenes (v1)
 
-**Status: steps 1 to 7 of §10 are done** (2026-11-28). The compiler reads `project.json`
-(with the `font` and the `texts`), its scenes (terrain grids, instances with props, spawns,
-camera) and the objects (`meshes`, `far_mesh`, `volumes`, `character`, `impostor`);
-`game.toml`, Tiled and OBJ are gone. The data format is `src/e_assets.h` version 12.
-Attachments and cutscenes (hence subtitles) are not implemented yet: the compiler rejects
-attachments and reads no cutscene file.
+**Status: the eight steps of §10 are done** (2026-11-28). The compiler reads `project.json`
+(with the `font`, the `texts` and the intro cutscene), its scenes (terrain grids, instances
+with props, spawns, camera), the objects (`meshes`, `far_mesh`, `volumes`, `character`,
+`impostor`) and the cutscenes; `game.toml`, Tiled and OBJ are gone. The data format is
+`src/e_assets.h` version 13. Attachments (§5.4) are not implemented: the compiler rejects
+them.
 
 This document is the contract between the compiler, the engine and the owner's future editor
 (Hammer-like).
@@ -83,6 +83,8 @@ Common rules:
   replaced by those of this one (whole values, no deep merge). The small test map is
   `test.project.json`, which extends `project.json` and changes `start`, so both builds have
   the same objects, materials and `DATA_*` values.
+- `start.cutscene` (optional): a cutscene of the start scene that the game plays when it
+  starts (`DATA_INTRO_CUTSCENE`).
 - `font` and `texts`: see section 7. `texts` maps a name to a string; the game reads it as
   `DATA_TEXT_<NAME>`. Texts need a font.
 - `"scenes": [...]` lists the scenes to compile (default: every file of `scenes/`); the start
@@ -345,9 +347,10 @@ A character is an object with a `character` section; its meshes are grouped in r
 
 ## 6. Cutscene file
 
-`g_cutscene_play(DATA_CUTSCENE_INTRO)` starts `cutscenes/intro.cutscene.json`. No file is
-read while the game runs: the compiler turns each cutscene into constant C arrays, and its
-name into a constant.
+`e_cutscene_play(e, DATA_CUTSCENE_INTRO)` starts `cutscenes/intro.cutscene.json` (the demo
+game calls `g_cutscene_play`, §8.4). No file is read while the game runs: the compiler turns
+each cutscene into constant C arrays (`e_cutscene`), and its name into a constant. The same
+structs can be written by hand in C and played with `e_cutscene_play_data`.
 
 ```json
 {
@@ -375,15 +378,30 @@ name into a constant.
 }
 ```
 
-- Times are seconds from the start; each list is sorted by `t`.
-- `camera`: position and point looked at. `ease` says how to reach this key from the previous
-  one: `"linear"` (default), `"smooth"`, or `"cut"` (jump at `t`).
-- `actors`: characters or cars moved along their keys, without physics or collisions. An
-  actor with an `object` exists only during the cutscene. The reserved name `player` moves
-  the player's character and takes no `object`.
-- `events`: names the game reacts to in C (`DATA_EVENT_<NAME>`), like zone tags.
+- A cutscene is compiled when its `scene` is one of the compiled scenes (a scene that does
+  not exist is an error). Its index is `DATA_CUTSCENE_<NAME>`.
+- Times are seconds from the start, from 0 to `duration` (at most 3600); each list is sorted
+  by `t`. Positions are metres, at most 16 km from the origin.
+- `camera` (optional: without it the camera stays where the game left it): position and point
+  looked at, strictly increasing `t`. `ease` says how to reach this key from the previous
+  one: `"linear"` (default), `"smooth"`, or `"cut"` (jump at `t`). Between two keys the
+  position and the target move in straight lines. The compiler refuses a pitch beyond ±80°.
+- `actors` (at most 12): objects drawn along their keys, without physics or collisions, only
+  while the cutscene runs.
+  - `object` names any object; a character one may take an `animation` per key.
+  - A key without `animation` keeps the one before (the first: the rest pose). The
+    animation clock restarts when the animation changes.
+  - `pos` is `[x, y, z]`, or `[x, z]` to stand on the terrain. Between two keys the actor
+    moves in a straight line and turns the shortest way; before the first key and after the
+    last it holds it.
+  - The reserved name `player` stands for the player's character and takes no `object`: it
+    is drawn with the project's `player` object, the game hides its own, and the pose it ends
+    with is where the player is afterwards.
+- `events`: names the game reacts to in C (`DATA_EVENT_<NAME>`, alphabetical over the
+  compiled cutscenes), like zone tags. Several may share a `t`.
 - `subtitles`: see section 7. `speaker` is optional. Each one has **exactly one** of
-  `duration` or `"wait": true`. Two subtitles may not overlap, nor share a `t`.
+  `duration` (it must end by the cutscene's `duration`) or `"wait": true`. Two subtitles may
+  not overlap, nor share a `t`.
 - The top-level `duration` does not count the time spent waiting for the player.
 
 ## 7. Text and subtitles
@@ -396,9 +414,6 @@ There is no audio, so subtitles carry all the dialogue. Each one sets its own pa
   shows that the game is waiting. Only a **new press** counts, so a held button does not run
   through several lines.
 
-
-The font, the text table and the 2D layer exist (step 7); the subtitles come with the
-cutscenes (step 8).
 
 **Font.** Sources are UTF-8. The project file names the font:
 `"font": { "image": "default", "glyph": [6, 9], "chars": " !?ABC…abc…éèàç…" }`.
@@ -428,8 +443,10 @@ frame, like `e_draw_prefab`. They are drawn in call order into each band after t
 after the sky fill), before `present`: at most 24 lines or rectangles and 256 characters per
 frame. `e_text_width` measures a string.
 
-**Subtitles** (step 8) sit at the bottom, on a plain box so that they stay readable. The
-compiler will wrap each one in at most two lines and fail if it does not fit.
+**Subtitles** sit at the bottom, on a plain black box so that they stay readable: the
+speaker on its own line in yellow, then the text. The compiler wraps each text at its spaces
+in at most two lines (49 characters of the 6 px font; a no-break space holds words together,
+`\n` forces a break) and **fails when it does not fit**.
 
 ## 8. Runtime behaviour
 
@@ -489,20 +506,30 @@ between the bottom and the top), each result giving the tag and the instance, he
 
 ### 8.4 Cutscenes
 
-Nothing of this exists today. The player is a new game module, `g_cutscene.c`: the engine
-already lets the game move the camera, and `G_CTRL_SCRIPT` and `g_ai_set_enabled(0)` exist.
+The **engine** plays them (`src/e_cutscene.*`, API in `e_engine.h`), so that every game gets
+them:
 
-- API: `g_cutscene_play(id)`, `g_cutscene_running()`, `g_cutscene_skip()`, and a function of
-  the game that receives the events.
-- The game must be in the cutscene's scene, otherwise `g_cutscene_play` refuses.
-- While it plays, the input is ignored except two distinct buttons chosen in `game.h`: one
-  advances a waiting subtitle, one skips the whole cutscene (waiting subtitles included). The
-  AI and the spawner are paused, and the camera and the actors follow their tracks.
-- Actors use the character and car pools (12 and 8 slots).
-- At the end, or when skipped, **every remaining event fires, in order**; the temporary
-  actors are removed, the player stays at its last key and the follow camera snaps back.
-- Camera limits: no roll, no zoom (the field of view is fixed), pitch within ±80°, and the
-  draw distance stays 26 m around the camera.
+- `e_cutscene_play(e, id)` (or `_play_data`) refuses an invalid id, another scene's cutscene,
+  a second one while one runs, or while events are left to take.
+- `e_cutscene_step(e, in, dt)`, once per frame, reads the two buttons
+  (`E_CUTSCENE_BTN_NEXT` = A, `E_CUTSCENE_BTN_SKIP` = SELECT, new presses only), moves the
+  clock, places the camera and queues the actors and the subtitle.
+- `e_cutscene_event(e)` gives the events one by one. At the end, or when skipped, **every
+  remaining event fires, in order**.
+- `e_cutscene_player(e, &pos, &yaw)` gives the pose of the `player` actor, at the end too.
+  `e_cutscene_advance`, `_skip`, `_running`, `_waiting` complete the API.
+- A scene change ends the cutscene and forgets its events.
+- Actors are dynamic objects of the frame (`E_MAX_DYNAMIC`, shared with what the game draws).
+  They do not take the character and car slots of the demo game.
+
+The **game** decides the rest. The demo game's `g_cutscene.c`: the world stands still (AI,
+movement, weapons); the AI's pedestrians and cars are removed to clear the stage, the player
+leaves its car, and what remains is drawn frozen; the HUD is hidden; at the end the player
+is put at its actor's last pose, the follow camera snaps back, and `g_cut_on_event` /
+`g_cut_on_end` hold the reactions. `g_init` plays the intro.
+
+Camera limits: no roll, no zoom (the field of view is fixed), pitch within ±80°, and the
+draw distance stays 26 m around the camera.
 
 ## 9. Impact on the code
 
@@ -514,7 +541,8 @@ already lets the game move the camera, and `G_CTRL_SCRIPT` and `g_ai_set_enabled
 | `e_rendering` | sloped terrain triangles and side faces; flat cells keep the fast floor path |
 | PVS | occluder volumes replace the solid cells; the eye levels are absolute heights today and must follow the ground. It gains about 7% now, so it may be switched off at first |
 | Game | box collisions against the volumes for cars and characters, floor under each car, scene changes, `g_cutscene.c` |
-| Text | version 12 (step 7): `e_font`, `e_game_data.font` / `texts`, `compiler/src/font.rs`, the 2D layer `e_text.*` drawn by the renderer, the HUD `g_hud.c`. Later: subtitle data |
+| Text | version 12 (step 7): `e_font`, `e_game_data.font` / `texts`, `compiler/src/font.rs`, the 2D layer `e_text.*` drawn by the renderer, the HUD `g_hud.c` |
+| Cutscenes | version 13 (step 8): `e_cutscene` and its tracks, `compiler/src/cutscene.rs`, the player `e_cutscene.*`, the game's side `g_cutscene.c` |
 
 Sloped textured ground cannot use the horizontal-span rasterizer: it uses the
 perspective-correct textured triangles (exact every 16 pixels), which cost more than a flat
@@ -559,7 +587,11 @@ in the city today: its ramps are covered by the ramp object).
    camera). Frames without the 2D layer are byte-identical; the layer takes 544 B of the
    persistent heap (49.2 KB now), NumWorks static RAM is unchanged, N0120 emulator 48.7 fps
    (49.1 before). Not measured on the calculators.
-8. Cutscenes and subtitles (after 6 and 7).
+8. Cutscenes and subtitles (after 6 and 7). **Done** (assets version 13): the engine player
+   and its API, the compiler, an intro in the city and a test cutscene. With the intro off,
+   the benchmark frames are unchanged. 112 B more of persistent heap (49.3 KB), 4 B more of
+   NumWorks static RAM, 0.6 KB of flash for the intro. N0120 emulator: 51.5 fps during the
+   intro. Not measured on the calculators.
 
 ## 11. Open questions
 

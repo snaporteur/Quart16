@@ -61,6 +61,8 @@ pub struct Start {
     pub scene: String,
     /// Name of one of that scene's `spawns`.
     pub spawn: String,
+    /// A cutscene of that scene the game plays when it starts (`DATA_INTRO_CUTSCENE`).
+    pub cutscene: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize)]

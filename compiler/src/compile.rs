@@ -11,10 +11,11 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use crate::color::Rgb;
+use crate::cutscene;
 use crate::font;
 use crate::ir::{
-    DRAW_DISTANCE_M, IrGame, IrGround, IrLut, IrMesh, IrPrefab, IrScene, IrSpawn, MaterialKind,
-    to_fx,
+    DRAW_DISTANCE_M, IrGame, IrGround, IrLut, IrMap, IrMesh, IrPrefab, IrScene, IrSpawn,
+    MaterialKind, to_fx,
 };
 use crate::library::Library;
 use crate::mesh::{self, Lighting};
@@ -313,6 +314,27 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         });
     }
 
+    // Cutscenes of the compiled scenes, and the one the game starts with.
+    let maps: Vec<(&str, &IrMap)> = ir_scenes.iter().map(|s| (s.name.as_str(), &s.map)).collect();
+    let known =
+        cutscene::Known { prefabs: &prefabs, player_prefab, font: font.as_ref(), scenes: &maps };
+    let (cutscenes, events) = cutscene::load_all(assets_dir, &known)?;
+    let intro = match &project.start.cutscene {
+        None => None,
+        Some(n) => {
+            let i = cutscenes.iter().position(|c| c.name == *n).with_context(|| {
+                format!(
+                    "project start: cutscene {n:?} is not a cutscene of the compiled scenes \
+                     (cutscenes/<name>.cutscene.json)"
+                )
+            })?;
+            if usize::from(cutscenes[i].scene) != start {
+                bail!("project start: cutscene {n:?} does not play in the start scene");
+            }
+            Some(i)
+        }
+    };
+
     // Palette, texels, material colours, and a shade LUT per fog colour. A scene without fog
     // never uses the fog rows, so it shares the start scene's LUT.
     let (pal565, used) =
@@ -367,6 +389,9 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         player_prefab,
         font,
         texts,
+        cutscenes,
+        events,
+        intro,
         scenes: ir_scenes,
         start,
     };

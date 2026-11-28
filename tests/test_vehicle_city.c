@@ -103,6 +103,7 @@ E_TEST(scripted_drive_in_the_city)
     int iv, k, wall = 0, off_road = 0, frames = 0;
     double frame_us = 0;
     g_prev_held = 0;
+    g_cutscene_set_intro(0);
     e = e_init(&g_game_data);
     E_REQUIRE(e != NULL);
     p = g_player();
@@ -153,6 +154,7 @@ E_TEST(cost_of_stepping_eight_cars)
     double us;
     int i, k, wall = 0, moving = 0;
     double dist = 0;
+    g_cutscene_set_intro(0);
     e = e_init(&g_game_data);
     E_REQUIRE(e != NULL);
     for (k = 0; k < G_MAX_VEHICLES; k++) {

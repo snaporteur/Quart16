@@ -70,6 +70,13 @@ extern const e_game_data *const g_scenes[2];
 #define DATA_TEXT_WEAPON_PISTOL 3
 #define DATA_TEXT_WEAPON_RIFLE 4
 
+/* Cutscenes (e_cutscene_play) and their events (e_cutscene_event). DATA_INTRO_CUTSCENE,
+ * when defined, is the one the game starts with. */
+#define DATA_CUTSCENE_COUNT 1
+#define DATA_CUTSCENE_TALK 0
+#define DATA_EVENT_COUNT 1
+#define DATA_EVENT_GIVE_AMMO 0
+
 /* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */
 #define DATA_SCENE_COUNT 2
 #define DATA_SCENE_TEST 0

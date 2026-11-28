@@ -20,14 +20,15 @@ header opens with a comment describing its module.
   - the NumWorks emulator and the device RAM fix;
   - M6: fog settings, weapons (pistol, rifle), health and death, crushing by
     cars, alerts and fleeing, player respawn, corpse/weapon/impact props, 150 street lamps.
-- **In progress: the source formats of [docs/formats.md](docs/formats.md)** (steps of its
-  §10). Done: step 2, JSON project, scene and object files instead of `game.toml`, Tiled and
+- **Done in `develop`: the source formats of [docs/formats.md](docs/formats.md)** (the
+  eight steps of its §10): step 2, JSON project, scene and object files instead of `game.toml`, Tiled and
   OBJ; step 3, terrain with four corner heights (sloped cells); the terrain grids in PGM
   images; step 4, object volumes (collisions, bridges, ceilings), zones and instance props
   (assets version 6); step 5, scenes and doors (assets version 7); object tilt (version 8)
   and limbed characters (version 9) with sprite impostors (version 10), for any object with
-  one draw call (version 11); text: font, text table, 2D layer and HUD (version 12). Next:
-  cutscenes with subtitles (no audio). Gameplay stays in C.
+  one draw call (version 11); text: font, text table, 2D layer and HUD (version 12); cutscenes with subtitles, played
+  by the engine, with an intro in the city (version 13). No audio. Only object attachments
+  are left out. Gameplay stays in C.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
   - the Casio add-in runs correctly on the owner's Graph 90+E (fxSDK installed on the dev Mac,
@@ -53,7 +54,7 @@ header opens with a comment describing its module.
   - the NE map edge shows the void;
   - the PVS gains only ~7%;
   - the draw distance is 26 m with the 3×3 chunk window;
-  - NumWorks RAM margin is ~4.1 KB (`make -f Makefile.numworks size`);
+  - NumWorks RAM margin is ~4.0 KB (`make -f Makefile.numworks size`);
   - owner's ideas not started: police and wanted level, pickups, night mode, cutting
     geometry past the fog end.
 
@@ -71,17 +72,21 @@ header opens with a comment describing its module.
 - **NumWorks hard limit:**
   - Epsilon 22.2.8 gives external apps **149 080 B** (0x240129A8–0x24037000) for
     `.data + .bss`; the stack is the OS's.
-  - Today `.data + .bss` = 145 032 B, which leaves 4 048 B.
+  - Today `.bss` = 145 036 B and `.data` = 8 B, which leaves 4 036 B.
   - `Makefile.numworks` links the `.bin` against that range, so an overflow fails `make` (the
     plain `.nwa` link does not catch it).
   - Check `make -f Makefile.numworks size` after adding any static.
-- **Measured heap use:** persistent 49.2 KB, frame peak ~73 KB (host, `tests/bench_city.c`),
+- **Measured heap use:** persistent 49.3 KB, frame peak ~73 KB (host, `tests/bench_city.c`),
   total peak ~122 KB of 140 KB.
 - Game content lives in flash as `static const` data and is read in place. The flash budget
   is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `assets/project.json`); the
   city takes ~180 KB.
 
 ## Conventions you must know
+
+- **Generic features belong in the engine** (the owner, 2026-11-28): what another game would
+  reuse goes in `src/` behind an `e_` API, driven by data where possible; `g_*` hold this
+  demo game's policy. Moving existing game code into the engine needs the owner's go.
 
 - **Units:**
   - `e_fx` is 16.16 fixed point, in metres;
@@ -134,7 +139,13 @@ header opens with a comment describing its module.
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 12.
+- **Assets version** is `E_ASSETS_VERSION` 13.
+- **Cutscenes** (version 13): `assets/cutscenes/*.cutscene.json` → `e_cutscene` (camera,
+  actors, events, subtitles), or the same structs written in C. The engine plays them
+  (`e_cutscene_play`, `_step`, `_event`, `_player`); `g_cutscene.c` freezes the world,
+  reacts to events and puts the player back. A pauses past a waiting subtitle, SELECT skips.
+  `start.cutscene` of the project is the intro; tests and benchmarks that start in the city
+  call `g_cutscene_set_intro(0)`.
 - **Text** (version 12): `font` and `texts` in `project.json`; C uses
   `e_text(data, DATA_TEXT_<NAME>)`, objects `"text:<name>"` props. `e_draw_text` and
   `e_draw_rect` are drawn over the 3D for one frame (`E_MAX_OVERLAY_ITEMS` 24 lines or
@@ -167,7 +178,8 @@ header opens with a comment describing its module.
 ```
 src/            Engine (C99). e_engine.h is the only header main/game need.
   e_types.h e_config.h e_assets.h   contract headers (types, limits, data format)
-  e_math.h e_memory.* e_raster.* e_world.* e_camera.* e_anim.* e_text.* e_rendering.* e_roads.*
+  e_math.h e_memory.* e_raster.* e_world.* e_camera.* e_anim.* e_text.* e_cutscene.*
+  e_rendering.* e_roads.*
   e_engine.* e_hooks.c
 game.c/.h       Gameplay: g_init/g_update, the frame order, the follow and driving camera,
                 the debug camera. Uses the public engine API only, like every g_* module.
@@ -178,13 +190,15 @@ g_vehicle.c/.h  Cars: bicycle-model physics, grid collisions, entering/leaving/s
 g_ai.c/.h       Pedestrian and driver brains, and the spawner.
 g_weapon.c/.h   Pistol and rifle.
 g_hud.c/.h      Health and weapon on screen; frame rate and position in debug mode.
+g_cutscene.c/.h The game around a cutscene, and its reactions to cutscene events.
 data.c/.h       GENERATED by compiler/ from assets/. Never edit by hand: regenerate them.
 main.c          Desktop front-end (raylib).
 main_numworks.c NumWorks front-end (EADK). platform/numworks/: README, icon, emu/ (N0120
                 emulator), sim/ (EADK on raylib, host UBSan build).
 main_casio.c    Casio front-end (fxSDK / gint). platform/casio/: CMakeLists, README.
 compiler/       Rust asset compiler: JSON project, scenes, objects + PNG → data.c / data.h (roads.rs, pvs.rs…).
-assets/         Source assets: project.json, test.project.json (the small map), scenes/, objects/, textures/, fonts/.
+assets/         Source assets: project.json, test.project.json (the small map), scenes/, objects/,
+                cutscenes/, textures/, fonts/.
 tests/          Host-side C unit tests: e_test.h + one test_*.c per executable; small/ = the small
                 test map's generated data; game_unity.h builds the whole game into a test.
 docs/devices.md Device setup, the hardware checklist and the measured device numbers.
@@ -217,6 +231,7 @@ docs/devices.md Device setup, the hardware checklist and the measured device num
   | Use: enter / leave a car | Y [S] |
   | Orbit the camera | L/R [Q/W] |
   | Respawn | SELECT in debug mode |
+  | Cutscene: go on / skip | A [Z] / SELECT [Backspace] |
   | Debug free camera | START [Enter] |
 
 - **Pools** are static arrays addressed by index, never by pointer across frames. Characters,

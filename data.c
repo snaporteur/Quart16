@@ -4,8 +4,8 @@
  */
 #include "data.h"
 
-#if E_ASSETS_VERSION != 12
-#error "data.c was generated for E_ASSETS_VERSION 12: regenerate it with compiler/"
+#if E_ASSETS_VERSION != 13
+#error "data.c was generated for E_ASSETS_VERSION 13: regenerate it with compiler/"
 #endif
 
 /* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */
@@ -36,7 +36,13 @@ E_STATIC_ASSERT(sizeof(e_road_node) == 12, data_layout_e_road_node);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, data_layout_e_road_lane);
 E_STATIC_ASSERT(sizeof(e_road_graph) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_road_graph)), data_layout_e_road_graph);
 E_STATIC_ASSERT(sizeof(e_font) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_font)), data_layout_e_font);
-E_STATIC_ASSERT(sizeof(e_game_data) == (sizeof(void *) == 4 ? 144u : sizeof(void *) == 8 ? 216u : sizeof(e_game_data)), data_layout_e_game_data);
+E_STATIC_ASSERT(sizeof(e_cut_camera) == 32, data_layout_e_cut_camera);
+E_STATIC_ASSERT(sizeof(e_cut_pose) == 20, data_layout_e_cut_pose);
+E_STATIC_ASSERT(sizeof(e_cut_actor) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 16u : sizeof(e_cut_actor)), data_layout_e_cut_actor);
+E_STATIC_ASSERT(sizeof(e_cut_event) == 8, data_layout_e_cut_event);
+E_STATIC_ASSERT(sizeof(e_cut_subtitle) == (sizeof(void *) == 4 ? 16u : sizeof(void *) == 8 ? 24u : sizeof(e_cut_subtitle)), data_layout_e_cut_subtitle);
+E_STATIC_ASSERT(sizeof(e_cutscene) == (sizeof(void *) == 4 ? 32u : sizeof(void *) == 8 ? 48u : sizeof(e_cutscene)), data_layout_e_cutscene);
+E_STATIC_ASSERT(sizeof(e_game_data) == (sizeof(void *) == 4 ? 152u : sizeof(void *) == 8 ? 232u : sizeof(e_game_data)), data_layout_e_game_data);
 
 /* Shade LUT 0 (fog #8cb8e0): 121 rows of 69 colours (the palette entries in use), deduplicated.
  * Row (fog << 3) + light starts at s_shade[s_shade_rows[row]]; 16 fog x 8 light levels.
@@ -4217,6 +4223,46 @@ static const char *const s_texts[5] = {
     "Fusil", /* 4: weapon_rifle */
 };
 
+/* Cutscene 0: intro. Times in 16.16 s. */
+static const e_cut_camera s_cut0_camera[7] = {
+    {.t=0/*0.0000*/,.pos={7340032/*112.0000*/, 589824/*9.0000*/, 7077888/*108.0000*/},.target={8257536/*126.0000*/, 65536/*1.0000*/, 7077888/*108.0000*/},.ease=0}, /* 0: camera */
+    {.t=262144/*4.0000*/,.pos={8060928/*123.0000*/, 196608/*3.0000*/, 7340032/*112.0000*/},.target={8585216/*131.0000*/, 78643/*1.2000*/, 7012352/*107.0000*/},.ease=1}, /* 1: camera */
+    {.t=294912/*4.5000*/,.pos={9109504/*139.0000*/, 163840/*2.5000*/, 6651904/*101.5000*/},.target={8781824/*134.0000*/, 52429/*0.8000*/, 6946816/*106.0000*/},.ease=2}, /* 2: camera */
+    {.t=524288/*8.0000*/,.pos={9109504/*139.0000*/, 163840/*2.5000*/, 6651904/*101.5000*/},.target={8126464/*124.0000*/, 52429/*0.8000*/, 7012352/*107.0000*/},.ease=1}, /* 3: camera */
+    {.t=557056/*8.5000*/,.pos={8912896/*136.0000*/, 144179/*2.2000*/, 7340032/*112.0000*/},.target={8552448/*130.5000*/, 91750/*1.4000*/, 7077888/*108.0000*/},.ease=2}, /* 4: camera */
+    {.t=675021/*10.3000*/,.pos={8519680/*130.0000*/, 222822/*3.4000*/, 7372800/*112.5000*/},.target={8585216/*131.0000*/, 91750/*1.4000*/, 7077888/*108.0000*/},.ease=0}, /* 5: camera */
+    {.t=786432/*12.0000*/,.pos={8300134/*126.6500*/, 180879/*2.7600*/, 7077888/*108.0000*/},.target={8585216/*131.0000*/, 121242/*1.8500*/, 7077888/*108.0000*/},.ease=1}, /* 6: camera */
+};
+static const e_cut_pose s_cut0_keys0[2] = {
+    {.t=0/*0.0000*/,.pos={9175040/*140.0000*/, 16384/*0.2500*/, 7405568/*113.0000*/},.yaw=16384,.anim=1}, /* 0: passer_by */
+    {.t=786432/*12.0000*/,.pos={8126464/*124.0000*/, 16384/*0.2500*/, 7405568/*113.0000*/},.yaw=16384,.anim=1}, /* 1: passer_by */
+};
+static const e_cut_pose s_cut0_keys1[2] = {
+    {.t=0/*0.0000*/,.pos={8323072/*127.0000*/, 0/*0.0000*/, 7077888/*108.0000*/},.yaw=49152,.anim=1}, /* 0: player */
+    {.t=196608/*3.0000*/,.pos={8585216/*131.0000*/, 0/*0.0000*/, 7077888/*108.0000*/},.yaw=49152,.anim=0}, /* 1: player */
+};
+static const e_cut_pose s_cut0_keys2[4] = {
+    {.t=0/*0.0000*/,.pos={10485760/*160.0000*/, 0/*0.0000*/, 6946816/*106.0000*/},.yaw=16384,.anim=-1}, /* 0: taxi */
+    {.t=294912/*4.5000*/,.pos={9306112/*142.0000*/, 0/*0.0000*/, 6946816/*106.0000*/},.yaw=16384,.anim=-1}, /* 1: taxi */
+    {.t=557056/*8.5000*/,.pos={7733248/*118.0000*/, 0/*0.0000*/, 6946816/*106.0000*/},.yaw=16384,.anim=-1}, /* 2: taxi */
+    {.t=786432/*12.0000*/,.pos={6553600/*100.0000*/, 0/*0.0000*/, 6946816/*106.0000*/},.yaw=16384,.anim=-1}, /* 3: taxi */
+};
+static const e_cut_actor s_cut0_actors[3] = {
+    {.keys=s_cut0_keys0,.nkeys=2,.prefab=9,.flags=0}, /* 0: passer_by */
+    {.keys=s_cut0_keys1,.nkeys=2,.prefab=11,.flags=1}, /* 1: player */
+    {.keys=s_cut0_keys2,.nkeys=4,.prefab=5,.flags=0}, /* 2: taxi */
+};
+static const e_cut_subtitle s_cut0_subtitles[3] = {
+    {.t=52429/*0.8000*/,.duration=196608/*3.0000*/,.speaker=NULL,.text="Bienvenue en ville."}, /* 0: 0 */
+    {.t=314573/*4.8000*/,.duration=209715/*3.2000*/,.speaker="Radio",.text="Circulation fluide ce matin sur l'avenue\nprincipale. Bonne route \303\240 tous !"}, /* 1: 1 */
+    {.t=589824/*9.0000*/,.duration=0/*0.0000*/,.speaker="Moi",.text="Bon. Il est temps de se mettre au travail."}, /* 2: 2 */
+};
+
+/* Every cutscene, alphabetical (DATA_CUTSCENE_*). */
+static const e_cutscene s_cutscenes[1] = {
+    {.camera=s_cut0_camera,.actors=s_cut0_actors,.events=NULL,.subtitles=s_cut0_subtitles,.duration=786432/*12.0000*/,.ncamera=7,.nactors=3,.nevents=0,.nsubtitles=3,.scene=0}, /* 0: intro */
+};
+
 /* ===== Scene 0: city ===== */
 
 /* Cells, 256 per chunk, chunk after chunk; in a chunk cells[z * 16 + x].
@@ -6952,7 +6998,9 @@ const e_game_data g_game_data = {
     .scene=0,
     .font=&s_font,
     .texts=s_texts,
-    .ntexts=5
+    .ntexts=5,
+    .cutscenes=s_cutscenes,
+    .ncutscenes=1
 };
 
 /* Every scene, alphabetical (DATA_SCENE_*). */

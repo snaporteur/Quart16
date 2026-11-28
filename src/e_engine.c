@@ -14,6 +14,7 @@
 #include "e_engine.h"
 #include "e_memory.h"
 #include "e_rendering.h"
+#include "e_cutscene.h"
 
 #include <string.h>
 
@@ -26,6 +27,7 @@ struct e_engine {
     e_camera   camera;
     e_world    world;
     e_renderer renderer;
+    e_cutplayer cutscene;
 };
 
 /* Default camera: behind the spawn point, see e_engine_camera. */
@@ -92,6 +94,7 @@ int e_set_scene(e_engine *e, const e_game_data *scene)
         return 0;
     }
     e->data = scene;
+    e_cut_reset(&e->cutscene);
     e_renderer_set_data(&e->renderer, scene);
     e_world_init(&e->world, scene);
     e_world_update_active(&e->world, scene->spawn_pos[0], scene->spawn_pos[2]);
@@ -151,6 +154,72 @@ e_world *e_engine_world(e_engine *e)
 {
     E_ASSERT(e != NULL);
     return &e->world;
+}
+
+int e_cutscene_play(e_engine *e, int id)
+{
+    E_ASSERT(e != NULL);
+    if (id < 0 || id >= e->data->ncutscenes) return 0;
+    return e_cutscene_play_data(e, &e->data->cutscenes[id]);
+}
+
+int e_cutscene_play_data(e_engine *e, const e_cutscene *cut)
+{
+    E_ASSERT(e != NULL);
+    if (!e_cut_play(&e->cutscene, cut, e->data)) return 0;
+    e_cut_camera_apply(&e->cutscene, &e->camera);
+    return 1;
+}
+
+int e_cutscene_step(e_engine *e, const e_input *in, e_fx dt)
+{
+    E_ASSERT(e != NULL);
+    if (!e->cutscene.running) return 0;
+    if (in != NULL && (in->pressed & E_CUTSCENE_BTN_SKIP)) {
+        e_cut_skip(&e->cutscene);
+    } else if (in != NULL && (in->pressed & E_CUTSCENE_BTN_NEXT)) {
+        e_cut_advance(&e->cutscene);
+    }
+    (void)e_cut_step(&e->cutscene, dt);
+    e_cut_camera_apply(&e->cutscene, &e->camera);
+    e_cut_draw(&e->cutscene, &e->renderer);
+    return e->cutscene.running;
+}
+
+void e_cutscene_advance(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    e_cut_advance(&e->cutscene);
+}
+
+void e_cutscene_skip(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    e_cut_skip(&e->cutscene);
+}
+
+int e_cutscene_running(const e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return e->cutscene.running;
+}
+
+int e_cutscene_waiting(const e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return e->cutscene.waiting;
+}
+
+int e_cutscene_event(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return e_cut_take_event(&e->cutscene);
+}
+
+int e_cutscene_player(const e_engine *e, e_vec3 *pos, e_angle *yaw)
+{
+    E_ASSERT(e != NULL);
+    return e_cut_player(&e->cutscene, pos, yaw);
 }
 
 void e_draw_text(e_engine *e, int x, int y, const char *text, e_color color)

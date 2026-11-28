@@ -44,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 12;
+pub const ASSETS_VERSION: u32 = 13;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -406,6 +406,61 @@ const E_GAME_DATA: CStruct = CStruct {
         ("texts", Ptr),
         ("ntexts", U16),
         ("pad6", U16),
+        ("cutscenes", Ptr),
+        ("ncutscenes", U16),
+        ("pad7", U16),
+    ],
+};
+
+const E_CUT_CAMERA: CStruct = CStruct {
+    name: "e_cut_camera",
+    fields: &[
+        ("t", Fx),
+        ("pos", Array(&Fx, 3)),
+        ("target", Array(&Fx, 3)),
+        ("ease", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+
+const E_CUT_POSE: CStruct = CStruct {
+    name: "e_cut_pose",
+    fields: &[("t", Fx), ("pos", Array(&Fx, 3)), ("yaw", Angle), ("anim", I16)],
+};
+
+const E_CUT_ACTOR: CStruct = CStruct {
+    name: "e_cut_actor",
+    fields: &[
+        ("keys", Ptr),
+        ("nkeys", U16),
+        ("prefab", U16),
+        ("flags", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+
+const E_CUT_EVENT: CStruct =
+    CStruct { name: "e_cut_event", fields: &[("t", Fx), ("id", U16), ("pad", U16)] };
+
+const E_CUT_SUBTITLE: CStruct = CStruct {
+    name: "e_cut_subtitle",
+    fields: &[("t", Fx), ("duration", Fx), ("speaker", Ptr), ("text", Ptr)],
+};
+
+const E_CUTSCENE: CStruct = CStruct {
+    name: "e_cutscene",
+    fields: &[
+        ("camera", Ptr),
+        ("actors", Ptr),
+        ("events", Ptr),
+        ("subtitles", Ptr),
+        ("duration", Fx),
+        ("ncamera", U16),
+        ("nactors", U16),
+        ("nevents", U16),
+        ("nsubtitles", U16),
+        ("scene", U16),
+        ("pad", U16),
     ],
 };
 
@@ -415,7 +470,7 @@ const E_FONT: CStruct = CStruct {
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 28] = [
+const ALL_STRUCTS: [&CStruct; 34] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -443,6 +498,12 @@ const ALL_STRUCTS: [&CStruct; 28] = [
     &E_ROAD_LANE,
     &E_ROAD_GRAPH,
     &E_FONT,
+    &E_CUT_CAMERA,
+    &E_CUT_POSE,
+    &E_CUT_ACTOR,
+    &E_CUT_EVENT,
+    &E_CUT_SUBTITLE,
+    &E_CUTSCENE,
     &E_GAME_DATA,
 ];
 
@@ -470,6 +531,8 @@ pub struct Sizes {
     pub volumes: usize,
     /// The font, its glyphs, and the texts with their table.
     pub text: usize,
+    /// The cutscenes' tracks and subtitles.
+    pub cutscenes: usize,
 }
 
 impl Sizes {
@@ -483,6 +546,7 @@ impl Sizes {
             + self.roads
             + self.volumes
             + self.text
+            + self.cutscenes
     }
 }
 
@@ -543,6 +607,28 @@ pub fn sizes(g: &IrGame) -> Sizes {
     };
     z.text = g.font.as_ref().map_or(0, |f| E_FONT.size() + f.codes.len() * 2 + f.rows.len())
         + g.texts.iter().map(|(_, t)| TARGET_PTR_SIZE + t.len() + 1).sum::<usize>();
+    z.cutscenes = g
+        .cutscenes
+        .iter()
+        .map(|c| {
+            E_CUTSCENE.size()
+                + c.camera.len() * E_CUT_CAMERA.size()
+                + c.actors
+                    .iter()
+                    .map(|a| E_CUT_ACTOR.size() + a.keys.len() * E_CUT_POSE.size())
+                    .sum::<usize>()
+                + c.events.len() * E_CUT_EVENT.size()
+                + c.subtitles
+                    .iter()
+                    .map(|s| {
+                        E_CUT_SUBTITLE.size()
+                            + s.text.len()
+                            + 1
+                            + s.speaker.as_ref().map_or(0, |sp| sp.len() + 1)
+                    })
+                    .sum::<usize>()
+        })
+        .sum();
     for sc in &g.scenes {
         let m = &sc.map;
         let ninst: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
@@ -905,6 +991,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
     struct_array(&mut o, &E_PREFAB, "s_prefabs", &rows, |i| comment(&g.prefabs[i].name));
 
     emit_text(&mut o, g);
+    emit_cutscenes(&mut o, g);
 
     for k in 0..g.scenes.len() {
         emit_scene(&mut o, g, k);
@@ -951,6 +1038,105 @@ fn emit_text(o: &mut String, g: &IrGame) {
         }
         o.push_str("};\n");
     }
+}
+
+/// Emits the cutscenes, shared by every scene: `s_cutscenes` and their tracks.
+fn emit_cutscenes(o: &mut String, g: &IrGame) {
+    if g.cutscenes.is_empty() {
+        return;
+    }
+    let mut rows = Vec::new();
+    for (i, c) in g.cutscenes.iter().enumerate() {
+        let _ = writeln!(o, "\n/* Cutscene {i}: {}. Times in 16.16 s. */", comment(&c.name));
+        if !c.camera.is_empty() {
+            let keys: Vec<String> = c
+                .camera
+                .iter()
+                .map(|k| {
+                    E_CUT_CAMERA.init(&[
+                        ("t", fx(k.t)),
+                        ("pos", format!("{{{}}}", k.pos.map(fx).join(", "))),
+                        ("target", format!("{{{}}}", k.target.map(fx).join(", "))),
+                        ("ease", k.ease.to_string()),
+                    ])
+                })
+                .collect();
+            struct_array(o, &E_CUT_CAMERA, &format!("s_cut{i}_camera"), &keys, |_| "camera".into());
+        }
+        let mut actors = Vec::new();
+        for (j, a) in c.actors.iter().enumerate() {
+            let keys: Vec<String> = a
+                .keys
+                .iter()
+                .map(|k| {
+                    E_CUT_POSE.init(&[
+                        ("t", fx(k.t)),
+                        ("pos", format!("{{{}}}", k.pos.map(fx).join(", "))),
+                        ("yaw", k.yaw.to_string()),
+                        ("anim", k.anim.to_string()),
+                    ])
+                })
+                .collect();
+            let name = format!("s_cut{i}_keys{j}");
+            struct_array(o, &E_CUT_POSE, &name, &keys, |_| comment(&a.name));
+            actors.push(E_CUT_ACTOR.init(&[
+                ("keys", name),
+                ("nkeys", a.keys.len().to_string()),
+                ("prefab", a.prefab.to_string()),
+                ("flags", a.flags.to_string()),
+            ]));
+        }
+        if !actors.is_empty() {
+            struct_array(o, &E_CUT_ACTOR, &format!("s_cut{i}_actors"), &actors, |j| {
+                comment(&c.actors[j].name)
+            });
+        }
+        if !c.events.is_empty() {
+            let events: Vec<String> = c
+                .events
+                .iter()
+                .map(|&(t, id)| E_CUT_EVENT.init(&[("t", fx(t)), ("id", id.to_string())]))
+                .collect();
+            struct_array(o, &E_CUT_EVENT, &format!("s_cut{i}_events"), &events, |j| {
+                comment(&g.events[usize::from(c.events[j].1)])
+            });
+        }
+        if !c.subtitles.is_empty() {
+            let subs: Vec<String> = c
+                .subtitles
+                .iter()
+                .map(|s| {
+                    E_CUT_SUBTITLE.init(&[
+                        ("t", fx(s.t)),
+                        ("duration", fx(s.duration)),
+                        (
+                            "speaker",
+                            s.speaker.as_ref().map_or("NULL".to_string(), |sp| c_string(sp)),
+                        ),
+                        ("text", c_string(&s.text)),
+                    ])
+                })
+                .collect();
+            struct_array(o, &E_CUT_SUBTITLE, &format!("s_cut{i}_subtitles"), &subs, |j| {
+                j.to_string()
+            });
+        }
+        let list = |n: usize, what: &str| ptr_or_null(n > 0, format!("s_cut{i}_{what}"));
+        rows.push(E_CUTSCENE.init(&[
+            ("camera", list(c.camera.len(), "camera")),
+            ("actors", list(c.actors.len(), "actors")),
+            ("events", list(c.events.len(), "events")),
+            ("subtitles", list(c.subtitles.len(), "subtitles")),
+            ("duration", fx(c.duration)),
+            ("ncamera", c.camera.len().to_string()),
+            ("nactors", c.actors.len().to_string()),
+            ("nevents", c.events.len().to_string()),
+            ("nsubtitles", c.subtitles.len().to_string()),
+            ("scene", c.scene.to_string()),
+        ]));
+    }
+    let _ = writeln!(o, "\n/* Every cutscene, alphabetical (DATA_CUTSCENE_*). */");
+    struct_array(o, &E_CUTSCENE, "s_cutscenes", &rows, |i| comment(&g.cutscenes[i].name));
 }
 
 /// A C string literal of the UTF-8 bytes of `s`, in plain ASCII (three-digit octal escapes,
@@ -1337,6 +1523,8 @@ fn emit_scene(o: &mut String, g: &IrGame, k: usize) {
         ("font", ptr_or_null(g.font.is_some(), "&s_font".into())),
         ("texts", ptr_or_null(!g.texts.is_empty(), "s_texts".into())),
         ("ntexts", g.texts.len().to_string()),
+        ("cutscenes", ptr_or_null(!g.cutscenes.is_empty(), "s_cutscenes".into())),
+        ("ncutscenes", g.cutscenes.len().to_string()),
     ]);
     let _ = writeln!(o, "\nconst e_game_data {} = {gd};", scene_symbol(g, k));
 }
@@ -1419,6 +1607,22 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     define(&mut o, "DATA_TEXT_COUNT".into(), g.texts.len().to_string())?;
     for (i, (name, _)) in g.texts.iter().enumerate() {
         define(&mut o, format!("DATA_TEXT_{}", macro_name(name)), i.to_string())?;
+    }
+    let _ = writeln!(
+        o,
+        "\n/* Cutscenes (e_cutscene_play) and their events (e_cutscene_event). \
+         DATA_INTRO_CUTSCENE,\n * when defined, is the one the game starts with. */"
+    );
+    define(&mut o, "DATA_CUTSCENE_COUNT".into(), g.cutscenes.len().to_string())?;
+    for (i, c) in g.cutscenes.iter().enumerate() {
+        define(&mut o, format!("DATA_CUTSCENE_{}", macro_name(&c.name)), i.to_string())?;
+    }
+    define(&mut o, "DATA_EVENT_COUNT".into(), g.events.len().to_string())?;
+    for (i, name) in g.events.iter().enumerate() {
+        define(&mut o, format!("DATA_EVENT_{}", macro_name(name)), i.to_string())?;
+    }
+    if let Some(i) = g.intro {
+        define(&mut o, "DATA_INTRO_CUTSCENE".into(), i.to_string())?;
     }
     let _ =
         writeln!(o, "\n/* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */");
@@ -1523,7 +1727,13 @@ mod tests {
         assert_eq!(E_VOLUME.size(), 36);
         assert_eq!(E_VOLREF.size(), 6);
         assert_eq!(E_PROP.size(), 8);
-        assert_eq!(E_GAME_DATA.size(), 144);
+        assert_eq!(E_GAME_DATA.size(), 152);
+        assert_eq!(E_CUT_CAMERA.size(), 32);
+        assert_eq!(E_CUT_POSE.size(), 20);
+        assert_eq!(E_CUT_ACTOR.size(), 12);
+        assert_eq!(E_CUT_EVENT.size(), 8);
+        assert_eq!(E_CUT_SUBTITLE.size(), 16);
+        assert_eq!(E_CUTSCENE.size(), 32);
         assert_eq!(E_FONT.size(), 12);
         assert_eq!(E_SPAWN.size(), 16);
         assert_eq!(E_ROAD_NODE.size(), 12);
@@ -1532,7 +1742,10 @@ mod tests {
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 80);
-        assert_eq!(E_GAME_DATA.layout(8).0, 216);
+        assert_eq!(E_GAME_DATA.layout(8).0, 232);
+        assert_eq!(E_CUT_ACTOR.layout(8).0, 16);
+        assert_eq!(E_CUT_SUBTITLE.layout(8).0, 24);
+        assert_eq!(E_CUTSCENE.layout(8).0, 48);
         assert_eq!(E_FONT.layout(8).0, 24);
         assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
     }

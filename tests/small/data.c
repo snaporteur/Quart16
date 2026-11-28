@@ -4,8 +4,8 @@
  */
 #include "data.h"
 
-#if E_ASSETS_VERSION != 12
-#error "data.c was generated for E_ASSETS_VERSION 12: regenerate it with compiler/"
+#if E_ASSETS_VERSION != 13
+#error "data.c was generated for E_ASSETS_VERSION 13: regenerate it with compiler/"
 #endif
 
 /* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */
@@ -36,7 +36,13 @@ E_STATIC_ASSERT(sizeof(e_road_node) == 12, data_layout_e_road_node);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, data_layout_e_road_lane);
 E_STATIC_ASSERT(sizeof(e_road_graph) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_road_graph)), data_layout_e_road_graph);
 E_STATIC_ASSERT(sizeof(e_font) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_font)), data_layout_e_font);
-E_STATIC_ASSERT(sizeof(e_game_data) == (sizeof(void *) == 4 ? 144u : sizeof(void *) == 8 ? 216u : sizeof(e_game_data)), data_layout_e_game_data);
+E_STATIC_ASSERT(sizeof(e_cut_camera) == 32, data_layout_e_cut_camera);
+E_STATIC_ASSERT(sizeof(e_cut_pose) == 20, data_layout_e_cut_pose);
+E_STATIC_ASSERT(sizeof(e_cut_actor) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 16u : sizeof(e_cut_actor)), data_layout_e_cut_actor);
+E_STATIC_ASSERT(sizeof(e_cut_event) == 8, data_layout_e_cut_event);
+E_STATIC_ASSERT(sizeof(e_cut_subtitle) == (sizeof(void *) == 4 ? 16u : sizeof(void *) == 8 ? 24u : sizeof(e_cut_subtitle)), data_layout_e_cut_subtitle);
+E_STATIC_ASSERT(sizeof(e_cutscene) == (sizeof(void *) == 4 ? 32u : sizeof(void *) == 8 ? 48u : sizeof(e_cutscene)), data_layout_e_cutscene);
+E_STATIC_ASSERT(sizeof(e_game_data) == (sizeof(void *) == 4 ? 152u : sizeof(void *) == 8 ? 232u : sizeof(e_game_data)), data_layout_e_game_data);
 
 /* Shade LUT 0 (fog #8cb8e0): 121 rows of 69 colours (the palette entries in use), deduplicated.
  * Row (fog << 3) + light starts at s_shade[s_shade_rows[row]]; 16 fog x 8 light levels.
@@ -4217,6 +4223,44 @@ static const char *const s_texts[5] = {
     "Fusil", /* 4: weapon_rifle */
 };
 
+/* Cutscene 0: talk. Times in 16.16 s. */
+static const e_cut_camera s_cut0_camera[4] = {
+    {.t=0/*0.0000*/,.pos={2031616/*31.0000*/, 196608/*3.0000*/, 1179648/*18.0000*/},.target={2031616/*31.0000*/, 65536/*1.0000*/, 1703936/*26.0000*/},.ease=0}, /* 0: camera */
+    {.t=131072/*2.0000*/,.pos={2293760/*35.0000*/, 196608/*3.0000*/, 1310720/*20.0000*/},.target={2031616/*31.0000*/, 65536/*1.0000*/, 1835008/*28.0000*/},.ease=1}, /* 1: camera */
+    {.t=196608/*3.0000*/,.pos={1769472/*27.0000*/, 262144/*4.0000*/, 1441792/*22.0000*/},.target={2031616/*31.0000*/, 65536/*1.0000*/, 1835008/*28.0000*/},.ease=2}, /* 2: camera */
+    {.t=262144/*4.0000*/,.pos={2031616/*31.0000*/, 196608/*3.0000*/, 1245184/*19.0000*/},.target={2031616/*31.0000*/, 65536/*1.0000*/, 1703936/*26.0000*/},.ease=0}, /* 3: camera */
+};
+static const e_cut_pose s_cut0_keys0[3] = {
+    {.t=0/*0.0000*/,.pos={2031616/*31.0000*/, 0/*0.0000*/, 1572864/*24.0000*/},.yaw=32768,.anim=0}, /* 0: player */
+    {.t=65536/*1.0000*/,.pos={2031616/*31.0000*/, 0/*0.0000*/, 1572864/*24.0000*/},.yaw=32768,.anim=1}, /* 1: player */
+    {.t=196608/*3.0000*/,.pos={2031616/*31.0000*/, 0/*0.0000*/, 1835008/*28.0000*/},.yaw=32768,.anim=0}, /* 2: player */
+};
+static const e_cut_pose s_cut0_keys1[2] = {
+    {.t=0/*0.0000*/,.pos={1572864/*24.0000*/, 16384/*0.2500*/, 2359296/*36.0000*/},.yaw=49152,.anim=-1}, /* 0: van */
+    {.t=262144/*4.0000*/,.pos={2097152/*32.0000*/, 0/*0.0000*/, 2359296/*36.0000*/},.yaw=49152,.anim=-1}, /* 1: van */
+};
+static const e_cut_pose s_cut0_keys2[1] = {
+    {.t=0/*0.0000*/,.pos={2031616/*31.0000*/, 0/*0.0000*/, 2031616/*31.0000*/},.yaw=0,.anim=0}, /* 0: vendor */
+};
+static const e_cut_actor s_cut0_actors[3] = {
+    {.keys=s_cut0_keys0,.nkeys=3,.prefab=11,.flags=1}, /* 0: player */
+    {.keys=s_cut0_keys1,.nkeys=2,.prefab=5,.flags=0}, /* 1: van */
+    {.keys=s_cut0_keys2,.nkeys=1,.prefab=9,.flags=0}, /* 2: vendor */
+};
+static const e_cut_event s_cut0_events[2] = {
+    {.t=65536/*1.0000*/,.id=0}, /* 0: give_ammo */
+    {.t=229376/*3.5000*/,.id=0}, /* 1: give_ammo */
+};
+static const e_cut_subtitle s_cut0_subtitles[2] = {
+    {.t=32768/*0.5000*/,.duration=65536/*1.0000*/,.speaker=NULL,.text="Salut."}, /* 0: 0 */
+    {.t=131072/*2.0000*/,.duration=0/*0.0000*/,.speaker="Vendeur",.text="Tu cherches quelque chose \?"}, /* 1: 1 */
+};
+
+/* Every cutscene, alphabetical (DATA_CUTSCENE_*). */
+static const e_cutscene s_cutscenes[1] = {
+    {.camera=s_cut0_camera,.actors=s_cut0_actors,.events=s_cut0_events,.subtitles=s_cut0_subtitles,.duration=262144/*4.0000*/,.ncamera=4,.nactors=3,.nevents=2,.nsubtitles=2,.scene=0}, /* 0: talk */
+};
+
 /* ===== Scene 0: test ===== */
 
 /* Cells, 256 per chunk, chunk after chunk; in a chunk cells[z * 16 + x].
@@ -4431,7 +4475,9 @@ const e_game_data g_game_data = {
     .scene=0,
     .font=&s_font,
     .texts=s_texts,
-    .ntexts=5
+    .ntexts=5,
+    .cutscenes=s_cutscenes,
+    .ncutscenes=1
 };
 
 /* ===== Scene 1: test_room ===== */
@@ -4531,7 +4577,9 @@ const e_game_data g_scene_test_room = {
     .scene=1,
     .font=&s_font,
     .texts=s_texts,
-    .ntexts=5
+    .ntexts=5,
+    .cutscenes=s_cutscenes,
+    .ncutscenes=1
 };
 
 /* Every scene, alphabetical (DATA_SCENE_*). */
