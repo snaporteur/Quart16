@@ -103,6 +103,13 @@ is the desktop build.
   (`docs/bench/casio-2026-11-28-overclock.txt`). At 191 MHz a frame is 50 ms: raster 32.6
   (floors 12.9, setup 5.5, clear 4.3, flat 3.5, clip 3.5), dupdate 6.7, transform 4.6,
   present 4.0, update 1.3. The frame scales with the CPU clock, so it is CPU-bound.
+- **Since `feature/T10-raster`** (not measured on the calculator yet): the bands are drawn
+  straight into the VRAM (`band_target()` hands the engine `gint_vram` at (38, 1) with a
+  396-pixel row stride, through `e_render_to`), so `present` should drop to ~0; triangles
+  beyond the guard band are clipped once per frame instead of once per band, and each
+  triangle is set up once per frame. In TinyBench, look at `pres`/`present`, `setup`,
+  `clip`, `tri setups` (the old `tri x band setups`: now one per triangle, or one per band
+  when the frame arena is full) and `guard clips` (guard-band clipper calls per frame).
 
 ## Install on the calculator
 

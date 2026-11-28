@@ -5,8 +5,10 @@
  *
  * Screen. gint drives the whole 396x224 panel through one RGB565 VRAM
  * (gint_vram). The 320x222 engine frame is centred in it, at x 38..357 and
- * y 1..222. present_band() copies each band into place and dupdate() sends the
- * VRAM to the display once per frame, after the last band. The two 38-pixel
+ * y 1..222. The engine draws each band straight into its place in the VRAM
+ * (e_render_to with band_target(), row stride DWIDTH), so present_band() has
+ * nothing to copy; dupdate() sends the VRAM to the display once per frame,
+ * after the last band. The two 38-pixel
  * side margins hold the debug overlay, so it never covers the game image:
  *   left:  fps, wall time per frame (ms), engine time per frame (ms),
  *          engine megacycles per frame, engine heap peak / capacity (KB);
@@ -218,17 +220,33 @@ static char *fmt_tenths(char *buf, uint32_t v10)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Present: copy one band into the VRAM                                      */
+/* Bands: drawn straight into the VRAM                                       */
 /* ------------------------------------------------------------------------- */
 
+/* The VRAM rows of the band at engine rows [y, y + h) (e_target_fn). gint_vram
+ * is read at every band, not cached: with triple buffering it changes after
+ * each dupdate() (off by default since gint 2.8). The engine writes only the
+ * 320 x h rectangle, so the overlay in the side margins is never touched. */
+static e_color *band_target(void *user, int y, int h, int *stride)
+{
+    (void)user;
+    (void)h;
+    *stride = DWIDTH;
+    return (e_color *)gint_vram + (VIEW_Y + y) * DWIDTH + VIEW_X;
+}
+
+/* The band is already in the VRAM (pixels is band_target's pointer); a band
+ * the engine drew into its own buffer (band_target never returns NULL, so
+ * only as a safety net) is copied. */
 static void present_band(void *user, int y, int h, const e_color *pixels)
 {
     uint16_t *dst = gint_vram + (VIEW_Y + y) * DWIDTH + VIEW_X;
     int row;
 
     (void)user;
-    /* TODO(T10): try gint's DMA (dma_memcpy) or render straight into the VRAM
-     * if this copy shows up in the profile. */
+    if (pixels == dst) {
+        return;
+    }
     for (row = 0; row < h; ++row) {
         memcpy(dst, pixels, E_SCREEN_W * sizeof(e_color));
         dst += DWIDTH;
@@ -539,7 +557,7 @@ static void bench_pass(int speed, bench_result *res)
 
             t0 = e_platform_time_us();
             e_update(engine, &in, E_FX_FRAC(1, 24));
-            e_render(engine, present_band, NULL);
+            e_render_to(engine, band_target, present_band, NULL);
             t1 = e_platform_time_us();
             dupdate();
             t2 = e_platform_time_us();
@@ -567,6 +585,7 @@ static void bench_pass(int speed, bench_result *res)
             res->r.tex_px += e_raster_profile.tex_px;
             res->r.floor_px += e_raster_profile.floor_px;
             res->r.tris += e_raster_profile.tris;
+            res->r.clips += e_raster_profile.clips;
             if (st->tris_drawn > res->tris_max) {
                 res->tris_max = st->tris_drawn;
             }
@@ -611,10 +630,11 @@ static void bench_write(const bench_result *r)
         }
         bout("\n");
     }
-    bout("  pixels/frame: flat %lu, tex %lu, floor %lu; tri x band setups %lu; tris max %lu\n",
+    bout("  pixels/frame: flat %lu, tex %lu, floor %lu; tri setups %lu; guard clips %lu; "
+         "tris max %lu\n",
             (unsigned long)bench_avg(r->r.flat_px, r), (unsigned long)bench_avg(r->r.tex_px, r),
             (unsigned long)bench_avg(r->r.floor_px, r), (unsigned long)bench_avg(r->r.tris, r),
-            (unsigned long)r->tris_max);
+            (unsigned long)bench_avg(r->r.clips, r), (unsigned long)r->tris_max);
 }
 
 /* Memory and CPU micro-benchmarks: is the frame bound by the CPU or by the
@@ -777,7 +797,7 @@ int main(void)
         t_prev = t_now;
 
         e_update(engine, &input, frame_dt(frame_us));
-        e_render(engine, present_band, NULL);
+        e_render_to(engine, band_target, present_band, NULL);
 
         overlay_add(&stats, frame_us, e_get_stats(engine), cpu_mhz);
         overlay_draw(&stats);
