@@ -1,0 +1,117 @@
+/*
+ * test_limbs.c - limbed characters (docs/formats.md 5.5, assets version 9)
+ * on the small map: the player object has 6 parts (torso, head, arms, legs)
+ * and the animations idle, walk and run.
+ *
+ * Set E_TEST_PPM_DIR to save the poses as PPM (limbs_*.ppm).
+ */
+#include "e_test.h"
+#include "e_engine.h"
+
+#include "small/data.c"
+
+E_TEST_GAME_STUBS()
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+static e_color g_frame[E_SCREEN_W * E_SCREEN_H];
+
+static void present_band(void *user, int y, int h, const e_color *pixels)
+{
+    (void)user;
+    memcpy(g_frame + (size_t)y * E_SCREEN_W, pixels, sizeof(e_color) * E_SCREEN_W * (size_t)h);
+}
+
+static void write_ppm(const char *name)
+{
+    const char *dir = getenv("E_TEST_PPM_DIR");
+    char path[1024];
+    FILE *f;
+    int i;
+    if (dir == NULL) return;
+    snprintf(path, sizeof(path), "%s/%s", dir, name);
+    f = fopen(path, "wb");
+    if (f == NULL) return;
+    fprintf(f, "P6\n%d %d\n255\n", E_SCREEN_W, E_SCREEN_H);
+    for (i = 0; i < E_SCREEN_W * E_SCREEN_H; i++) {
+        unsigned char rgb[3];
+        rgb[0] = E_COLOR_R8(g_frame[i]);
+        rgb[1] = E_COLOR_G8(g_frame[i]);
+        rgb[2] = E_COLOR_B8(g_frame[i]);
+        fwrite(rgb, 1, 3, f);
+    }
+    fclose(f);
+}
+
+/* Draws the player object `n` times in a row at x 28 + 1.2 k, z 30, facing the
+ * camera side-on (east), with animation `anim` at times t0 + k * dt, and
+ * returns the stats. The camera looks north from 4 m south. */
+static const e_stats *pose(int anim, e_fx t0, e_fx dt, int n, e_fx cam_back)
+{
+    e_engine *e = e_init(&g_game_data);
+    e_camera *cam = e_engine_camera(e);
+    int k;
+    cam->pos = e_v3(E_FX(30), E_FX_FRAC(13, 10), E_FX(34) + cam_back);
+    e_camera_look_at(cam, e_v3(E_FX(30), E_FX(1), E_FX(30)));
+    for (k = 0; k < n; k++) {
+        e_draw_character(e, DATA_PREFAB_PLAYER,
+                         e_v3(E_FX(28) + k * E_FX_FRAC(6, 5), 0, E_FX(30)), E_ANGLE_3QUARTER,
+                         anim, t0 + k * dt);
+    }
+    e_render(e, present_band, NULL);
+    return e_get_stats(e);
+}
+
+E_TEST(animations_are_found_by_name)
+{
+    E_CHECK_EQ_INT(e_character_anim(&g_game_data, DATA_PREFAB_PLAYER, "idle"), DATA_ANIM_PLAYER_IDLE);
+    E_CHECK_EQ_INT(e_character_anim(&g_game_data, DATA_PREFAB_PLAYER, "walk"), DATA_ANIM_PLAYER_WALK);
+    E_CHECK_EQ_INT(e_character_anim(&g_game_data, DATA_PREFAB_PLAYER, "run"), DATA_ANIM_PLAYER_RUN);
+    E_CHECK_EQ_INT(e_character_anim(&g_game_data, DATA_PREFAB_PLAYER, "wal"), -1);
+    E_CHECK_EQ_INT(e_character_anim(&g_game_data, DATA_PREFAB_CAR, "walk"), -1);
+    E_CHECK(g_game_data.prefabs[DATA_PREFAB_PLAYER].character != NULL);
+    E_CHECK_EQ_INT(g_game_data.prefabs[DATA_PREFAB_PLAYER].character->nparts, 6);
+    E_CHECK(g_game_data.prefabs[DATA_PREFAB_CAR].character == NULL);
+}
+
+E_TEST(near_characters_draw_their_parts)
+{
+    /* The map's own instances in view, without the character. */
+    const e_stats *s = pose(-1, 0, 0, 0, 0);
+    uint32_t base = s->instances_drawn, base_far;
+    s = pose(-1, 0, 0, 1, 0);
+    E_CHECK_EQ_INT(s->instances_drawn, base + 6);
+    E_CHECK_EQ_INT(s->tris_dropped, 0);
+    /* 15 m away (beyond the full LOD, 12 m): one prefab, the parts at rest. */
+    s = pose(-1, 0, 0, 0, E_FX(15));
+    base_far = s->instances_drawn;
+    s = pose(-1, 0, 0, 1, E_FX(15));
+    E_CHECK_EQ_INT(s->instances_drawn, base_far + 1);
+}
+
+E_TEST(walking_moves_the_limbs)
+{
+    static e_color rest[E_SCREEN_W * E_SCREEN_H];
+    (void)pose(-1, 0, 0, 1, 0);
+    memcpy(rest, g_frame, sizeof(rest));
+    /* idle at t = 0 is the rest pose; walk at t = 0 is a stride. */
+    (void)pose(DATA_ANIM_PLAYER_IDLE, 0, 0, 1, 0);
+    E_CHECK(memcmp(rest, g_frame, sizeof(rest)) == 0);
+    (void)pose(DATA_ANIM_PLAYER_WALK, 0, 0, 1, 0);
+    E_CHECK(memcmp(rest, g_frame, sizeof(rest)) != 0);
+    /* A whole loop later, the same pose. */
+    {
+        static e_color a[E_SCREEN_W * E_SCREEN_H];
+        (void)pose(DATA_ANIM_PLAYER_WALK, E_FX_FRAC(1, 10), 0, 1, 0);
+        memcpy(a, g_frame, sizeof(a));
+        (void)pose(DATA_ANIM_PLAYER_WALK, E_FX_FRAC(1, 10) + E_FX_FRAC(4, 5), 0, 1, 0);
+        E_CHECK(memcmp(a, g_frame, sizeof(a)) == 0);
+    }
+    /* A row of walkers through one stride, and of runners, for the eye. */
+    (void)pose(DATA_ANIM_PLAYER_WALK, 0, E_FX_FRAC(1, 10), 5, E_FX(1));
+    write_ppm("limbs_walk.ppm");
+    (void)pose(DATA_ANIM_PLAYER_RUN, 0, E_FX_FRAC(1, 16), 5, E_FX(1));
+    write_ppm("limbs_run.ppm");
+}

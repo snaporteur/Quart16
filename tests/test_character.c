@@ -324,16 +324,17 @@ E_TEST(pool_full_and_remove)
     E_CHECK_EQ_INT(g_character_count(), G_MAX_CHARACTERS);
     E_CHECK_EQ_INT(spawn_at_spawn(e, G_CTRL_NONE, 0), -1);
 
-    /* All of them stand on the player's spot, in view: 11 more instances,
-     * nothing dropped (E_MAX_DYNAMIC holds them). */
+    /* All of them stand on the player's spot, in view: 11 more limbed
+     * characters of G_CHAR_PARTS parts each, nothing dropped (E_MAX_DYNAMIC
+     * holds them). */
     run(e, 0, 1);
-    E_CHECK_EQ_INT(st->instances_drawn, one + G_MAX_CHARACTERS - 1);
+    E_CHECK_EQ_INT(st->instances_drawn, one + (G_MAX_CHARACTERS - 1) * G_CHAR_PARTS);
     E_CHECK_EQ_INT(st->tris_dropped, 0);
 
     /* A character in a car is not drawn on foot (nor stepped). */
     g_character_get(3)->flags |= G_CHAR_IN_VEHICLE;
     run(e, 0, 1);
-    E_CHECK_EQ_INT(st->instances_drawn, one + G_MAX_CHARACTERS - 2);
+    E_CHECK_EQ_INT(st->instances_drawn, one + (G_MAX_CHARACTERS - 2) * G_CHAR_PARTS);
     g_character_get(3)->flags &= (uint8_t)~G_CHAR_IN_VEHICLE;
 
     /* Remove: the player cannot be, invalid or free slots return 0. */
@@ -345,7 +346,7 @@ E_TEST(pool_full_and_remove)
     E_CHECK_EQ_INT(g_character_get(5)->flags, 0);
     E_CHECK_EQ_INT(g_character_count(), G_MAX_CHARACTERS - 1);
     run(e, 0, 1);
-    E_CHECK_EQ_INT(st->instances_drawn, one + G_MAX_CHARACTERS - 2);
+    E_CHECK_EQ_INT(st->instances_drawn, one + (G_MAX_CHARACTERS - 2) * G_CHAR_PARTS);
 
     /* The free slot is reused, clean. */
     idx = g_character_spawn(e, FX(31), FX(24), YAW_EAST, G_CTRL_SCRIPT, 0);

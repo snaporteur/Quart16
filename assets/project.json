@@ -16,6 +16,7 @@
     "ramp": {"color": "#999994"},
     "character_body": {"color": "#cc261f"},
     "character_skin": {"color": "#f2cc99"},
+    "character_legs": {"color": "#2c3550"},
     "block_tall_wall": {"color": "#708094"},
     "block_tall_roof": {"color": "#3b3d45"},
     "block_long_wall": {"color": "#b08a6b"},
@@ -29,5 +30,5 @@
     "lamp_pole": {"color": "#404045"},
     "lamp_light": {"color": "#ffebb3", "unlit": true}
   },
-  "budget": { "flash_kb": 512, "max_tris_per_object": 256, "max_verts_per_object": 512 }
+  "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 }
 }

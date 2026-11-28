@@ -187,6 +187,38 @@ pub struct IrMesh {
     pub bmax: [i16; 3],
 }
 
+/// A part of a limbed character (`e_part`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrPart {
+    pub name: String,
+    /// Index into [`IrGame::meshes`]: the part's mesh around its joint.
+    pub mesh: u16,
+    /// The joint, 8.8 m from the parent's joint (from the origin for a root).
+    pub joint: [i16; 3],
+    /// Parent part index, or 255 (`E_PART_ROOT`).
+    pub parent: u8,
+}
+
+/// An animation (`e_animation`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrAnim {
+    pub name: String,
+    /// Key times in milliseconds.
+    pub times: Vec<u16>,
+    /// `[pitch, yaw, roll]` `e_angle`s per key and part: `(k * nparts + part) * 3 + axis`.
+    pub angles: Vec<u16>,
+    /// 16.16 seconds.
+    pub duration: i32,
+    pub looping: bool,
+}
+
+/// The skeleton and animations of a character prefab (`e_character`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IrCharacter {
+    pub parts: Vec<IrPart>,
+    pub anims: Vec<IrAnim>,
+}
+
 #[derive(Debug, Clone)]
 pub struct IrPrefab {
     pub name: String,
@@ -198,6 +230,8 @@ pub struct IrPrefab {
     pub lod_dist: [i32; 3],
     /// Flat material with the area-weighted mean colour (box LOD and impostor).
     pub impostor_material: u8,
+    /// Limbed character: its parts and animations.
+    pub character: Option<IrCharacter>,
 }
 
 #[derive(Debug, Clone)]

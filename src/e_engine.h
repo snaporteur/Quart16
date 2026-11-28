@@ -213,6 +213,23 @@ void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw);
 void e_draw_prefab_rot(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
                        e_angle roll);
 
+/*
+ * Draws a limbed character (a prefab with a `character`, e_assets.h) at pos
+ * (its origin, between the feet) facing yaw, in the pose of animation `anim`
+ * (an index into its anims, -1 for the rest pose) at `time` seconds from the
+ * animation's start. Within the prefab's full LOD distance of the camera
+ * (horizontal Chebyshev distance) each part is drawn on its own, turned down
+ * the skeleton (one dynamic object per part); further away, or for a prefab
+ * without a character, it is e_draw_prefab (all the parts at rest, the far
+ * mesh, the impostor). At most E_CHARACTER_MAX_PARTS parts.
+ */
+void e_draw_character(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                      e_fx time);
+
+/* Index of the animation called `name` of character prefab `prefab`, or -1
+ * (no such animation, or not a character). */
+int e_character_anim(const e_game_data *d, uint16_t prefab, const char *name);
+
 /* ------------------------------------------------------------------------- */
 /* Hooks                                                                     */
 /* ------------------------------------------------------------------------- */

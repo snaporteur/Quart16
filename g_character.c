@@ -144,6 +144,8 @@ void g_character_step(e_engine *e, g_character *ch, const g_intent *in, e_fx dt)
     e_vec3 f;
 
     E_ASSERT(!(ch->flags & G_CHAR_IN_VEHICLE));
+    ch->anim_time += dt;
+    if (ch->anim_time >= G_CHAR_ANIM_WRAP) ch->anim_time -= G_CHAR_ANIM_WRAP;
 
     /* Turning works in the air too; it does not change the momentum. The
      * step is scaled after the rate * dt product, so turn = +-1 gives exactly
@@ -218,10 +220,23 @@ void g_characters_draw(e_engine *e)
         if ((ch->flags & (G_CHAR_ACTIVE | G_CHAR_IN_VEHICLE)) != G_CHAR_ACTIVE) {
             continue;
         }
-        /* The corpse prefab's pivot is at its feet end, the head towards -Z
-         * (forward at heading 0): it lies head first along the heading. */
-        e_draw_prefab(e, (ch->flags & G_CHAR_DEAD) ? (uint16_t)DATA_PREFAB_CORPSE : ch->prefab,
-                      e_v3(ch->body.x, ch->body.y, ch->body.z), ch->heading);
+        if (ch->flags & G_CHAR_DEAD) {
+            /* The corpse prefab's pivot is at its feet end, the head towards
+             * -Z (forward at heading 0): it lies head first along the
+             * heading. */
+            e_draw_prefab(e, (uint16_t)DATA_PREFAB_CORPSE,
+                          e_v3(ch->body.x, ch->body.y, ch->body.z), ch->heading);
+        } else {
+            /* A limbed character idles, walks or runs with its speed; any
+             * other prefab is drawn whole (e_draw_character falls back). */
+            e_fx v = e_fxabs(ch->speed);
+            const char *name = v >= G_CHAR_ANIM_RUN    ? "run"
+                               : v >= G_CHAR_ANIM_WALK ? "walk"
+                                                       : "idle";
+            int anim = e_character_anim(e_engine_world(e)->data, ch->prefab, name);
+            e_draw_character(e, ch->prefab, e_v3(ch->body.x, ch->body.y, ch->body.z),
+                             ch->heading, anim, ch->anim_time);
+        }
     }
 }
 

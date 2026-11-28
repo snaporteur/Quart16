@@ -24,8 +24,9 @@ header opens with a comment describing its module.
   §10). Done: step 2, JSON project, scene and object files instead of `game.toml`, Tiled and
   OBJ; step 3, terrain with four corner heights (sloped cells); the terrain grids in PGM
   images; step 4, object volumes (collisions, bridges, ceilings), zones and instance props
-  (assets version 6); step 5, scenes and doors (assets version 7). Next: characters with
-  limbs and impostors, text, cutscenes with subtitles (no audio).
+  (assets version 6); step 5, scenes and doors (assets version 7); object tilt (version 8)
+  and limbed characters (version 9). Next: sprite impostors, text, cutscenes with subtitles
+  (no audio).
   Gameplay stays in C.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
@@ -72,8 +73,9 @@ header opens with a comment describing its module.
   - Check `make -f Makefile.numworks size` after adding any static.
 - **Measured heap use:** persistent 48 KB, frame peak ~72 KB (host, `tests/bench_city.c`),
   total peak ~120 KB of 140 KB.
-- Game content lives in flash as `static const` data and is read in place. The city takes
-  ~96 KB of the 512 KB flash budget.
+- Game content lives in flash as `static const` data and is read in place. The flash budget
+  is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `assets/project.json`); the
+  city takes ~135 KB.
 
 ## Conventions you must know
 
@@ -120,12 +122,16 @@ header opens with a comment describing its module.
     error, or set `"roads": false` in the scene.
   - `data.h` exposes `DATA_PREFAB_<NAME>` (objects, in alphabetical order: never hard-code an
     index) and `DATA_GROUND_<NAME>` (terrain materials).
-- **Art:** every character is a red box and every vehicle a blue box, with no animation. The
-  car's lighter windscreen marks its front (−Z at yaw 0).
+- **Art:** characters are 6 boxes (red shirt, skin, dark trousers) that walk and run, and every
+  vehicle is a blue box. The car's lighter windscreen marks its front (−Z at yaw 0).
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 8.
+- **Assets version** is `E_ASSETS_VERSION` 9.
+- **Limbed characters** (version 9): an object's `character` (parts around joints, animations
+  of [pitch, yaw, roll] keys) is drawn part by part near the camera by `e_draw_character`
+  (one dynamic object per part, `E_MAX_DYNAMIC` 96), whole further away. The player and the
+  pedestrians have 6 parts and `idle`/`walk`/`run` (`g_characters_draw`).
 - **Orientation:** instances and dynamic objects have yaw, pitch and roll
   (R = Ry(yaw) Rx(pitch) Rz(roll), `e_draw_prefab_rot`); upright ones (pitch = roll = 0) keep
   the cheaper yaw-only path.

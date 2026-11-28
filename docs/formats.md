@@ -269,10 +269,10 @@ faces that join them. Here, the front of a torso:
 Named points used by the code: `{ "name": "hand_r", "part": "arm_r", "pos": [x, y, z],
 "yaw": 0 }` (`part` only for characters). Examples: weapon in hand, driver seat, car door.
 
-### 5.5 Characters (to confirm with a prototype)
+### 5.5 Characters
 
-A character is an object with a `character` section; its meshes and volumes are grouped in
-rigid parts.
+A character is an object with a `character` section; its meshes are grouped in rigid parts
+(assets version 9; sprite impostors are not implemented yet).
 
 ```json
 "character": {
@@ -291,14 +291,26 @@ rigid parts.
 }
 ```
 
-- `mesh` is the name of one of the object's meshes. Meshes and joints are both measured from
-  the character's origin (between its feet); the compiler makes each mesh relative to its
-  joint.
-- `joint` is the point the part turns around; `parent` is the part it follows.
-- Angles are `[pitch, yaw, roll]` in degrees around the joint. The engine interpolates them
-  between two keys.
-- The compiler renders the impostor sprites from the model; the engine draws them as
-  camera-facing images at the far LOD.
+- `mesh` is the name of one of the object's meshes; every mesh belongs to exactly one part.
+  Meshes and joints are both measured from the character's origin (between its feet); the
+  compiler makes each mesh relative to its joint.
+- `joint` is the point the part turns around; `parent` is the part it follows and must be
+  listed before it (none: a root, hanging from the origin). At most 16 parts.
+- Angles are `[pitch, yaw, roll]` in degrees around the joint (R = Ry(yaw) Rx(pitch) Rz(roll),
+  as for a tilted instance: pitch > 0 swings a hanging leg forward); a part left out of a key
+  is at rest. The engine interpolates them between two keys, the short way round; a looping
+  animation goes from its last key back to its first at `duration` (at most 65 s). Key times
+  increase from 0 up to `duration`.
+- All the parts at rest are also the object's full mesh, with its far box and impostor box:
+  the engine draws the parts one by one only within the object's first `lod` distance
+  (`e_draw_character`, one dynamic object per part; `E_MAX_DYNAMIC` is 96), and the whole
+  object further away.
+- C: `e_draw_character(e, prefab, pos, yaw, anim, time)`, `e_character_anim(d, prefab,
+  "walk")`, `DATA_ANIM_<OBJECT>_<NAME>`. The game's player and pedestrians are 6-part
+  characters (torso, head, arms, legs) with `idle`, `walk` and `run`, picked by their speed
+  (`g_characters_draw`).
+- To do: the compiler renders impostor sprites from the model and the engine draws them as
+  camera-facing images at the far LOD (`impostor` is refused until then).
 
 ## 6. Cutscene file
 
@@ -476,6 +488,10 @@ in the city today: its ramps are covered by the ramp object).
    switch between them (`g_scene_switch`), `test_scenes` walks through both doors; the city
    is unchanged (bench hashes 73e8daf0, a33569fc).
 6. Characters and impostors (a hard-coded prototype can be measured before this).
+   **Characters done** (assets version 9, after object tilt in version 8): the player and the
+   pedestrians walk and run on 6 parts. Heap: persistent 54.8 KB (+5.6 KB for the 96 dynamic
+   objects), frame peak ~74 KB of 140 KB; NumWorks static RAM 4 048 B free; N0120 emulator
+   49.5 fps (51.3 before). Impostors still to do.
 7. Text drawing (independent: it can come earlier).
 8. Cutscenes and subtitles (after 6 and 7).
 

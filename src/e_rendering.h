@@ -128,6 +128,10 @@ typedef struct e_dynamic {
     e_angle  yaw;
     e_angle  pitch;   /* tilt, e_draw_prefab_rot: 0 for upright objects */
     e_angle  roll;
+    const e_mesh *mesh; /* a character's part (e_renderer_submit_mesh): this
+                           mesh turned by `rot`, prefab and angles unused;
+                           NULL for a prefab */
+    e_mat3   rot;
 } e_dynamic;
 
 /* How the bands draw their triangles (e_renderer.raster_path). Every path
@@ -176,6 +180,10 @@ void e_renderer_set_data(e_renderer *r, const e_game_data *data);
 /* Queues a prefab for the next frame. Returns 0 (and counts it) when the
  * queue is full or the prefab index is invalid. */
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
+
+/* A bare mesh at pos turned by rot (a character's part, e_draw_character):
+ * always its full mesh, fogged at its depth. Returns 0 past E_MAX_DYNAMIC. */
+int e_renderer_submit_mesh(e_renderer *r, const e_mesh *mesh, e_vec3 pos, const e_mat3 *rot);
 
 /* Same with a full orientation (e_draw_prefab_rot). */
 int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
