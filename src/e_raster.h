@@ -170,4 +170,24 @@ void e_raster_tri_floor(const e_band *b, const e_rvert *v0, const e_rvert *v1,
                         const e_rvert *v2, const e_floor *f, const e_texture *tex,
                         const e_color *lut);
 
+/*
+ * Fine profile of the band rasterizer, for device tuning (task T10). Builds
+ * with E_PROFILE_RASTER defined accumulate into e_raster_profile; others never
+ * touch it (zero cost). Times come from e_platform_time_us(); the caller
+ * (a front-end's benchmark) reads and zeroes it. Pixel counts are the span
+ * pixels visited, before the depth test.
+ */
+typedef struct e_raster_prof {
+    uint32_t clear_us;     /* e_band_clear */
+    uint32_t setup_us;     /* per triangle and band: traps, edges, planes */
+    uint32_t flat_us;      /* flat fills */
+    uint32_t tex_us;       /* perspective-textured fills */
+    uint32_t floor_us;     /* horizontal floor fills */
+    uint32_t clip_us;      /* guard-band clipping (cold path) */
+    uint32_t flat_px, tex_px, floor_px;
+    uint32_t tris;         /* triangle x band calls that reached setup */
+} e_raster_prof;
+
+extern e_raster_prof e_raster_profile;
+
 #endif /* E_RASTER_H */

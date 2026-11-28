@@ -102,6 +102,21 @@ static E_INLINE uint32_t r_mulsh(int32_t a, int32_t r, int sh)
     return (hi << (32 - sh)) | (lo >> sh);
 }
 
+/* ---- optional profile (E_PROFILE_RASTER, e_raster.h) ---------------------------------- */
+
+e_raster_prof e_raster_profile;
+
+#if defined(E_PROFILE_RASTER)
+#  include "e_engine.h"   /* e_platform_time_us */
+#  define R_PROF_T0(t) uint32_t t = e_platform_time_us()
+#  define R_PROF_ADD(field, t) (e_raster_profile.field += e_platform_time_us() - (t))
+#  define R_PROF_PX(field, n) (e_raster_profile.field += (uint32_t)(n))
+#else
+#  define R_PROF_T0(t) ((void)0)
+#  define R_PROF_ADD(field, t) ((void)0)
+#  define R_PROF_PX(field, n) ((void)0)
+#endif
+
 /* ---- band clear ----------------------------------------------------------------------- */
 
 void e_band_clear(const e_band *b, e_color sky)
@@ -109,10 +124,12 @@ void e_band_clear(const e_band *b, e_color sky)
     size_t n = (size_t)b->h * E_SCREEN_W;
     e_color *c = b->color;
     int x, r;
+    R_PROF_T0(t0);
     if (b->h <= 0) return;
     memset(b->depth, 0, n * sizeof(uint16_t));
     for (x = 0; x < E_SCREEN_W; x++) c[x] = sky;
     for (r = 1; r < b->h; r++) memcpy(c + (size_t)r * E_SCREEN_W, c, E_SCREEN_W * sizeof(e_color));
+    R_PROF_ADD(clear_us, t0);
 }
 
 /* ---- inner loops ---------------------------------------------------------------------- */
@@ -417,6 +434,7 @@ static void r_fill_flat(const e_band *b, const r_trap *t, const r_plane *pz, e_c
         if (x0 < x1) {
             int n = x1 - x0;
             uint32_t zs = z + gx * (uint32_t)x0, ze = zs + gx * (uint32_t)(n - 1);
+            R_PROF_PX(flat_px, n);
             if (E_LIKELY(!R_Z_OUT(zs, ze)))
                 r_span_flat(crow + x0, drow + x0, n, zs, gx, col);
             else
@@ -510,6 +528,7 @@ static void r_fill_tex(const e_band *b, const r_trap *t, const r_texp *p)
         if (x0 < x1) {
             int n = x1 - x0, slow;
             uint32_t ux = (uint32_t)x0;
+            R_PROF_PX(tex_px, n);
             uint32_t z = zr + gz * ux, q = qr + p->q.gx * ux;
             uint32_t uq = ur + p->uq.gx * ux, vq = vr + p->vq.gx * ux;
             uint32_t ua, va, ub, vb;
@@ -572,6 +591,7 @@ static void r_fill_floor(const e_band *b, const r_trap *t, const e_floor *f, con
     e_span sp;
     for (j = t->j0; j < t->j1; j++) {
         R_ROW_SPAN(xl, xr, x0, x1);
+        if (x0 < x1) R_PROF_PX(floor_px, x1 - x0);
         if (x0 < x1 && e_raster_floor_row(f, j, x0, &sp))
             r_span_hz(crow + x0, drow + x0, x1 - x0, sp.invz, sp.u, sp.v, (uint32_t)sp.du,
                       (uint32_t)sp.dv, ta);
@@ -588,8 +608,13 @@ static void r_tri_core(const e_band *b, const e_rvert *v0, const e_rvert *v1,
 {
     r_trap t[2];
     r_setup s;
-    int n = r_traps(b, v0, v1, v2, t), k;
+    int n, k;
+    R_PROF_T0(t0);
+    n = r_traps(b, v0, v1, v2, t);
     if (n == 0) return;
+#if defined(E_PROFILE_RASTER)
+    e_raster_profile.tris++;
+#endif
     switch (job->mode) {
     case R_FLAT: {
         r_plane pz;
@@ -597,20 +622,35 @@ static void r_tri_core(const e_band *b, const e_rvert *v0, const e_rvert *v1,
         r_plane_make(&pz, &s, (int64_t)(v0->invz ? v0->invz : 1) << 15,
                      (int64_t)(v1->invz ? v1->invz : 1) << 15,
                      (int64_t)(v2->invz ? v2->invz : 1) << 15);
-        for (k = 0; k < n; k++) r_fill_flat(b, &t[k], &pz, job->color);
+        R_PROF_ADD(setup_us, t0);
+        {
+            R_PROF_T0(t1);
+            for (k = 0; k < n; k++) r_fill_flat(b, &t[k], &pz, job->color);
+            R_PROF_ADD(flat_us, t1);
+        }
         break;
     }
     case R_TEX: {
         r_texp p;
         if (!r_setup_make(&s, v0, v1, v2)) return;
         r_texp_make(&p, &s, v0, v1, v2, job->tex, job->lut);
-        for (k = 0; k < n; k++) r_fill_tex(b, &t[k], &p);
+        R_PROF_ADD(setup_us, t0);
+        {
+            R_PROF_T0(t1);
+            for (k = 0; k < n; k++) r_fill_tex(b, &t[k], &p);
+            R_PROF_ADD(tex_us, t1);
+        }
         break;
     }
     default: {
         r_texa ta;
         r_texa_make(&ta, job->tex, job->lut);
-        for (k = 0; k < n; k++) r_fill_floor(b, &t[k], job->floor, &ta);
+        R_PROF_ADD(setup_us, t0);
+        {
+            R_PROF_T0(t1);
+            for (k = 0; k < n; k++) r_fill_floor(b, &t[k], job->floor, &ta);
+            R_PROF_ADD(floor_us, t1);
+        }
         break;
     }
     }
@@ -689,6 +729,7 @@ static void r_tri_clipped(const e_band *b, const e_rvert *v0, const e_rvert *v1,
 {
     e_rvert pa[R_CLIP_MAX + 1], pb[R_CLIP_MAX + 1];
     int n = 3, k;
+    R_PROF_T0(t0);
     pa[0] = *v0;
     pa[1] = *v1;
     pa[2] = *v2;
@@ -696,6 +737,7 @@ static void r_tri_clipped(const e_band *b, const e_rvert *v0, const e_rvert *v1,
     n = r_clip_poly(pa, pb, n, 0, 1);
     n = r_clip_poly(pb, pa, n, 1, -1);
     n = r_clip_poly(pa, pb, n, 1, 1);
+    R_PROF_ADD(clip_us, t0);
     for (k = 1; k + 1 < n; k++) r_tri_core(b, &pa[0], &pa[k], &pa[k + 1], job);
 }
 
