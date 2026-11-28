@@ -35,6 +35,23 @@ pub struct Project {
     pub materials: BTreeMap<String, Material>,
     #[serde(default)]
     pub budget: Budget,
+    /// The bitmap font of the text the game draws; needed by `texts`.
+    pub font: Option<FontDef>,
+    /// The game's texts by name: `DATA_TEXT_<NAME>`, and `"text:<name>"` in instance props.
+    #[serde(default)]
+    pub texts: BTreeMap<String, String>,
+}
+
+/// The project's font: a sheet of glyph cells read left to right, top to bottom.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FontDef {
+    /// Image name: `fonts/<image>.png`.
+    pub image: String,
+    /// Glyph cell in pixels, `[width, height]`.
+    pub glyph: [u32; 2],
+    /// The character of each cell, in reading order.
+    pub chars: String,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -155,6 +172,12 @@ impl Project {
             }
         }
         check_name(&self.start.scene).context("start.scene")?;
+        for name in self.texts.keys() {
+            check_name(name).with_context(|| format!("text {name:?}"))?;
+        }
+        if self.font.is_none() && !self.texts.is_empty() {
+            bail!("`texts` needs a `font`");
+        }
         Ok(())
     }
 }

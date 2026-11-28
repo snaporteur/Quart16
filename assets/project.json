@@ -30,5 +30,17 @@
     "lamp_pole": {"color": "#404045"},
     "lamp_light": {"color": "#ffebb3", "unlit": true}
   },
-  "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 }
+  "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 },
+  "font": {
+    "image": "default",
+    "glyph": [6, 9],
+    "chars": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~\u00a0«»°·×–—‘’“”…€àâäæçéèêëîïôöœùûüÿÀÂÄÆÇÉÈÊËÎÏÔÖŒÙÛÜŸ"
+  },
+  "texts": {
+    "debug_fps": "FPS",
+    "hud_health": "Vie",
+    "weapon_none": "Mains nues",
+    "weapon_pistol": "Pistolet",
+    "weapon_rifle": "Fusil"
+  }
 }

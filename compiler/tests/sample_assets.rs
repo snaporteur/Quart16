@@ -829,3 +829,35 @@ fn city_lamps_hang_over_straight_road() {
     let small = sample().game;
     assert!(small.start().map.chunks.iter().all(|c| c.instances.iter().all(|i| i.prefab != lamp)));
 }
+
+#[test]
+fn the_font_and_the_texts_are_compiled_and_checked() {
+    let c = sample();
+    let font = c.game.font.as_ref().unwrap();
+    assert_eq!((font.w, font.h, font.codes.len()), (6, 9, 145));
+    assert!(['a', 'é', 'Ç', 'œ', '€', '’'].iter().all(|&ch| font.has(ch)));
+    // `A` of the X11 6x9 font: its top row is the single pixel in the middle.
+    let a = font.codes.binary_search(&u16::from(b'A')).unwrap();
+    assert_eq!(font.rows[a * 9 + 1], 0x20);
+    let names: Vec<&str> = c.game.texts.iter().map(|t| t.0.as_str()).collect();
+    assert_eq!(names, ["debug_fps", "hud_health", "weapon_none", "weapon_pistol", "weapon_rifle"]);
+    let h = tinyengine_compiler::emit_c::emit_data_h(&c.game).unwrap();
+    assert!(h.contains("#define DATA_TEXT_HUD_HEALTH 1\n"));
+    let data = tinyengine_compiler::emit_c::emit_data_c(&c.game);
+    assert!(data.contains(".font=&s_font") && data.contains("\"Vie\", /* 1: hud_health */"));
+
+    // A text with a character the font lacks, or too wide for the screen, is refused.
+    let project = "project.json";
+    let e = error(sample_edited(project, |p| p["texts"]["hud_health"] = json!("Vie ♥")));
+    assert!(e.contains("text \"hud_health\"") && e.contains("U+2665"), "{e}");
+    let e = error(sample_edited(project, |p| p["texts"]["long"] = json!("x".repeat(60))));
+    assert!(e.contains("wider than the screen"), "{e}");
+    let e = error(sample_edited(project, |p| {
+        p.as_object_mut().unwrap().remove("font");
+    }));
+    assert!(e.contains("needs a `font`"), "{e}");
+    // An instance prop can name a text.
+    let c = sample_with(|s| s["instances"][0]["props"] = json!({ "label": "text:weapon_rifle" }))
+        .unwrap();
+    assert!(c.game.scenes.iter().any(|s| s.map.props.iter().any(|p| p.value == 4)));
+}

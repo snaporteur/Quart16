@@ -468,6 +468,10 @@ pub struct IrGame {
     /// Terrain materials of every scene (for `data.h` names; cells store the material).
     pub grounds: Vec<IrGround>,
     pub player_prefab: u16,
+    /// The project's font, if it names one.
+    pub font: Option<crate::font::IrFont>,
+    /// `(name, text)` in alphabetical order (`DATA_TEXT_<NAME>`).
+    pub texts: Vec<(String, String)>,
     /// Scenes in alphabetical order (`DATA_SCENE_<NAME>`).
     pub scenes: Vec<IrScene>,
     /// Index of the start scene (`g_game_data`).

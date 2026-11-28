@@ -531,6 +531,7 @@ void g_init(e_engine *e)
     E_ASSERT(player >= 0);
     g_set_player(player);   /* orbit offset 0, camera snapped behind */
     g_weapons_reset();
+    g_hud_reset();
     g_weapon_give(g_character_get(player), G_WPN_PISTOL, G_WPN_START_PISTOL_AMMO);
     g_weapon_give(g_character_get(player), G_WPN_RIFLE, G_WPN_START_RIFLE_AMMO);
     g_character_get(player)->weapon = G_WPN_NONE;   /* hands until SELECT */
@@ -545,6 +546,7 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
 
     /* 1. Debug toggle. */
     g_s.frames++;
+    g_hud_update(dt);
     if (in->pressed & E_BTN_START) {
         g_s.debug = (uint8_t)!g_s.debug;
         g_s.cam_snap = 1;
@@ -588,4 +590,5 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
     g_characters_draw(e);
     g_vehicle_draw(e);
     g_weapon_draw(e);
+    g_hud_draw(e);
 }

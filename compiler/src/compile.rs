@@ -11,6 +11,7 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use crate::color::Rgb;
+use crate::font;
 use crate::ir::{
     DRAW_DISTANCE_M, IrGame, IrGround, IrLut, IrMesh, IrPrefab, IrScene, IrSpawn, MaterialKind,
     to_fx,
@@ -205,6 +206,22 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         })
         .collect();
 
+    // The font and the texts (every character must have a glyph).
+    let font = match &project.font {
+        Some(def) => Some(font::load(&assets_dir.join("fonts"), def)?),
+        None => None,
+    };
+    let texts: Vec<(String, String)> =
+        project.texts.iter().map(|(n, t)| (n.clone(), t.clone())).collect();
+    for (name, text) in &texts {
+        let f = font.as_ref().context("`texts` needs a `font`")?;
+        font::check_text(f, text).with_context(|| format!("project: text {name:?}"))?;
+    }
+    if texts.len() > usize::from(u16::MAX) {
+        bail!("too many texts");
+    }
+    let text_names: Vec<String> = texts.iter().map(|(n, _)| n.clone()).collect();
+
     // Each scene: terrain and instances, roads, PVS, environment, spawns.
     let mut ir_scenes = Vec::new();
     let mut pvs_stats = Vec::new();
@@ -221,6 +238,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
             scene_names: &names,
             spawn_names: &spawn_names,
             scene_index: si,
+            text_names: &text_names,
         };
         let mut map =
             scene::build_map(scene, &map_ctx).with_context(|| format!("scene {scene_name}"))?;
@@ -347,6 +365,8 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         prefabs,
         grounds,
         player_prefab,
+        font,
+        texts,
         scenes: ir_scenes,
         start,
     };

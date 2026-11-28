@@ -2,13 +2,14 @@
 //! `data.h`. The source formats are specified in `docs/formats.md`.
 //!
 //! Two layers:
-//! * the front-end (`project`, `scene`, `object`, `mesh`, `texture`, `palette`, `compile`)
+//! * the front-end (`project`, `scene`, `object`, `mesh`, `texture`, `palette`, `font`, `compile`)
 //!   loads and validates the assets into the C-independent IR of [`ir`];
 //! * [`emit_c`] lays the IR out as the `static const` structs of `src/e_assets.h`.
 
 pub mod color;
 pub mod compile;
 pub mod emit_c;
+pub mod font;
 pub mod impostor;
 pub mod ir;
 pub mod library;

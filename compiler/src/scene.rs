@@ -310,7 +310,7 @@ impl Scene {
                     serde_json::Value::Number(n)
                         if n.as_i64().is_some_and(|x| i32::try_from(x).is_ok()) => {}
                     serde_json::Value::String(r)
-                        if r.starts_with("scene:") || r.starts_with("spawn:") => {}
+                        if ["scene:", "spawn:", "text:"].iter().any(|p| r.starts_with(p)) => {}
                     _ => bail!("{}: {v} is not a 32-bit integer", ctx()),
                 }
             }
@@ -344,10 +344,12 @@ pub struct MapContext<'a> {
     pub spawn_names: &'a [Vec<String>],
     /// Index of this scene in `scene_names`.
     pub scene_index: usize,
+    /// Names of the project's texts, alphabetical: what `"text:<name>"` props become.
+    pub text_names: &'a [String],
 }
 
-/// A prop value: an integer, or a scene or spawn reference turned into its index. A spawn is
-/// looked up in the scene named by the instance's `"scene:"` prop, else in `own` (the
+/// A prop value: an integer, or a text, scene or spawn reference turned into its index. A
+/// spawn is looked up in the scene named by the instance's `"scene:"` prop, else in `own` (the
 /// instance's scene).
 fn prop_value(
     v: &serde_json::Value,
@@ -359,6 +361,14 @@ fn prop_value(
         return Ok(n as i32);
     }
     let r = v.as_str().unwrap_or_default();
+    if let Some(name) = r.strip_prefix("text:") {
+        let i = ctx
+            .text_names
+            .iter()
+            .position(|t| t == name)
+            .with_context(|| format!("text {name:?} is not in the project's `texts`"))?;
+        return Ok(i as i32);
+    }
     let scene_of = |name: &str| {
         ctx.scene_names.iter().position(|s| s == name).with_context(|| {
             format!("scene {name:?} is not compiled (scenes: {})", ctx.scene_names.join(", "))
@@ -705,6 +715,8 @@ mod tests {
 
     /// Material i of the terrain is library material 10 + i.
     const GROUND_MATERIALS: [u8; 4] = [10, 11, 12, 13];
+    /// The texts of the test project, for the `"text:"` props.
+    const TEXT_NAMES: [&str; 2] = ["bakery", "florist"];
 
     /// A `w` x `h` scene: ground = x % 4, height 1 in column 0, flags 1 on cell (1, 0), plus
     /// `extra` merged at the top level.
@@ -807,6 +819,7 @@ mod tests {
             scene_names: &names,
             spawn_names: &spawns,
             scene_index: 0,
+            text_names: &TEXT_NAMES.map(String::from),
         };
         let m = build_map(&s, &ctx)?;
         Ok((s, m))
@@ -933,6 +946,14 @@ mod tests {
         let bad = json!({ "instances": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
                                           "props": { "to": "scene:u_shop", "at": "spawn:start" } }] });
         assert!(err(scene(16, 16, bad)).contains("is not in scene \"u_shop\""));
+        // A text reference becomes the index of the text.
+        let sign = json!({ "instances": [{ "id": "s", "object": "box", "pos": [1, 0, 1],
+                                           "props": { "label": "text:florist" } }] });
+        let (_, m) = build(scene(16, 16, sign)).unwrap();
+        assert_eq!(m.props[0].value, 1);
+        let bad = json!({ "instances": [{ "id": "s", "object": "box", "pos": [1, 0, 1],
+                                          "props": { "label": "text:butcher" } }] });
+        assert!(err(scene(16, 16, bad)).contains("is not in the project's `texts`"));
     }
 
     #[test]

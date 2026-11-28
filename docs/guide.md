@@ -33,6 +33,10 @@ Each `.h` file opens with a comment that explains its module: read that before t
 
 | I want to… | Edit | Then |
 |---|---|---|
+| Change or add a text of the game | `texts` in `assets/project.json` (`docs/formats.md` §7); in C, `e_text(data, DATA_TEXT_<NAME>)`; on an object, the instance prop `"text:<name>"` | regenerate (a character missing from the font stops the compiler) |
+| Change the font, or add a character | `assets/fonts/default.png` (6×9 cells, white on black, 16 per row) and `font.chars` in `assets/project.json`, in the same order | regenerate; `test_text`, `the_font_and_the_texts_are_compiled_and_checked` count the glyphs |
+| Change the HUD (what it shows, where, colours) | `g_hud.c` (`g_hud_player`, `g_hud_debug`), `G_HUD_*` in `g_hud.h` | rebuild, `test_text` |
+| Draw text or a box on screen | `e_draw_text`, `e_draw_rect`, `e_text_width` (`src/e_engine.h`), every frame from `g_update`; limits `E_MAX_OVERLAY_*` in `src/e_config.h` | rebuild |
 | Make a slope, a hill or a ramp in the terrain | the corner heights in `assets/scenes/<name>.scene.heights.pgm`, a binary PGM (`P5`) twice the scene size: each cell is a 2×2 block `nw ne / sw se` (`docs/formats.md` §4.1; any image tool can edit it). Drawn by `r_grid_slope` and `r_grid_side_slope` in `src/e_rendering.c`, walked on through `src/e_world.c` (`e_slope_eval`, `cell_top_over`); the 45° limit is `CELL_STEEP` in `compiler/src/scene.rs` | regenerate; at most 256 sloped cells per chunk |
 | Give an object walls, a floor, a bridge deck or an invisible collision | `volumes` in `assets/objects/<name>.object.json` (`solid` drawn and blocking, `collision` blocking only, `detail` drawn only; `docs/formats.md` §5.1). Compiler: `VolumeDef::check`, `volume_triangles` (`compiler/src/object.rs`), world placement and chunk lists in `build_map` (`compiler/src/scene.rs`). Engine: `scan_footprint`, `floor_below`, `ceiling_above`, `vol_ray` in `src/e_world.c` | regenerate |
 | Add a zone (shop, door) and react to it in C | a `zone` volume with a `tag` in the object, `props` on the instance in the scene (integers, `"scene:<name>"`, `"spawn:<name>"`); in C, `e_world_zones_at` (tag `DATA_TAG_<TAG>`, instance), `e_world_prop(w, instance, DATA_PROP_<KEY>, &v)`, `e_world_instance` | regenerate |
@@ -100,7 +104,8 @@ end of `src/e_config.h`). Going further is an engine change:
 | `e_raster.*` | band rasterizer: flat, textured and floor triangles, spans; prepared triangles (setup once, draw per band; any colour row stride) and the guard-band clipper | `e_raster_tri_flat`, `e_raster_tri_tex`, `e_raster_tri_floor`; `e_raster_prep`, `e_raster_prep_tex`, `e_raster_draw_flat`/`_tex`/`_floor`, `e_raster_clip_guard` |
 | `e_rendering.*` | frame pipeline: culling, LOD, PVS, transform, clipping (near plane, and the guard band at bin time), fog levels, binning per band, the setup cache, band targets, `present` | `e_renderer_init` (fog levels are set here), `e_renderer_submit`, `e_renderer_frame`; `r_store_clipped`, `r_draw`; `e_renderer.raster_path` (tests) |
 | `e_anim.*` | limbed characters and sprites: animation lookup, posing the parts, picking a sprite | `e_character_anim`, `e_anim_pose`, `e_anim_sprite_cell` |
-| `e_engine.*` | public API, update/render loop, stats | `e_init`, `e_update`, `e_render`, `e_render_to` (band target, `e_target_fn`), `e_draw_prefab`(`_anim`, `_rot`), `e_engine_world`, `e_engine_camera` |
+| `e_text.*` | the 2D layer: UTF-8, glyph lookup, the queue of lines and rectangles, drawn into each band | `e_overlay_text`, `e_overlay_rect`, `e_overlay_draw`; `e_text_width`, `e_text` |
+| `e_engine.*` | public API, update/render loop, stats | `e_init`, `e_update`, `e_render`, `e_render_to` (band target, `e_target_fn`), `e_draw_prefab`(`_anim`, `_rot`), `e_draw_text`, `e_draw_rect`, `e_engine_world`, `e_engine_camera` |
 | `e_hooks.c` | weak defaults for the platform hooks | `e_platform_time_us`, `e_assert_fail` |
 
 ## 3. Game (root `g_*`, `game.*`)
@@ -112,6 +117,7 @@ end of `src/e_config.h`). Going further is an engine change:
 | `g_character.*` | the generic character (player, pedestrians, story); intents; pool; health and death | `g_character_spawn`, `g_character_step`, `g_set_player`, `g_intent_from_input`, `g_character_damage`, `g_character_kill`, `g_character_revive`, `g_characters_tick`, `g_characters_draw` (corpses with `DATA_PREFAB_CORPSE`) |
 | `g_vehicle.*` | cars: physics, grid collisions (probe points), pushing or crushing characters, enter/exit/steal | `g_vehicle_spawn`, `g_vehicle_step`, `g_vehicle_try_enter` (refuses the dead), `g_vehicle_exit`, `g_vehicle_draw`; crushing in `g_veh_crush` / `g_veh_push_characters` |
 | `g_ai.*` | pedestrian brain (sidewalks, flee), driver brain (lanes, junctions, U-turns), spawner, alerts | `g_ai_update`, `g_ai_think`, `g_ai_drive`, `g_ai_alert` (flee for `G_AI_ALERT_FLEE_TIME`), corpse removal in the spawner (`g_ai_owned_corpse`) |
+| `g_hud.*` | the on-screen information: health and weapon; frame rate and camera position in debug mode | `g_hud_update`, `g_hud_draw` |
 | `g_weapon.*` | pistol and rifle: hitscan, auto-aim (cone test without division, ≤ 2 raycasts per shot), fire-rate tick accumulator, impact ring, weapon in hand | `g_weapon_update`, `g_weapon_fire`, `g_wpn_find_target`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw`, `g_weapon_hand_pos`, `g_weapon_impact` |
 
 **How a frame flows** (details in `game.h`):
@@ -121,16 +127,18 @@ end of `src/e_config.h`). Going further is an engine change:
 4. the weapons fire;
 5. the cars step with their driver's intent;
 6. the camera moves;
-7. `e_draw_prefab` or `e_draw_prefab_anim` is called for everything that moves.
+7. `e_draw_prefab` or `e_draw_prefab_anim` is called for everything that moves, then the HUD
+   (`g_hud_draw`).
 
 ## 4. Asset compiler (`compiler/src/`, Rust)
 
 | File | Role |
 |---|---|
 | `main.rs` | CLI (`assets/ -o <dir> [--project x.project.json] [--report]`) |
-| `project.rs` | `project.json` schema (`start`, `player`, `sun`, `materials`, `budget`, `extends`) and the helpers of every reader: `read_json`, `check_header`, `check_name`, `scan` (alphabetical order), `degrees_to_angle` |
+| `project.rs` | `project.json` schema (`start`, `player`, `sun`, `materials`, `budget`, `font`, `texts`, `extends`) and the helpers of every reader: `read_json`, `check_header`, `check_name`, `scan` (alphabetical order), `degrees_to_angle` |
 | `scene.rs` | `*.scene.json` and its PGM grids (`TerrainGrids`) → cells, chunks, instances, spawn; `environment` (sky, fog); the `flags` bits (`SCENE_FLAG_*`) |
 | `pgm.rs` | binary PGM images (`P5`, max 255): read and write |
+| `font.rs` | the glyph sheet (`fonts/*.png`) and the checks on the texts |
 | `object.rs` | `*.object.json` → triangles (fan of each face, `double_sided`, UVs), `far_mesh`, project materials (`Materials`) |
 | `compile.rs` | the pipeline: project → start scene → terrain materials → objects → map → roads → PVS → palette/LUT → `IrGame` |
 | `ir.rs` | the intermediate representation and the shared constants (`DRAW_DISTANCE_M`, …) |
@@ -170,6 +178,7 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --project test.project.
 | `test_types`, `test_math`, `test_memory`, `test_raster`, `test_world`, `test_camera`, `test_roads` | the engine modules, one each |
 | `test_rendering` | the pipeline, fog levels and RAM, on the small map; sloped cells without holes (`sloped_cells_have_no_holes`, frames `slopes_*.ppm`) |
 | `test_scenes` | the scene table of the test project, `e_set_scene`, both doors between the map and the room (only the player's state goes along, the room's camera) |
+| `test_text` | the 2D layer against a reference painted from the font (clipping, bands, UTF-8, limits, one-frame lifetime) and the HUD |
 | `test_limbs` | limbed characters: animation lookup, parts drawn near and whole far, poses and loops (frames `limbs_*.ppm`) |
 | `test_game`, `test_character` | player, camera, character pool, `g_set_player` |
 | `test_vehicle` (+ `_city`) | car physics, collisions, enter/exit |

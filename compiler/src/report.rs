@@ -92,6 +92,15 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
             g.scenes.len()
         ),
     );
+    row(
+        "text",
+        s.text,
+        format!(
+            "{} glyphs, {} text(s)",
+            g.font.as_ref().map_or(0, |f| f.codes.len()),
+            g.texts.len()
+        ),
+    );
     let _ = writeln!(
         o,
         "  {:<10} {total:>9}  {:>10}  budget {} ({:.1}%)",
