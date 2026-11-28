@@ -7,9 +7,10 @@ NumWorks' [epsilon-sample-app-c](https://github.com/numworks/epsilon-sample-app-
 
 | File | Role |
 |---|---|
-| `../../Makefile.numworks` | Builds `platform/numworks/build/tinyengine.nwa`, and the emulator |
+| `../../Makefile.numworks` | Builds `platform/numworks/build/tinyengine.nwa`, and the emulators |
 | `icon.png` | Launcher icon, 55×56 (a placeholder: redraw it when you like) |
-| `sim/eadk.h`, `sim/eadk_sim.c` | EADK emulator on raylib: runs `main_numworks.c` on the Mac |
+| `emu/` | N0120 emulator: runs the device code on an emulated Cortex-M7, timed at 550 MHz |
+| `sim/eadk.h`, `sim/eadk_sim.c` | EADK on raylib: the emulator's screen and keys, and the host (UBSan) build |
 
 ## Install the tools (once)
 
@@ -47,17 +48,86 @@ so static variables start at zero as in C. RAM = `.data` + `.bss` of `make ... s
 placeholder at build time; `install-nwa` relinks against the range the calculator reports, and
 fails if the app does not fit).
 
-## Run on the Mac: the EADK emulator
-
-`platform/numworks/sim/` reimplements the EADK calls the front-end uses on top of raylib, so
-`main_numworks.c` and the engine build unchanged for the host (`E_TARGET_NUMWORKS`: the same
-heap and limits as the device, plus UBSan). It is not the official Epsilon simulator: no OS, no
-timing model of the calculator, only the API.
+## Run on the Mac: the N0120 emulator
 
 ```bash
-make -f Makefile.numworks sim-run     # window, 2x; keys below
-make -f Makefile.numworks sim-shots   # scripted run, PNGs in platform/numworks/build-sim/shots/
+make -f Makefile.numworks sim-run     # window, 2x, at the calculator's speed; keys below
+make -f Makefile.numworks sim-shots   # scripted run: timing report, PNGs in build-emu/shots/
 ```
+
+It needs `brew install qemu raylib` (capstone and glib come with qemu) and the device
+toolchain above.
+
+What runs is the **device code**: the same objects as the `.nwa` (same compiler and flags),
+linked for QEMU's Cortex-M7 board with the calculator's RAM limit (`NW_RAM_LENGTH`).
+
+| File (`emu/`) | Role |
+|---|---|
+| `nwemu.h` | Memory map and protocol shared by the three parts |
+| `guest.c`, `guest.ld` | In QEMU: startup, EADK calls, memory map |
+| `timing.c`, `timing.h` | The time model, and its hardware numbers (`nw_timing_defaults`) |
+| `plugin.c` | QEMU plugin: feeds the model, serves the EADK calls, guards the memory |
+| `host.c` | `nwemu`: starts QEMU, shows the window, holds frames to the device's speed |
+
+What it enforces and reports:
+
+- **Time:** the app's clock is the emulated one, so the overlay shows the modelled fps. In a
+  window, a frame is never shown sooner than the calculator would show it; when the Mac cannot
+  keep up, the game runs in slow motion and the window title gives the emulation speed.
+  Scripted runs are not held back and are deterministic.
+- **RAM:** `.data + .bss` beyond 149 080 B fails the link; an access past that range, a write
+  to flash or a CPU fault stops the run with the address. The stack is separate (32 KB, the
+  OS's on the calculator) and its deepest use is reported.
+- **Report** at exit: ms and fps per frame, split between instructions, branches, flash, RAM,
+  screen and OS; instructions per frame; cache miss rates.
+
+### How close to the calculator
+
+It is an estimate, **never yet compared with the calculator**. The instructions executed are
+the real ones; their duration comes from a model (in-order dual-issue core, small branch
+predictor, 32 KB + 32 KB caches), not from a cycle-exact Cortex-M7. QEMU does not model
+hardware timing. Interrupts, DMA, the OS running in the background and wait states of the
+peripherals are not modelled.
+
+| Variable | Default | Where it comes from |
+|---|---|---|
+| `NW_CPU_MHZ` | 550 | Maximum of the STM32H725 (ST datasheet). The clock Epsilon sets while an app runs is not published |
+| `NW_FLASH_MBPS` | 50 | Assumption: quad SPI, 100 MHz, single data rate |
+| `NW_FLASH_LATENCY_NS` | 200 | Assumption: command, address and dummy clocks |
+| `NW_RAM_LATENCY_NS` | 36 | Assumption: about 20 CPU cycles per cache line |
+| `NW_LCD_PIXEL_NS` | 66 | Assumption: minimum parallel write cycle of an ST7789 panel controller |
+| `NW_OS_CALL_NS` | 2000 | Assumption |
+
+Measured on the emulator (2026-11-28, the `sim-shots` script, 239 frames): 12.86 ms per
+frame (77.8 fps), of which screen writes 4.70 ms. Sensitivity of that figure:
+
+| Change | fps |
+|---|---|
+| CPU 216 MHz | 43.9 |
+| Screen 33 ns / 132 ns per pixel | 95.7 / 56.7 |
+| Flash 25 / 100 MB/s | 72.2 / 80.3 |
+| RAM line 72 ns | 74.5 |
+
+**To calibrate:** run the app on the calculator, stand still at the spawn point, note the
+overlay (fps, ms), then do the same in `sim-run`. Adjust the screen and CPU values first (the
+table shows they weigh the most), and put the confirmed ones in `nw_timing_defaults()`.
+
+```bash
+NW_LCD_PIXEL_NS=100 make -f Makefile.numworks sim-run
+```
+
+## Run on the Mac: the host build (UBSan)
+
+`sim/` reimplements the EADK calls on raylib, so `main_numworks.c` and the engine also build
+for the Mac's own CPU (`E_TARGET_NUMWORKS`: the same heap and limits, plus UBSan). Use it to
+catch undefined behaviour; **its speed says nothing about the calculator**.
+
+```bash
+make -f Makefile.numworks host-run     # window, 2x
+make -f Makefile.numworks host-shots   # scripted run, PNGs in platform/numworks/build-sim/shots/
+```
+
+## Keys and scripted runs (both)
 
 Emulator keys: arrows, Enter = OK, Backspace = Back, Esc or H = Home (quits), Left Shift = Shift,
 Left Ctrl = Alpha, X = x,n,t, V = var, E = EXE, T = Toolbox.
@@ -67,13 +137,14 @@ Scripted runs are driven by environment variables (all documented at the top of
 
 | Variable | Meaning |
 |---|---|
-| `EADK_SIM_FRAMES=N` | hold Home after N frames (the app quits) and print the host time per frame |
-| `EADK_SIM_DT_MS=K` | virtual clock, K ms per frame: deterministic runs (engine times then read 0) |
+| `EADK_SIM_FRAMES=N` | hold Home after N frames (the app quits) |
+| `EADK_SIM_DT_MS=K` | host build only: virtual clock, K ms per frame (engine times then read 0) |
 | `EADK_SIM_INPUT="20:none;60:up;25:up+left"` | keys held for a number of frames |
 | `EADK_SIM_SHOT=prefix`, `EADK_SIM_SHOT_AT=20,105` | save `prefix_<frame>.png` at those frames |
 | `EADK_SIM_HEADLESS=1` | no window at all (text drawn as boxes); otherwise a scripted run uses a hidden window |
 
-The frame times it prints are the Mac's, not the calculator's.
+With make, the script of `sim-shots` and `host-shots` is `SIM_FRAMES`, `SIM_INPUT` and
+`SIM_SHOT_AT`.
 
 ## Install on the calculator
 

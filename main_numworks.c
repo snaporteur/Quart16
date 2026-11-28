@@ -2,7 +2,8 @@
  * main_numworks.c - NumWorks front-end (external app, EADK).
  *
  * Build: make -f Makefile.numworks (see platform/numworks/README.md).
- * Emulator on the Mac: make -f Makefile.numworks sim-run (platform/numworks/sim).
+ * Emulator on the Mac: make -f Makefile.numworks sim-run (N0120 timings,
+ * platform/numworks/emu); host-run for a UBSan build (platform/numworks/sim).
  *
  * Screen. The display is 320x240 and the top 18 rows are the status bar, so
  * the 320x222 engine frame goes right below it, at y 18..239. present_band()
@@ -18,7 +19,7 @@
  *
  * Time. EADK only has a millisecond clock (eadk_timing_millis), so
  * e_platform_time_us() and every timing shown here have a 1 ms resolution.
- * Cycles = microseconds * 216 (Cortex-M7 at 216 MHz).
+ * Cycles = microseconds * 550 on an N0120 (Cortex-M7, 550 MHz at most).
  */
 #include "e_engine.h"
 #include "data.h"

@@ -53,7 +53,7 @@ Setup, key maps and the overlay are described in
     (the 143 360 B engine heap, the game state, the overlay), linked against the calculator's
     real external-app RAM (149 080 B on Epsilon 22.2.8): 5 544 B left. The stack is the OS's; the
     deepest engine call chain uses about 3 KB of it (`-fstack-usage`).
-  - `main_numworks.c` runs on the EADK emulator (`make -f Makefile.numworks sim-shots`): the
+  - `main_numworks.c` runs on the host build (`make -f Makefile.numworks host-shots`): the
     city renders below the status bar, the overlay shows, the player walks, turns and runs,
     the camera follows and orbits, Home quits.
   - Not tested: the official Epsilon simulator (not installed), and anything on the calculator.
@@ -92,4 +92,8 @@ NumWorks:
    `linker.ld:61 cannot move location counter backwards` (the 150 KB heap did). The Makefile
    now links the `.bin` against `NW_RAM_START`/`NW_RAM_LENGTH` so `make` fails first; update
    them if a firmware changes the range. The heap is 140 KB (143 536 B of `.bss` in all).
-6. Speed: the real fps and `eng` time on the overlay (the emulator's are the Mac's).
+6. Speed: the real fps and `eng` time on the overlay, standing still at the spawn point. The
+   N0120 emulator (`make -f Makefile.numworks sim-run`) estimates them from a hardware model
+   that these numbers should calibrate
+   ([platform/numworks/README.md](../platform/numworks/README.md), "How close to the
+   calculator").
