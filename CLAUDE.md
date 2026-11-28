@@ -22,8 +22,9 @@ header opens with a comment describing its module.
     cars, alerts and fleeing, player respawn, corpse/weapon/impact props, 150 street lamps.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
-  - the Casio add-in now compiles (fxSDK installed on the dev Mac, see
-    `platform/casio/README.md` for the macOS fixes) but has not been run on the calculator yet.
+  - the Casio add-in runs correctly on the owner's Graph 90+E (fxSDK installed on the dev Mac,
+    see `platform/casio/README.md`): 11.7 fps at 117 MHz, 20.0 fps overclocked to 191 MHz
+    (TinyBench, `docs/bench/`); T10 optimisation for 24 fps is in progress.
 - **Open (tracked in AlPjM):**
   - T4/T10: hardware tests and profiling on the devices (the owner runs them);
   - `G_MAX_CHARACTERS` is 12, which allows only 6 pedestrians once 4 AI cars exist;

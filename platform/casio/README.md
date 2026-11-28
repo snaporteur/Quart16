@@ -81,6 +81,29 @@ The result is `platform/casio/TinyEngine.g3a` (build files go to `platform/casio
 both ignored by git). `fxsdk build-cg` must run in this folder: the root `CMakeLists.txt`
 is the desktop build.
 
+## Overclock and benchmark (T10)
+
+- **Overclock** (`TINYENGINE_OVERCLOCK`, ON by default): the add-in runs the CPU at gint's
+  `CLOCK_SPEED_F5` (191 MHz instead of 117) while it is in front, and gives the OS its speed
+  back on EXIT and in the OS menu. The microsecond clock is recalibrated after every speed
+  change (`clock_resync`), otherwise every time and the game's dt would be off by the clock
+  ratio. Build without it: `fxsdk build-cg -c -DTINYENGINE_OVERCLOCK=OFF`.
+- **TinyBench** (`fxsdk build-cg -c -DTINYENGINE_BENCH=ON`, then `fxsdk build-cg`; switch
+  back with `-DTINYENGINE_BENCH=OFF`): builds `TinyBench.g3a`. Launched from MENU, it
+  - runs memory and ALU micro-benchmarks at both clocks;
+  - plays a fixed input script (stand, walk, turn, run, orbit) at a fixed 1/24 s step, once at
+    117 MHz and once at 191 MHz;
+  - writes `TEBENCH.txt` at the root of the storage memory: fps, every engine stage, the
+    raster detail (clear, setup, clip, flat, tex, floor; `E_PROFILE_RASTER`), pixels and fps
+    per script segment.
+  Plug the calculator in over USB and read the file. Results so far are kept in
+  `docs/bench/`. The report is written with one `BFile_Write` in the OS world: writing it
+  through `fopen` crashed the calculator on the second 1 KB flush.
+- **Measured (2026-11-28, Graph 90+E):** 11.7 fps at 117 MHz, **20.0 fps at 191 MHz**
+  (`docs/bench/casio-2026-11-28-overclock.txt`). At 191 MHz a frame is 50 ms: raster 32.6
+  (floors 12.9, setup 5.5, clear 4.3, flat 3.5, clip 3.5), dupdate 6.7, transform 4.6,
+  present 4.0, update 1.3. The frame scales with the CPU clock, so it is CPU-bound.
+
 ## Install on the calculator
 
 1. Plug the calculator in with a USB cable and pick **USB Flash** (F1) on its screen.

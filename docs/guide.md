@@ -117,7 +117,9 @@ cargo run --manifest-path compiler/Cargo.toml -- assets/ --manifest test.toml -o
 |---|---|
 | `main.c` | desktop raylib: window ×3, the key table, `--frames N --screenshot out.png` |
 | `main_numworks.c` + `Makefile.numworks` | NumWorks app; `platform/numworks/sim/` is our EADK emulator (UBSan); RAM limit `NW_RAM_*` |
-| `main_casio.c` + `platform/casio/` | Casio fxSDK/gint (never compiled yet) |
+| `main_casio.c` + `platform/casio/` | Casio fxSDK/gint: overclock (`CASIO_OVERCLOCK`, `speed_enter`/`speed_leave`, `clock_resync`) and the TinyBench benchmark (`CASIO_BENCH`, `bench_main`, report in `TEBENCH.txt`); see `platform/casio/README.md` |
+| `src/e_raster.h` `e_raster_profile` | fine raster timings and pixel counts, compiled in only with `E_PROFILE_RASTER` (TinyBench) |
+| `docs/bench/` | saved TinyBench reports (Casio measurements) |
 | `docs/devices.md` | device setup, the hardware checklist and the measured numbers |
 
 ## 6. Tests (`tests/`)
