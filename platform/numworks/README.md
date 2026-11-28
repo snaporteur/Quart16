@@ -83,37 +83,55 @@ What it enforces and reports:
 
 ### How close to the calculator
 
-It is an estimate, **never yet compared with the calculator**. The instructions executed are
-the real ones; their duration comes from a model (in-order dual-issue core, small branch
+It is an estimate, **calibrated only on a memory of the real thing**. The instructions executed
+are the real ones; their duration comes from a model (in-order dual-issue core, small branch
 predictor, 32 KB + 32 KB caches), not from a cycle-exact Cortex-M7. QEMU does not model
 hardware timing. Interrupts, DMA, the OS running in the background and wait states of the
-peripherals are not modelled.
+peripherals are not modelled. This is not an emulator of Epsilon or of the STM32H725's
+peripherals: the OS calls are replaced by `guest.c`.
+
+The hardware numbers alone give 78 fps on the `sim-shots` script and peaks near 97 fps, while
+the owner remembers about **70 fps at most** on an N0120 (30 to 60 otherwise).
+`NW_CPU_FACTOR` closes that gap: it multiplies the time of the instructions, branches and
+cache misses (not of the screen). It is not a frame rate cap, every frame still costs what it
+executes, but it is a fitted number standing for unknowns (the clock Epsilon sets, wait
+states, the model's optimism). `NW_CPU_FACTOR=1` gives the uncalibrated model.
 
 | Variable | Default | Where it comes from |
 |---|---|---|
 | `NW_CPU_MHZ` | 550 | Maximum of the STM32H725 (ST datasheet). The clock Epsilon sets while an app runs is not published |
+| `NW_CPU_FACTOR` | 1.8 | Calibration on the owner's "70 fps at most" |
 | `NW_FLASH_MBPS` | 50 | Assumption: quad SPI, 100 MHz, single data rate |
 | `NW_FLASH_LATENCY_NS` | 200 | Assumption: command, address and dummy clocks |
 | `NW_RAM_LATENCY_NS` | 36 | Assumption: about 20 CPU cycles per cache line |
 | `NW_LCD_PIXEL_NS` | 66 | Assumption: minimum parallel write cycle of an ST7789 panel controller |
 | `NW_OS_CALL_NS` | 2000 | Assumption |
 
-Measured on the emulator (2026-11-28, the `sim-shots` script, 239 frames): 12.86 ms per
-frame (77.8 fps), of which screen writes 4.70 ms. Sensitivity of that figure:
+Measured on the emulator (2026-11-28):
+
+| Script | Average | Slowest to fastest frame |
+|---|---|---|
+| Standing at the spawn point, 199 frames | 56.4 fps | 55 to 58 fps |
+| `sim-shots`, 239 frames | 51.8 fps | 43 to 58 fps |
+| Three longer walks, 1575 to 1859 frames | 53 to 55 fps | 40 to 71 fps |
+
+Sensitivity on the `sim-shots` script:
 
 | Change | fps |
 |---|---|
-| CPU 216 MHz | 43.9 |
-| Screen 33 ns / 132 ns per pixel | 95.7 / 56.7 |
-| Flash 25 / 100 MB/s | 72.2 / 80.3 |
-| RAM line 72 ns | 74.5 |
+| CPU factor 1 / 2.5 | 77.8 / 41.2 |
+| CPU 216 MHz | 27.7 |
+| Screen 33 ns / 132 ns per pixel | 58.7 / 42.2 |
+| Flash 25 / 100 MB/s | 48.3 / 53.6 |
+| RAM line 72 ns | 49.3 |
 
-**To calibrate:** run the app on the calculator, stand still at the spawn point, note the
-overlay (fps, ms), then do the same in `sim-run`. Adjust the screen and CPU values first (the
-table shows they weigh the most), and put the confirmed ones in `nw_timing_defaults()`.
+**To calibrate properly:** run the app on the calculator, stand still at the spawn point, note
+the overlay (fps, ms), then do the same in `sim-run`. One figure fixes only one unknown;
+separate measures of the CPU, the memories and the screen on the device would replace the
+factor and the assumptions. Put confirmed values in `nw_timing_defaults()`.
 
 ```bash
-NW_LCD_PIXEL_NS=100 make -f Makefile.numworks sim-run
+NW_CPU_FACTOR=2 make -f Makefile.numworks sim-run
 ```
 
 ## Run on the Mac: the host build (UBSan)

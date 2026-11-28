@@ -15,8 +15,8 @@
  *
  * Hardware parameters (defaults in timing.c) can be changed with environment
  * variables: NW_CPU_MHZ, NW_FLASH_MBPS, NW_FLASH_LATENCY_NS,
- * NW_RAM_LATENCY_NS, NW_LCD_PIXEL_NS, NW_OS_CALL_NS. QEMU=<path> picks another
- * qemu-system-arm.
+ * NW_RAM_LATENCY_NS, NW_LCD_PIXEL_NS, NW_OS_CALL_NS, NW_CPU_FACTOR (the
+ * calibration). QEMU=<path> picks another qemu-system-arm.
  */
 #include <eadk.h>
 
@@ -92,6 +92,7 @@ static void start_qemu(const char *plugin, const char *elf, const char *ram)
         { "NW_FLASH_LATENCY_NS", "flash_latency_ns" },
         { "NW_RAM_LATENCY_NS", "ram_latency_ns" },
         { "NW_LCD_PIXEL_NS", "lcd_pixel_ns" }, { "NW_OS_CALL_NS", "os_call_ns" },
+        { "NW_CPU_FACTOR", "cpu_factor" },
     };
     static char arg[2048];
     const char *qemu = getenv("QEMU");

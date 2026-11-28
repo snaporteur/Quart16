@@ -92,7 +92,9 @@ NumWorks:
    `linker.ld:61 cannot move location counter backwards` (the 150 KB heap did). The Makefile
    now links the `.bin` against `NW_RAM_START`/`NW_RAM_LENGTH` so `make` fails first; update
    them if a firmware changes the range. The heap is 140 KB (143 536 B of `.bss` in all).
-6. Speed: the real fps and `eng` time on the overlay, standing still at the spawn point. The
+6. Speed: seen by the owner on a friend's N0120, from memory (reported 2026-11-28): usually
+   30 to 60 fps, about 70 at most. Still to note: the exact fps and `eng` time on the overlay,
+   standing still at the spawn point. The
    N0120 emulator (`make -f Makefile.numworks sim-run`) estimates them from a hardware model
    that these numbers should calibrate
    ([platform/numworks/README.md](../platform/numworks/README.md), "How close to the

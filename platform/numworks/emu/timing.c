@@ -90,6 +90,11 @@ void nw_timing_defaults(nw_hw *p)
     p->lcd_pixel_ns = 66.0;
     /* ASSUMPTION: entering and leaving a system call. */
     p->os_call_ns = 2000.0;
+    /* CALIBRATION: without it the model peaks near 97 fps; the owner remembers
+     * about 70 fps at most on an N0120 (30 to 60 otherwise, from memory). It
+     * covers what is unknown on the CPU side: the clock Epsilon sets, wait
+     * states, the optimism of the core model. */
+    p->cpu_factor = 1.8;
 }
 
 int nw_timing_set(nw_hw *p, const char *name, const char *value)
@@ -101,6 +106,7 @@ int nw_timing_set(nw_hw *p, const char *name, const char *value)
         { "ram_latency_ns", offsetof(nw_hw, ram_latency_ns) },
         { "lcd_pixel_ns", offsetof(nw_hw, lcd_pixel_ns) },
         { "os_call_ns", offsetof(nw_hw, os_call_ns) },
+        { "cpu_factor", offsetof(nw_hw, cpu_factor) },
     };
     size_t i;
 
@@ -482,20 +488,27 @@ void nw_timing_sleep_ns(uint64_t ns)
     now.t[T_SLEEP] += cycles_of((double)ns);
 }
 
-static uint64_t total_cycles(const counters *c)
+/* Cycles of one kind: the CPU's own work and memory stalls (the kinds before
+ * T_LCD) carry the calibration factor. */
+static double bucket_cycles(const counters *c, int i)
 {
-    uint64_t sum = 0;
+    return (double)c->t[i] * (i < T_LCD ? hw.cpu_factor : 1.0);
+}
+
+static double total_cycles(const counters *c)
+{
+    double sum = 0.0;
     int i;
 
     for (i = 0; i < T_COUNT; i++) {
-        sum += c->t[i];
+        sum += bucket_cycles(c, i);
     }
     return sum;
 }
 
 uint64_t nw_timing_ns(void)
 {
-    return (uint64_t)((double)total_cycles(&now) * 1000.0 / hw.cpu_mhz);
+    return (uint64_t)(total_cycles(&now) * 1000.0 / hw.cpu_mhz);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -506,7 +519,7 @@ void nw_timing_frame(uint64_t first)
 {
     scans++;
     if (scans > first) {
-        double ms = (double)(total_cycles(&now) - total_cycles(&frame_start)) /
+        double ms = (total_cycles(&now) - total_cycles(&frame_start)) /
                     (hw.cpu_mhz * 1000.0);
         if (ms < min_ms) min_ms = ms;
         if (ms > max_ms) max_ms = ms;
@@ -521,36 +534,36 @@ void nw_timing_frame(uint64_t first)
 void nw_timing_report(FILE *out)
 {
     double per, total_ms, cpu_cycles;
-    uint64_t total;
+    double total;
     int i;
 
     fprintf(out,
             "nwemu: NumWorks N0120 model: CPU %.0f MHz, flash %.0f MB/s + %.0f ns, "
-            "RAM line %.0f ns, screen %.0f ns/pixel\n",
+            "RAM line %.0f ns, screen %.0f ns/pixel, CPU time x%.2f (calibration)\n",
             hw.cpu_mhz, hw.flash_mbps, hw.flash_latency_ns, hw.ram_latency_ns,
-            hw.lcd_pixel_ns);
+            hw.lcd_pixel_ns, hw.cpu_factor);
     if (frames == 0) {
         fprintf(out, "nwemu: no complete frame\n");
         return;
     }
     per = 1.0 / (double)frames;
     total = total_cycles(&frame_start) - total_cycles(&first_frame);
-    total_ms = (double)total / (hw.cpu_mhz * 1000.0) * per;
+    total_ms = total / (hw.cpu_mhz * 1000.0) * per;
     fprintf(out,
             "nwemu: %llu frames, %.2f ms per frame = %.1f fps on the calculator "
             "(best %.2f ms, worst %.2f ms)\n",
             (unsigned long long)frames, total_ms, 1000.0 / total_ms, min_ms, max_ms);
     for (i = 0; i < T_COUNT; i++) {
-        uint64_t c = frame_start.t[i] - first_frame.t[i];
-        if (c != 0) {
+        double c = bucket_cycles(&frame_start, i) - bucket_cycles(&first_frame, i);
+        if (c > 0.0) {
             fprintf(out, "nwemu:   %-26s %7.2f ms  %5.1f %%\n", t_names[i],
-                    (double)c / (hw.cpu_mhz * 1000.0) * per,
-                    100.0 * (double)c / (double)total);
+                    c / (hw.cpu_mhz * 1000.0) * per, 100.0 * c / total);
         }
     }
-    cpu_cycles = (double)total;
-    for (i = T_LCD; i < T_COUNT; i++) {
-        cpu_cycles -= (double)(frame_start.t[i] - first_frame.t[i]);
+    /* The model's own cycles, before the calibration factor. */
+    cpu_cycles = 0.0;
+    for (i = 0; i < T_LCD; i++) {
+        cpu_cycles += (double)(frame_start.t[i] - first_frame.t[i]);
     }
     {
         double insns = (double)(frame_start.insns - first_frame.insns);
@@ -559,7 +572,7 @@ void nw_timing_report(FILE *out)
         double dr = (double)(frame_start.d_refs - first_frame.d_refs);
         double dm = (double)(frame_start.d_miss - first_frame.d_miss);
         fprintf(out,
-                "nwemu: %.2f M instructions per frame, %.2f per CPU cycle; cache misses: "
+                "nwemu: %.2f M instructions per frame, %.2f per modelled cycle; cache misses: "
                 "code %.2f %%, data %.2f %%\n",
                 insns * per / 1e6, insns / cpu_cycles, ir > 0 ? 100.0 * im / ir : 0.0,
                 dr > 0 ? 100.0 * dm / dr : 0.0);

@@ -31,9 +31,9 @@ header opens with a comment describing its module.
     (`e_band_fill_sky`). Frames are byte-identical. Next target if needed: floors, 13 ms of
     the 39 ms frame at 191 MHz.
 - **N0120 emulator** (2026-11-28, `platform/numworks/emu/`): runs the device code on QEMU's
-  Cortex-M7 with a 550 MHz time model: 77.8 fps estimated on the `sim-shots` script. **Not
-  calibrated:** flash, RAM and screen timings are assumptions until compared with the
-  calculator.
+  Cortex-M7 with a 550 MHz time model: 56 fps at the spawn point, 40–71 on long walks.
+  **Roughly calibrated** (`NW_CPU_FACTOR` 1.8) on the owner's memory of the N0120: 30–60 fps,
+  about 70 at most. Flash, RAM and screen timings are still assumptions.
 - **Open (tracked in AlPjM):**
   - T4: the owner runs the hardware tests (NumWorks and Casio both run the game);
   - `G_MAX_CHARACTERS` is 12, which allows only 6 pedestrians once 4 AI cars exist;

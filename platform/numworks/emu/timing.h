@@ -14,7 +14,8 @@
  *   - the screen: a fixed time per pixel, the CPU waiting for it;
  *   - the OS: a fixed time per call.
  * It is an approximation, not a cycle-exact Cortex-M7: every number below is a
- * parameter, and only a measure on the calculator can confirm them
+ * parameter, one factor calibrates the CPU time on the fps seen on a
+ * calculator, and only a precise measure there can confirm them
  * (platform/numworks/README.md, "How close to the calculator").
  */
 #ifndef NWEMU_TIMING_H
@@ -32,13 +33,15 @@ typedef struct {
     double ram_latency_ns;      /* internal RAM, one cache line fill */
     double lcd_pixel_ns;        /* screen, one RGB565 pixel written */
     double os_call_ns;          /* fixed cost of one EADK call */
+    double cpu_factor;          /* calibration: multiplies the time of the
+                                   instructions, branches and cache misses */
 } nw_hw;
 
 void nw_timing_defaults(nw_hw *hw);
 
 /* Sets one parameter by name (cpu_mhz, flash_mbps, flash_latency_ns,
- * ram_latency_ns, lcd_pixel_ns, os_call_ns). Returns 0 for an unknown name or
- * a value that is not > 0. */
+ * ram_latency_ns, lcd_pixel_ns, os_call_ns, cpu_factor). Returns 0 for an
+ * unknown name or a value that is not > 0. */
 int nw_timing_set(nw_hw *hw, const char *name, const char *value);
 
 void nw_timing_init(const nw_hw *hw);
