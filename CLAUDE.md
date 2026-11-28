@@ -98,10 +98,12 @@ header opens with a comment describing its module.
 - **Asset pipeline** (formats: [docs/formats.md](docs/formats.md)):
   - `assets/project.json`: start scene and spawn, player object, sun, materials by name,
     budgets. `assets/test.project.json` extends it with the small test scene.
-  - `assets/scenes/<name>.scene.json`: size, `pvs`, `roads`, sky and fog, terrain arrays
-    (`materials`, `ground`, `heights` in 0.25 m steps, one number or `[nw, ne, sw, se]`,
-    `flags`: 1 no draw, 2 solid until step 4), `spawns`, `instances` (`id`, `object`, `pos`,
-    `yaw` in degrees CCW).
+  - `assets/scenes/<name>.scene.json`: size, `pvs`, `roads`, sky and fog, terrain
+    `materials`, `spawns`, `instances` (`id`, `object`, `pos`, `yaw` in degrees CCW).
+  - Its terrain grids are binary PGM images next to it: `<name>.scene.ground.pgm` (material
+    index per cell), `<name>.scene.heights.pgm` (twice the size: a 2×2 block `nw ne / sw se`
+    of corner heights in 0.25 m steps per cell), optional `<name>.scene.flags.pgm` (1 no draw,
+    2 solid until step 4).
   - `assets/objects/<name>.object.json`: `lod`, `meshes` (vertices in metres, convex CCW
     faces, UVs in texture repeats with v downward), optional `far_mesh`.
   - Only the start scene is compiled until scenes exist (step 5).

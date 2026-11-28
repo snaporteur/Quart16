@@ -33,9 +33,9 @@ Each `.h` file opens with a comment that explains its module: read that before t
 
 | I want to… | Edit | Then |
 |---|---|---|
-| Make a slope, a hill or a ramp in the terrain | `[nw, ne, sw, se]` corner heights in `terrain.heights` of the scene (`docs/formats.md` §4.1). Drawn by `r_grid_slope` and `r_grid_side_slope` in `src/e_rendering.c`, walked on through `src/e_world.c` (`e_slope_eval`, `cell_top_over`); the 45° limit is `CELL_STEEP` in `compiler/src/scene.rs` | regenerate; at most 256 sloped cells per chunk |
+| Make a slope, a hill or a ramp in the terrain | the corner heights in `assets/scenes/<name>.scene.heights.pgm`, a binary PGM (`P5`) twice the scene size: each cell is a 2×2 block `nw ne / sw se` (`docs/formats.md` §4.1; any image tool can edit it). Drawn by `r_grid_slope` and `r_grid_side_slope` in `src/e_rendering.c`, walked on through `src/e_world.c` (`e_slope_eval`, `cell_top_over`); the 45° limit is `CELL_STEEP` in `compiler/src/scene.rs` | regenerate; at most 256 sloped cells per chunk |
 | Change the controls | `G_BTN_*` in `game.h`; input → intent in `g_intent_from_input` (`g_character.c`); the desktop keys in `main.c` (key table); NumWorks keys in `main_numworks.c`; the controls comment in `game.h` | rebuild |
-| Edit the city layout (heights, grounds, walls, placed objects) | `assets/scenes/city.scene.json` (format: `docs/formats.md` §4; the small test map is `test.scene.json`) | regenerate. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps' placement rules |
+| Edit the city layout (heights, grounds, walls, placed objects) | placed objects, spawns and terrain materials in `assets/scenes/city.scene.json`; the grids in `city.scene.ground.pgm`, `city.scene.heights.pgm`, `city.scene.flags.pgm` (format: `docs/formats.md` §4; the small test map is `test.scene.*`) | regenerate. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps' placement rules |
 | Add a 3D model (object) | `assets/objects/<name>.object.json` (format: `docs/formats.md` §5); its materials go in `materials` of `assets/project.json`. For a thin model whose bounding box looks wrong from afar, give it an authored `far_mesh` | regenerate; use it in C as `DATA_PREFAB_<NAME>`. Indices follow the alphabetical order of the files: never hard-code them |
 | Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z) | regenerate; C uses `DATA_PREFAB_CORPSE`/`PISTOL`/`RIFLE`/`IMPACT`/`STREETLAMP` |
 | Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` on it in `assets/project.json` (`E_MAT_UNLIT`, `E_MAT_NO_FOG`) | regenerate |
@@ -122,7 +122,8 @@ end of `src/e_config.h`). Going further is an engine change:
 |---|---|
 | `main.rs` | CLI (`assets/ -o <dir> [--project x.project.json] [--report]`) |
 | `project.rs` | `project.json` schema (`start`, `player`, `sun`, `materials`, `budget`, `extends`) and the helpers of every reader: `read_json`, `check_header`, `check_name`, `scan` (alphabetical order), `degrees_to_angle` |
-| `scene.rs` | `*.scene.json` → cells, chunks, instances, spawn; `environment` (sky, fog); the `flags` bits (`SCENE_FLAG_*`) |
+| `scene.rs` | `*.scene.json` and its PGM grids (`TerrainGrids`) → cells, chunks, instances, spawn; `environment` (sky, fog); the `flags` bits (`SCENE_FLAG_*`) |
+| `pgm.rs` | binary PGM images (`P5`, max 255): read and write |
 | `object.rs` | `*.object.json` → triangles (fan of each face, `double_sided`, UVs), `far_mesh`, project materials (`Materials`) |
 | `compile.rs` | the pipeline: project → start scene → terrain materials → objects → map → roads → PVS → palette/LUT → `IrGame` |
 | `ir.rs` | the intermediate representation and the shared constants (`DRAW_DISTANCE_M`, …) |

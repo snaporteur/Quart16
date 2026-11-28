@@ -14,6 +14,7 @@ pub mod library;
 pub mod mesh;
 pub mod object;
 pub mod palette;
+pub mod pgm;
 pub mod project;
 pub mod pvs;
 pub mod report;

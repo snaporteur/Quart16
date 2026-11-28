@@ -30,7 +30,10 @@ This document is the contract between the compiler, the engine and the owner's f
 ```
 assets/
   project.json                  global settings and the list of start values
-  scenes/<name>.scene.json      one world: terrain, environment, placed objects
+  scenes/<name>.scene.json      one world: terrain materials, environment, placed objects
+  scenes/<name>.scene.ground.pgm   terrain: material of each cell (binary PGM image)
+  scenes/<name>.scene.heights.pgm  terrain: four corner heights of each cell
+  scenes/<name>.scene.flags.pgm    terrain: flags of each cell (optional)
   objects/<name>.object.json    one model: shapes, collisions, zones, LOD
   cutscenes/<name>.cutscene.json  camera, actors, events and subtitles over time
   textures/<name>.png
@@ -40,6 +43,8 @@ assets/
 Common rules:
 
 - UTF-8 JSON. Each file starts with `"format"` and `"version"`. Unknown keys are errors.
+  The terrain grids are the only non-JSON files: big arrays of bytes, kept out of the JSON so
+  that it stays readable (§4.1).
 - **Names, never indices.** A file name is the resource name (`[a-z0-9_]+`). The compiler
   assigns indices in alphabetical order; C code only uses the generated `DATA_*` macros
   (an object is a prefab of the engine: `DATA_PREFAB_<NAME>`).
@@ -90,12 +95,7 @@ Common rules:
     "sky": "#8cb8e0",
     "fog": { "enabled": true, "start": 12, "end": 26, "color": "#8cb8e0" }
   },
-  "terrain": {
-    "materials": ["road", "sidewalk", "grass"],
-    "ground":  [0, 0, 1],
-    "heights": [8, [8, 8, 9, 9], 9],
-    "flags":   [0, 0, 0]
-  },
+  "terrain": { "materials": ["road", "sidewalk", "grass"] },
   "spawns": { "start": { "pos": [131.0, 108.0], "yaw": 270 } },
   "instances": [
     { "id": "shop_01", "object": "shop", "pos": [120.0, 2.0, 96.0], "yaw": 90,
@@ -104,7 +104,8 @@ Common rules:
 }
 ```
 
-(The three terrain arrays are shortened here: each holds `size[0] * size[1]` entries.)
+The grids of the terrain are in the files `city.scene.ground.pgm`, `city.scene.heights.pgm`
+and `city.scene.flags.pgm` next to the scene file (§4.1).
 
 - `pvs` (default true): compute the potentially visible sets of the chunks.
 - `roads` (default true): build the road graph from the cells of the material `road`.
@@ -116,10 +117,20 @@ Common rules:
 
 - Cells are 2 m. `size` is in cells, each side a multiple of 16 (one chunk), at most 1023
   chunks.
-- Arrays are row-major, west to east, then north to south.
-- `ground`: index into the scene's `terrain.materials`.
+- The grids are **binary PGM images** (Netpbm `P5`, maximum value 255, one byte per pixel),
+  so that any image tool can show them and the future editor writes them with a few lines.
+  Rows go west to east, from the north row to the south row. The header may hold `#`
+  comments.
+  - `<name>.scene.ground.pgm`, `size[0]` × `size[1]` pixels: the cell's index into the
+    scene's `terrain.materials`.
+  - `<name>.scene.heights.pgm`, **twice** as wide and twice as high: each cell is a 2 × 2
+    block of pixels holding its corners, `nw ne` on the first row and `sw se` on the second,
+    in 0.25 m steps (0–255). A flat cell has four equal pixels; seen as an image, the file is
+    the height map.
+  - `<name>.scene.flags.pgm`, `size[0]` × `size[1]`: the flags below. Optional: without the
+    file every flag is 0.
+  - Another size, a missing ground or heights file, or a value out of range is an error.
 - `heights`: **four corner heights per cell**, `[nw, ne, sw, se]`, in 0.25 m steps (0–255).
-  A single number means a flat cell.
   - The editor welds the corners of neighbouring cells by default (smooth slopes, like a
     Hammer displacement) and can separate them (kerb, cliff).
   - A cell is two triangles split along the NW–SE diagonal. With `u` east and `v` south in
@@ -338,7 +349,10 @@ There is no audio, so subtitles carry all the dialogue. Each one sets its own pa
 
 ### 8.1 Collisions
 
-- A character is a vertical cylinder (radius, height); the step limit stays 0.5 m.
+- A character, and later the limbed characters of §5.5, collides as a **square box**: a
+  footprint of side `2 * half_w` aligned with the world axes, whatever its yaw, and a height
+  (`e_body`, as today). It does not turn with the character, so turning never pushes it into
+  a wall. The step limit stays 0.5 m.
 - **Floor:** the highest surface under it (terrain, or the top of a `solid` / `collision`
   volume) that is not above feet + step. So one walks on a bridge deck, or on the ground
   below it.
@@ -395,7 +409,7 @@ already lets the game move the camera, and `G_CTRL_SCRIPT` and `g_ai_set_enabled
 | `e_world` | sloped floors, volume collisions, ceilings, zone queries, scene switch |
 | `e_rendering` | sloped terrain triangles and side faces; flat cells keep the fast floor path |
 | PVS | occluder volumes replace the solid cells; the eye levels are absolute heights today and must follow the ground. It gains about 7% now, so it may be switched off at first |
-| Game | cylinder collisions for cars and characters, floor under each car, scene changes, `g_cutscene.c` |
+| Game | box collisions against the volumes for cars and characters, floor under each car, scene changes, `g_cutscene.c` |
 | Text | font and subtitle data in `e_assets.h` and the compiler, a 2D text pass in the renderer |
 
 Sloped textured ground cannot use the horizontal-span rasterizer: it uses the
