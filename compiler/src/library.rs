@@ -47,6 +47,15 @@ impl Library {
         Ok(self.textures.len() - 1)
     }
 
+    /// Adds a texture made by the compiler (an impostor atlas); returns its index.
+    pub fn add_texture(&mut self, t: IrTexture) -> Result<usize> {
+        if self.textures.len() >= usize::from(NO_TEXTURE) {
+            bail!("too many textures (max {NO_TEXTURE})");
+        }
+        self.textures.push(t);
+        Ok(self.textures.len() - 1)
+    }
+
     /// Index of the material with that kind and `MAT_*` flags; identical materials are shared.
     pub fn material(&mut self, kind: MaterialKind, flags: u8, name: &str) -> Result<u8> {
         if let Some(&i) = self.mat_by_key.get(&(kind, flags)) {

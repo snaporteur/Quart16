@@ -25,8 +25,8 @@ header opens with a comment describing its module.
   OBJ; step 3, terrain with four corner heights (sloped cells); the terrain grids in PGM
   images; step 4, object volumes (collisions, bridges, ceilings), zones and instance props
   (assets version 6); step 5, scenes and doors (assets version 7); object tilt (version 8)
-  and limbed characters (version 9). Next: sprite impostors, text, cutscenes with subtitles
-  (no audio).
+  and limbed characters (version 9) with sprite impostors (version 10). Next: text, cutscenes
+  with subtitles (no audio).
   Gameplay stays in C.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
@@ -36,8 +36,12 @@ header opens with a comment describing its module.
     T10 clips each triangle once per frame at bin time, sets it up once per frame (setup
     cache in the frame arena), draws the Casio bands straight into the VRAM (`e_render_to`,
     no `present` copy) and writes the sky only where nothing was drawn
-    (`e_band_fill_sky`). Frames are byte-identical. Next target if needed: floors, 13 ms of
-    the 39 ms frame at 191 MHz.
+    (`e_band_fill_sky`). Frames are byte-identical.
+    **With the formats work and limbed characters (develop c4403ca): 24.0 fps at 191 MHz,
+    14.4 at 117 MHz** (`docs/bench/casio-2026-11-28-limbed-characters.txt`): frame 41.6 ms
+    (+6.3%), mostly transform +0.9 ms, update +0.9 ms, cull +0.2 ms; walking is the slowest
+    segment (22.4 fps). Next targets if needed: floors (13 ms of the frame), then the parts
+    of the limbed characters.
 - **N0120 emulator** (2026-11-28, `platform/numworks/emu/`): runs the device code on QEMU's
   Cortex-M7 with a 550 MHz time model: 56 fps at the spawn point, 40–71 on long walks.
   **Roughly calibrated** (`NW_CPU_FACTOR` 1.8) on the owner's memory of the N0120: 30–60 fps,
@@ -71,8 +75,8 @@ header opens with a comment describing its module.
   - `Makefile.numworks` links the `.bin` against that range, so an overflow fails `make` (the
     plain `.nwa` link does not catch it).
   - Check `make -f Makefile.numworks size` after adding any static.
-- **Measured heap use:** persistent 48 KB, frame peak ~72 KB (host, `tests/bench_city.c`),
-  total peak ~120 KB of 140 KB.
+- **Measured heap use:** persistent 52.5 KB, frame peak ~74 KB (host, `tests/bench_city.c`),
+  total peak ~127 KB of 140 KB.
 - Game content lives in flash as `static const` data and is read in place. The flash budget
   is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `assets/project.json`); the
   city takes ~135 KB.
@@ -127,11 +131,13 @@ header opens with a comment describing its module.
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 9.
+- **Assets version** is `E_ASSETS_VERSION` 10.
 - **Limbed characters** (version 9): an object's `character` (parts around joints, animations
   of [pitch, yaw, roll] keys) is drawn part by part near the camera by `e_draw_character`
-  (one dynamic object per part, `E_MAX_DYNAMIC` 96), whole further away. The player and the
-  pedestrians have 6 parts and `idle`/`walk`/`run` (`g_characters_draw`).
+  (one dynamic object per part, `E_MAX_DYNAMIC` 96, 40 B each), and further away as an
+  animated sprite impostor rendered by the compiler (version 10: one atlas per character, a
+  camera-facing quad). The player and the pedestrians have 6 parts, `idle`/`walk`/`run`
+  (`g_characters_draw`) and 8-direction impostors.
 - **Orientation:** instances and dynamic objects have yaw, pitch and roll
   (R = Ry(yaw) Rx(pitch) Rz(roll), `e_draw_prefab_rot`); upright ones (pitch = roll = 0) keep
   the cheaper yaw-only path.

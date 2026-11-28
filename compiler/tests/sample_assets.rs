@@ -96,7 +96,8 @@ fn sample_compiles_without_warnings() {
     let names: Vec<&str> = g.prefabs.iter().map(|p| p.name.as_str()).collect();
     assert_eq!(names, OBJECTS);
     assert_eq!((g.start().map.cw, g.start().map.ch), (2, 2));
-    assert_eq!(g.textures.len(), 2);
+    // road, sidewalk, and the impostor atlases of the player and the pedestrian.
+    assert_eq!(g.textures.len(), 4);
     // Only building_a and the car have more than 12 triangles, so only they get a box LOD.
     assert!(prefab(g, "building_a").mesh_box.is_some());
     assert!(prefab(g, "car").mesh_box.is_some());
@@ -383,6 +384,38 @@ fn crate_angle(deg: f64) -> u16 {
     tinyengine_compiler::project::degrees_to_angle(deg)
 }
 
+/// The player's impostor: 8 directions, 5 stored (mirror), 6 frames in a 128 x 128 atlas
+/// with transparent texels, drawn unlit.
+#[test]
+fn the_player_has_sprite_impostors() {
+    let g = sample().game;
+    let im = prefab(&g, "player").character.as_ref().unwrap().impostor.as_ref().unwrap();
+    assert_eq!((im.ndirs, im.mirror, im.sprite_w, im.sprite_h, im.cols), (8, true, 16, 32, 8));
+    // Sorted by animation (idle 0, walk 1, run 2) then time.
+    assert_eq!(im.frames, [(0, 0), (1, 0), (1, 267), (1, 533), (2, 0), (2, 250)]);
+    let m = &g.materials[usize::from(im.material)];
+    assert_eq!(m.flags & MAT_UNLIT, MAT_UNLIT);
+    let tinyengine_compiler::ir::MaterialKind::Texture(t) = m.kind else { panic!("flat") };
+    let atlas = &g.textures[t];
+    assert_eq!((atlas.width, atlas.height), (128, 128));
+    assert!(atlas.has_alpha);
+    // 30 sprites, each with some opaque texels; the last two cells of row 3 are empty.
+    let cell_opaque = |c: usize| {
+        let (x0, y0) = ((c % 8) * 16, (c / 8) * 32);
+        (0..32)
+            .flat_map(|y| (0..16).map(move |x| (x, y)))
+            .filter(|&(x, y)| atlas.rgba[(y0 + y) * 128 + x0 + x][3] >= 128)
+            .count()
+    };
+    for c in 0..30 {
+        assert!(cell_opaque(c) > 20, "sprite {c} is almost empty");
+    }
+    assert_eq!(cell_opaque(30) + cell_opaque(31), 0);
+    // A quad wide enough for any pose seen from any side, the height of the character.
+    assert!((1.0..1.5).contains(&(f64::from(im.width) / 65536.0)));
+    assert!((f64::from(im.height) / 65536.0 - 1.78).abs() < 0.02);
+}
+
 /// A character's skeleton and animations are checked.
 #[test]
 fn characters_are_checked() {
@@ -409,8 +442,19 @@ fn characters_are_checked() {
         v["character"]["animations"][1]["keys"][0]["angles"]["tail"] = json!([1, 0, 0])
     }));
     assert!(e.contains("no part is named \"tail\""), "{e}");
-    let e = error(sample_edited(player, |v| v["character"]["impostor"] = json!({})));
-    assert!(e.contains("not implemented yet"), "{e}");
+    let e = error(sample_edited(player, |v| v["character"]["impostor"]["directions"] = json!(5)));
+    assert!(e.contains("4, 8 or 16"), "{e}");
+    let e = error(sample_edited(player, |v| v["character"]["impostor"]["size"] = json!([16, 24])));
+    assert!(e.contains("powers of two"), "{e}");
+    let e = error(sample_edited(player, |v| {
+        v["character"]["impostor"]["frames"][0]["animation"] = json!("dance")
+    }));
+    assert!(e.contains("no animation is named \"dance\""), "{e}");
+    // 9 frames x 5 directions do not fit in a 128 x 128 atlas of 16 x 32 sprites.
+    let e = error(sample_edited(player, |v| {
+        v["character"]["impostor"]["frames"] = json!([{}, {}, {}, {}, {}, {}, {}, {}, {}])
+    }));
+    assert!(e.contains("do not fit"), "{e}");
 }
 
 /// The test project extends the game's: same objects and materials, its own start.
@@ -538,7 +582,7 @@ fn city_compiles_with_a_pvs() {
     assert!(lut.shade.len() * 2 < 16 * 1024);
     // Flash: well within the budget.
     let total = emit_c::sizes(g).total();
-    assert!(total < 160 * 1024, "{total} bytes");
+    assert!(total < 256 * 1024, "{total} bytes"); // of the 5 MB budget
 }
 
 // ---------------------------------------------------------------------------------------------

@@ -122,16 +122,26 @@
 #define E_RENDER_MAX_PLANES 48
 
 /* One e_draw_prefab submission. */
+/* e_dynamic.kind */
+enum { E_DYN_PREFAB = 0, E_DYN_PART = 1, E_DYN_SPRITE = 2 };
+
+/* One object to draw this frame. 40 bytes on 32-bit targets: what it is
+ * decides which member of `u` holds it. */
 typedef struct e_dynamic {
     e_vec3   pos;
-    uint16_t prefab;
-    e_angle  yaw;
-    e_angle  pitch;   /* tilt, e_draw_prefab_rot: 0 for upright objects */
-    e_angle  roll;
-    const e_mesh *mesh; /* a character's part (e_renderer_submit_mesh): this
-                           mesh turned by `rot`, prefab and angles unused;
-                           NULL for a prefab */
-    e_mat3   rot;
+    uint8_t  kind;     /* E_DYN_* */
+    uint8_t  mirror;   /* E_DYN_SPRITE: flipped */
+    uint16_t index;    /* E_DYN_PREFAB: the prefab; E_DYN_SPRITE: atlas cell */
+    union {
+        struct {
+            e_angle yaw, pitch, roll;   /* e_draw_prefab(_rot) */
+        } o;
+        struct {
+            const e_mesh *mesh;         /* a character's part */
+            int16_t m[9];               /* its rotation, row-major, 2.14 */
+        } part;
+        const e_impostor *sprite;       /* a character's impostor */
+    } u;
 } e_dynamic;
 
 /* How the bands draw their triangles (e_renderer.raster_path). Every path
@@ -184,6 +194,11 @@ int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
 /* A bare mesh at pos turned by rot (a character's part, e_draw_character):
  * always its full mesh, fogged at its depth. Returns 0 past E_MAX_DYNAMIC. */
 int e_renderer_submit_mesh(e_renderer *r, const e_mesh *mesh, e_vec3 pos, const e_mat3 *rot);
+
+/* An impostor sprite at pos (the character's origin): cell `cell` of its
+ * atlas, mirrored when `mirror`, as an upright quad facing the camera. */
+int e_renderer_submit_sprite(e_renderer *r, const e_impostor *sprite, uint16_t cell, int mirror,
+                             e_vec3 pos);
 
 /* Same with a full orientation (e_draw_prefab_rot). */
 int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,

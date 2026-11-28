@@ -229,6 +229,45 @@ static void e_sample(const e_character *ch, int anim, e_fx time, e_angle *out)
     }
 }
 
+/* The impostor sprite of a character: its direction from the camera
+ * (relative to its yaw, rounded to the nearest of ndirs) and the frame of its
+ * animation (the last one at or before `time`, else the first frame). */
+static void e_draw_impostor(e_engine *e, const e_character *ch, e_vec3 pos, e_angle yaw,
+                            int anim, e_fx time)
+{
+    const e_impostor *im = ch->impostor;
+    /* Bearing of the camera seen from the character: (-sin b, -cos b) is the
+     * direction towards it, like a yaw. */
+    e_angle b = e_atan2(pos.x - e->camera.pos.x, pos.z - e->camera.pos.z);
+    uint32_t rel = (uint16_t)(b - yaw);
+    uint32_t step = 65536u / im->ndirs;
+    uint32_t d = ((rel + step / 2) / step) % im->ndirs, nstored = im->ndirs;
+    uint32_t frame = 0, t_ms = 0, k;
+    int mirror = 0;
+    if (im->flags & E_IMPOSTOR_MIRROR) {
+        nstored = im->ndirs / 2 + 1;
+        if (d > im->ndirs / 2) {
+            d = im->ndirs - d;
+            mirror = 1;
+        }
+    }
+    if (anim >= 0 && anim < ch->nanims) {
+        const e_animation *a = &ch->anims[anim];
+        uint32_t dur = (uint32_t)(((int64_t)a->duration * 1000) >> E_FX_SHIFT);
+        t_ms = (uint32_t)(((int64_t)(time < 0 ? 0 : time) * 1000) >> E_FX_SHIFT);
+        if (a->loop && dur > 0) t_ms %= dur;
+        for (k = 0; k < im->nframes; k++) {
+            if (im->frames[k].anim == anim && im->frames[k].t <= t_ms) frame = k;
+        }
+        if (im->frames[frame].anim != anim) {
+            for (k = 0; k < im->nframes && im->frames[k].anim != anim; k++) {
+            }
+            if (k < im->nframes) frame = k;
+        }
+    }
+    (void)e_renderer_submit_sprite(&e->renderer, im, (uint16_t)(frame * nstored + d), mirror, pos);
+}
+
 void e_draw_character(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
                       e_fx time)
 {
@@ -248,6 +287,12 @@ void e_draw_character(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, int
     ch = pf->character;
     dx = e_fxabs(pos.x - e->camera.pos.x);
     dz = e_fxabs(pos.z - e->camera.pos.z);
+    if (ch != NULL && ch->impostor != NULL && e_fxmax(dx, dz) >= pf->lod_dist[E_LOD_FULL]) {
+        /* Far: the sprite of the direction it is seen from and of the frame
+         * of its animation, up to the last LOD distance. */
+        if (e_fxmax(dx, dz) < pf->lod_dist[E_LOD_IMPOSTOR]) e_draw_impostor(e, ch, pos, yaw, anim, time);
+        return;
+    }
     if (ch == NULL || ch->nparts > E_CHARACTER_MAX_PARTS ||
         e_fxmax(dx, dz) >= pf->lod_dist[E_LOD_FULL]) {
         e_draw_prefab(e, prefab, pos, yaw);

@@ -64,8 +64,42 @@ pub struct CharacterDef {
     pub parts: Vec<PartDef>,
     #[serde(default)]
     pub animations: Vec<AnimDef>,
-    /// Sprite impostors: not in this version yet.
-    pub impostor: Option<serde_json::Value>,
+    /// Sprite impostors drawn from afar.
+    pub impostor: Option<ImpostorDef>,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ImpostorDef {
+    /// Sprite size in texels: powers of two, 8 to 64 wide, 8 to 128 high (default 16 x 32).
+    #[serde(default = "default_sprite")]
+    pub size: [u32; 2],
+    /// Directions around the character: 4, 8 or 16 (default 8).
+    #[serde(default = "default_dirs")]
+    pub directions: u32,
+    /// Store half the directions and mirror the others (a symmetric character).
+    #[serde(default)]
+    pub mirror: bool,
+    /// The poses; default: the rest pose only.
+    #[serde(default)]
+    pub frames: Vec<FrameDef>,
+}
+
+fn default_sprite() -> [u32; 2] {
+    [16, 32]
+}
+fn default_dirs() -> u32 {
+    8
+}
+
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FrameDef {
+    /// An animation of the character, or none for the rest pose.
+    pub animation: Option<String>,
+    /// Seconds into it.
+    #[serde(default)]
+    pub t: f64,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -108,8 +142,29 @@ impl CharacterDef {
     /// Checks the skeleton and the animations against the object's meshes; returns the
     /// parent index of each part (255 for a root).
     pub fn check(&self, meshes: &[MeshDef]) -> Result<Vec<u8>> {
-        if self.impostor.is_some() {
-            bail!("character.impostor: sprite impostors are not implemented yet");
+        if let Some(im) = &self.impostor {
+            let [w, h] = im.size;
+            if !w.is_power_of_two()
+                || !h.is_power_of_two()
+                || !(8..=64).contains(&w)
+                || !(8..=128).contains(&h)
+            {
+                bail!("impostor.size {w}x{h}: powers of two, 8 to 64 wide and 8 to 128 high");
+            }
+            if ![4, 8, 16].contains(&im.directions) {
+                bail!("impostor.directions must be 4, 8 or 16");
+            }
+            for f in &im.frames {
+                if let Some(a) = &f.animation {
+                    let anim =
+                        self.animations.iter().find(|x| &x.name == a).with_context(|| {
+                            format!("impostor frame: no animation is named {a:?}")
+                        })?;
+                    if !(0.0..=anim.duration).contains(&f.t) {
+                        bail!("impostor frame {a:?}: t must be within its duration");
+                    }
+                }
+            }
         }
         let n = self.parts.len();
         if n == 0 || n > MAX_PARTS {
@@ -631,7 +686,7 @@ pub fn character(
         });
         meshes.push(m);
     }
-    let anims = c
+    let anims: Vec<IrAnim> = c
         .animations
         .iter()
         .map(|a| {
@@ -651,7 +706,114 @@ pub fn character(
             }
         })
         .collect();
-    Ok(Some(IrCharacter { parts, anims }))
+    let impostor = match &c.impostor {
+        None => None,
+        Some(im) => Some(impostor(name, c, &parents, obj, &anims, im, mats, lib, light)?),
+    };
+    Ok(Some(IrCharacter { parts, anims, impostor }))
+}
+
+/// Renders the impostor sprites of a character into an atlas texture and an unlit material.
+#[allow(clippy::too_many_arguments)]
+fn impostor(
+    name: &str,
+    c: &CharacterDef,
+    parents: &[u8],
+    obj: &Object,
+    anims: &[crate::ir::IrAnim],
+    im: &ImpostorDef,
+    mats: &mut Materials,
+    lib: &mut Library,
+    light: &Lighting,
+) -> Result<crate::ir::IrImpostor> {
+    use crate::impostor::{PosePart, posed, render};
+    use crate::ir::{IrImpostor, MaterialKind, to_fx};
+    // The parts around their joints, the joints from their parents (in metres).
+    let mut parts = Vec::new();
+    for (i, p) in c.parts.iter().enumerate() {
+        let def = obj.meshes.iter().find(|m| m.name == p.mesh).unwrap();
+        let mut local = def.clone();
+        for v in &mut local.vertices {
+            for (x, j) in v.iter_mut().zip(p.joint) {
+                *x -= j;
+            }
+        }
+        let base =
+            if parents[i] == 255 { [0.0; 3] } else { c.parts[usize::from(parents[i])].joint };
+        parts.push(PosePart {
+            tris: triangles(&[&local], mats, lib)?,
+            joint: std::array::from_fn(|k| p.joint[k] - base[k]),
+            parent: parents[i],
+        });
+    }
+    // The frames, sorted by animation then time; anim 255 is the rest pose.
+    let mut frames: Vec<(u8, u16, f64, Option<usize>)> = if im.frames.is_empty() {
+        vec![(255, 0, 0.0, None)]
+    } else {
+        im.frames
+            .iter()
+            .map(|f| match &f.animation {
+                None => (255, 0, 0.0, None),
+                Some(a) => {
+                    let k = anims.iter().position(|x| &x.name == a).unwrap();
+                    (k as u8, (f.t * 1000.0).round() as u16, f.t, Some(k))
+                }
+            })
+            .collect()
+    };
+    frames.sort_by(|a, b| (a.0, a.1).cmp(&(b.0, b.1)));
+    let poses: Vec<_> = frames
+        .iter()
+        .map(|&(_, _, t, k)| {
+            let angles: Vec<[f64; 3]> = match k {
+                None => vec![[0.0; 3]; c.parts.len()],
+                Some(k) => {
+                    let a = &c.animations[k];
+                    // The keys around t, interpolated like the engine (no wrap needed: t is
+                    // within the duration; after the last key a looping animation heads back
+                    // to its first).
+                    let i = a.keys.iter().rposition(|key| key.t <= t).unwrap_or(0);
+                    let (k0, k1, t1) = match a.keys.get(i + 1) {
+                        Some(n) => (&a.keys[i], n, n.t),
+                        None if a.looping => (&a.keys[i], &a.keys[0], a.duration),
+                        None => (&a.keys[i], &a.keys[i], a.keys[i].t),
+                    };
+                    let f = if t1 > k0.t { (t - k0.t) / (t1 - k0.t) } else { 0.0 };
+                    c.parts
+                        .iter()
+                        .map(|p| {
+                            let g = |k: &KeyDef| k.angles.get(&p.name).copied().unwrap_or([0.0; 3]);
+                            let (x, y) = (g(k0), g(k1));
+                            std::array::from_fn(|n| x[n] + (y[n] - x[n]) * f)
+                        })
+                        .collect()
+                }
+            };
+            posed(&parts, &angles)
+        })
+        .collect();
+    let dirs = im.directions as usize;
+    let stored = if im.mirror { dirs / 2 + 1 } else { dirs };
+    let size = (im.size[0] as usize, im.size[1] as usize);
+    let s = render(name, &poses, dirs, stored, size, lib, light)?;
+    let ti = lib.add_texture(s.atlas)?;
+    let material =
+        lib.material(MaterialKind::Texture(ti), crate::ir::MAT_UNLIT, &format!("{name} impostor"))?;
+    if frames.len() > 255 {
+        bail!("an impostor has at most 255 frames");
+    }
+    Ok(IrImpostor {
+        material,
+        ndirs: dirs as u8,
+        mirror: im.mirror,
+        frames: frames.iter().map(|f| (f.0, f.1)).collect(),
+        width: to_fx(s.width),
+        height: to_fx(s.height),
+        bottom: to_fx(s.bottom),
+        sprite_w: s.sprite.0 as u8,
+        sprite_h: s.sprite.1 as u8,
+        cols: s.cols as u8,
+    })
 }
 
 /// Builds the full mesh of an object (all its meshes merged), with the size warning.

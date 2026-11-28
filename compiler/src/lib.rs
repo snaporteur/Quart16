@@ -9,6 +9,7 @@
 pub mod color;
 pub mod compile;
 pub mod emit_c;
+pub mod impostor;
 pub mod ir;
 pub mod library;
 pub mod mesh;

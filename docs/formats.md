@@ -272,7 +272,7 @@ Named points used by the code: `{ "name": "hand_r", "part": "arm_r", "pos": [x, 
 ### 5.5 Characters
 
 A character is an object with a `character` section; its meshes are grouped in rigid parts
-(assets version 9; sprite impostors are not implemented yet).
+(assets version 9; sprite impostors version 10).
 
 ```json
 "character": {
@@ -309,8 +309,18 @@ A character is an object with a `character` section; its meshes are grouped in r
   "walk")`, `DATA_ANIM_<OBJECT>_<NAME>`. The game's player and pedestrians are 6-part
   characters (torso, head, arms, legs) with `idle`, `walk` and `run`, picked by their speed
   (`g_characters_draw`).
-- To do: the compiler renders impostor sprites from the model and the engine draws them as
-  camera-facing images at the far LOD (`impostor` is refused until then).
+- `impostor` (optional): `size` (sprite texels, powers of two, 8–64 × 8–128, default
+  16 × 32), `directions` (4, 8 or 16, default 8), `mirror` (store `directions / 2 + 1` and
+  mirror the others: for a left/right symmetric character), `frames` (`{ "animation", "t" }`,
+  default the rest pose only). The compiler poses the character for each frame, renders it
+  from each direction (orthographic, 4 × 4 samples per texel, the sun's light rounded to the
+  engine's 8 levels, the most frequent colour per texel) into one atlas of at most
+  128 × 128 texels (an error says when it does not fit), with an unlit material.
+- Beyond the first `lod` distance the engine draws a character with an impostor as one
+  upright quad facing the camera (2 textured triangles, colour key), with the sprite of the
+  direction it is seen from and the last frame of its current animation at or before its
+  time; beyond the last `lod` distance, nothing. The player and the pedestrians have 8
+  directions (5 stored), an idle frame, 3 walk frames and 2 run frames: a 16 KB atlas each.
 
 ## 6. Cutscene file
 
@@ -493,7 +503,10 @@ in the city today: its ramps are covered by the ramp object).
    objects), frame peak ~74 KB of 140 KB; NumWorks static RAM 4 048 B free; N0120 emulator
    49.5 fps (51.3 before). Casio Graph 90+E (TinyBench, measured by the owner): 24.0 fps at
    191 MHz and 14.4 at 117 MHz (25.5 and 15.3 after T10, before the formats work), see
-   `platform/casio/README.md`. Impostors still to do.
+   `platform/casio/README.md`. **Impostors done** (version 10): far characters are animated
+   sprites instead of boxes; the dynamic objects shrink to 40 B (a union, rotations in 2.14),
+   so the persistent heap is 52.5 KB; N0120 emulator 48.5 fps. Not measured on the Casio.
+   Step 6 is done.
 7. Text drawing (independent: it can come earlier).
 8. Cutscenes and subtitles (after 6 and 7).
 
