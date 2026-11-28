@@ -119,7 +119,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
 
         let far = match obj.far().with_context(ctx)? {
             FarMesh::None => None,
-            FarMesh::Auto if full.faces.len() > BOX_LOD_MIN_TRIS => {
+            FarMesh::Auto if full.faces.len() > BOX_LOD_MIN_TRIS && obj.lod[1] > obj.lod[0] => {
                 mesh::box_mesh(&format!("{name} box"), full.bmin, full.bmax, impostor, &light)?
             }
             FarMesh::Auto => None,
@@ -152,6 +152,8 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         meshes.push(full);
         let character = object::character(&name, &obj, &mut mats, &mut lib, &light, &mut meshes)
             .with_context(ctx)?;
+        let sprites =
+            object::impostor(&name, &obj, &mut mats, &mut lib, &light).with_context(ctx)?;
         let mesh_box = far.map(|m| {
             meshes.push(m);
             (meshes.len() - 1) as u16
@@ -163,6 +165,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
             lod_dist: obj.lod.map(to_fx),
             impostor_material: impostor,
             character,
+            impostor: sprites,
         });
     }
     if prefabs.len() > usize::from(u16::MAX) {

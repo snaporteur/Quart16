@@ -101,8 +101,9 @@ fn sample_compiles_without_warnings() {
     // Only building_a and the car have more than 12 triangles, so only they get a box LOD.
     assert!(prefab(g, "building_a").mesh_box.is_some());
     assert!(prefab(g, "car").mesh_box.is_some());
-    // The limbed characters (64 triangles at rest) get a far box too.
-    assert!(prefab(g, "pedestrian").mesh_box.is_some());
+    // The characters go straight to their sprites (lod[0] == lod[1]): no far box, although
+    // they have 64 triangles.
+    assert!(prefab(g, "pedestrian").mesh_box.is_none());
     assert!(prefab(g, "building_b").mesh_box.is_none());
     // building_b's walls are textured.
     assert!(g.meshes[usize::from(prefab(g, "building_b").mesh_full)].has_uvs);
@@ -389,7 +390,7 @@ fn crate_angle(deg: f64) -> u16 {
 #[test]
 fn the_player_has_sprite_impostors() {
     let g = sample().game;
-    let im = prefab(&g, "player").character.as_ref().unwrap().impostor.as_ref().unwrap();
+    let im = prefab(&g, "player").impostor.as_ref().unwrap();
     assert_eq!((im.ndirs, im.mirror, im.sprite_w, im.sprite_h, im.cols), (8, true, 16, 32, 8));
     // Sorted by animation (idle 0, walk 1, run 2) then time.
     assert_eq!(im.frames, [(0, 0), (1, 0), (1, 267), (1, 533), (2, 0), (2, 250)]);
@@ -414,6 +415,32 @@ fn the_player_has_sprite_impostors() {
     // A quad wide enough for any pose seen from any side, the height of the character.
     assert!((1.0..1.5).contains(&(f64::from(im.width) / 65536.0)));
     assert!((f64::from(im.height) / 65536.0 - 1.78).abs() < 0.02);
+}
+
+/// Any object may have sprites, without a character: they show its full mesh at rest.
+#[test]
+fn any_object_may_have_sprites() {
+    let car = "objects/car.object.json";
+    let c = sample_edited(car, |v| {
+        v["impostor"] = json!({ "size": [32, 16], "directions": 16, "mirror": true })
+    })
+    .unwrap();
+    let g = c.game;
+    let p = prefab(&g, "car");
+    assert!(p.character.is_none());
+    // The far box stays: it is drawn before the sprite (lod[0] < lod[1]).
+    assert!(p.mesh_box.is_some());
+    let im = p.impostor.as_ref().unwrap();
+    assert_eq!((im.ndirs, im.mirror, im.sprite_w, im.sprite_h, im.cols), (16, true, 32, 16, 4));
+    assert_eq!(im.frames, [(255, 0)]);
+    // As wide as the car seen from a corner, as high as the car.
+    assert!((f64::from(im.width) / 65536.0 - 2.0 * 0.9f64.hypot(2.1)).abs() < 0.01);
+    assert!((f64::from(im.height) / 65536.0 - 1.4).abs() < 0.01);
+    assert!(emit_c::emit_data_c(&g).contains(".impostor=&s_imp"));
+    let e = error(sample_edited(car, |v| {
+        v["impostor"] = json!({ "frames": [{ "animation": "walk" }] })
+    }));
+    assert!(e.contains("only a character has animations"), "{e}");
 }
 
 /// A character's skeleton and animations are checked.
@@ -442,17 +469,16 @@ fn characters_are_checked() {
         v["character"]["animations"][1]["keys"][0]["angles"]["tail"] = json!([1, 0, 0])
     }));
     assert!(e.contains("no part is named \"tail\""), "{e}");
-    let e = error(sample_edited(player, |v| v["character"]["impostor"]["directions"] = json!(5)));
+    let e = error(sample_edited(player, |v| v["impostor"]["directions"] = json!(5)));
     assert!(e.contains("4, 8 or 16"), "{e}");
-    let e = error(sample_edited(player, |v| v["character"]["impostor"]["size"] = json!([16, 24])));
+    let e = error(sample_edited(player, |v| v["impostor"]["size"] = json!([16, 24])));
     assert!(e.contains("powers of two"), "{e}");
-    let e = error(sample_edited(player, |v| {
-        v["character"]["impostor"]["frames"][0]["animation"] = json!("dance")
-    }));
+    let e =
+        error(sample_edited(player, |v| v["impostor"]["frames"][0]["animation"] = json!("dance")));
     assert!(e.contains("no animation is named \"dance\""), "{e}");
     // 9 frames x 5 directions do not fit in a 128 x 128 atlas of 16 x 32 sprites.
     let e = error(sample_edited(player, |v| {
-        v["character"]["impostor"]["frames"] = json!([{}, {}, {}, {}, {}, {}, {}, {}, {}])
+        v["impostor"]["frames"] = json!([{}, {}, {}, {}, {}, {}, {}, {}, {}])
     }));
     assert!(e.contains("do not fit"), "{e}");
 }

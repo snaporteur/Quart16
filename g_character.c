@@ -228,14 +228,14 @@ void g_characters_draw(e_engine *e)
                           e_v3(ch->body.x, ch->body.y, ch->body.z), ch->heading);
         } else {
             /* A limbed character idles, walks or runs with its speed; any
-             * other prefab is drawn whole (e_draw_character falls back). */
+             * other prefab is drawn whole. */
             e_fx v = e_fxabs(ch->speed);
             const char *name = v >= G_CHAR_ANIM_RUN    ? "run"
                                : v >= G_CHAR_ANIM_WALK ? "walk"
                                                        : "idle";
             int anim = e_character_anim(e_engine_world(e)->data, ch->prefab, name);
-            e_draw_character(e, ch->prefab, e_v3(ch->body.x, ch->body.y, ch->body.z),
-                             ch->heading, anim, ch->anim_time);
+            e_draw_prefab_anim(e, ch->prefab, e_v3(ch->body.x, ch->body.y, ch->body.z),
+                               ch->heading, anim, ch->anim_time);
         }
     }
 }

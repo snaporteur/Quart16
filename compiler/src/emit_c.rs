@@ -44,7 +44,7 @@ use crate::ir::{
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 10;
+pub const ASSETS_VERSION: u32 = 11;
 /// How `data.h` includes the contract header (`src/` is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 /// Bytes of a pointer on the device targets (Casio SH4, NumWorks Cortex-M7).
@@ -216,6 +216,7 @@ const E_PREFAB: CStruct = CStruct {
         ("flags", U8),
         ("pad", U8),
         ("character", Ptr),
+        ("impostor", Ptr),
     ],
 };
 const E_PART: CStruct = CStruct {
@@ -255,14 +256,7 @@ const E_IMPOSTOR: CStruct = CStruct {
 };
 const E_CHARACTER: CStruct = CStruct {
     name: "e_character",
-    fields: &[
-        ("parts", Ptr),
-        ("anims", Ptr),
-        ("impostor", Ptr),
-        ("nparts", U8),
-        ("nanims", U8),
-        ("pad", U16),
-    ],
+    fields: &[("parts", Ptr), ("anims", Ptr), ("nparts", U8), ("nanims", U8), ("pad", U16)],
 };
 const E_INSTANCE: CStruct = CStruct {
     name: "e_instance",
@@ -510,6 +504,11 @@ pub fn sizes(g: &IrGame) -> Sizes {
         tables: g.materials.len() * E_MATERIAL.size()
             + g.prefabs.len() * E_PREFAB.size()
             + g.scenes.len() * TARGET_PTR_SIZE
+            + g.prefabs
+                .iter()
+                .filter_map(|p| p.impostor.as_ref())
+                .map(|im| E_IMPOSTOR.size() + im.frames.len() * E_IMPOSTOR_FRAME.size())
+                .sum::<usize>()
             + g.prefabs
                 .iter()
                 .filter_map(|p| p.character.as_ref())
@@ -826,49 +825,53 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 comment(&ch.anims[i].name)
             });
         }
-        if let Some(im) = &ch.impostor {
-            let rows: Vec<String> = im
-                .frames
-                .iter()
-                .map(|&(a, t)| {
-                    E_IMPOSTOR_FRAME.init(&[("t", t.to_string()), ("anim", a.to_string())])
-                })
-                .collect();
-            struct_array(&mut o, &E_IMPOSTOR_FRAME, &format!("s_char{pi}_frames"), &rows, |i| {
-                let (a, t) = im.frames[i];
-                let name = ch.anims.get(usize::from(a)).map_or("rest", |x| x.name.as_str());
-                format!("{} at {t} ms", comment(name))
-            });
-            let v = E_IMPOSTOR.init(&[
-                ("frames", format!("s_char{pi}_frames")),
-                ("width", fx(im.width)),
-                ("height", fx(im.height)),
-                ("bottom", fx(im.bottom)),
-                ("material", im.material.to_string()),
-                ("ndirs", im.ndirs.to_string()),
-                ("nframes", im.frames.len().to_string()),
-                ("flags", if im.mirror { "E_IMPOSTOR_MIRROR".into() } else { "0".to_string() }),
-                ("sprite_w", im.sprite_w.to_string()),
-                ("sprite_h", im.sprite_h.to_string()),
-                ("cols", im.cols.to_string()),
-            ]);
-            let _ = writeln!(o, "static const e_impostor s_char{pi}_impostor = {v};");
-        }
         let c = E_CHARACTER.init(&[
             ("parts", format!("s_char{pi}_parts")),
             ("anims", ptr_or_null(!anims.is_empty(), format!("s_char{pi}_anims"))),
-            ("impostor", ptr_or_null(ch.impostor.is_some(), format!("&s_char{pi}_impostor"))),
             ("nparts", ch.parts.len().to_string()),
             ("nanims", ch.anims.len().to_string()),
         ]);
         let _ = writeln!(o, "static const e_character s_char{pi} = {c};");
     }
 
+    // Sprite impostors.
+    for (pi, p) in g.prefabs.iter().enumerate() {
+        let Some(im) = &p.impostor else { continue };
+        let anims = p.character.as_ref().map_or(&[][..], |c| &c.anims[..]);
+        let _ =
+            writeln!(o, "\n/* sprites of {}: {} frame(s) */", comment(&p.name), im.frames.len());
+        let rows: Vec<String> = im
+            .frames
+            .iter()
+            .map(|&(a, t)| E_IMPOSTOR_FRAME.init(&[("t", t.to_string()), ("anim", a.to_string())]))
+            .collect();
+        struct_array(&mut o, &E_IMPOSTOR_FRAME, &format!("s_imp{pi}_frames"), &rows, |i| {
+            let (a, t) = im.frames[i];
+            let name = anims.get(usize::from(a)).map_or("rest", |x| x.name.as_str());
+            format!("{} at {t} ms", comment(name))
+        });
+        let v = E_IMPOSTOR.init(&[
+            ("frames", format!("s_imp{pi}_frames")),
+            ("width", fx(im.width)),
+            ("height", fx(im.height)),
+            ("bottom", fx(im.bottom)),
+            ("material", im.material.to_string()),
+            ("ndirs", im.ndirs.to_string()),
+            ("nframes", im.frames.len().to_string()),
+            ("flags", if im.mirror { "E_IMPOSTOR_MIRROR".into() } else { "0".to_string() }),
+            ("sprite_w", im.sprite_w.to_string()),
+            ("sprite_h", im.sprite_h.to_string()),
+            ("cols", im.cols.to_string()),
+        ]);
+        let _ = writeln!(o, "static const e_impostor s_imp{pi} = {v};");
+    }
+
     // Prefabs.
     let rows: Vec<String> = g
         .prefabs
         .iter()
-        .map(|p| {
+        .enumerate()
+        .map(|(pi, p)| {
             let full = format!("&s_meshes[{}]", p.mesh_full);
             let boxm = p.mesh_box.map_or("NULL".to_string(), |b| format!("&s_meshes[{b}]"));
             E_PREFAB.init(&[
@@ -877,16 +880,8 @@ pub fn emit_data_c(g: &IrGame) -> String {
                 ("impostor_material", p.impostor_material.to_string()),
                 ("impostor_texture", "E_NO_TEXTURE".into()),
                 ("flags", "0".into()),
-                (
-                    "character",
-                    ptr_or_null(
-                        p.character.is_some(),
-                        format!(
-                            "&s_char{}",
-                            g.prefabs.iter().position(|q| q.name == p.name).unwrap()
-                        ),
-                    ),
-                ),
+                ("character", ptr_or_null(p.character.is_some(), format!("&s_char{pi}"))),
+                ("impostor", ptr_or_null(p.impostor.is_some(), format!("&s_imp{pi}"))),
             ])
         })
         .collect();
@@ -1315,7 +1310,7 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     }
     define(&mut o, "DATA_PREFAB_COUNT".into(), g.prefabs.len().to_string())?;
     define(&mut o, "DATA_PLAYER_PREFAB".into(), g.player_prefab.to_string())?;
-    let _ = writeln!(o, "\n/* Animations of the limbed characters (e_draw_character). */");
+    let _ = writeln!(o, "\n/* Animations of the limbed characters (e_draw_prefab_anim). */");
     for p in &g.prefabs {
         for (i, a) in p.character.iter().flat_map(|c| c.anims.iter()).enumerate() {
             define(
@@ -1439,10 +1434,10 @@ mod tests {
         assert_eq!(E_MESH.size(), 40);
         assert_eq!(E_PALETTE.size(), 524);
         assert_eq!(E_TEXTURE.size(), 8);
-        assert_eq!(E_PREFAB.size(), 28);
+        assert_eq!(E_PREFAB.size(), 32);
         assert_eq!(E_PART.size(), 12);
         assert_eq!(E_ANIMATION.size(), 20);
-        assert_eq!(E_CHARACTER.size(), 16);
+        assert_eq!(E_CHARACTER.size(), 12);
         assert_eq!(E_IMPOSTOR.size(), 24);
         assert_eq!(E_IMPOSTOR_FRAME.size(), 4);
         assert_eq!(E_SLOPE.size(), 6);

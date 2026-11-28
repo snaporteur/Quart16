@@ -4,8 +4,8 @@
  */
 #include "data.h"
 
-#if E_ASSETS_VERSION != 10
-#error "data.c was generated for E_ASSETS_VERSION 10: regenerate it with compiler/"
+#if E_ASSETS_VERSION != 11
+#error "data.c was generated for E_ASSETS_VERSION 11: regenerate it with compiler/"
 #endif
 
 /* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */
@@ -16,10 +16,10 @@ E_STATIC_ASSERT(sizeof(e_mesh) == (sizeof(void *) == 4 ? 40u : sizeof(void *) ==
 E_STATIC_ASSERT(sizeof(e_palette) == (sizeof(void *) == 4 ? 524u : sizeof(void *) == 8 ? 536u : sizeof(e_palette)), data_layout_e_palette);
 E_STATIC_ASSERT(sizeof(e_texture) == (sizeof(void *) == 4 ? 8u : sizeof(void *) == 8 ? 16u : sizeof(e_texture)), data_layout_e_texture);
 E_STATIC_ASSERT(sizeof(e_material) == 4, data_layout_e_material);
-E_STATIC_ASSERT(sizeof(e_prefab) == (sizeof(void *) == 4 ? 28u : sizeof(void *) == 8 ? 40u : sizeof(e_prefab)), data_layout_e_prefab);
+E_STATIC_ASSERT(sizeof(e_prefab) == (sizeof(void *) == 4 ? 32u : sizeof(void *) == 8 ? 48u : sizeof(e_prefab)), data_layout_e_prefab);
 E_STATIC_ASSERT(sizeof(e_part) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 16u : sizeof(e_part)), data_layout_e_part);
 E_STATIC_ASSERT(sizeof(e_animation) == (sizeof(void *) == 4 ? 20u : sizeof(void *) == 8 ? 32u : sizeof(e_animation)), data_layout_e_animation);
-E_STATIC_ASSERT(sizeof(e_character) == (sizeof(void *) == 4 ? 16u : sizeof(void *) == 8 ? 32u : sizeof(e_character)), data_layout_e_character);
+E_STATIC_ASSERT(sizeof(e_character) == (sizeof(void *) == 4 ? 12u : sizeof(void *) == 8 ? 24u : sizeof(e_character)), data_layout_e_character);
 E_STATIC_ASSERT(sizeof(e_impostor_frame) == 4, data_layout_e_impostor_frame);
 E_STATIC_ASSERT(sizeof(e_impostor) == (sizeof(void *) == 4 ? 24u : sizeof(void *) == 8 ? 32u : sizeof(e_impostor)), data_layout_e_impostor);
 E_STATIC_ASSERT(sizeof(e_instance) == 16, data_layout_e_instance);
@@ -2812,9 +2812,9 @@ static const e_material s_materials[36] = {
     {.palette=0,.color=25,.texture=E_NO_TEXTURE,.flags=0}, /* 27: impact impostor #ffb326 */
     {.palette=0,.color=26,.texture=E_NO_TEXTURE,.flags=0}, /* 28: character_legs #2c3550 */
     {.palette=0,.color=27,.texture=E_NO_TEXTURE,.flags=0}, /* 29: pedestrian impostor #974443 */
-    {.palette=0,.color=45,.texture=2,.flags=1}, /* 30: pedestrian impostor texture pedestrian impostor */
+    {.palette=0,.color=45,.texture=2,.flags=1}, /* 30: pedestrian sprites texture pedestrian impostor */
     {.palette=0,.color=28,.texture=E_NO_TEXTURE,.flags=0}, /* 31: gun_metal #333338 */
-    {.palette=0,.color=45,.texture=3,.flags=1}, /* 32: player impostor texture player impostor */
+    {.palette=0,.color=45,.texture=3,.flags=1}, /* 32: player sprites texture player impostor */
     {.palette=0,.color=2,.texture=E_NO_TEXTURE,.flags=0}, /* 33: ramp #999994 */
     {.palette=0,.color=29,.texture=E_NO_TEXTURE,.flags=1}, /* 34: lamp_light #ffebb3 */
     {.palette=0,.color=30,.texture=E_NO_TEXTURE,.flags=0}, /* 35: streetlamp impostor #545250 */
@@ -3136,25 +3136,12 @@ static const e_face s_mesh17_faces[10] = {
     {.v={0,7,4},.material=28,.light=89,.n={0,0,-127},.flags=0},{.v={0,4,1},.material=28,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 18: pedestrian box, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
+/* mesh 18: pistol, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
 static const e_vtx16 s_mesh18_verts[8] = {
-    {.x=-64,.y=456,.z=-31},{.x=-64,.y=456,.z=31},{.x=64,.y=456,.z=31},{.x=64,.y=456,.z=-31},
-    {.x=64,.y=0,.z=-31},{.x=64,.y=0,.z=31},{.x=-64,.y=0,.z=-31},{.x=-64,.y=0,.z=31},
-};
-static const e_face s_mesh18_faces[10] = {
-    {.v={0,1,2},.material=29,.light=238,.n={0,127,0},.flags=1},{.v={0,2,3},.material=29,.light=238,.n={0,127,0},.flags=1},
-    {.v={4,3,2},.material=29,.light=149,.n={127,0,0},.flags=0},{.v={4,2,5},.material=29,.light=149,.n={127,0,0},.flags=0},
-    {.v={6,7,1},.material=29,.light=89,.n={-127,0,0},.flags=0},{.v={6,1,0},.material=29,.light=89,.n={-127,0,0},.flags=0},
-    {.v={7,5,2},.material=29,.light=134,.n={0,0,127},.flags=0},{.v={7,2,1},.material=29,.light=134,.n={0,0,127},.flags=0},
-    {.v={6,0,3},.material=29,.light=89,.n={0,0,-127},.flags=0},{.v={6,3,4},.material=29,.light=89,.n={0,0,-127},.flags=0},
-};
-
-/* mesh 19: pistol, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh19_verts[8] = {
     {.x=10,.y=-19,.z=13},{.x=10,.y=-19,.z=-51},{.x=10,.y=19,.z=-51},{.x=10,.y=19,.z=13},
     {.x=-10,.y=-19,.z=-51},{.x=-10,.y=-19,.z=13},{.x=-10,.y=19,.z=13},{.x=-10,.y=19,.z=-51},
 };
-static const e_face s_mesh19_faces[12] = {
+static const e_face s_mesh18_faces[12] = {
     {.v={0,1,2},.material=31,.light=149,.n={127,0,0},.flags=0},{.v={0,2,3},.material=31,.light=149,.n={127,0,0},.flags=0},
     {.v={4,5,6},.material=31,.light=89,.n={-127,0,0},.flags=0},{.v={4,6,7},.material=31,.light=89,.n={-127,0,0},.flags=0},
     {.v={5,0,3},.material=31,.light=134,.n={0,0,127},.flags=0},{.v={5,3,6},.material=31,.light=134,.n={0,0,127},.flags=0},
@@ -3163,8 +3150,8 @@ static const e_face s_mesh19_faces[12] = {
     {.v={4,1,0},.material=31,.light=89,.n={0,-127,0},.flags=1},{.v={4,0,5},.material=31,.light=89,.n={0,-127,0},.flags=1},
 };
 
-/* mesh 20: player, 48 verts, 64 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh20_verts[48] = {
+/* mesh 19: player, 48 verts, 64 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh19_verts[48] = {
     {.x=-41,.y=371,.z=-28},{.x=-41,.y=371,.z=28},{.x=41,.y=371,.z=28},{.x=41,.y=371,.z=-28},
     {.x=-41,.y=205,.z=-28},{.x=41,.y=205,.z=-28},{.x=41,.y=205,.z=28},{.x=-41,.y=205,.z=28},
     {.x=-31,.y=456,.z=-31},{.x=-31,.y=456,.z=31},{.x=31,.y=456,.z=31},{.x=31,.y=456,.z=-31},
@@ -3178,7 +3165,7 @@ static const e_vtx16 s_mesh20_verts[48] = {
     {.x=3,.y=0,.z=-20},{.x=38,.y=0,.z=-20},{.x=38,.y=0,.z=20},{.x=3,.y=0,.z=20},
     {.x=38,.y=205,.z=-20},{.x=38,.y=205,.z=20},{.x=3,.y=205,.z=20},{.x=3,.y=205,.z=-20},
 };
-static const e_face s_mesh20_faces[64] = {
+static const e_face s_mesh19_faces[64] = {
     {.v={0,1,2},.material=22,.light=238,.n={0,127,0},.flags=1},{.v={0,2,3},.material=22,.light=238,.n={0,127,0},.flags=1},
     {.v={4,5,6},.material=22,.light=89,.n={0,-127,0},.flags=1},{.v={4,6,7},.material=22,.light=89,.n={0,-127,0},.flags=1},
     {.v={5,3,2},.material=22,.light=149,.n={127,0,0},.flags=0},{.v={5,2,6},.material=22,.light=149,.n={127,0,0},.flags=0},
@@ -3213,12 +3200,12 @@ static const e_face s_mesh20_faces[64] = {
     {.v={40,47,44},.material=28,.light=89,.n={0,0,-127},.flags=0},{.v={40,44,41},.material=28,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 21: player torso, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh21_verts[8] = {
+/* mesh 20: player torso, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh20_verts[8] = {
     {.x=-41,.y=166,.z=-28},{.x=-41,.y=166,.z=28},{.x=41,.y=166,.z=28},{.x=41,.y=166,.z=-28},
     {.x=-41,.y=0,.z=-28},{.x=41,.y=0,.z=-28},{.x=41,.y=0,.z=28},{.x=-41,.y=0,.z=28},
 };
-static const e_face s_mesh21_faces[12] = {
+static const e_face s_mesh20_faces[12] = {
     {.v={0,1,2},.material=22,.light=238,.n={0,127,0},.flags=1},{.v={0,2,3},.material=22,.light=238,.n={0,127,0},.flags=1},
     {.v={4,5,6},.material=22,.light=89,.n={0,-127,0},.flags=1},{.v={4,6,7},.material=22,.light=89,.n={0,-127,0},.flags=1},
     {.v={5,3,2},.material=22,.light=149,.n={127,0,0},.flags=0},{.v={5,2,6},.material=22,.light=149,.n={127,0,0},.flags=0},
@@ -3227,12 +3214,12 @@ static const e_face s_mesh21_faces[12] = {
     {.v={4,0,3},.material=22,.light=89,.n={0,0,-127},.flags=0},{.v={4,3,5},.material=22,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 22: player head, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh22_verts[8] = {
+/* mesh 21: player head, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh21_verts[8] = {
     {.x=-31,.y=84,.z=-31},{.x=-31,.y=84,.z=31},{.x=31,.y=84,.z=31},{.x=31,.y=84,.z=-31},
     {.x=-31,.y=13,.z=-31},{.x=31,.y=13,.z=-31},{.x=31,.y=13,.z=31},{.x=-31,.y=13,.z=31},
 };
-static const e_face s_mesh22_faces[12] = {
+static const e_face s_mesh21_faces[12] = {
     {.v={0,1,2},.material=23,.light=238,.n={0,127,0},.flags=1},{.v={0,2,3},.material=23,.light=238,.n={0,127,0},.flags=1},
     {.v={4,5,6},.material=23,.light=89,.n={0,-127,0},.flags=1},{.v={4,6,7},.material=23,.light=89,.n={0,-127,0},.flags=1},
     {.v={5,3,2},.material=23,.light=149,.n={127,0,0},.flags=0},{.v={5,2,6},.material=23,.light=149,.n={127,0,0},.flags=0},
@@ -3241,10 +3228,23 @@ static const e_face s_mesh22_faces[12] = {
     {.v={4,0,3},.material=23,.light=89,.n={0,0,-127},.flags=0},{.v={4,3,5},.material=23,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 23: player arm_l, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh23_verts[8] = {
+/* mesh 22: player arm_l, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh22_verts[8] = {
     {.x=-12,.y=-146,.z=-15},{.x=10,.y=-146,.z=-15},{.x=10,.y=-146,.z=15},{.x=-12,.y=-146,.z=15},
     {.x=10,.y=8,.z=-15},{.x=10,.y=8,.z=15},{.x=-12,.y=8,.z=15},{.x=-12,.y=8,.z=-15},
+};
+static const e_face s_mesh22_faces[10] = {
+    {.v={0,1,2},.material=23,.light=89,.n={0,-127,0},.flags=1},{.v={0,2,3},.material=23,.light=89,.n={0,-127,0},.flags=1},
+    {.v={1,4,5},.material=22,.light=149,.n={127,0,0},.flags=0},{.v={1,5,2},.material=22,.light=149,.n={127,0,0},.flags=0},
+    {.v={0,3,6},.material=22,.light=89,.n={-127,0,0},.flags=0},{.v={0,6,7},.material=22,.light=89,.n={-127,0,0},.flags=0},
+    {.v={3,2,5},.material=22,.light=134,.n={0,0,127},.flags=0},{.v={3,5,6},.material=22,.light=134,.n={0,0,127},.flags=0},
+    {.v={0,7,4},.material=22,.light=89,.n={0,0,-127},.flags=0},{.v={0,4,1},.material=22,.light=89,.n={0,0,-127},.flags=0},
+};
+
+/* mesh 23: player arm_r, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh23_verts[8] = {
+    {.x=-10,.y=-146,.z=-15},{.x=12,.y=-146,.z=-15},{.x=12,.y=-146,.z=15},{.x=-10,.y=-146,.z=15},
+    {.x=12,.y=8,.z=-15},{.x=12,.y=8,.z=15},{.x=-10,.y=8,.z=15},{.x=-10,.y=8,.z=-15},
 };
 static const e_face s_mesh23_faces[10] = {
     {.v={0,1,2},.material=23,.light=89,.n={0,-127,0},.flags=1},{.v={0,2,3},.material=23,.light=89,.n={0,-127,0},.flags=1},
@@ -3254,20 +3254,20 @@ static const e_face s_mesh23_faces[10] = {
     {.v={0,7,4},.material=22,.light=89,.n={0,0,-127},.flags=0},{.v={0,4,1},.material=22,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 24: player arm_r, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
+/* mesh 24: player leg_l, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
 static const e_vtx16 s_mesh24_verts[8] = {
-    {.x=-10,.y=-146,.z=-15},{.x=12,.y=-146,.z=-15},{.x=12,.y=-146,.z=15},{.x=-10,.y=-146,.z=15},
-    {.x=12,.y=8,.z=-15},{.x=12,.y=8,.z=15},{.x=-10,.y=8,.z=15},{.x=-10,.y=8,.z=-15},
+    {.x=-18,.y=-205,.z=-20},{.x=18,.y=-205,.z=-20},{.x=18,.y=-205,.z=20},{.x=-18,.y=-205,.z=20},
+    {.x=18,.y=0,.z=-20},{.x=18,.y=0,.z=20},{.x=-18,.y=0,.z=20},{.x=-18,.y=0,.z=-20},
 };
 static const e_face s_mesh24_faces[10] = {
-    {.v={0,1,2},.material=23,.light=89,.n={0,-127,0},.flags=1},{.v={0,2,3},.material=23,.light=89,.n={0,-127,0},.flags=1},
-    {.v={1,4,5},.material=22,.light=149,.n={127,0,0},.flags=0},{.v={1,5,2},.material=22,.light=149,.n={127,0,0},.flags=0},
-    {.v={0,3,6},.material=22,.light=89,.n={-127,0,0},.flags=0},{.v={0,6,7},.material=22,.light=89,.n={-127,0,0},.flags=0},
-    {.v={3,2,5},.material=22,.light=134,.n={0,0,127},.flags=0},{.v={3,5,6},.material=22,.light=134,.n={0,0,127},.flags=0},
-    {.v={0,7,4},.material=22,.light=89,.n={0,0,-127},.flags=0},{.v={0,4,1},.material=22,.light=89,.n={0,0,-127},.flags=0},
+    {.v={0,1,2},.material=28,.light=89,.n={0,-127,0},.flags=1},{.v={0,2,3},.material=28,.light=89,.n={0,-127,0},.flags=1},
+    {.v={1,4,5},.material=28,.light=149,.n={127,0,0},.flags=0},{.v={1,5,2},.material=28,.light=149,.n={127,0,0},.flags=0},
+    {.v={0,3,6},.material=28,.light=89,.n={-127,0,0},.flags=0},{.v={0,6,7},.material=28,.light=89,.n={-127,0,0},.flags=0},
+    {.v={3,2,5},.material=28,.light=134,.n={0,0,127},.flags=0},{.v={3,5,6},.material=28,.light=134,.n={0,0,127},.flags=0},
+    {.v={0,7,4},.material=28,.light=89,.n={0,0,-127},.flags=0},{.v={0,4,1},.material=28,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 25: player leg_l, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
+/* mesh 25: player leg_r, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
 static const e_vtx16 s_mesh25_verts[8] = {
     {.x=-18,.y=-205,.z=-20},{.x=18,.y=-205,.z=-20},{.x=18,.y=-205,.z=20},{.x=-18,.y=-205,.z=20},
     {.x=18,.y=0,.z=-20},{.x=18,.y=0,.z=20},{.x=-18,.y=0,.z=20},{.x=-18,.y=0,.z=-20},
@@ -3280,49 +3280,23 @@ static const e_face s_mesh25_faces[10] = {
     {.v={0,7,4},.material=28,.light=89,.n={0,0,-127},.flags=0},{.v={0,4,1},.material=28,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 26: player leg_r, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh26_verts[8] = {
-    {.x=-18,.y=-205,.z=-20},{.x=18,.y=-205,.z=-20},{.x=18,.y=-205,.z=20},{.x=-18,.y=-205,.z=20},
-    {.x=18,.y=0,.z=-20},{.x=18,.y=0,.z=20},{.x=-18,.y=0,.z=20},{.x=-18,.y=0,.z=-20},
-};
-static const e_face s_mesh26_faces[10] = {
-    {.v={0,1,2},.material=28,.light=89,.n={0,-127,0},.flags=1},{.v={0,2,3},.material=28,.light=89,.n={0,-127,0},.flags=1},
-    {.v={1,4,5},.material=28,.light=149,.n={127,0,0},.flags=0},{.v={1,5,2},.material=28,.light=149,.n={127,0,0},.flags=0},
-    {.v={0,3,6},.material=28,.light=89,.n={-127,0,0},.flags=0},{.v={0,6,7},.material=28,.light=89,.n={-127,0,0},.flags=0},
-    {.v={3,2,5},.material=28,.light=134,.n={0,0,127},.flags=0},{.v={3,5,6},.material=28,.light=134,.n={0,0,127},.flags=0},
-    {.v={0,7,4},.material=28,.light=89,.n={0,0,-127},.flags=0},{.v={0,4,1},.material=28,.light=89,.n={0,0,-127},.flags=0},
-};
-
-/* mesh 27: player box, 8 verts, 10 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh27_verts[8] = {
-    {.x=-64,.y=456,.z=-31},{.x=-64,.y=456,.z=31},{.x=64,.y=456,.z=31},{.x=64,.y=456,.z=-31},
-    {.x=64,.y=0,.z=-31},{.x=64,.y=0,.z=31},{.x=-64,.y=0,.z=-31},{.x=-64,.y=0,.z=31},
-};
-static const e_face s_mesh27_faces[10] = {
-    {.v={0,1,2},.material=29,.light=238,.n={0,127,0},.flags=1},{.v={0,2,3},.material=29,.light=238,.n={0,127,0},.flags=1},
-    {.v={4,3,2},.material=29,.light=149,.n={127,0,0},.flags=0},{.v={4,2,5},.material=29,.light=149,.n={127,0,0},.flags=0},
-    {.v={6,7,1},.material=29,.light=89,.n={-127,0,0},.flags=0},{.v={6,1,0},.material=29,.light=89,.n={-127,0,0},.flags=0},
-    {.v={7,5,2},.material=29,.light=134,.n={0,0,127},.flags=0},{.v={7,2,1},.material=29,.light=134,.n={0,0,127},.flags=0},
-    {.v={6,0,3},.material=29,.light=89,.n={0,0,-127},.flags=0},{.v={6,3,4},.material=29,.light=89,.n={0,0,-127},.flags=0},
-};
-
-/* mesh 28: ramp, 6 verts, 6 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh28_verts[6] = {
+/* mesh 26: ramp, 6 verts, 6 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh26_verts[6] = {
     {.x=-1024,.y=0,.z=-512},{.x=-1024,.y=0,.z=512},{.x=1024,.y=512,.z=512},{.x=1024,.y=512,.z=-512},
     {.x=1024,.y=0,.z=512},{.x=1024,.y=0,.z=-512},
 };
-static const e_face s_mesh28_faces[6] = {
+static const e_face s_mesh26_faces[6] = {
     {.v={0,1,2},.material=33,.light=219,.n={-31,123,0},.flags=0},{.v={0,2,3},.material=33,.light=219,.n={-31,123,0},.flags=0},
     {.v={4,5,3},.material=33,.light=149,.n={127,0,0},.flags=0},{.v={4,3,2},.material=33,.light=149,.n={127,0,0},.flags=0},
     {.v={1,4,2},.material=33,.light=134,.n={0,0,127},.flags=0},{.v={0,3,5},.material=33,.light=89,.n={0,0,-127},.flags=0},
 };
 
-/* mesh 29: rifle, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh29_verts[8] = {
+/* mesh 27: rifle, 8 verts, 12 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh27_verts[8] = {
     {.x=10,.y=-23,.z=77},{.x=10,.y=-23,.z=-154},{.x=10,.y=23,.z=-154},{.x=10,.y=23,.z=77},
     {.x=-10,.y=-23,.z=-154},{.x=-10,.y=-23,.z=77},{.x=-10,.y=23,.z=77},{.x=-10,.y=23,.z=-154},
 };
-static const e_face s_mesh29_faces[12] = {
+static const e_face s_mesh27_faces[12] = {
     {.v={0,1,2},.material=31,.light=149,.n={127,0,0},.flags=0},{.v={0,2,3},.material=31,.light=149,.n={127,0,0},.flags=0},
     {.v={4,5,6},.material=31,.light=89,.n={-127,0,0},.flags=0},{.v={4,6,7},.material=31,.light=89,.n={-127,0,0},.flags=0},
     {.v={5,0,3},.material=31,.light=134,.n={0,0,127},.flags=0},{.v={5,3,6},.material=31,.light=134,.n={0,0,127},.flags=0},
@@ -3331,8 +3305,8 @@ static const e_face s_mesh29_faces[12] = {
     {.v={4,1,0},.material=31,.light=89,.n={0,-127,0},.flags=1},{.v={4,0,5},.material=31,.light=89,.n={0,-127,0},.flags=1},
 };
 
-/* mesh 30: streetlamp, 24 verts, 32 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh30_verts[24] = {
+/* mesh 28: streetlamp, 24 verts, 32 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh28_verts[24] = {
     {.x=15,.y=0,.z=15},{.x=15,.y=0,.z=-15},{.x=15,.y=1142,.z=-15},{.x=15,.y=1142,.z=15},
     {.x=-15,.y=0,.z=-15},{.x=-15,.y=0,.z=15},{.x=-15,.y=1142,.z=15},{.x=-15,.y=1142,.z=-15},
     {.x=10,.y=1121,.z=-15},{.x=10,.y=1121,.z=-384},{.x=10,.y=1142,.z=-384},{.x=10,.y=1142,.z=-15},
@@ -3340,7 +3314,7 @@ static const e_vtx16 s_mesh30_verts[24] = {
     {.x=-38,.y=1121,.z=-384},{.x=-38,.y=1121,.z=-282},{.x=38,.y=1121,.z=-282},{.x=38,.y=1121,.z=-384},
     {.x=38,.y=1085,.z=-282},{.x=38,.y=1085,.z=-384},{.x=-38,.y=1085,.z=-384},{.x=-38,.y=1085,.z=-282},
 };
-static const e_face s_mesh30_faces[32] = {
+static const e_face s_mesh28_faces[32] = {
     {.v={0,1,2},.material=25,.light=149,.n={127,0,0},.flags=0},{.v={0,2,3},.material=25,.light=149,.n={127,0,0},.flags=0},
     {.v={4,5,6},.material=25,.light=89,.n={-127,0,0},.flags=0},{.v={4,6,7},.material=25,.light=89,.n={-127,0,0},.flags=0},
     {.v={5,0,3},.material=25,.light=134,.n={0,0,127},.flags=0},{.v={5,3,6},.material=25,.light=134,.n={0,0,127},.flags=0},
@@ -3359,14 +3333,14 @@ static const e_face s_mesh30_faces[32] = {
     {.v={22,21,20},.material=34,.light=89,.n={0,-127,0},.flags=1},{.v={22,20,23},.material=34,.light=89,.n={0,-127,0},.flags=1},
 };
 
-/* mesh 31: streetlamp far, 16 verts, 16 faces. Positions 8.8 m, pivot at the origin. */
-static const e_vtx16 s_mesh31_verts[16] = {
+/* mesh 29: streetlamp far, 16 verts, 16 faces. Positions 8.8 m, pivot at the origin. */
+static const e_vtx16 s_mesh29_verts[16] = {
     {.x=15,.y=0,.z=15},{.x=15,.y=0,.z=-15},{.x=15,.y=1142,.z=-15},{.x=15,.y=1142,.z=15},
     {.x=-15,.y=0,.z=-15},{.x=-15,.y=0,.z=15},{.x=-15,.y=1142,.z=15},{.x=-15,.y=1142,.z=-15},
     {.x=20,.y=1091,.z=-15},{.x=20,.y=1091,.z=-384},{.x=20,.y=1142,.z=-384},{.x=20,.y=1142,.z=-15},
     {.x=-20,.y=1091,.z=-384},{.x=-20,.y=1091,.z=-15},{.x=-20,.y=1142,.z=-15},{.x=-20,.y=1142,.z=-384},
 };
-static const e_face s_mesh31_faces[16] = {
+static const e_face s_mesh29_faces[16] = {
     {.v={0,1,2},.material=25,.light=149,.n={127,0,0},.flags=0},{.v={0,2,3},.material=25,.light=149,.n={127,0,0},.flags=0},
     {.v={4,5,6},.material=25,.light=89,.n={-127,0,0},.flags=0},{.v={4,6,7},.material=25,.light=89,.n={-127,0,0},.flags=0},
     {.v={5,0,3},.material=25,.light=134,.n={0,0,127},.flags=0},{.v={5,3,6},.material=25,.light=134,.n={0,0,127},.flags=0},
@@ -3377,7 +3351,7 @@ static const e_face s_mesh31_faces[16] = {
     {.v={12,9,8},.material=34,.light=89,.n={0,-127,0},.flags=1},{.v={12,8,13},.material=34,.light=89,.n={0,-127,0},.flags=1},
 };
 
-static const e_mesh s_meshes[32] = {
+static const e_mesh s_meshes[30] = {
     {.verts=s_mesh0_verts,.faces=s_mesh0_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=614783/*9.3808*/,.center={.x=0,.y=1536,.z=0},.bbox_min={.x=-1024,.y=0,.z=-1536},.bbox_max={.x=1024,.y=3072,.z=1536}}, /* 0: block_long */
     {.verts=s_mesh1_verts,.faces=s_mesh1_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=614783/*9.3808*/,.center={.x=0,.y=1024,.z=0},.bbox_min={.x=-1536,.y=0,.z=-1536},.bbox_max={.x=1536,.y=2048,.z=1536}}, /* 1: block_low */
     {.verts=s_mesh2_verts,.faces=s_mesh2_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=752952/*11.4891*/,.center={.x=0,.y=2560,.z=0},.bbox_min={.x=-1024,.y=0,.z=-1024},.bbox_max={.x=1024,.y=5120,.z=1024}}, /* 2: block_tall */
@@ -3396,20 +3370,18 @@ static const e_mesh s_meshes[32] = {
     {.verts=s_mesh15_verts,.faces=s_mesh15_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=20280/*0.3094*/,.center={.x=1,.y=-69,.z=0},.bbox_min={.x=-10,.y=-146,.z=-15},.bbox_max={.x=12,.y=8,.z=15}}, /* 15: pedestrian arm_r */
     {.verts=s_mesh16_verts,.faces=s_mesh16_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=27253/*0.4158*/,.center={.x=0,.y=-102,.z=0},.bbox_min={.x=-18,.y=-205,.z=-20},.bbox_max={.x=18,.y=0,.z=20}}, /* 16: pedestrian leg_l */
     {.verts=s_mesh17_verts,.faces=s_mesh17_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=27253/*0.4158*/,.center={.x=0,.y=-102,.z=0},.bbox_min={.x=-18,.y=-205,.z=-20},.bbox_max={.x=18,.y=0,.z=20}}, /* 17: pedestrian leg_r */
-    {.verts=s_mesh18_verts,.faces=s_mesh18_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=61142/*0.9330*/,.center={.x=0,.y=228,.z=0},.bbox_min={.x=-64,.y=0,.z=-31},.bbox_max={.x=64,.y=456,.z=31}}, /* 18: pedestrian box */
-    {.verts=s_mesh19_verts,.faces=s_mesh19_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=9866/*0.1505*/,.center={.x=0,.y=0,.z=-19},.bbox_min={.x=-10,.y=-19,.z=-51},.bbox_max={.x=10,.y=19,.z=13}}, /* 19: pistol */
-    {.verts=s_mesh20_verts,.faces=s_mesh20_faces,.uvs=NULL,.nverts=48,.nfaces=64,.radius=59438/*0.9070*/,.center={.x=0,.y=228,.z=0},.bbox_min={.x=-64,.y=0,.z=-31},.bbox_max={.x=64,.y=456,.z=31}}, /* 20: player */
-    {.verts=s_mesh21_verts,.faces=s_mesh21_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=24760/*0.3778*/,.center={.x=0,.y=83,.z=0},.bbox_min={.x=-41,.y=0,.z=-28},.bbox_max={.x=41,.y=166,.z=28}}, /* 21: player torso */
-    {.verts=s_mesh22_verts,.faces=s_mesh22_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=14523/*0.2216*/,.center={.x=0,.y=48,.z=0},.bbox_min={.x=-31,.y=13,.z=-31},.bbox_max={.x=31,.y=84,.z=31}}, /* 22: player head */
-    {.verts=s_mesh23_verts,.faces=s_mesh23_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=20280/*0.3094*/,.center={.x=-1,.y=-69,.z=0},.bbox_min={.x=-12,.y=-146,.z=-15},.bbox_max={.x=10,.y=8,.z=15}}, /* 23: player arm_l */
-    {.verts=s_mesh24_verts,.faces=s_mesh24_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=20280/*0.3094*/,.center={.x=1,.y=-69,.z=0},.bbox_min={.x=-10,.y=-146,.z=-15},.bbox_max={.x=12,.y=8,.z=15}}, /* 24: player arm_r */
-    {.verts=s_mesh25_verts,.faces=s_mesh25_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=27253/*0.4158*/,.center={.x=0,.y=-102,.z=0},.bbox_min={.x=-18,.y=-205,.z=-20},.bbox_max={.x=18,.y=0,.z=20}}, /* 25: player leg_l */
-    {.verts=s_mesh26_verts,.faces=s_mesh26_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=27253/*0.4158*/,.center={.x=0,.y=-102,.z=0},.bbox_min={.x=-18,.y=-205,.z=-20},.bbox_max={.x=18,.y=0,.z=20}}, /* 26: player leg_r */
-    {.verts=s_mesh27_verts,.faces=s_mesh27_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=61142/*0.9330*/,.center={.x=0,.y=228,.z=0},.bbox_min={.x=-64,.y=0,.z=-31},.bbox_max={.x=64,.y=456,.z=31}}, /* 27: player box */
-    {.verts=s_mesh28_verts,.faces=s_mesh28_faces,.uvs=NULL,.nverts=6,.nfaces=6,.radius=300324/*4.5826*/,.center={.x=0,.y=256,.z=0},.bbox_min={.x=-1024,.y=0,.z=-512},.bbox_max={.x=1024,.y=512,.z=512}}, /* 28: ramp */
-    {.verts=s_mesh29_verts,.faces=s_mesh29_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=30383/*0.4636*/,.center={.x=0,.y=0,.z=-38},.bbox_min={.x=-10,.y=-23,.z=-154},.bbox_max={.x=10,.y=23,.z=77}}, /* 29: rifle */
-    {.verts=s_mesh30_verts,.faces=s_mesh30_faces,.uvs=NULL,.nverts=24,.nfaces=32,.radius=154905/*2.3637*/,.center={.x=0,.y=571,.z=-184},.bbox_min={.x=-38,.y=0,.z=-384},.bbox_max={.x=38,.y=1142,.z=15}}, /* 30: streetlamp */
-    {.verts=s_mesh31_verts,.faces=s_mesh31_faces,.uvs=NULL,.nverts=16,.nfaces=16,.radius=154968/*2.3646*/,.center={.x=0,.y=571,.z=-184},.bbox_min={.x=-20,.y=0,.z=-384},.bbox_max={.x=20,.y=1142,.z=15}}, /* 31: streetlamp far */
+    {.verts=s_mesh18_verts,.faces=s_mesh18_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=9866/*0.1505*/,.center={.x=0,.y=0,.z=-19},.bbox_min={.x=-10,.y=-19,.z=-51},.bbox_max={.x=10,.y=19,.z=13}}, /* 18: pistol */
+    {.verts=s_mesh19_verts,.faces=s_mesh19_faces,.uvs=NULL,.nverts=48,.nfaces=64,.radius=59438/*0.9070*/,.center={.x=0,.y=228,.z=0},.bbox_min={.x=-64,.y=0,.z=-31},.bbox_max={.x=64,.y=456,.z=31}}, /* 19: player */
+    {.verts=s_mesh20_verts,.faces=s_mesh20_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=24760/*0.3778*/,.center={.x=0,.y=83,.z=0},.bbox_min={.x=-41,.y=0,.z=-28},.bbox_max={.x=41,.y=166,.z=28}}, /* 20: player torso */
+    {.verts=s_mesh21_verts,.faces=s_mesh21_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=14523/*0.2216*/,.center={.x=0,.y=48,.z=0},.bbox_min={.x=-31,.y=13,.z=-31},.bbox_max={.x=31,.y=84,.z=31}}, /* 21: player head */
+    {.verts=s_mesh22_verts,.faces=s_mesh22_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=20280/*0.3094*/,.center={.x=-1,.y=-69,.z=0},.bbox_min={.x=-12,.y=-146,.z=-15},.bbox_max={.x=10,.y=8,.z=15}}, /* 22: player arm_l */
+    {.verts=s_mesh23_verts,.faces=s_mesh23_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=20280/*0.3094*/,.center={.x=1,.y=-69,.z=0},.bbox_min={.x=-10,.y=-146,.z=-15},.bbox_max={.x=12,.y=8,.z=15}}, /* 23: player arm_r */
+    {.verts=s_mesh24_verts,.faces=s_mesh24_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=27253/*0.4158*/,.center={.x=0,.y=-102,.z=0},.bbox_min={.x=-18,.y=-205,.z=-20},.bbox_max={.x=18,.y=0,.z=20}}, /* 24: player leg_l */
+    {.verts=s_mesh25_verts,.faces=s_mesh25_faces,.uvs=NULL,.nverts=8,.nfaces=10,.radius=27253/*0.4158*/,.center={.x=0,.y=-102,.z=0},.bbox_min={.x=-18,.y=-205,.z=-20},.bbox_max={.x=18,.y=0,.z=20}}, /* 25: player leg_r */
+    {.verts=s_mesh26_verts,.faces=s_mesh26_faces,.uvs=NULL,.nverts=6,.nfaces=6,.radius=300324/*4.5826*/,.center={.x=0,.y=256,.z=0},.bbox_min={.x=-1024,.y=0,.z=-512},.bbox_max={.x=1024,.y=512,.z=512}}, /* 26: ramp */
+    {.verts=s_mesh27_verts,.faces=s_mesh27_faces,.uvs=NULL,.nverts=8,.nfaces=12,.radius=30383/*0.4636*/,.center={.x=0,.y=0,.z=-38},.bbox_min={.x=-10,.y=-23,.z=-154},.bbox_max={.x=10,.y=23,.z=77}}, /* 27: rifle */
+    {.verts=s_mesh28_verts,.faces=s_mesh28_faces,.uvs=NULL,.nverts=24,.nfaces=32,.radius=154905/*2.3637*/,.center={.x=0,.y=571,.z=-184},.bbox_min={.x=-38,.y=0,.z=-384},.bbox_max={.x=38,.y=1142,.z=15}}, /* 28: streetlamp */
+    {.verts=s_mesh29_verts,.faces=s_mesh29_faces,.uvs=NULL,.nverts=16,.nfaces=16,.radius=154968/*2.3646*/,.center={.x=0,.y=571,.z=-184},.bbox_min={.x=-20,.y=0,.z=-384},.bbox_max={.x=20,.y=1142,.z=15}}, /* 29: streetlamp far */
 };
 
 /* character pedestrian: 6 parts, 3 animations */
@@ -3450,25 +3422,16 @@ static const e_animation s_char9_anims[3] = {
     {.name="walk",.times=s_char9_anim1_times,.angles=s_char9_anim1_angles,.duration=52429/*0.8000*/,.nkeys=2,.loop=1}, /* 1: walk */
     {.name="run",.times=s_char9_anim2_times,.angles=s_char9_anim2_angles,.duration=32768/*0.5000*/,.nkeys=2,.loop=1}, /* 2: run */
 };
-static const e_impostor_frame s_char9_frames[6] = {
-    {.t=0,.anim=0}, /* 0: idle at 0 ms */
-    {.t=0,.anim=1}, /* 1: walk at 0 ms */
-    {.t=267,.anim=1}, /* 2: walk at 267 ms */
-    {.t=533,.anim=1}, /* 3: walk at 533 ms */
-    {.t=0,.anim=2}, /* 4: run at 0 ms */
-    {.t=250,.anim=2}, /* 5: run at 250 ms */
-};
-static const e_impostor s_char9_impostor = {.frames=s_char9_frames,.width=85017/*1.2973*/,.height=117329/*1.7903*/,.bottom=-205/*-0.0031*/,.material=30,.ndirs=8,.nframes=6,.flags=E_IMPOSTOR_MIRROR,.sprite_w=16,.sprite_h=32,.cols=8};
-static const e_character s_char9 = {.parts=s_char9_parts,.anims=s_char9_anims,.impostor=&s_char9_impostor,.nparts=6,.nanims=3};
+static const e_character s_char9 = {.parts=s_char9_parts,.anims=s_char9_anims,.nparts=6,.nanims=3};
 
 /* character player: 6 parts, 3 animations */
 static const e_part s_char11_parts[6] = {
-    {.mesh=&s_meshes[21],.joint={.x=0,.y=205,.z=0},.parent=E_PART_ROOT}, /* 0: torso */
-    {.mesh=&s_meshes[22],.joint={.x=0,.y=166,.z=0},.parent=0}, /* 1: head */
-    {.mesh=&s_meshes[23],.joint={.x=-52,.y=159,.z=0},.parent=0}, /* 2: arm_l */
-    {.mesh=&s_meshes[24],.joint={.x=52,.y=159,.z=0},.parent=0}, /* 3: arm_r */
-    {.mesh=&s_meshes[25],.joint={.x=-20,.y=0,.z=0},.parent=0}, /* 4: leg_l */
-    {.mesh=&s_meshes[26],.joint={.x=20,.y=0,.z=0},.parent=0}, /* 5: leg_r */
+    {.mesh=&s_meshes[20],.joint={.x=0,.y=205,.z=0},.parent=E_PART_ROOT}, /* 0: torso */
+    {.mesh=&s_meshes[21],.joint={.x=0,.y=166,.z=0},.parent=0}, /* 1: head */
+    {.mesh=&s_meshes[22],.joint={.x=-52,.y=159,.z=0},.parent=0}, /* 2: arm_l */
+    {.mesh=&s_meshes[23],.joint={.x=52,.y=159,.z=0},.parent=0}, /* 3: arm_r */
+    {.mesh=&s_meshes[24],.joint={.x=-20,.y=0,.z=0},.parent=0}, /* 4: leg_l */
+    {.mesh=&s_meshes[25],.joint={.x=20,.y=0,.z=0},.parent=0}, /* 5: leg_r */
 };
 static const uint16_t s_char11_anim0_times[2] = {
     0,1000,
@@ -3499,7 +3462,10 @@ static const e_animation s_char11_anims[3] = {
     {.name="walk",.times=s_char11_anim1_times,.angles=s_char11_anim1_angles,.duration=52429/*0.8000*/,.nkeys=2,.loop=1}, /* 1: walk */
     {.name="run",.times=s_char11_anim2_times,.angles=s_char11_anim2_angles,.duration=32768/*0.5000*/,.nkeys=2,.loop=1}, /* 2: run */
 };
-static const e_impostor_frame s_char11_frames[6] = {
+static const e_character s_char11 = {.parts=s_char11_parts,.anims=s_char11_anims,.nparts=6,.nanims=3};
+
+/* sprites of pedestrian: 6 frame(s) */
+static const e_impostor_frame s_imp9_frames[6] = {
     {.t=0,.anim=0}, /* 0: idle at 0 ms */
     {.t=0,.anim=1}, /* 1: walk at 0 ms */
     {.t=267,.anim=1}, /* 2: walk at 267 ms */
@@ -3507,26 +3473,36 @@ static const e_impostor_frame s_char11_frames[6] = {
     {.t=0,.anim=2}, /* 4: run at 0 ms */
     {.t=250,.anim=2}, /* 5: run at 250 ms */
 };
-static const e_impostor s_char11_impostor = {.frames=s_char11_frames,.width=85017/*1.2973*/,.height=117329/*1.7903*/,.bottom=-205/*-0.0031*/,.material=32,.ndirs=8,.nframes=6,.flags=E_IMPOSTOR_MIRROR,.sprite_w=16,.sprite_h=32,.cols=8};
-static const e_character s_char11 = {.parts=s_char11_parts,.anims=s_char11_anims,.impostor=&s_char11_impostor,.nparts=6,.nanims=3};
+static const e_impostor s_imp9 = {.frames=s_imp9_frames,.width=85017/*1.2973*/,.height=117329/*1.7903*/,.bottom=-205/*-0.0031*/,.material=30,.ndirs=8,.nframes=6,.flags=E_IMPOSTOR_MIRROR,.sprite_w=16,.sprite_h=32,.cols=8};
+
+/* sprites of player: 6 frame(s) */
+static const e_impostor_frame s_imp11_frames[6] = {
+    {.t=0,.anim=0}, /* 0: idle at 0 ms */
+    {.t=0,.anim=1}, /* 1: walk at 0 ms */
+    {.t=267,.anim=1}, /* 2: walk at 267 ms */
+    {.t=533,.anim=1}, /* 3: walk at 533 ms */
+    {.t=0,.anim=2}, /* 4: run at 0 ms */
+    {.t=250,.anim=2}, /* 5: run at 250 ms */
+};
+static const e_impostor s_imp11 = {.frames=s_imp11_frames,.width=85017/*1.2973*/,.height=117329/*1.7903*/,.bottom=-205/*-0.0031*/,.material=32,.ndirs=8,.nframes=6,.flags=E_IMPOSTOR_MIRROR,.sprite_w=16,.sprite_h=32,.cols=8};
 
 /* Prefabs: mesh[full, box], lod_dist[full, box, impostor] in metres. */
 static const e_prefab s_prefabs[15] = {
-    {.mesh={&s_meshes[0],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=6,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 0: block_long */
-    {.mesh={&s_meshes[1],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=9,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 1: block_low */
-    {.mesh={&s_meshes[2],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=12,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 2: block_tall */
-    {.mesh={&s_meshes[3],&s_meshes[4]},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=16,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 3: building_a */
-    {.mesh={&s_meshes[5],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=18,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 4: building_b */
-    {.mesh={&s_meshes[6],&s_meshes[7]},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=21,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 5: car */
-    {.mesh={&s_meshes[8],NULL},.lod_dist={655360/*10.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=24,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 6: corpse */
-    {.mesh={&s_meshes[9],NULL},.lod_dist={786432/*12.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=25,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 7: door */
-    {.mesh={&s_meshes[10],NULL},.lod_dist={524288/*8.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=27,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 8: impact */
-    {.mesh={&s_meshes[11],&s_meshes[18]},.lod_dist={786432/*12.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=29,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=&s_char9}, /* 9: pedestrian */
-    {.mesh={&s_meshes[19],NULL},.lod_dist={524288/*8.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=31,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 10: pistol */
-    {.mesh={&s_meshes[20],&s_meshes[27]},.lod_dist={786432/*12.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=29,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=&s_char11}, /* 11: player */
-    {.mesh={&s_meshes[28],NULL},.lod_dist={1048576/*16.0000*/,1441792/*22.0000*/,1703936/*26.0000*/},.impostor_material=33,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 12: ramp */
-    {.mesh={&s_meshes[29],NULL},.lod_dist={524288/*8.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=31,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 13: rifle */
-    {.mesh={&s_meshes[30],&s_meshes[31]},.lod_dist={655360/*10.0000*/,1703936/*26.0000*/,1703936/*26.0000*/},.impostor_material=35,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL}, /* 14: streetlamp */
+    {.mesh={&s_meshes[0],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=6,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 0: block_long */
+    {.mesh={&s_meshes[1],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=9,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 1: block_low */
+    {.mesh={&s_meshes[2],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=12,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 2: block_tall */
+    {.mesh={&s_meshes[3],&s_meshes[4]},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=16,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 3: building_a */
+    {.mesh={&s_meshes[5],NULL},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=18,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 4: building_b */
+    {.mesh={&s_meshes[6],&s_meshes[7]},.lod_dist={917504/*14.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=21,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 5: car */
+    {.mesh={&s_meshes[8],NULL},.lod_dist={655360/*10.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=24,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 6: corpse */
+    {.mesh={&s_meshes[9],NULL},.lod_dist={786432/*12.0000*/,1310720/*20.0000*/,1703936/*26.0000*/},.impostor_material=25,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 7: door */
+    {.mesh={&s_meshes[10],NULL},.lod_dist={524288/*8.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=27,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 8: impact */
+    {.mesh={&s_meshes[11],NULL},.lod_dist={786432/*12.0000*/,786432/*12.0000*/,1703936/*26.0000*/},.impostor_material=29,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=&s_char9,.impostor=&s_imp9}, /* 9: pedestrian */
+    {.mesh={&s_meshes[18],NULL},.lod_dist={524288/*8.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=31,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 10: pistol */
+    {.mesh={&s_meshes[19],NULL},.lod_dist={786432/*12.0000*/,786432/*12.0000*/,1703936/*26.0000*/},.impostor_material=29,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=&s_char11,.impostor=&s_imp11}, /* 11: player */
+    {.mesh={&s_meshes[26],NULL},.lod_dist={1048576/*16.0000*/,1441792/*22.0000*/,1703936/*26.0000*/},.impostor_material=33,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 12: ramp */
+    {.mesh={&s_meshes[27],NULL},.lod_dist={524288/*8.0000*/,917504/*14.0000*/,1703936/*26.0000*/},.impostor_material=31,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 13: rifle */
+    {.mesh={&s_meshes[28],&s_meshes[29]},.lod_dist={655360/*10.0000*/,1703936/*26.0000*/,1703936/*26.0000*/},.impostor_material=35,.impostor_texture=E_NO_TEXTURE,.flags=0,.character=NULL,.impostor=NULL}, /* 14: streetlamp */
 };
 
 /* ===== Scene 0: city ===== */
@@ -6236,7 +6212,7 @@ const e_game_data g_game_data = {
     .npalettes=1,
     .ntextures=4,
     .nmaterials=36,
-    .nmeshes=32,
+    .nmeshes=30,
     .nprefabs=15,
     .chunks_w=8,
     .chunks_h=8,

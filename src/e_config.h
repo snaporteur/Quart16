@@ -196,17 +196,15 @@
 #define E_PVS_REGIONS_SIDE  (E_CHUNK_CELLS / E_PVS_REGION_CELLS)
 #define E_PVS_MASKS         (E_PVS_LEVELS * E_PVS_REGIONS_SIDE * E_PVS_REGIONS_SIDE)
 
-/* Dynamic objects (e_draw_prefab, and each part of a limbed character drawn
- * near, e_draw_character) per frame: the game's characters, 6 parts each, and
- * cars (G_MAX_CHARACTERS 12 + G_MAX_VEHICLES 8 in g_character.h /
- * g_vehicle.h), the impact markers (G_WPN_MAX_IMPACTS 4) and a few weapons in
- * hand, checked by game.c. RAM: sizeof(e_dynamic) = 40 B each in the
- * renderer (a part's rotation is kept in 2.14), in the persistent arena of
- * the engine heap: 3.8 KB. */
-#define E_MAX_DYNAMIC 96
+/* Dynamic objects (e_draw_prefab*) per frame: the game's characters and cars
+ * (G_MAX_CHARACTERS 12 + G_MAX_VEHICLES 8 in g_character.h / g_vehicle.h),
+ * the impact markers (G_WPN_MAX_IMPACTS 4) and a few weapons in hand, checked
+ * by game.c. RAM: sizeof(e_dynamic) = 28 B each in the renderer, in the
+ * persistent arena of the engine heap: 784 B. */
+#define E_MAX_DYNAMIC 28
 
-/* Most parts of a limbed character (e_draw_character poses them on the
- * stack: 48 B each). */
+/* Most parts of a limbed character (the renderer poses them on the stack:
+ * 48 B each). */
 #define E_CHARACTER_MAX_PARTS 16
 
 /* Near plane: 0.25 m. A bigger value gives more 1/z depth precision and less

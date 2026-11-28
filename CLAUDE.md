@@ -25,8 +25,8 @@ header opens with a comment describing its module.
   OBJ; step 3, terrain with four corner heights (sloped cells); the terrain grids in PGM
   images; step 4, object volumes (collisions, bridges, ceilings), zones and instance props
   (assets version 6); step 5, scenes and doors (assets version 7); object tilt (version 8)
-  and limbed characters (version 9) with sprite impostors (version 10). Next: text, cutscenes
-  with subtitles (no audio).
+  and limbed characters (version 9) with sprite impostors (version 10), for any object with
+  one draw call (version 11). Next: text, cutscenes with subtitles (no audio).
   Gameplay stays in C.
 - **Not verified on hardware:**
   - the NumWorks build runs correctly on the owner's calculator (tested by the owner);
@@ -71,15 +71,15 @@ header opens with a comment describing its module.
 - **NumWorks hard limit:**
   - Epsilon 22.2.8 gives external apps **149 080 B** (0x240129A8–0x24037000) for
     `.data + .bss`; the stack is the OS's.
-  - Today `.data + .bss` = 144 976 B, which leaves 4 104 B.
+  - Today `.data + .bss` = 145 032 B, which leaves 4 048 B.
   - `Makefile.numworks` links the `.bin` against that range, so an overflow fails `make` (the
     plain `.nwa` link does not catch it).
   - Check `make -f Makefile.numworks size` after adding any static.
-- **Measured heap use:** persistent 52.5 KB, frame peak ~74 KB (host, `tests/bench_city.c`),
-  total peak ~127 KB of 140 KB.
+- **Measured heap use:** persistent 48.6 KB, frame peak ~73 KB (host, `tests/bench_city.c`),
+  total peak ~122 KB of 140 KB.
 - Game content lives in flash as `static const` data and is read in place. The flash budget
   is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `assets/project.json`); the
-  city takes ~135 KB.
+  city takes ~169 KB.
 
 ## Conventions you must know
 
@@ -106,7 +106,9 @@ header opens with a comment describing its module.
   - pixels go out only through the `present` callback, or are drawn straight into the
     platform's memory given by an `e_render_to` target (Casio VRAM, row stride);
   - the fog starts at 12 m and is full at `E_DRAW_DISTANCE` (26 m);
-  - up to `E_MAX_DYNAMIC` (24) moving objects per frame through `e_draw_prefab`.
+  - up to `E_MAX_DYNAMIC` (28) moving objects per frame through `e_draw_prefab*`;
+  - one level-of-detail rule for placed and moving objects: full mesh (or posed parts), far
+    mesh, sprite or box, nothing.
 - **Asset pipeline** (formats: [docs/formats.md](docs/formats.md)):
   - `assets/project.json`: start scene and spawn, player object, sun, materials by name,
     budgets. `assets/test.project.json` extends it with the small test scene.
@@ -131,13 +133,14 @@ header opens with a comment describing its module.
 - **Fog** is set in `environment.fog` of the scene (`enabled`, `start`, `end` ≤ 26 m, `color`,
   default sky); the compiler bakes the colour into the shade LUT and the renderer reads the
   range from `e_game_data`.
-- **Assets version** is `E_ASSETS_VERSION` 10.
+- **Assets version** is `E_ASSETS_VERSION` 11.
 - **Limbed characters** (version 9): an object's `character` (parts around joints, animations
-  of [pitch, yaw, roll] keys) is drawn part by part near the camera by `e_draw_character`
-  (one dynamic object per part, `E_MAX_DYNAMIC` 96, 40 B each), and further away as an
-  animated sprite impostor rendered by the compiler (version 10: one atlas per character, a
-  camera-facing quad). The player and the pedestrians have 6 parts, `idle`/`walk`/`run`
-  (`g_characters_draw`) and 8-direction impostors.
+  of [pitch, yaw, roll] keys) is posed part by part by the renderer at the full level when
+  drawn with `e_draw_prefab_anim`. The player and the pedestrians have 6 parts and
+  `idle`/`walk`/`run` (`g_characters_draw`).
+- **Sprite impostors** (version 11): any object's `impostor` replaces its box at the impostor
+  level with a camera-facing quad rendered by the compiler (one atlas per object, animated for
+  a character); not for tilted objects. The player and the pedestrians use 8 directions.
 - **Orientation:** instances and dynamic objects have yaw, pitch and roll
   (R = Ry(yaw) Rx(pitch) Rz(roll), `e_draw_prefab_rot`); upright ones (pitch = roll = 0) keep
   the cheaper yaw-only path.
@@ -157,7 +160,8 @@ header opens with a comment describing its module.
 ```
 src/            Engine (C99). e_engine.h is the only header main/game need.
   e_types.h e_config.h e_assets.h   contract headers (types, limits, data format)
-  e_math.h e_memory.* e_raster.* e_world.* e_camera.* e_rendering.* e_roads.* e_engine.* e_hooks.c
+  e_math.h e_memory.* e_raster.* e_world.* e_camera.* e_anim.* e_rendering.* e_roads.*
+  e_engine.* e_hooks.c
 game.c/.h       Gameplay: g_init/g_update, the frame order, the follow and driving camera,
                 the debug camera. Uses the public engine API only, like every g_* module.
 g_character.c/.h The generic character (player, pedestrians, story characters), g_intent,

@@ -36,7 +36,7 @@ extern const e_game_data *const g_scenes[2];
 #define DATA_PREFAB_COUNT 15
 #define DATA_PLAYER_PREFAB 11
 
-/* Animations of the limbed characters (e_draw_character). */
+/* Animations of the limbed characters (e_draw_prefab_anim). */
 #define DATA_ANIM_PEDESTRIAN_IDLE 0
 #define DATA_ANIM_PEDESTRIAN_WALK 1
 #define DATA_ANIM_PEDESTRIAN_RUN 2

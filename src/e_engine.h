@@ -201,30 +201,32 @@ e_world *e_engine_world(e_engine *e);
  * mesh pivot) turned by yaw, in the next e_render only: call it every frame,
  * e.g. from g_update. At most E_MAX_DYNAMIC per frame (e_rendering.h); extra
  * calls and invalid prefabs are ignored.
+ *
+ * Like a placed instance, the object takes the level of detail of its view
+ * depth (e_assets.h): the full mesh, the far mesh, then its sprite impostor
+ * (or a box), then nothing. A limbed character is in its rest pose.
  */
 void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw);
 
 /*
- * Same, with a full orientation: R = Ry(yaw) * Rx(pitch) * Rz(roll), every
- * angle right-handed about its axis (pitch > 0 raises the -Z front, roll > 0
- * raises the +X side). A tilted object relights its faces and draws its
- * horizontal faces as ordinary triangles. pitch = roll = 0 is e_draw_prefab.
+ * Same, in the pose of animation `anim` of the prefab's character (an index
+ * into its anims, -1 for the rest pose) at `time` seconds from the
+ * animation's start. At the full level the parts are posed down the skeleton;
+ * further away the far mesh, or the sprite of that animation. A prefab
+ * without a character (or an invalid `anim`) is drawn as by e_draw_prefab.
+ */
+void e_draw_prefab_anim(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                        e_fx time);
+
+/*
+ * Same as e_draw_prefab with a full orientation: R = Ry(yaw) * Rx(pitch) *
+ * Rz(roll), every angle right-handed about its axis (pitch > 0 raises the -Z
+ * front, roll > 0 raises the +X side). A tilted object relights its faces,
+ * draws its horizontal faces as ordinary triangles and, having no upright
+ * sprite, is a box at the impostor level. pitch = roll = 0 is e_draw_prefab.
  */
 void e_draw_prefab_rot(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
                        e_angle roll);
-
-/*
- * Draws a limbed character (a prefab with a `character`, e_assets.h) at pos
- * (its origin, between the feet) facing yaw, in the pose of animation `anim`
- * (an index into its anims, -1 for the rest pose) at `time` seconds from the
- * animation's start. Within the prefab's full LOD distance of the camera
- * (horizontal Chebyshev distance) each part is drawn on its own, turned down
- * the skeleton (one dynamic object per part); further away, or for a prefab
- * without a character, it is e_draw_prefab (all the parts at rest, the far
- * mesh, the impostor). At most E_CHARACTER_MAX_PARTS parts.
- */
-void e_draw_character(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
-                      e_fx time);
 
 /* Index of the animation called `name` of character prefab `prefab`, or -1
  * (no such animation, or not a character). */
