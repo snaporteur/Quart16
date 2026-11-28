@@ -1,11 +1,10 @@
 # tinyengine: source formats for scenes, objects and cutscenes (v1)
 
-**Status: steps 1 to 5 of §10 are done** (2026-11-28). The compiler reads `project.json`,
+**Status: steps 1 to 6 of §10 are done** (2026-11-28). The compiler reads `project.json`,
 its scenes (terrain grids, instances with props, spawns, camera) and the objects (`meshes`,
-`far_mesh`, `volumes`); `game.toml`, Tiled and OBJ are gone. The data format is
-`src/e_assets.h` version 7: every scene is an `e_game_data`, and the game moves between them
-through doors. Characters, text and cutscenes are not implemented yet: the compiler rejects
-them with a message naming their step.
+`far_mesh`, `volumes`, `character`, `impostor`); `game.toml`, Tiled and OBJ are gone. The
+data format is `src/e_assets.h` version 11. Attachments, text and cutscenes are not
+implemented yet: the compiler rejects them.
 
 This document is the contract between the compiler, the engine and the owner's future editor
 (Hammer-like).
@@ -195,7 +194,7 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 ```
 
 The origin and the −Z front are whatever the editor puts there (no automatic pivot).
-`volumes` and `attachments` come with steps 4 and 6: until then they must be empty.
+`attachments` are not implemented yet: the list must be empty.
 
 ### 5.1 Volumes
 
@@ -257,10 +256,39 @@ faces that join them. Here, the front of a torso:
 ### 5.3 LOD
 
 - `lod`: `[full, far, impostor]` maximum depths in metres, increasing, the last at most 26.
+  The engine uses the same rule for placed instances and for the objects the code draws
+  (`e_draw_prefab`):
+
+  | Depth | Drawn |
+  |---|---|
+  | below `full` | the full mesh (an animated character: its posed parts) |
+  | below `far` | the far mesh, if there is one |
+  | below `impostor` | the sprite (`impostor`, upright objects only), else a box |
+  | beyond | nothing |
+
+  Without a far mesh the impostor level starts at `full`.
 - `far_mesh` (optional): authored far version, same shape as one entry of `meshes`, inside
   the full bounds. Without it the compiler generates a box in the object's mean colour when
-  the full mesh has more than 12 triangles (below that, the full mesh is drawn up to `far`).
-  `"far_mesh": "none"` asks for no far mesh at all.
+  the full mesh has more than 12 triangles and `far > full`. `"far_mesh": "none"` asks for
+  no far mesh at all.
+- `impostor` (optional, any object): sprites for the impostor level, instead of the box.
+  `size` (sprite texels, powers of two, 8–64 × 8–128, default 16 × 32), `directions` (4, 8
+  or 16, default 8), `mirror` (store `directions / 2 + 1` and mirror the others: for a
+  left/right symmetric object), `frames` (`{ "animation", "t" }`, for a character; default
+  the rest pose only). The compiler renders the object (a character posed for each frame,
+  else its full mesh) from each direction (orthographic, 4 × 4 samples per texel, the sun's
+  light rounded to the engine's 8 levels, the most frequent colour per texel) into one atlas
+  of at most 128 × 128 texels (an error says when it does not fit), with an unlit material.
+
+  ```json
+  "impostor": { "size": [16, 32], "directions": 8, "mirror": true,
+                "frames": [ { "animation": "walk", "t": 0.0 } ] }
+  ```
+
+  The engine draws the sprite as one upright quad facing the camera (2 textured triangles,
+  colour key), with the direction it is seen from and the last frame of its current
+  animation at or before its time. The sprites are rendered from the horizontal: a low,
+  wide object seen from above looks flat. A tilted object has no sprite (a box).
 - An object should be at most 16 m across; the compiler warns above that. A long bridge is
   several instances (culling and fog work per chunk).
 
@@ -272,7 +300,7 @@ Named points used by the code: `{ "name": "hand_r", "part": "arm_r", "pos": [x, 
 ### 5.5 Characters
 
 A character is an object with a `character` section; its meshes are grouped in rigid parts
-(assets version 9; sprite impostors version 10).
+(assets version 9).
 
 ```json
 "character": {
@@ -285,9 +313,7 @@ A character is an object with a `character` section; its meshes are grouped in r
     { "name": "walk", "duration": 0.8, "loop": true,
       "keys": [ { "t": 0.0, "angles": { "arm_r": [30, 0, 0] } },
                 { "t": 0.4, "angles": { "arm_r": [-30, 0, 0] } } ] }
-  ],
-  "impostor": { "size": [16, 32], "directions": 8, "mirror": true,
-                "frames": [ { "animation": "walk", "t": 0.0 } ] }
+  ]
 }
 ```
 
@@ -301,26 +327,15 @@ A character is an object with a `character` section; its meshes are grouped in r
   is at rest. The engine interpolates them between two keys, the short way round; a looping
   animation goes from its last key back to its first at `duration` (at most 65 s). Key times
   increase from 0 up to `duration`.
-- All the parts at rest are also the object's full mesh, with its far box and impostor box:
-  the engine draws the parts one by one only within the object's first `lod` distance
-  (`e_draw_character`, one dynamic object per part; `E_MAX_DYNAMIC` is 96), and the whole
-  object further away.
-- C: `e_draw_character(e, prefab, pos, yaw, anim, time)`, `e_character_anim(d, prefab,
+- All the parts at rest are also the object's full mesh, with its far mesh and box: the
+  engine poses the parts only for an object drawn with an animation at the full level
+  (`e_draw_prefab_anim`); placed instances stand in the rest pose.
+- C: `e_draw_prefab_anim(e, prefab, pos, yaw, anim, time)`, `e_character_anim(d, prefab,
   "walk")`, `DATA_ANIM_<OBJECT>_<NAME>`. The game's player and pedestrians are 6-part
   characters (torso, head, arms, legs) with `idle`, `walk` and `run`, picked by their speed
-  (`g_characters_draw`).
-- `impostor` (optional): `size` (sprite texels, powers of two, 8–64 × 8–128, default
-  16 × 32), `directions` (4, 8 or 16, default 8), `mirror` (store `directions / 2 + 1` and
-  mirror the others: for a left/right symmetric character), `frames` (`{ "animation", "t" }`,
-  default the rest pose only). The compiler poses the character for each frame, renders it
-  from each direction (orthographic, 4 × 4 samples per texel, the sun's light rounded to the
-  engine's 8 levels, the most frequent colour per texel) into one atlas of at most
-  128 × 128 texels (an error says when it does not fit), with an unlit material.
-- Beyond the first `lod` distance the engine draws a character with an impostor as one
-  upright quad facing the camera (2 textured triangles, colour key), with the sprite of the
-  direction it is seen from and the last frame of its current animation at or before its
-  time; beyond the last `lod` distance, nothing. The player and the pedestrians have 8
-  directions (5 stored), an idle frame, 3 walk frames and 2 run frames: a 16 KB atlas each.
+  (`g_characters_draw`). They go from the parts straight to their sprites (`lod`
+  `[12, 12, 26]`): 8 directions (5 stored), an idle frame, 3 walk and 2 run frames, a 16 KB
+  atlas each.
 
 ## 6. Cutscene file
 
@@ -507,6 +522,10 @@ in the city today: its ramps are covered by the ramp object).
    sprites instead of boxes; the dynamic objects shrink to 40 B (a union, rotations in 2.14),
    so the persistent heap is 52.5 KB; N0120 emulator 48.5 fps. Not measured on the Casio.
    Step 6 is done.
+   **One draw call** (version 11): `impostor` belongs to any object and the renderer picks
+   every level, for placed instances too; `e_draw_character` became `e_draw_prefab_anim`. A
+   character takes one dynamic object (28 B, 28 of them), so the persistent heap is 48.6 KB;
+   N0120 emulator 49.3 fps. Not measured on the Casio.
 7. Text drawing (independent: it can come earlier).
 8. Cutscenes and subtitles (after 6 and 7).
 

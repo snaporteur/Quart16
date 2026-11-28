@@ -57,7 +57,7 @@ static const e_stats *pose(int anim, e_fx t0, e_fx dt, int n, e_fx cam_back)
     cam->pos = e_v3(E_FX(30), E_FX_FRAC(13, 10), E_FX(34) + cam_back);
     e_camera_look_at(cam, e_v3(E_FX(30), E_FX(1), E_FX(30)));
     for (k = 0; k < n; k++) {
-        e_draw_character(e, DATA_PREFAB_PLAYER,
+        e_draw_prefab_anim(e, DATA_PREFAB_PLAYER,
                          e_v3(E_FX(28) + k * E_FX_FRAC(6, 5), 0, E_FX(30)), E_ANGLE_3QUARTER,
                          anim, t0 + k * dt);
     }
@@ -77,25 +77,78 @@ E_TEST(animations_are_found_by_name)
     E_CHECK(g_game_data.prefabs[DATA_PREFAB_CAR].character == NULL);
 }
 
-E_TEST(near_characters_draw_their_parts)
+E_TEST(near_characters_move_and_far_ones_are_sprites)
 {
     /* The map's own instances in view, without the character. */
     const e_stats *s = pose(-1, 0, 0, 0, 0);
-    uint32_t base = s->instances_drawn, base_far;
-    s = pose(-1, 0, 0, 1, 0);
-    E_CHECK_EQ_INT(s->instances_drawn, base + 6);
+    uint32_t base = s->instances_drawn, base_tris;
+    s = pose(DATA_ANIM_PLAYER_WALK, 0, 0, 1, 0);
+    E_CHECK_EQ_INT(s->instances_drawn, base + 1);
     E_CHECK_EQ_INT(s->tris_dropped, 0);
-    /* 15 m away (beyond the full LOD, 12 m): its impostor sprite, a quad of
-     * two triangles and no instance. */
+    /* 15 m away (beyond the full level, 12 m): its sprite, a quad of two
+     * triangles. */
     s = pose(-1, 0, 0, 0, E_FX(15));
-    base_far = s->tris_drawn;
+    base_tris = s->tris_drawn;
     base = s->instances_drawn;
     memcpy(g_empty, g_frame, sizeof(g_empty));
-    s = pose(-1, 0, 0, 1, E_FX(15));
-    E_CHECK_EQ_INT(s->instances_drawn, base);
-    E_CHECK(s->tris_drawn >= base_far + 1 && s->tris_drawn <= base_far + 2);
+    s = pose(DATA_ANIM_PLAYER_WALK, 0, 0, 1, E_FX(15));
+    E_CHECK_EQ_INT(s->instances_drawn, base + 1);
+    E_CHECK(s->tris_drawn >= base_tris + 1 && s->tris_drawn <= base_tris + 2);
     E_CHECK(memcmp(g_empty, g_frame, sizeof(g_empty)) != 0);
     write_ppm("limbs_far.ppm");
+}
+
+/* A placed instance gets its sprite like a dynamic object; a tilted object,
+ * whose sprite would stand upright, is a box instead. */
+E_TEST(placed_objects_have_sprites_and_tilted_ones_a_box)
+{
+    static e_color placed[E_SCREEN_W * E_SCREEN_H];
+    static e_instance in;
+    static e_chunk chunks[4];
+    static e_game_data d;
+    uint32_t base_tris = 0, base = 0;
+    int k;
+    memcpy(chunks, g_game_data.chunks, sizeof(chunks));
+    for (k = 0; k < 4; k++) {
+        chunks[k].pvs = NULL;
+        chunks[k].npvs = 0;
+    }
+    chunks[0].instances = &in;
+    d = g_game_data;
+    d.chunks = chunks;
+    in.prefab = DATA_PREFAB_PLAYER;
+    in.x = 30 * 256;
+    in.z = 30 * 256;
+    in.yaw = E_ANGLE_3QUARTER;
+    /* k: 0 nothing, 1 placed, 2 dynamic, 3 dynamic and tilted. */
+    for (k = 0; k < 4; k++) {
+        e_engine *e;
+        e_camera *cam;
+        const e_stats *s;
+        chunks[0].ninstances = k == 1;
+        e = e_init(&d);
+        cam = e_engine_camera(e);
+        cam->pos = e_v3(E_FX(30), E_FX_FRAC(13, 10), E_FX(46));
+        e_camera_look_at(cam, e_v3(E_FX(30), E_FX(1), E_FX(30)));
+        if (k == 2) e_draw_prefab(e, DATA_PREFAB_PLAYER, e_v3(E_FX(30), 0, E_FX(30)), in.yaw);
+        if (k == 3)
+            e_draw_prefab_rot(e, DATA_PREFAB_PLAYER, e_v3(E_FX(30), 0, E_FX(30)),
+                              (e_angle)(in.yaw + E_ANGLE_QUARTER / 2), 0, E_ANGLE_QUARTER / 4);
+        e_render(e, present_band, NULL);
+        s = e_get_stats(e);
+        if (k == 0) {
+            base = s->instances_drawn;
+            base_tris = s->tris_drawn;
+            continue;
+        }
+        E_CHECK_EQ_INT(s->instances_drawn, base + 1);
+        if (k == 1) {
+            E_CHECK(s->tris_drawn >= base_tris + 1 && s->tris_drawn <= base_tris + 2);
+            memcpy(placed, g_frame, sizeof(placed));
+        }
+        if (k == 2) E_CHECK(memcmp(placed, g_frame, sizeof(placed)) == 0);
+        if (k == 3) E_CHECK(s->tris_drawn > base_tris + 2);
+    }
 }
 
 /* From afar, the sprite of the side the camera sees: turning a character
@@ -113,7 +166,7 @@ E_TEST(impostors_turn_with_the_view)
         cam->pos = e_v3(E_FX(30), E_FX_FRAC(13, 10), E_FX(46));
         e_camera_look_at(cam, e_v3(E_FX(30), E_FX(1), E_FX(30)));
         /* faces the camera (south), then turned east, then west */
-        e_draw_character(e, DATA_PREFAB_PLAYER, e_v3(E_FX(30), 0, E_FX(30)),
+        e_draw_prefab_anim(e, DATA_PREFAB_PLAYER, e_v3(E_FX(30), 0, E_FX(30)),
                          k == 0 ? E_ANGLE_HALF : k == 1 ? E_ANGLE_3QUARTER : E_ANGLE_QUARTER,
                          DATA_ANIM_PLAYER_IDLE, 0);
         e_render(e, present_band, NULL);
@@ -129,26 +182,39 @@ E_TEST(impostors_turn_with_the_view)
     cam->pos = e_v3(E_FX(30), E_FX_FRAC(13, 10), E_FX(43));
     e_camera_look_at(cam, e_v3(E_FX(30), E_FX(1), E_FX(30)));
     for (k = 0; k < 8; k++) {
-        e_draw_character(e, DATA_PREFAB_PLAYER,
+        e_draw_prefab_anim(e, DATA_PREFAB_PLAYER,
                          e_v3(E_FX(25) + k * E_FX_FRAC(13, 10), 0, E_FX_FRAC(61, 2)),
                          (e_angle)(k * 8192), DATA_ANIM_PLAYER_WALK, E_FX_FRAC(1, 4));
     }
-    e_draw_character(e, DATA_PREFAB_PLAYER, e_v3(E_FX(36), 0, E_FX(32)), E_ANGLE_3QUARTER,
+    e_draw_prefab_anim(e, DATA_PREFAB_PLAYER, e_v3(E_FX(36), 0, E_FX(32)), E_ANGLE_3QUARTER,
                      DATA_ANIM_PLAYER_WALK, E_FX_FRAC(1, 4));
     e_render(e, present_band, NULL);
     write_ppm("limbs_impostors.ppm");
 }
 
+/* Pixels of g_frame that differ from `other`. */
+static int differing(const e_color *other)
+{
+    int i, n = 0;
+    for (i = 0; i < E_SCREEN_W * E_SCREEN_H; i++) n += g_frame[i] != other[i];
+    return n;
+}
+
 E_TEST(walking_moves_the_limbs)
 {
     static e_color rest[E_SCREEN_W * E_SCREEN_H];
+    int idle, walk;
     (void)pose(-1, 0, 0, 1, 0);
     memcpy(rest, g_frame, sizeof(rest));
-    /* idle at t = 0 is the rest pose; walk at t = 0 is a stride. */
+    /* idle at t = 0 is the rest pose, drawn part by part instead of as the
+     * full mesh (a few edge pixels may differ); walk at t = 0 is a stride. */
     (void)pose(DATA_ANIM_PLAYER_IDLE, 0, 0, 1, 0);
-    E_CHECK(memcmp(rest, g_frame, sizeof(rest)) == 0);
+    idle = differing(rest);
     (void)pose(DATA_ANIM_PLAYER_WALK, 0, 0, 1, 0);
-    E_CHECK(memcmp(rest, g_frame, sizeof(rest)) != 0);
+    walk = differing(rest);
+    printf("  pixels away from the rest mesh: idle %d, walk %d\n", idle, walk);
+    E_CHECK(idle < 100);
+    E_CHECK(walk > 4 * idle + 200);
     /* A whole loop later, the same pose. */
     {
         static e_color a[E_SCREEN_W * E_SCREEN_H];

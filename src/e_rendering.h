@@ -3,7 +3,7 @@
  * clipping, binning, then the band loop and present.
  *
  * Internal to the engine: e_engine.c owns one e_renderer and calls it from
- * e_render. The game reaches it only through e_engine.h (e_draw_prefab).
+ * e_render. The game reaches it only through e_engine.h (e_draw_prefab*).
  *
  * ---------------------------------------------------------------------------
  * One frame (e_renderer_frame)
@@ -14,12 +14,14 @@
  *    is inside the map and not above E_PVS_EYE_MAX, when the PVS mask of the
  *    camera's eye region has it (e_assets.h; r->use_pvs turns this off, and
  *    r->pvs_culled counts the chunks it skipped). Its instances, and the
- *    dynamic objects of e_draw_prefab, are kept when their bounding sphere
- *    does; each gets a level of detail from its LOD depth (e_assets.h: the
+ *    dynamic objects of e_draw_prefab*, are kept when their bounding sphere
+ *    (half as large again for an animated or a sprite prefab) does; each gets a level of detail from its LOD depth (e_assets.h: the
  *    nearest depth of its bounding box, at least 9/11 of the camera's
- *    Chebyshev distance to its chunk): the full mesh, the box mesh, an
- *    impostor (a box with the extents of the full mesh in the prefab's
- *    impostor material) or nothing. At most E_MAX_INSTANCES_VISIBLE are kept.
+ *    Chebyshev distance to its chunk): the full mesh (an animated character:
+ *    its posed parts), the box mesh, the impostor (the prefab's sprite when it
+ *    has one and stands upright, else a box with the extents of the full mesh
+ *    in the prefab's impostor material) or nothing. At most
+ *    E_MAX_INSTANCES_VISIBLE are kept.
  *    The same depth gives the instance its single fog level, so an instance
  *    is in full fog before it is dropped or its chunk leaves the window.
  *
@@ -44,6 +46,9 @@
  *          material). Nothing is drawn against the outside of the map. North and south
  *          sides are cut into 2-cell pieces (the top above them gets the
  *          matching vertices), so that each piece gets its own fog level.
+ *    - Characters: the parts are posed down the skeleton (e_anim.h) and each
+ *      drawn as a mesh with the character's fog level.
+ *    - Sprites: an upright textured quad facing the camera.
  *    - Meshes: vertices are rotated camera-relative (view = Rview * (Ryaw p +
  *      T - C), composed once per instance), projected lazily (only the ones a
  *      kept triangle uses), shared between the faces of the mesh.
@@ -96,7 +101,7 @@
  *   screen vertices  E_MAX_VERTS * 20 B        = 40 KB
  *   triangles        E_MAX_TRIS * 12 B         = 12 KB
  *   bins             2 B per bin entry (<= E_MAX_BIN_ENTRIES), as used
- *   kept instances   E_MAX_INSTANCES_VISIBLE * 24 B = 3 KB
+ *   kept instances   E_MAX_INSTANCES_VISIBLE * 36 B = 4.6 KB
  *   plane cache      E_RENDER_MAX_PLANES * ~80 B    = 4 KB
  *   mesh scratch     16 B per vertex of the mesh being transformed
  *   setup cache      one pointer per kept triangle, plus 64 B (128 B when
@@ -121,27 +126,15 @@
  * flat when textured). RAM: ~80 B each, per frame. */
 #define E_RENDER_MAX_PLANES 48
 
-/* One e_draw_prefab submission. */
-/* e_dynamic.kind */
-enum { E_DYN_PREFAB = 0, E_DYN_PART = 1, E_DYN_SPRITE = 2 };
-
-/* One object to draw this frame. 40 bytes on 32-bit targets: what it is
- * decides which member of `u` holds it. */
+/* One object to draw this frame (an e_draw_prefab* call). 28 bytes. */
 typedef struct e_dynamic {
     e_vec3   pos;
-    uint8_t  kind;     /* E_DYN_* */
-    uint8_t  mirror;   /* E_DYN_SPRITE: flipped */
-    uint16_t index;    /* E_DYN_PREFAB: the prefab; E_DYN_SPRITE: atlas cell */
-    union {
-        struct {
-            e_angle yaw, pitch, roll;   /* e_draw_prefab(_rot) */
-        } o;
-        struct {
-            const e_mesh *mesh;         /* a character's part */
-            int16_t m[9];               /* its rotation, row-major, 2.14 */
-        } part;
-        const e_impostor *sprite;       /* a character's impostor */
-    } u;
+    e_fx     time;     /* seconds into `anim` */
+    uint16_t prefab;
+    e_angle  yaw;
+    e_angle  pitch;    /* tilt: 0 for upright objects */
+    e_angle  roll;
+    int16_t  anim;     /* animation of the prefab's character, -1: rest pose */
 } e_dynamic;
 
 /* How the bands draw their triangles (e_renderer.raster_path). Every path
@@ -191,14 +184,9 @@ void e_renderer_set_data(e_renderer *r, const e_game_data *data);
  * queue is full or the prefab index is invalid. */
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
 
-/* A bare mesh at pos turned by rot (a character's part, e_draw_character):
- * always its full mesh, fogged at its depth. Returns 0 past E_MAX_DYNAMIC. */
-int e_renderer_submit_mesh(e_renderer *r, const e_mesh *mesh, e_vec3 pos, const e_mat3 *rot);
-
-/* An impostor sprite at pos (the character's origin): cell `cell` of its
- * atlas, mirrored when `mirror`, as an upright quad facing the camera. */
-int e_renderer_submit_sprite(e_renderer *r, const e_impostor *sprite, uint16_t cell, int mirror,
-                             e_vec3 pos);
+/* Same in a pose of the prefab's character (e_draw_prefab_anim). */
+int e_renderer_submit_anim(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                           e_fx time);
 
 /* Same with a full orientation (e_draw_prefab_rot). */
 int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,

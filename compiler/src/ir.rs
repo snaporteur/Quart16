@@ -212,7 +212,7 @@ pub struct IrAnim {
     pub looping: bool,
 }
 
-/// The sprite impostors of a character (`e_impostor`).
+/// The sprite impostors of a prefab (`e_impostor`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct IrImpostor {
     /// Index into [`IrGame::materials`]: the atlas, unlit.
@@ -235,7 +235,6 @@ pub struct IrImpostor {
 pub struct IrCharacter {
     pub parts: Vec<IrPart>,
     pub anims: Vec<IrAnim>,
-    pub impostor: Option<IrImpostor>,
 }
 
 #[derive(Debug, Clone)]
@@ -251,6 +250,8 @@ pub struct IrPrefab {
     pub impostor_material: u8,
     /// Limbed character: its parts and animations.
     pub character: Option<IrCharacter>,
+    /// Sprites for the impostor level (else a box in `impostor_material`).
+    pub impostor: Option<IrImpostor>,
 }
 
 #[derive(Debug, Clone)]

@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 10u
+#define E_ASSETS_VERSION 11u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -206,8 +206,9 @@ typedef struct e_material {
 enum {
     E_LOD_FULL = 0,     /* the full mesh */
     E_LOD_BOX = 1,      /* a simplified mesh (usually its bounding box) */
-    E_LOD_IMPOSTOR = 2, /* a flat-coloured quad or box with the extents of the
-                           full mesh, in impostor_material */
+    E_LOD_IMPOSTOR = 2, /* the prefab's sprite impostor (e_impostor), or a
+                           flat-coloured box with the extents of the full mesh,
+                           in impostor_material */
     E_LOD_COUNT = 3
 };
 
@@ -223,12 +224,55 @@ enum {
  * that chunk, which reaches the draw distance when the chunk leaves the active
  * window). It uses the first level L with
  * d < lod_dist[L] whose mesh exists (mesh[E_LOD_BOX] may be NULL, and then the
- * box level is skipped). Beyond lod_dist[E_LOD_IMPOSTOR] the instance is not
- * drawn. The same d gives the instance its fog level, so with
+ * box level is skipped). At the impostor level a prefab with an `impostor` is
+ * drawn as its sprite, unless it is tilted (pitch or roll: sprites stand
+ * upright), and else as the box. Beyond lod_dist[E_LOD_IMPOSTOR] the instance
+ * is not drawn. The same d gives the instance its fog level, so with
  * lod_dist[E_LOD_IMPOSTOR] == E_DRAW_DISTANCE an instance only disappears once
  * it is in full fog (no pop-in). Distances increase and the last one is at most
  * E_DRAW_DISTANCE.
  */
+/* ------------------------------------------------------------------------- */
+/* Sprite impostors (version 10; for any prefab since version 11)            */
+/* ------------------------------------------------------------------------- */
+
+/* A frame of an impostor: the pose of animation `anim` at `t` ms. */
+typedef struct e_impostor_frame {
+    uint16_t t;        /* milliseconds into the animation */
+    uint8_t  anim;     /* index into the prefab character's anims, 255: the
+                          rest pose (the only one of a prefab without a
+                          character) */
+    uint8_t  pad;
+} e_impostor_frame;
+
+/* e_impostor.flags */
+#define E_IMPOSTOR_MIRROR 0x01u /* only directions 0..ndirs/2 are stored; the
+                                   others are their mirror images */
+
+/*
+ * The sprites of a prefab seen from afar: the compiler renders it from `ndirs`
+ * directions around it (direction d: the camera at d * 360 / ndirs degrees
+ * counter-clockwise from its front, seen from above) for each frame, into one
+ * atlas texture. Sprite (frame f, stored direction s) is atlas cell
+ * f * nstored + s, cell c at column c % cols and row c / cols, sprite_w x
+ * sprite_h texels; texel row 0 is the top. At the impostor level the engine
+ * draws the sprite as an upright quad facing the camera, `width` metres wide
+ * centred on the prefab's origin and from `bottom` to `bottom + height` metres
+ * above it, in `material` (textured with the atlas, unlit, colour key 0).
+ * 24 bytes on 32-bit targets.
+ */
+typedef struct e_impostor {
+    const e_impostor_frame *frames; /* nframes, sorted by anim then t */
+    e_fx     width, height, bottom;
+    uint8_t  material;
+    uint8_t  ndirs;                 /* 4, 8 or 16 */
+    uint8_t  nframes;
+    uint8_t  flags;                 /* E_IMPOSTOR_* */
+    uint8_t  sprite_w, sprite_h;    /* texels */
+    uint8_t  cols;                  /* sprites per atlas row */
+    uint8_t  pad;
+} e_impostor;
+
 /* ------------------------------------------------------------------------- */
 /* Limbed characters (version 9)                                             */
 /* ------------------------------------------------------------------------- */
@@ -268,46 +312,10 @@ typedef struct e_animation {
     uint8_t  pad;
 } e_animation;
 
-/* A frame of an impostor: the pose of animation `anim` at `t` ms. */
-typedef struct e_impostor_frame {
-    uint16_t t;        /* milliseconds into the animation */
-    uint8_t  anim;     /* index into the character's anims, 255: rest pose */
-    uint8_t  pad;
-} e_impostor_frame;
-
-/* e_impostor.flags */
-#define E_IMPOSTOR_MIRROR 0x01u /* only directions 0..ndirs/2 are stored; the
-                                   others are their mirror images */
-
-/*
- * Sprite impostors of a character (version 10): the compiler renders it from
- * `ndirs` directions around it (direction d: the camera at d * 360 / ndirs
- * degrees counter-clockwise from its front, seen from above) for each frame,
- * into one atlas texture. Sprite (frame f, stored direction s) is atlas cell
- * f * nstored + s, cell c at column c % cols and row c / cols, sprite_w x
- * sprite_h texels; texel row 0 is the top. Far away the engine draws the
- * sprite as an upright quad facing the camera, `width` metres wide centred on
- * the character and from `bottom` to `bottom + height` metres above its
- * origin, in `material` (textured with the atlas, unlit, colour key 0).
- * 28 bytes on 32-bit targets.
- */
-typedef struct e_impostor {
-    const e_impostor_frame *frames; /* nframes, sorted by anim then t */
-    e_fx     width, height, bottom;
-    uint8_t  material;
-    uint8_t  ndirs;                 /* 4, 8 or 16 */
-    uint8_t  nframes;
-    uint8_t  flags;                 /* E_IMPOSTOR_* */
-    uint8_t  sprite_w, sprite_h;    /* texels */
-    uint8_t  cols;                  /* sprites per atlas row */
-    uint8_t  pad;
-} e_impostor;
-
 /* The skeleton and the animations of a character prefab. */
 typedef struct e_character {
     const e_part      *parts;  /* nparts, parents first */
     const e_animation *anims;  /* nanims */
-    const e_impostor  *impostor; /* sprites (version 10), or NULL */
     uint8_t  nparts;
     uint8_t  nanims;
     uint16_t pad;
@@ -322,7 +330,10 @@ typedef struct e_prefab {
     uint8_t flags;                    /* reserved, 0 */
     uint8_t pad;
     const e_character *character;     /* limbed character (version 9), or
-                                         NULL; drawn by e_draw_character */
+                                         NULL; its parts are posed at the full
+                                         level (e_draw_prefab_anim) */
+    const e_impostor *impostor;       /* sprites for the impostor level
+                                         (version 11), or NULL: a box */
 } e_prefab;
 
 /*

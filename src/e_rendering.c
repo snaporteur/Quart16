@@ -9,6 +9,7 @@
  *   texture coordinates        16.16 texels
  */
 #include "e_rendering.h"
+#include "e_anim.h"
 
 #include <string.h>
 
@@ -73,15 +74,28 @@ typedef struct r_pv {
 
 /* A kept instance. A NULL mesh never occurs; `impostor` replaces it with a box
  * of its extents in material `mat`. */
+enum {
+    R_INST_MESH = 0,    /* u.mesh */
+    R_INST_BOX = 1,     /* a box with the extents of u.mesh, in `mat` */
+    R_INST_PARTS = 2,   /* the posed parts of u.character */
+    R_INST_SPRITE = 3   /* cell `aux` of u.sprite */
+};
+
 typedef struct r_inst {
-    const e_mesh *mesh;
+    union {
+        const e_mesh      *mesh;
+        const e_character *character;
+        const e_impostor  *sprite;
+    } u;
     e_vec3  pos;
-    e_fx    zfog;      /* view depth of the bounding sphere centre */
+    e_fx    zfog;      /* LOD depth, which gives the fog level */
+    e_fx    time;      /* R_INST_PARTS: seconds into the animation */
     e_angle yaw;
     e_angle pitch, roll; /* 0 for the common, upright case */
-    const int16_t *rot; /* a character's part: its whole rotation (2.14), else NULL */
-    uint8_t impostor;
-    uint8_t mat;
+    uint16_t aux;      /* R_INST_PARTS: the animation; R_INST_SPRITE: the cell */
+    uint8_t kind;      /* R_INST_* */
+    uint8_t mat;       /* R_INST_BOX */
+    uint8_t mirror;    /* R_INST_SPRITE: flipped */
     uint8_t skirt;     /* static instance: extend its bottom (R_SKIRT) */
 } r_inst;
 
@@ -194,13 +208,8 @@ void e_renderer_set_data(e_renderer *r, const e_game_data *data)
     r->light_side[3] = r_light(data, 0, 0, -E_FX_ONE);
 }
 
-int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
-{
-    return e_renderer_submit_rot(r, prefab, pos, yaw, 0, 0);
-}
-
-int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
-                          e_angle roll)
+static int r_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                    e_angle roll, int anim, e_fx time)
 {
     e_dynamic *d;
     if (prefab >= r->data->nprefabs || r->ndynamic >= E_MAX_DYNAMIC) {
@@ -209,50 +218,30 @@ int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle ya
     }
     d = &r->dynamic[r->ndynamic++];
     d->pos = pos;
-    d->kind = E_DYN_PREFAB;
-    d->index = prefab;
-    d->u.o.yaw = yaw;
-    d->u.o.pitch = pitch;
-    d->u.o.roll = roll;
+    d->time = time;
+    d->prefab = prefab;
+    d->yaw = yaw;
+    d->pitch = pitch;
+    d->roll = roll;
+    d->anim = (int16_t)(anim < 0 || anim > 255 ? -1 : anim);
     return 1;
 }
 
-int e_renderer_submit_sprite(e_renderer *r, const e_impostor *sprite, uint16_t cell, int mirror,
-                             e_vec3 pos)
+int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
 {
-    e_dynamic *d;
-    if (sprite == NULL || r->ndynamic >= E_MAX_DYNAMIC) {
-        r->dynamic_dropped++;
-        return 0;
-    }
-    d = &r->dynamic[r->ndynamic++];
-    d->pos = pos;
-    d->kind = E_DYN_SPRITE;
-    d->index = cell;
-    d->mirror = (uint8_t)(mirror != 0);
-    d->u.sprite = sprite;
-    return 1;
+    return r_submit(r, prefab, pos, yaw, 0, 0, -1, 0);
 }
 
-int e_renderer_submit_mesh(e_renderer *r, const e_mesh *mesh, e_vec3 pos, const e_mat3 *rot)
+int e_renderer_submit_anim(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                           e_fx time)
 {
-    e_dynamic *d;
-    if (mesh == NULL || r->ndynamic >= E_MAX_DYNAMIC) {
-        r->dynamic_dropped++;
-        return 0;
-    }
-    d = &r->dynamic[r->ndynamic++];
-    d->pos = pos;
-    d->kind = E_DYN_PART;
-    d->index = 0;
-    d->u.part.mesh = mesh;
-    {
-        int i, j;
-        for (i = 0; i < 3; i++)
-            for (j = 0; j < 3; j++) /* 16.16 -> 2.14, rounded */
-                d->u.part.m[i * 3 + j] = (int16_t)((rot->m[i][j] + 2) >> 2);
-    }
-    return 1;
+    return r_submit(r, prefab, pos, yaw, 0, 0, anim, time);
+}
+
+int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                          e_angle roll)
+{
+    return r_submit(r, prefab, pos, yaw, pitch, roll, -1, 0);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -286,16 +275,6 @@ int e_clip_near(const e_clipv in[3], e_clipv out[4])
         }
     }
     return n;
-}
-
-/* A rotation stored in 2.14 (e_dynamic) back to 16.16. */
-static e_mat3 r_mat3_q14(const int16_t *q)
-{
-    e_mat3 m;
-    int i, j;
-    for (i = 0; i < 3; i++)
-        for (j = 0; j < 3; j++) m.m[i][j] = (e_fx)q[i * 3 + j] * 4;
-    return m;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -990,11 +969,11 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
  * one level per instance, so that the faces of a box do not show a patchwork
  * of levels (horizontal faces still get theirs per row). */
 static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_angle pitch,
-                   e_angle roll, const int16_t *rot, e_fx zfog, int skirt)
+                   e_angle roll, const e_mat3 *rot, e_fx zfog, int skirt)
 {
     const e_game_data *d = c->data;
     int tilted = pitch != 0 || roll != 0 || rot != NULL;
-    e_mat3 ry = rot != NULL ? r_mat3_q14(rot)
+    e_mat3 ry = rot != NULL ? *rot
                 : tilted    ? e_mat3_yaw_pitch_roll(yaw, pitch, roll)
                             : e_mat3_rot_y(yaw);
     e_mat3 mv = e_mat3_mul(&c->view.rot, &ry);
@@ -1113,13 +1092,14 @@ static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_ang
 /* Culls and picks the LOD of an instance. zmin: a lower bound of the depth of
  * any on-screen point of its chunk (0 for a dynamic object). */
 static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
-                            e_angle roll, int skirt, e_fx zmin)
+                            e_angle roll, int anim, e_fx time, int skirt, e_fx zmin)
 {
     const e_prefab *pf;
     const e_mesh *m0;
     const e_vec3 *f = &c->view.fwd;
     e_vec3 ctr;
-    e_fx sy, cy, dist, fx, fz;
+    e_fx sy, cy, dist, fx, fz, radius;
+    int tilted = pitch != 0 || roll != 0;
     r_inst *ri;
 
     if (prefab >= c->data->nprefabs) return;
@@ -1128,19 +1108,22 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
     if (m0 == NULL) return;
     sy = e_sin(yaw);
     cy = e_cos(yaw);
+    /* Posed limbs and sprites reach past the sphere of the mesh at rest. */
+    radius = m0->radius;
+    if (anim >= 0 || pf->impostor != NULL) radius += radius >> 1;
     ctr = e_v3(E_VTX_TO_FX(m0->center.x), E_VTX_TO_FX(m0->center.y), E_VTX_TO_FX(m0->center.z));
-    if (pitch != 0 || roll != 0) {
+    if (tilted) {
         /* Tilted: the sphere's centre turns with the whole orientation, and the
          * LOD and fog depth is the sphere's nearest depth (conservative). */
         e_mat3 rot = e_mat3_yaw_pitch_roll(yaw, pitch, roll);
         ctr = e_vec3_add(pos, e_mat3_mul_vec(&rot, ctr));
-        if (!e_view_sphere_visible(&c->view, ctr, m0->radius)) return;
+        if (!e_view_sphere_visible(&c->view, ctr, radius)) return;
         dist = e_fxmax(e_vec3_dot(e_vec3_sub(ctr, c->view.pos), *f) - m0->radius, zmin);
         goto keep;
     }
     ctr = e_v3(pos.x + e_fxmul(cy, ctr.x) + e_fxmul(sy, ctr.z), pos.y + ctr.y,
                pos.z + e_fxmul(cy, ctr.z) - e_fxmul(sy, ctr.x));
-    if (!e_view_sphere_visible(&c->view, ctr, m0->radius)) return;
+    if (!e_view_sphere_visible(&c->view, ctr, radius)) return;
     /* LOD and fog depth (e_assets.h): the smallest view depth of the mesh's
      * bounding box, at least zmin. The box corner nearest along the view axis
      * is found per axis: in mesh space the view axis is (fx, fwd.y, fz). Since
@@ -1162,81 +1145,82 @@ keep:
     ri = &c->inst[c->ninst];
     ri->pos = pos;
     ri->zfog = dist;
+    ri->time = time;
     ri->yaw = yaw;
     ri->pitch = pitch;
     ri->roll = roll;
-    ri->rot = NULL;
-    ri->impostor = 0;
-    ri->skirt = (uint8_t)skirt;
+    ri->aux = 0;
+    ri->kind = R_INST_MESH;
     ri->mat = pf->impostor_material;
+    ri->mirror = 0;
+    ri->skirt = (uint8_t)skirt;
+    ri->u.mesh = m0;
     if (dist < pf->lod_dist[E_LOD_FULL]) {
-        ri->mesh = m0;
+        const e_character *ch = pf->character;
+        if (ch != NULL && anim >= 0 && anim < ch->nanims && !tilted &&
+            ch->nparts <= E_CHARACTER_MAX_PARTS) {
+            ri->kind = R_INST_PARTS;
+            ri->u.character = ch;
+            ri->aux = (uint16_t)anim;
+        }
     } else if (pf->mesh[E_LOD_BOX] != NULL && dist < pf->lod_dist[E_LOD_BOX]) {
-        ri->mesh = pf->mesh[E_LOD_BOX];
+        ri->u.mesh = pf->mesh[E_LOD_BOX];
     } else if (dist < pf->lod_dist[E_LOD_IMPOSTOR]) {
-        ri->mesh = m0;
-        ri->impostor = 1;
+        if (pf->impostor != NULL && !tilted) {
+            int mirror;
+            ri->kind = R_INST_SPRITE;
+            ri->aux = e_anim_sprite_cell(pf->impostor, pf->character, anim, time, pos, yaw,
+                                         c->view.pos, &mirror);
+            ri->mirror = (uint8_t)mirror;
+            ri->u.sprite = pf->impostor;
+        } else {
+            ri->kind = R_INST_BOX;
+        }
     } else {
         return;
     }
     c->ninst++;
 }
 
-/* The PVS mask of the camera (e_assets.h), or all ones when the PVS does not
- * apply: disabled, camera outside the map or above E_PVS_EYE_MAX, no PVS. */
-/* A character's part: its mesh turned by its matrix, culled by its sphere,
- * fogged at the sphere's nearest depth; always the full mesh. */
-static void r_cull_part(r_ctx *c, const e_dynamic *dy)
+/* A character at the full level: its parts posed and drawn one by one, with
+ * the character's fog level. */
+static void r_parts(r_ctx *c, const r_inst *ri)
 {
-    const e_mesh *m = dy->u.part.mesh;
-    e_mat3 rot = r_mat3_q14(dy->u.part.m);
-    e_vec3 ctr = e_v3(E_VTX_TO_FX(m->center.x), E_VTX_TO_FX(m->center.y),
-                      E_VTX_TO_FX(m->center.z));
-    r_inst *ri;
-    ctr = e_vec3_add(dy->pos, e_mat3_mul_vec(&rot, ctr));
-    if (!e_view_sphere_visible(&c->view, ctr, m->radius)) return;
-    if (c->ninst >= c->icap) {
-        c->dropped++;
-        return;
-    }
-    ri = &c->inst[c->ninst++];
-    ri->mesh = m;
-    ri->pos = dy->pos;
-    ri->zfog = e_fxmax(e_vec3_dot(e_vec3_sub(ctr, c->view.pos), c->view.fwd) - m->radius, 0);
-    ri->yaw = ri->pitch = ri->roll = 0;
-    ri->rot = dy->u.part.m;
-    ri->impostor = 0;
-    ri->mat = 0;
-    ri->skirt = 0;
+    const e_character *ch = ri->u.character;
+    e_mat3 rot[E_CHARACTER_MAX_PARTS];
+    e_vec3 joint[E_CHARACTER_MAX_PARTS];
+    int i;
+    e_anim_pose(ch, ri->aux, ri->time, ri->pos, ri->yaw, rot, joint);
+    for (i = 0; i < ch->nparts; i++)
+        r_mesh(c, ch->parts[i].mesh, joint[i], 0, 0, 0, &rot[i], ri->zfog, 0);
 }
 
-/* An impostor sprite: an upright quad through the character's origin,
+/* An impostor sprite: an upright quad through the object's origin,
  * facing the camera (its right is the camera's right, horizontal since the
  * camera has no roll), textured with the sprite's atlas cell (half a texel
  * inside it, so that no neighbour bleeds in), one fog level at its centre's
  * depth. */
-static void r_sprite(r_ctx *c, const e_dynamic *dy)
+static void r_sprite(r_ctx *c, const r_inst *ri)
 {
-    const e_impostor *im = dy->u.sprite;
+    const e_impostor *im = ri->u.sprite;
     const e_material *m = &c->data->materials[im->material];
     e_vec3 right = e_v3(c->view.rot.m[0][0], 0, c->view.rot.m[0][2]);
     e_fx hw = im->width >> 1;
-    e_vec3 b = e_v3(dy->pos.x, dy->pos.y + im->bottom, dy->pos.z);
+    e_vec3 b = e_v3(ri->pos.x, ri->pos.y + im->bottom, ri->pos.z);
     e_vec3 ctr = e_v3(b.x, b.y + (im->height >> 1), b.z);
     e_vec3 side = e_vec3_scale(right, hw);
     r_pv p[4];
     e_uv uv[2][3];
     r_attr at;
     int16_t u0, u1, v0, v1;
-    int col = dy->index % im->cols, row = dy->index / im->cols;
+    int col = ri->aux % im->cols, row = ri->aux / im->cols;
     const int16_t half = 1 << (E_UV_SHIFT - 1);
 
-    if (!e_view_sphere_visible(&c->view, ctr, hw + (im->height >> 1))) return;
     u0 = (int16_t)(((col * im->sprite_w) << E_UV_SHIFT) + half);
     u1 = (int16_t)((((col + 1) * im->sprite_w) << E_UV_SHIFT) - half);
     v0 = (int16_t)(((row * im->sprite_h) << E_UV_SHIFT) + half);
     v1 = (int16_t)((((row + 1) * im->sprite_h) << E_UV_SHIFT) - half);
-    if (dy->mirror) {
+    if (ri->mirror) {
         int16_t t = u0;
         u0 = u1;
         u1 = t;
@@ -1263,6 +1247,8 @@ static void r_sprite(r_ctx *c, const e_dynamic *dy)
     r_emit(c, &p[0], &p[2], &p[3], &at);
 }
 
+/* The PVS mask of the camera (e_assets.h), or all ones when the PVS does not
+ * apply: disabled, camera outside the map or above E_PVS_EYE_MAX, no PVS. */
 static uint32_t r_pvs_mask(const e_renderer *r, const e_world *w, e_vec3 p)
 {
     const e_chunk *ch;
@@ -1523,19 +1509,14 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
                     r_cull_instance(&c, in->prefab,
                                     e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
                                          oz + E_VTX_TO_FX(in->z)),
-                                    in->yaw, in->pitch, in->roll, 1, zmin);
+                                    in->yaw, in->pitch, in->roll, -1, 0, 1, zmin);
                 }
             }
         }
         for (i = 0; i < r->ndynamic; i++) {
             const e_dynamic *dy = &r->dynamic[i];
-            if (dy->kind == E_DYN_SPRITE)
-                r_sprite(&c, dy);
-            else if (dy->kind == E_DYN_PART)
-                r_cull_part(&c, dy);
-            else
-                r_cull_instance(&c, dy->index, dy->pos, dy->u.o.yaw, dy->u.o.pitch, dy->u.o.roll,
-                                0, 0);
+            r_cull_instance(&c, dy->prefab, dy->pos, dy->yaw, dy->pitch, dy->roll, dy->anim,
+                            dy->time, 0, 0);
         }
         t1 = e_platform_time_us();
 
@@ -1549,12 +1530,22 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     }
     for (i = 0; i < c.ninst; i++) {
         const r_inst *ri = &c.inst[i];
-        if (ri->impostor)
-            r_impostor(&c, ri->mesh, ri->mat, ri->pos, ri->yaw, ri->pitch, ri->roll, ri->zfog,
+        switch (ri->kind) {
+        case R_INST_SPRITE:
+            r_sprite(&c, ri);
+            break;
+        case R_INST_PARTS:
+            r_parts(&c, ri);
+            break;
+        case R_INST_BOX:
+            r_impostor(&c, ri->u.mesh, ri->mat, ri->pos, ri->yaw, ri->pitch, ri->roll, ri->zfog,
                        ri->skirt);
-        else
-            r_mesh(&c, ri->mesh, ri->pos, ri->yaw, ri->pitch, ri->roll, ri->rot, ri->zfog,
+            break;
+        default:
+            r_mesh(&c, ri->u.mesh, ri->pos, ri->yaw, ri->pitch, ri->roll, NULL, ri->zfog,
                    ri->skirt);
+            break;
+        }
     }
 
     /* Binning: counting sort of the triangles by band. */

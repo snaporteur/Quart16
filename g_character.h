@@ -56,11 +56,9 @@
 
 #define G_WALK_SPEED      E_FX(4)              /* m/s at move = 1 */
 
-/* Limbed characters (e_draw_character): the most parts of the game's
- * character objects (player and pedestrian: 6), the speeds above which they
- * walk and run (else "idle"), and the wrap of anim_time (a multiple of every
+/* Limbed characters (e_draw_prefab_anim): the speeds above which they walk
+ * and run (else "idle"), and the wrap of anim_time (a multiple of every
  * looping animation's duration: 0.5, 0.8 and 2 s). */
-#define G_CHAR_PARTS       6
 #define G_CHAR_ANIM_WALK   E_FX_FRAC(1, 5)      /* 0.2 m/s */
 #define G_CHAR_ANIM_RUN    E_FX_FRAC(22, 5)     /* 4.4 m/s: above a walk */
 #define G_CHAR_ANIM_WRAP   E_FX(64)

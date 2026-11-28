@@ -1,6 +1,15 @@
 {
   "format": "tinyengine.object", "version": 1,
-  "lod": [12, 20, 26],
+  "lod": [12, 12, 26],
+  "impostor": {
+    "size": [16, 32], "directions": 8, "mirror": true,
+    "frames": [
+      { "animation": "idle", "t": 0 },
+      { "animation": "walk", "t": 0 }, { "animation": "walk", "t": 0.267 },
+      { "animation": "walk", "t": 0.533 },
+      { "animation": "run", "t": 0 }, { "animation": "run", "t": 0.25 }
+    ]
+  },
   "meshes": [
     {
       "name": "torso",
@@ -222,15 +231,6 @@
     }
   ],
   "character": {
-    "impostor": {
-      "size": [16, 32], "directions": 8, "mirror": true,
-      "frames": [
-        { "animation": "idle", "t": 0 },
-        { "animation": "walk", "t": 0 }, { "animation": "walk", "t": 0.267 },
-        { "animation": "walk", "t": 0.533 },
-        { "animation": "run", "t": 0 }, { "animation": "run", "t": 0.25 }
-      ]
-    },
     "parts": [
       {
         "name": "torso",
