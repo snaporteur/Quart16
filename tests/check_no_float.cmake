@@ -3,9 +3,8 @@
 # Run by CTest as the `no_float_in_src` test:
 #     cmake -DROOT=<repository root> -P tests/check_no_float.cmake
 #
-# Scans src/*.c, src/*.h, game.c/.h, the game modules g_*.c/.h and data.c/.h
-# (all the code that runs on the calculators; main.c, compiler/ and tests/ may
-# use floats). Comments and
+# Scans every .c and .h below src/ and data.c/.h (all the code that runs on
+# the calculators; main*.c, workflow/ and tests/ may use floats). Comments and
 # string literals are removed first, then the script looks for:
 #   - the keywords `float` and `double` (this also catches <float.h>);
 #   - floating-point literals such as 1.5, 2., .5, 1e3, 1.0f.
@@ -14,11 +13,8 @@ if(NOT DEFINED ROOT)
     message(FATAL_ERROR "usage: cmake -DROOT=<repository root> -P check_no_float.cmake")
 endif()
 
-file(GLOB files
-    "${ROOT}/src/*.c" "${ROOT}/src/*.h"
-    "${ROOT}/game.c" "${ROOT}/game.h"
-    "${ROOT}/g_*.c" "${ROOT}/g_*.h"
-    "${ROOT}/data.c" "${ROOT}/data.h")
+file(GLOB_RECURSE files "${ROOT}/src/*.c" "${ROOT}/src/*.h")
+list(APPEND files "${ROOT}/data.c" "${ROOT}/data.h")
 
 set(ident "A-Za-z0-9_")
 set(patterns

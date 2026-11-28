@@ -16,7 +16,7 @@ use crate::scene;
 pub const CUTSCENE_FORMAT: &str = "tinyengine.cutscene";
 /// The actor that stands for the player's character.
 pub const PLAYER_ACTOR: &str = "player";
-/// `E_CUTSCENE_MAX_ACTORS` (`src/e_config.h`).
+/// `E_CUTSCENE_MAX_ACTORS` (`src/engine/core/e_config.h`).
 pub const MAX_ACTORS: usize = 12;
 /// Width of a subtitle in pixels: the screen less the box's margin and padding on both sides
 /// (`E_SUBTITLE_MARGIN`, `E_SUBTITLE_PAD`, 4 px each) and 7 px for the waiting mark.

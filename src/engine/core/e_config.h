@@ -179,7 +179,7 @@
 #define E_MAX_ACTIVE_CHUNKS  (E_ACTIVE_CHUNKS_SIDE * E_ACTIVE_CHUNKS_SIDE)
 
 /*
- * Potentially visible sets (e_assets.h, compiler/src/pvs.rs). A chunk is cut
+ * Potentially visible sets (e_assets.h, workflow/compiler/src/pvs.rs). A chunk is cut
  * into E_PVS_REGIONS_SIDE^2 eye regions of E_PVS_REGION_CELLS^2 cells (8 m),
  * and each region has one mask of the active window per eye level: level 0
  * is valid for cameras up to E_PVS_EYE_LOW (world Y), level 1 up to
@@ -187,7 +187,7 @@
  * PVS. The follow camera of game.c is ~2.8 m above the feet, up to ~6 m when
  * a wall pushes it up, and the highest floor of the sample city is 2.25 m.
  * Flash: E_PVS_MASKS * 2 B = 64 B per chunk. The compiler uses the same
- * values (compiler/src/ir.rs).
+ * values (workflow/compiler/src/ir.rs).
  */
 #define E_PVS_EYE_LOW       E_FX(5)
 #define E_PVS_EYE_MAX       E_FX(10)
@@ -213,7 +213,7 @@
 /* Cutscenes (e_cutscene.h). The actors of one cutscene share the
  * E_MAX_DYNAMIC objects of the frame with what the game draws; 8 B of RAM
  * each in the engine state. The subtitle box spans the screen but for a
- * margin; the compiler wraps the texts to it (compiler/src/cutscene.rs:
+ * margin; the compiler wraps the texts to it (workflow/compiler/src/cutscene.rs:
  * margin and padding on both sides, and the room of the waiting mark). */
 #define E_CUTSCENE_MAX_ACTORS 12
 #define E_SUBTITLE_MARGIN     4

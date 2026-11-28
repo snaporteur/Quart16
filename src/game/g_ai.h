@@ -18,7 +18,7 @@
  *     whose ground is the sidewalk (DATA_GROUND_SIDEWALK in data.h), turn at
  *     corners and edges, flee from a car or the player that comes close.
  *   - Drivers (ctrl == G_CTRL_PEDESTRIAN and G_CHAR_IN_VEHICLE): follow the
- *     right-hand lanes of the road graph (src/e_roads.h, task T12), keep a
+ *     right-hand lanes of the road graph (e_roads.h, task T12), keep a
  *     gap to the car ahead, choose a lane at each node. The lane state lives
  *     in the car (g_vehicle.brain); the intent in the driver.
  *   - Spawner: fills the pools in the active chunks, out of view and more
@@ -37,7 +37,7 @@
  *   - The meaning of the brain fields (mode values, timer units) is defined
  *     and documented by T14, here, without changing the struct sizes.
  *
- * Status (T14): implemented in g_ai.c, on the road graph of src/e_roads.h
+ * Status (T14): implemented in g_ai.c, on the road graph of e_roads.h
  * (T12) and the cars of g_vehicle.c (T13).
  *
  * ---------------------------------------------------------------------------

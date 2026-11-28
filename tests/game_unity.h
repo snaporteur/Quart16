@@ -1,7 +1,7 @@
 /*
- * game_unity.h - builds the whole game (game.c and every g_*.c module) into
- * a test, by inclusion: neither is linked into the tests (CMakeLists.txt),
- * and including them gives the test the real g_init / g_update hooks and
+ * game_unity.h - builds the whole game (src/game: game.c and every g_*.c
+ * module) into a test, by inclusion: neither is linked into the tests
+ * (CMakeLists.txt), and including them gives the test the real g_init / g_update hooks and
  * access to the modules' static state through their accessors.
  *
  * Include it after the game data the test runs on, e.g.
@@ -14,12 +14,12 @@
 #ifndef GAME_UNITY_H
 #define GAME_UNITY_H
 
-#include "../game.c"
-#include "../g_character.c"
-#include "../g_vehicle.c"
-#include "../g_ai.c"
-#include "../g_weapon.c"
-#include "../g_hud.c"
-#include "../g_cutscene.c"
+#include "../src/game/game.c"
+#include "../src/game/g_character.c"
+#include "../src/game/g_vehicle.c"
+#include "../src/game/g_ai.c"
+#include "../src/game/g_weapon.c"
+#include "../src/game/g_hud.c"
+#include "../src/game/g_cutscene.c"
 
 #endif /* GAME_UNITY_H */

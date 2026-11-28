@@ -4,7 +4,7 @@
 //! Two layers:
 //! * the front-end (`project`, `scene`, `object`, `mesh`, `texture`, `palette`, `font`, `cutscene`, `compile`)
 //!   loads and validates the assets into the C-independent IR of [`ir`];
-//! * [`emit_c`] lays the IR out as the `static const` structs of `src/e_assets.h`.
+//! * [`emit_c`] lays the IR out as the `static const` structs of `src/engine/e_assets.h`.
 
 pub mod color;
 pub mod compile;
