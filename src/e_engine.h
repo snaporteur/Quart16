@@ -8,7 +8,9 @@
  *     e_update(e, &input, dt);          // runs the game logic (g_update)
  *     e_render(e, present, user);       // calls present() once per band
  * The engine never touches the hardware: it receives input and time, and
- * hands pixels back one band of E_BAND_H rows at a time.
+ * hands pixels back one band of E_BAND_H rows at a time. A platform whose
+ * screen memory the CPU can write (the Casio VRAM) can instead have each
+ * band drawn straight there with e_render_to, and skip the copy.
  *
  *     static void present(void *user, int y, int h, const e_color *pixels)
  *     {
@@ -72,6 +74,23 @@ typedef struct e_input {
  */
 typedef void (*e_present_fn)(void *user, int y, int h, const e_color *pixels);
 
+/*
+ * Optional (task T10): gives the engine the memory to draw the colour of the
+ * band at rows [y, y + h) into, e.g. the matching part of the platform's
+ * VRAM. Called once per band, top to bottom, just before the band is drawn.
+ * Return a pointer to the band's top-left pixel and set *stride to the
+ * distance between its rows in pixels (>= E_SCREEN_W), or return NULL to
+ * have this band drawn into the engine's own buffer as e_render does.
+ * The engine writes every pixel of the E_SCREEN_W x h area (it starts by
+ * clearing it to the sky colour), may read back what it wrote, and touches
+ * nothing outside it. The memory must stay valid until present returns for
+ * that band. The engine still owns the depth buffer.
+ * present is still called once the band is finished, with pixels pointing at
+ * that memory: its rows are then `stride` pixels apart, not E_SCREEN_W, and
+ * a present that receives the target pointer has nothing left to copy.
+ */
+typedef e_color *(*e_target_fn)(void *user, int y, int h, int *stride);
+
 /* ------------------------------------------------------------------------- */
 /* Statistics                                                                */
 /* ------------------------------------------------------------------------- */
@@ -113,6 +132,10 @@ typedef struct e_stats {
                                            E_MAX_BIN_ENTRIES, instances);
                                            0 in a healthy frame */
     uint32_t chunks_drawn;              /* active chunks inside the frustum */
+    uint32_t verts_drawn;               /* screen vertices of the last frame
+                                           (<= E_MAX_VERTS) */
+    uint32_t bin_entries;               /* triangle x band entries of the last
+                                           frame (<= E_MAX_BIN_ENTRIES) */
 } e_stats;
 
 /* ------------------------------------------------------------------------- */
@@ -136,6 +159,11 @@ void e_update(e_engine *e, const e_input *in, e_fx dt);
 
 /* Renders one frame, calling present once per band, top to bottom. */
 void e_render(e_engine *e, e_present_fn present, void *user);
+
+/* The same, drawing each band into the memory that target gives (see
+ * e_target_fn), then calling present for it. target NULL is e_render. Both
+ * callbacks get `user`. The pixels are identical to e_render's. */
+void e_render_to(e_engine *e, e_target_fn target, e_present_fn present, void *user);
 
 /* Statistics of the last frame. The pointer stays valid until the end. */
 const e_stats *e_get_stats(const e_engine *e);

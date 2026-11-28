@@ -62,6 +62,7 @@ static e_band band(int k)
     b.h = E_BAND_H;
     b.color = g_col + (size_t)b.y0 * W;
     b.depth = g_dep + (size_t)b.y0 * W;
+    b.stride = W;
     return b;
 }
 
@@ -109,6 +110,7 @@ static long coverage(e_rvert (*t)[3], int n)
         b.depth = g_dep;
         b.y0 = 0;
         b.h = H;
+        b.stride = W;
         e_raster_tri_flat(&b, &t[i][0], &t[i][1], &t[i][2], 1);
         for (p = 0; p < W * H; p++) total += g_dep[p] != 0;
     }

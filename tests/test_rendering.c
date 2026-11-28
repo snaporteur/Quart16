@@ -386,6 +386,81 @@ E_TEST(render_default_view)
     }
 }
 
+/* e_render_to (T10): a target that gives some bands a strided image and
+ * returns NULL for the others. The image gets exactly e_render's pixels, the
+ * NULL bands reach present as usual, and the engine never writes outside the
+ * frame's rectangle of the image. */
+#define TGT_W 400
+#define TGT_X 41
+#define TGT_Y 2
+#define TGT_CANARY 0x5A5Au
+
+typedef struct tgt_log {
+    e_color *img;
+    int targets, presents, direct, bad;
+} tgt_log;
+
+static e_color g_tgt_img[TGT_W * (E_SCREEN_H + 4)];
+
+static e_color *tgt_band(void *user, int y, int h, int *stride)
+{
+    tgt_log *t = (tgt_log *)user;
+    t->targets++;
+    if (h != E_BAND_H) t->bad++;
+    if ((y / E_BAND_H) % 3 == 1) return NULL; /* bands 1 and 4: the engine's buffer */
+    *stride = TGT_W;
+    return t->img + (size_t)(TGT_Y + y) * TGT_W + TGT_X;
+}
+
+static void tgt_present(void *user, int y, int h, const e_color *pixels)
+{
+    tgt_log *t = (tgt_log *)user;
+    t->presents++;
+    if (pixels == t->img + (size_t)(TGT_Y + y) * TGT_W + TGT_X) {
+        t->direct++;
+    } else {
+        /* A NULL band: the usual contiguous rows, copied into the image. */
+        int r;
+        for (r = 0; r < h; r++)
+            memcpy(t->img + (size_t)(TGT_Y + y + r) * TGT_W + TGT_X, pixels + (size_t)r * E_SCREEN_W,
+                   E_SCREEN_W * sizeof(e_color));
+    }
+}
+
+E_TEST(render_to_a_band_target)
+{
+    e_engine *e = e_init(&g_game_data);
+    present_log log;
+    tgt_log t;
+    int x, y, diff = 0, outside = 0;
+    E_REQUIRE(e != NULL);
+    render_once(e, &log);
+    for (x = 0; x < (int)E_ARRAY_COUNT(g_tgt_img); x++) g_tgt_img[x] = TGT_CANARY;
+    memset(&t, 0, sizeof(t));
+    t.img = g_tgt_img;
+    e_render_to(e, tgt_band, tgt_present, &t);
+    E_CHECK_EQ_INT(t.bad, 0);
+    E_CHECK_EQ_INT(t.targets, E_BAND_COUNT);
+    E_CHECK_EQ_INT(t.presents, E_BAND_COUNT);
+    E_CHECK_EQ_INT(t.direct, E_BAND_COUNT - 2);
+    for (y = 0; y < E_SCREEN_H + 4; y++) {
+        for (x = 0; x < TGT_W; x++) {
+            e_color c = g_tgt_img[y * TGT_W + x];
+            if (x >= TGT_X && x < TGT_X + E_SCREEN_W && y >= TGT_Y && y < TGT_Y + E_SCREEN_H)
+                diff += c != g_frame[(y - TGT_Y) * E_SCREEN_W + (x - TGT_X)];
+            else
+                outside += c != TGT_CANARY;
+        }
+    }
+    E_CHECK_EQ_INT(diff, 0);
+    E_CHECK_EQ_INT(outside, 0);
+    /* A NULL target callback is e_render. */
+    memset(&log, 0, sizeof(log));
+    e_render_to(e, NULL, present_band, &log);
+    E_CHECK_EQ_INT(log.calls, E_BAND_COUNT);
+    E_CHECK_EQ_INT(log.bad, 0);
+}
+
 typedef struct view_case {
     const char *name;
     double pos[3], target[3];

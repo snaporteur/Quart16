@@ -5,8 +5,10 @@
  *
  * Screen. gint drives the whole 396x224 panel through one RGB565 VRAM
  * (gint_vram). The 320x222 engine frame is centred in it, at x 38..357 and
- * y 1..222. present_band() copies each band into place and dupdate() sends the
- * VRAM to the display once per frame, after the last band. The two 38-pixel
+ * y 1..222. The engine draws each band straight into its place in the VRAM
+ * (e_render_to with band_target(), row stride DWIDTH), so present_band() has
+ * nothing to copy; dupdate() sends the VRAM to the display once per frame,
+ * after the last band. The two 38-pixel
  * side margins hold the debug overlay, so it never covers the game image:
  *   left:  fps, wall time per frame (ms), engine time per frame (ms),
  *          engine megacycles per frame, engine heap peak / capacity (KB);
@@ -25,6 +27,18 @@
  * separate libprof with -DTINYENGINE_LIBPROF=ON). Without either, it falls back
  * to a 1 kHz gint timer, so the times have a 1 ms resolution.
  * Cycles = microseconds * CPU MHz (about 118 MHz without overclock).
+ *
+ * Overclock (T10). Built with CASIO_OVERCLOCK (the default, CMake option
+ * TINYENGINE_OVERCLOCK), the add-in runs the CPU at gint's CLOCK_SPEED_F5
+ * (about 1.6x the default clock) while it is in front, and puts the default
+ * speed back on EXIT and while the OS menu is open.
+ *
+ * Benchmark (T10). Built with CASIO_BENCH (CMake option TINYENGINE_BENCH, which
+ * also turns on E_PROFILE_RASTER and libprof), the add-in is "TinyBench": it
+ * plays a fixed input script at a fixed 1/24 s step, once at the default clock
+ * and once at CLOCK_SPEED_F5, shows the frames as it goes, and writes the
+ * averages per stage and per raster sub-stage to TEBENCH.txt at the root of the
+ * storage memory. Plug the calculator in over USB to read it.
  */
 #include "e_engine.h"
 #include "data.h"
@@ -35,6 +49,14 @@
 #include <gint/clock.h>
 
 #include <string.h>
+
+#if defined(CASIO_BENCH)
+#  include "e_raster.h"
+#  include <gint/defs/attributes.h>
+#  include <stdio.h>
+#  include <stdarg.h>
+#  include <gint/bfile.h>
+#endif
 
 #if defined(__has_include)
 #  if __has_include(<gint/prof.h>)
@@ -143,6 +165,16 @@ uint32_t e_platform_time_us(void)
 
 #endif
 
+/* Re-reads the timer rate after a CPU clock change (clock_set_speed changes
+ * the peripheral clock that the timers count, so the old rate would make every
+ * time, the overlay and the game's dt wrong). e_platform_time_us() keeps
+ * counting from where it was. */
+static void clock_resync(void)
+{
+    clock_quit();
+    clock_init();
+}
+
 /* Frame duration -> engine time step, in e_fx seconds. 4295 / 65536 is
  * 65536 / 1e6 to 8 ppm, and MAX_DT_US * 4295 fits in 32 bits. */
 static e_fx frame_dt(uint32_t frame_us)
@@ -188,17 +220,33 @@ static char *fmt_tenths(char *buf, uint32_t v10)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Present: copy one band into the VRAM                                      */
+/* Bands: drawn straight into the VRAM                                       */
 /* ------------------------------------------------------------------------- */
 
+/* The VRAM rows of the band at engine rows [y, y + h) (e_target_fn). gint_vram
+ * is read at every band, not cached: with triple buffering it changes after
+ * each dupdate() (off by default since gint 2.8). The engine writes only the
+ * 320 x h rectangle, so the overlay in the side margins is never touched. */
+static e_color *band_target(void *user, int y, int h, int *stride)
+{
+    (void)user;
+    (void)h;
+    *stride = DWIDTH;
+    return (e_color *)gint_vram + (VIEW_Y + y) * DWIDTH + VIEW_X;
+}
+
+/* The band is already in the VRAM (pixels is band_target's pointer); a band
+ * the engine drew into its own buffer (band_target never returns NULL, so
+ * only as a safety net) is copied. */
 static void present_band(void *user, int y, int h, const e_color *pixels)
 {
     uint16_t *dst = gint_vram + (VIEW_Y + y) * DWIDTH + VIEW_X;
     int row;
 
     (void)user;
-    /* TODO(T10): try gint's DMA (dma_memcpy) or render straight into the VRAM
-     * if this copy shows up in the profile. */
+    if (pixels == dst) {
+        return;
+    }
     for (row = 0; row < h; ++row) {
         memcpy(dst, pixels, E_SCREEN_W * sizeof(e_color));
         dst += DWIDTH;
@@ -374,6 +422,306 @@ void e_assert_fail(const char *expr, const char *file, int line)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Overclock                                                                 */
+/* ------------------------------------------------------------------------- */
+
+static int speed_saved = CLOCK_SPEED_DEFAULT;
+
+/* Puts the CPU at the add-in's speed (CLOCK_SPEED_F5 with CASIO_OVERCLOCK). */
+static void speed_enter(void)
+{
+#if defined(CASIO_OVERCLOCK)
+    speed_saved = clock_get_speed();
+    if (speed_saved < CLOCK_SPEED_F1 || speed_saved > CLOCK_SPEED_F5) {
+        speed_saved = CLOCK_SPEED_DEFAULT;
+    }
+    clock_set_speed(CLOCK_SPEED_F5);
+    clock_resync();
+#endif
+}
+
+/* Gives the OS its clock speed back (EXIT, OS menu). */
+static void speed_leave(void)
+{
+#if defined(CASIO_OVERCLOCK)
+    clock_set_speed(speed_saved);
+    clock_resync();
+#endif
+}
+
+#if defined(CASIO_BENCH)
+/* ------------------------------------------------------------------------- */
+/* Benchmark (CASIO_BENCH)                                                   */
+/* ------------------------------------------------------------------------- */
+
+/* The fixed input script: buttons held for a number of 1/24 s frames. It
+ * starts at the spawn point (a road with traffic) and covers standing, walking,
+ * turning, running and orbiting the camera. */
+static const struct { uint32_t held; int frames; } bench_script[] = {
+    { 0, 48 },                          /* stand, look down the street */
+    { E_BTN_UP, 72 },                   /* walk */
+    { E_BTN_LEFT, 24 },                 /* turn */
+    { E_BTN_UP | E_BTN_A, 72 },         /* run */
+    { E_BTN_R, 48 },                    /* orbit the camera */
+    { E_BTN_RIGHT, 24 },                /* turn back */
+    { E_BTN_UP | E_BTN_A, 48 },         /* run */
+};
+
+typedef struct {
+    uint32_t mhz;
+    uint32_t frames;
+    uint32_t wall_us, wall_max_us;      /* whole frame, dupdate included */
+    uint32_t dupdate_us;
+    uint32_t stage_us[E_STAGE_COUNT];
+    e_raster_prof r;
+    uint32_t tris_max;
+    uint32_t seg_us[8];                 /* wall time per script segment */
+} bench_result;
+
+/* The report is built in RAM and written in one BFile_Write: through fopen,
+ * the second 1 KB buffer flush crashed the calculator (seen on the Graph 90+E,
+ * fxSDK 2.11 / gint 2.11). */
+static char bench_text[4096];
+static int bench_len;
+
+static void bout(const char *fmt, ...)
+{
+    va_list ap;
+    int n;
+    if (bench_len >= (int)sizeof(bench_text) - 1) {
+        return;
+    }
+    va_start(ap, fmt);
+    n = vsnprintf(bench_text + bench_len, sizeof(bench_text) - (size_t)bench_len, fmt, ap);
+    va_end(ap);
+    if (n > 0) {
+        bench_len += n;
+        if (bench_len > (int)sizeof(bench_text) - 1) {
+            bench_len = (int)sizeof(bench_text) - 1;
+        }
+    }
+}
+
+/* Writes bench_text to \\fls0\TEBENCH.txt. Runs in the OS world
+ * (gint_world_switch). Returns 0 on success. */
+static int bench_save(void)
+{
+    static const uint16_t path[] = { '\\', '\\', 'f', 'l', 's', '0', '\\', 'T', 'E', 'B', 'E',
+                                     'N', 'C', 'H', '.', 't', 'x', 't', 0 };
+    int size, fd, rc;
+    if (bench_len & 1) {
+        bench_text[bench_len++] = '\n';   /* BFile_Write wants an even size */
+    }
+    size = bench_len;
+    BFile_Remove(path);
+    if (BFile_Create(path, BFile_File, &size) < 0) {
+        return -1;
+    }
+    fd = BFile_Open(path, BFile_WriteOnly);
+    if (fd < 0) {
+        return -2;
+    }
+    rc = BFile_Write(fd, bench_text, bench_len);
+    BFile_Close(fd);
+    return rc < 0 ? -3 : 0;
+}
+
+static void bench_pass(int speed, bench_result *res)
+{
+    static const char *const title[2] = { "TinyBench: default clock", "TinyBench: F5 clock" };
+    e_engine *engine;
+    uint32_t prev = 0;
+    size_t s;
+    int f, k;
+
+    clock_set_speed(speed);
+    clock_resync();
+    memset(res, 0, sizeof(*res));
+    res->mhz = (uint32_t)clock_freq()->Iphi_f / 1000000u;
+    engine = e_init(&g_game_data);   /* the same start state for both passes */
+    if (engine == NULL) {
+        return;
+    }
+    dclear(C_BLACK);
+    dtext(2, 2, C_WHITE, title[speed == CLOCK_SPEED_F5]);
+    for (s = 0; s < sizeof(bench_script) / sizeof(bench_script[0]); ++s) {
+        for (f = 0; f < bench_script[s].frames; ++f) {
+            const e_stats *st;
+            e_input in;
+            uint32_t t0, t1, t2;
+
+            in.held = bench_script[s].held;
+            in.pressed = in.held & ~prev;
+            prev = in.held;
+            memset(&e_raster_profile, 0, sizeof(e_raster_profile));
+
+            t0 = e_platform_time_us();
+            e_update(engine, &in, E_FX_FRAC(1, 24));
+            e_render_to(engine, band_target, present_band, NULL);
+            t1 = e_platform_time_us();
+            dupdate();
+            t2 = e_platform_time_us();
+
+            st = e_get_stats(engine);
+            res->frames++;
+            res->wall_us += t2 - t0;
+            if (s < 8) {
+                res->seg_us[s] += t2 - t0;
+            }
+            if (t2 - t0 > res->wall_max_us) {
+                res->wall_max_us = t2 - t0;
+            }
+            res->dupdate_us += t2 - t1;
+            for (k = 0; k < E_STAGE_COUNT; ++k) {
+                res->stage_us[k] += st->stage_us[k];
+            }
+            res->r.clear_us += e_raster_profile.clear_us;
+            res->r.setup_us += e_raster_profile.setup_us;
+            res->r.flat_us += e_raster_profile.flat_us;
+            res->r.tex_us += e_raster_profile.tex_us;
+            res->r.floor_us += e_raster_profile.floor_us;
+            res->r.clip_us += e_raster_profile.clip_us;
+            res->r.flat_px += e_raster_profile.flat_px;
+            res->r.tex_px += e_raster_profile.tex_px;
+            res->r.floor_px += e_raster_profile.floor_px;
+            res->r.tris += e_raster_profile.tris;
+            res->r.clips += e_raster_profile.clips;
+            if (st->tris_drawn > res->tris_max) {
+                res->tris_max = st->tris_drawn;
+            }
+        }
+    }
+}
+
+/* Average per frame, in microseconds. */
+static uint32_t bench_avg(uint32_t total, const bench_result *r)
+{
+    return r->frames ? total / r->frames : 0u;
+}
+
+static void bench_write(const bench_result *r)
+{
+    static const char *const stage[E_STAGE_COUNT] = { "update", "cull", "transform",
+                                                      "raster", "present" };
+    int k;
+    uint32_t wall = bench_avg(r->wall_us, r);
+
+    bout("clock %lu MHz, %lu frames\n", (unsigned long)r->mhz, (unsigned long)r->frames);
+    bout("  fps %lu.%lu  frame %lu us (max %lu)  dupdate %lu us\n",
+            (unsigned long)(wall ? 10000000u / wall / 10u : 0u),
+            (unsigned long)(wall ? 10000000u / wall % 10u : 0u), (unsigned long)wall,
+            (unsigned long)r->wall_max_us, (unsigned long)bench_avg(r->dupdate_us, r));
+    for (k = 0; k < E_STAGE_COUNT; ++k) {
+        bout("  %-9s %6lu us\n", stage[k], (unsigned long)bench_avg(r->stage_us[k], r));
+    }
+    bout("  raster detail: clear %lu, setup %lu, clip %lu, flat %lu, tex %lu, floor %lu us\n",
+            (unsigned long)bench_avg(r->r.clear_us, r), (unsigned long)bench_avg(r->r.setup_us, r),
+            (unsigned long)bench_avg(r->r.clip_us, r), (unsigned long)bench_avg(r->r.flat_us, r),
+            (unsigned long)bench_avg(r->r.tex_us, r), (unsigned long)bench_avg(r->r.floor_us, r));
+    {
+        static const char *const seg[] = { "stand", "walk", "turn", "run", "orbit", "turn back",
+                                           "run" };
+        size_t i;
+        bout("  fps per segment:");
+        for (i = 0; i < sizeof(bench_script) / sizeof(bench_script[0]) && i < 8; ++i) {
+            uint32_t us = r->seg_us[i] / (uint32_t)bench_script[i].frames;
+            bout(" %s %lu.%lu;", seg[i], (unsigned long)(us ? 10000000u / us / 10u : 0u),
+                    (unsigned long)(us ? 10000000u / us % 10u : 0u));
+        }
+        bout("\n");
+    }
+    bout("  pixels/frame: flat %lu, tex %lu, floor %lu; tri setups %lu; guard clips %lu; "
+         "tris max %lu\n",
+            (unsigned long)bench_avg(r->r.flat_px, r), (unsigned long)bench_avg(r->r.tex_px, r),
+            (unsigned long)bench_avg(r->r.floor_px, r), (unsigned long)bench_avg(r->r.tris, r),
+            (unsigned long)bench_avg(r->r.clips, r), (unsigned long)r->tris_max);
+}
+
+/* Memory and CPU micro-benchmarks: is the frame bound by the CPU or by the
+ * RAM? 16 KB in the add-in's main RAM (.bss) against 8 KB of on-chip XRAM,
+ * and a register-only loop that only the CPU clock can speed up. */
+static uint32_t bench_ram[4096];               /* 16 KB, .bss (main RAM) */
+static uint32_t bench_xram[2048] GXRAM;         /* 8 KB, on-chip XRAM */
+
+typedef struct {
+    uint32_t mhz;
+    uint32_t ram_write_us, ram_read_us;        /* per 16 KB */
+    uint32_t xram_write_us, xram_read_us;      /* per 16 KB (2 x 8 KB) */
+    uint32_t alu_us;                           /* 1 000 000 register iterations */
+    uint32_t sink;
+} bench_mem_result;
+
+static void bench_mem(int speed, bench_mem_result *m)
+{
+    enum { REPS = 64 };
+    volatile uint32_t *ram = bench_ram, *xr = bench_xram;
+    uint32_t t, acc = 0, x = 12345u;
+    int r, i;
+
+    clock_set_speed(speed);
+    clock_resync();
+    m->mhz = (uint32_t)clock_freq()->Iphi_f / 1000000u;
+
+    t = e_platform_time_us();
+    for (r = 0; r < REPS; ++r) for (i = 0; i < 4096; ++i) ram[i] = (uint32_t)i;
+    m->ram_write_us = (e_platform_time_us() - t) / REPS;
+    t = e_platform_time_us();
+    for (r = 0; r < REPS; ++r) for (i = 0; i < 4096; ++i) acc += ram[i];
+    m->ram_read_us = (e_platform_time_us() - t) / REPS;
+
+    t = e_platform_time_us();
+    for (r = 0; r < 2 * REPS; ++r) for (i = 0; i < 2048; ++i) xr[i] = (uint32_t)i;
+    m->xram_write_us = (e_platform_time_us() - t) / REPS;
+    t = e_platform_time_us();
+    for (r = 0; r < 2 * REPS; ++r) for (i = 0; i < 2048; ++i) acc += xr[i];
+    m->xram_read_us = (e_platform_time_us() - t) / REPS;
+
+    t = e_platform_time_us();
+    for (i = 0; i < 1000000; ++i) x = x * 1103515245u + 12345u;
+    m->alu_us = e_platform_time_us() - t;
+    m->sink = acc + x;
+}
+
+static void bench_mem_write(const bench_mem_result *m)
+{
+    bout("memory @ %lu MHz: RAM 16 KB write %lu us, read %lu us; XRAM 16 KB write %lu us, "
+                "read %lu us; ALU 1M iterations %lu us (sink %lu)\n",
+            (unsigned long)m->mhz, (unsigned long)m->ram_write_us, (unsigned long)m->ram_read_us,
+            (unsigned long)m->xram_write_us, (unsigned long)m->xram_read_us,
+            (unsigned long)m->alu_us, (unsigned long)(m->sink & 1u));
+}
+
+static int bench_main(void)
+{
+    static bench_mem_result mem[2];
+    static bench_result res[2];
+    int saved = clock_get_speed();
+    int ok;
+
+    bench_mem(CLOCK_SPEED_DEFAULT, &mem[0]);
+    bench_mem(CLOCK_SPEED_F5, &mem[1]);
+    bench_pass(CLOCK_SPEED_DEFAULT, &res[0]);
+    bench_pass(CLOCK_SPEED_F5, &res[1]);
+    clock_set_speed(saved);
+    clock_resync();
+
+    bench_len = 0;
+    bout("tinyengine TinyBench (T10), fixed 1/24 s step, %u script frames\n",
+         (unsigned)(res[0].frames));
+    bench_mem_write(&mem[0]);
+    bench_mem_write(&mem[1]);
+    bench_write(&res[0]);
+    bench_write(&res[1]);
+    ok = gint_world_switch(GINT_CALL(bench_save)) == 0;
+    show_message("TinyBench done", ok ? "Results in TEBENCH.txt" : "Could not write TEBENCH.txt",
+                 "Plug in over USB to read them.", "Press any key to quit.");
+    getkey();
+    clock_quit();
+    return 0;
+}
+#endif /* CASIO_BENCH */
+
+/* ------------------------------------------------------------------------- */
 /* Main                                                                      */
 /* ------------------------------------------------------------------------- */
 
@@ -386,6 +734,10 @@ int main(void)
     uint32_t cpu_mhz;
 
     clock_init();
+#if defined(CASIO_BENCH)
+    return bench_main();
+#endif
+    speed_enter();
     cpu_mhz = (uint32_t)clock_freq()->Iphi_f / 1000000u;
 
     engine = e_init(&g_game_data);
@@ -406,6 +758,7 @@ int main(void)
         show_message("tinyengine: e_init failed", line, "(or the heap is too small)",
                      "Press any key to quit.");
         getkey();
+        speed_leave();
         clock_quit();
         return 1;
     }
@@ -425,7 +778,9 @@ int main(void)
             break;
         }
         if (keydown(KEY_MENU)) {
+            speed_leave();
             gint_osmenu();            /* returns if the user re-opens the add-in */
+            speed_enter();
             dclear(C_BLACK);
             clearevents();
             prev_held = read_buttons();
@@ -442,13 +797,14 @@ int main(void)
         t_prev = t_now;
 
         e_update(engine, &input, frame_dt(frame_us));
-        e_render(engine, present_band, NULL);
+        e_render_to(engine, band_target, present_band, NULL);
 
         overlay_add(&stats, frame_us, e_get_stats(engine), cpu_mhz);
         overlay_draw(&stats);
         dupdate();
     }
 
+    speed_leave();
     clock_quit();
     return 0;
 }

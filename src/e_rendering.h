@@ -65,23 +65,38 @@
  *      laid in world X/Z, one texture repeat per cell for a texture of any
  *      size), and flat triangles otherwise. One e_floor setup per distinct
  *      (plane height, texture width) per frame, cached (E_RENDER_MAX_PLANES).
+ *    - Guard band (task T10): a triangle that reaches beyond E_RASTER_GUARD
+ *      px is clipped once here (e_raster_clip_guard) and kept as the pieces
+ *      of its fan, with the new vertices appended to the vertex buffer, so
+ *      the bands never clip.
  *    - Binning: each triangle records the bands its rows cover.
  *    Limits: E_MAX_VERTS screen vertices, E_MAX_TRIS triangles and
  *    E_MAX_BIN_ENTRIES bin entries per frame. Past a limit, triangles are
  *    dropped and counted in e_stats.tris_dropped; nothing overflows.
  *
  * 3. Bands (E_STAGE_RASTER, E_STAGE_PRESENT): for each band, top to bottom,
- *    e_band_clear to the sky colour, draw its bin, call present.
+ *    ask the target callback for the band's colour memory when there is one
+ *    (e_render_to; else the renderer's own band buffer), e_band_clear to the
+ *    sky colour, draw its bin, call present. A triangle is set up
+ *    (e_raster_prep*: sorted edges and planes) once, at the first band that
+ *    draws it, and all its fog slices in that band share the setup; when it
+ *    spans more bands the setup is kept in a slot of the frame arena until
+ *    its last band, so each later band only clips the prepared edges to its
+ *    rows, and the slot is then recycled (task T10). With the arena full the
+ *    setup is simply redone per band: same pixels, never a drop.
  *
  * Memory: the band colour and depth buffers are persistent (allocated by
  * e_renderer_init); everything else lives in the frame arena, which the
  * caller resets before each frame:
  *   screen vertices  E_MAX_VERTS * 20 B        = 40 KB
- *   triangles        E_MAX_TRIS * 12 B         = 24 KB
- *   bins             E_MAX_BIN_ENTRIES * 2 B   =  8 KB
+ *   triangles        E_MAX_TRIS * 12 B         = 12 KB
+ *   bins             2 B per bin entry (<= E_MAX_BIN_ENTRIES), as used
  *   kept instances   E_MAX_INSTANCES_VISIBLE * 24 B = 3 KB
  *   plane cache      E_RENDER_MAX_PLANES * ~80 B    = 4 KB
  *   mesh scratch     16 B per vertex of the mesh being transformed
+ *   setup cache      one pointer per kept triangle, plus 64 B (128 B when
+ *                    textured) per triangle crossing a band boundary at the
+ *                    same time (slots are recycled), as used
  */
 #ifndef E_RENDERING_H
 #define E_RENDERING_H
@@ -108,12 +123,26 @@ typedef struct e_dynamic {
     e_angle  yaw;
 } e_dynamic;
 
+/* How the bands draw their triangles (e_renderer.raster_path). Every path
+ * gives the same pixels; tests compare them. */
+enum {
+    E_RASTER_PATH_CACHED = 0,   /* default: guard-band clipping at bin time,
+                                   one setup per triangle per frame */
+    E_RASTER_PATH_NOCACHE = 1,  /* clipping at bin time, setup redone in
+                                   every band (what a full arena falls back
+                                   to) */
+    E_RASTER_PATH_LEGACY = 2    /* the pre-T10 path: e_raster_tri_* in every
+                                   band, which clips and sets up each time */
+};
+
 typedef struct e_renderer {
     const e_game_data *data;
     uint8_t   use_pvs;              /* 1 (default): skip the chunks the PVS
                                        hides; 0 draws every active chunk in
                                        the frustum (tests, debugging) */
-    uint8_t   pad0[3];
+    uint8_t   raster_path;          /* E_RASTER_PATH_*, 0 (cached) by
+                                       default; tests and benchmarks only */
+    uint8_t   pad0[2];
     uint32_t  pvs_culled;           /* chunks of the last frame skipped by the
                                        PVS (they were in the frustum) */
     e_color  *band_color;           /* E_SCREEN_W * E_BAND_H, persistent */
@@ -137,11 +166,14 @@ int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
 
 /* Renders one frame (see above), then clears the dynamic queue. `frame` is
- * the per-frame arena, already reset by the caller. Fills the render fields of
+ * the per-frame arena, already reset by the caller. target may be NULL (the
+ * bands are drawn into the renderer's band buffer); otherwise it gives the
+ * colour memory of each band (e_target_fn, e_engine.h). Fills the render fields of
  * *stats (stage_us[CULL..PRESENT], tris_*, verts_transformed,
- * instances_drawn, chunks_drawn); the caller fills the others. */
+ * instances_drawn, chunks_drawn, verts_drawn, bin_entries); the caller
+ * fills the others. */
 void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *frame,
-                      e_present_fn present, void *user, e_stats *stats);
+                      e_target_fn target, e_present_fn present, void *user, e_stats *stats);
 
 /* ---- Near-plane clipping (exposed for the tests) ------------------------- */
 

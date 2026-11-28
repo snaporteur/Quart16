@@ -102,17 +102,58 @@ static E_INLINE uint32_t r_mulsh(int32_t a, int32_t r, int sh)
     return (hi << (32 - sh)) | (lo >> sh);
 }
 
+/* ---- optional profile (E_PROFILE_RASTER, e_raster.h) ---------------------------------- */
+
+e_raster_prof e_raster_profile;
+
+#if defined(E_PROFILE_RASTER)
+#  include "e_engine.h"   /* e_platform_time_us */
+#  define R_PROF_T0(t) uint32_t t = e_platform_time_us()
+#  define R_PROF_ADD(field, t) (e_raster_profile.field += e_platform_time_us() - (t))
+#  define R_PROF_PX(field, n) (e_raster_profile.field += (uint32_t)(n))
+#else
+#  define R_PROF_T0(t) ((void)0)
+#  define R_PROF_ADD(field, t) ((void)0)
+#  define R_PROF_PX(field, n) ((void)0)
+#endif
+
 /* ---- band clear ----------------------------------------------------------------------- */
 
 void e_band_clear(const e_band *b, e_color sky)
 {
-    size_t n = (size_t)b->h * E_SCREEN_W;
+    size_t n = (size_t)b->h * E_SCREEN_W, cs = (size_t)b->stride;
     e_color *c = b->color;
     int x, r;
+    R_PROF_T0(t0);
     if (b->h <= 0) return;
     memset(b->depth, 0, n * sizeof(uint16_t));
     for (x = 0; x < E_SCREEN_W; x++) c[x] = sky;
-    for (r = 1; r < b->h; r++) memcpy(c + (size_t)r * E_SCREEN_W, c, E_SCREEN_W * sizeof(e_color));
+    for (r = 1; r < b->h; r++) memcpy(c + (size_t)r * cs, c, E_SCREEN_W * sizeof(e_color));
+    R_PROF_ADD(clear_us, t0);
+}
+
+void e_band_clear_depth(const e_band *b)
+{
+    R_PROF_T0(t0);
+    if (b->h <= 0) return;
+    memset(b->depth, 0, (size_t)b->h * E_SCREEN_W * sizeof(uint16_t));
+    R_PROF_ADD(clear_us, t0);
+}
+
+void e_band_fill_sky(const e_band *b, e_color sky)
+{
+    const uint16_t *d = b->depth;
+    e_color *c = b->color;
+    int x, r;
+    R_PROF_T0(t0);
+    for (r = 0; r < b->h; r++) {
+        for (x = 0; x < E_SCREEN_W; x++) {
+            if (d[x] == 0) c[x] = sky;
+        }
+        d += E_SCREEN_W;
+        c += b->stride;
+    }
+    R_PROF_ADD(clear_us, t0);
 }
 
 /* ---- inner loops ---------------------------------------------------------------------- */
@@ -245,14 +286,8 @@ static E_HOT void r_span_hz(e_color *c, uint16_t *d, int n, uint16_t iz, uint32_
 
 /* ---- triangle setup ------------------------------------------------------------------- */
 
-typedef struct r_edge {
-    uint32_t x; /* x - 0.5 at row j0, 16.16 pixels */
-    uint32_t s; /* slope, 16.16 pixels per row */
-    int j0, j1; /* rows [j0, j1) */
-} r_edge;
-
 /* Edge from a to b with a->y <= b->y. Depends only on the two endpoints. */
-static void r_edge_make(r_edge *ed, const e_rvert *a, const e_rvert *b)
+static void r_edge_make(e_redge *ed, const e_rvert *a, const e_rvert *b)
 {
     int32_t dy = b->y - a->y, dx = b->x - a->x, s;
     int e, r;
@@ -269,7 +304,7 @@ static void r_edge_make(r_edge *ed, const e_rvert *a, const e_rvert *b)
             (uint32_t)(int32_t)(((int64_t)(16 * ed->j0 + 8 - a->y) * s) >> 4);
 }
 
-static E_INLINE uint32_t r_edge_at(const r_edge *ed, int j)
+static E_INLINE uint32_t r_edge_at(const e_redge *ed, int j)
 {
     return ed->x + ed->s * (uint32_t)(j - ed->j0);
 }
@@ -279,11 +314,6 @@ typedef struct r_trap {
     int j0, j1;
     uint32_t xl, sl, xr, sr;
 } r_trap;
-
-/* Linear attribute over pixel indices: A(i, j) = c + gx*i + gy*j (mod 2^32). */
-typedef struct r_plane {
-    uint32_t c, gx, gy;
-} r_plane;
 
 typedef struct r_setup {
     int32_t x0, y0, dx1, dy1, dx2, dy2; /* vertex 0 and the deltas to 1 and 2, 28.4 */
@@ -307,7 +337,7 @@ static int r_setup_make(r_setup *s, const e_rvert *v0, const e_rvert *v1, const 
     return 1;
 }
 
-static void r_plane_make(r_plane *p, const r_setup *s, int64_t a0, int64_t a1, int64_t a2)
+static void r_plane_make(e_rplane *p, const r_setup *s, int64_t a0, int64_t a1, int64_t a2)
 {
     int64_t d1 = a1 - a0, d2 = a2 - a0;
     int64_t nx = d1 * s->dy2 - d2 * s->dy1;
@@ -326,20 +356,17 @@ static void r_plane_make(r_plane *p, const r_setup *s, int64_t a0, int64_t a1, i
     p->c = (uint32_t)(a0 + (((int64_t)gx * (8 - s->x0) + (int64_t)gy * (8 - s->y0)) >> 4));
 }
 
-static E_INLINE uint32_t r_plane_row(const r_plane *p, int j)
+static E_INLINE uint32_t r_plane_row(const e_rplane *p, int j)
 {
     return p->c + p->gy * (uint32_t)j;
 }
 
-/* Sorts, builds the edges and clips them to the band. Returns the number of trapezoids
- * (0..2) written to t. */
-static int r_traps(const e_band *b, const e_rvert *v0, const e_rvert *v1, const e_rvert *v2,
-                   r_trap t[2])
+/* Sorts the vertices by y and builds the three edges. Returns 0 when the triangle has no
+ * area or covers no row. */
+static int r_edges(e_rtri *t, const e_rvert *v0, const e_rvert *v1, const e_rvert *v2)
 {
     const e_rvert *a = v0, *m = v1, *c = v2, *tmp;
-    r_edge eac, eam, emc;
     int64_t cross;
-    int long_left, n = 0, by0 = b->y0, by1 = b->y0 + b->h, j0, j1;
 
     if (m->y < a->y) { tmp = a; a = m; m = tmp; }
     if (c->y < m->y) { tmp = m; m = c; c = tmp; }
@@ -347,36 +374,44 @@ static int r_traps(const e_band *b, const e_rvert *v0, const e_rvert *v1, const 
 
     cross = (int64_t)(c->x - a->x) * (m->y - a->y) - (int64_t)(m->x - a->x) * (c->y - a->y);
     if (cross == 0) return 0;
-    long_left = cross < 0;
+    t->long_left = (uint8_t)(cross < 0);
+    r_edge_make(&t->ac, a, c);
+    if (t->ac.j0 >= t->ac.j1) return 0;
+    r_edge_make(&t->am, a, m);
+    r_edge_make(&t->mc, m, c);
+    return 1;
+}
 
-    r_edge_make(&eac, a, c);
-    if (eac.j0 >= eac.j1 || eac.j1 <= by0 || eac.j0 >= by1) return 0;
+/* The prepared edges clipped to the rows of band b: the number of trapezoids (0..2)
+ * written to t. */
+static int r_traps(const e_band *b, const e_rtri *tr, r_trap t[2])
+{
+    int n = 0, by0 = b->y0, by1 = b->y0 + b->h, j0, j1;
 
-    r_edge_make(&eam, a, m);
-    j0 = eam.j0 > by0 ? eam.j0 : by0;
-    j1 = eam.j1 < by1 ? eam.j1 : by1;
+    if (tr->ac.j1 <= by0 || tr->ac.j0 >= by1) return 0;
+    j0 = tr->am.j0 > by0 ? tr->am.j0 : by0;
+    j1 = tr->am.j1 < by1 ? tr->am.j1 : by1;
     if (j0 < j1) {
-        uint32_t xa = r_edge_at(&eac, j0), xb = r_edge_at(&eam, j0);
+        uint32_t xa = r_edge_at(&tr->ac, j0), xb = r_edge_at(&tr->am, j0);
         t[n].j0 = j0;
         t[n].j1 = j1;
-        if (long_left) {
-            t[n].xl = xa; t[n].sl = eac.s; t[n].xr = xb; t[n].sr = eam.s;
+        if (tr->long_left) {
+            t[n].xl = xa; t[n].sl = tr->ac.s; t[n].xr = xb; t[n].sr = tr->am.s;
         } else {
-            t[n].xl = xb; t[n].sl = eam.s; t[n].xr = xa; t[n].sr = eac.s;
+            t[n].xl = xb; t[n].sl = tr->am.s; t[n].xr = xa; t[n].sr = tr->ac.s;
         }
         n++;
     }
-    r_edge_make(&emc, m, c);
-    j0 = emc.j0 > by0 ? emc.j0 : by0;
-    j1 = emc.j1 < by1 ? emc.j1 : by1;
+    j0 = tr->mc.j0 > by0 ? tr->mc.j0 : by0;
+    j1 = tr->mc.j1 < by1 ? tr->mc.j1 : by1;
     if (j0 < j1) {
-        uint32_t xa = r_edge_at(&eac, j0), xb = r_edge_at(&emc, j0);
+        uint32_t xa = r_edge_at(&tr->ac, j0), xb = r_edge_at(&tr->mc, j0);
         t[n].j0 = j0;
         t[n].j1 = j1;
-        if (long_left) {
-            t[n].xl = xa; t[n].sl = eac.s; t[n].xr = xb; t[n].sr = emc.s;
+        if (tr->long_left) {
+            t[n].xl = xa; t[n].sl = tr->ac.s; t[n].xr = xb; t[n].sr = tr->mc.s;
         } else {
-            t[n].xl = xb; t[n].sl = emc.s; t[n].xr = xa; t[n].sr = eac.s;
+            t[n].xl = xb; t[n].sl = tr->mc.s; t[n].xr = xa; t[n].sr = tr->ac.s;
         }
         n++;
     }
@@ -394,29 +429,20 @@ static int r_traps(const e_band *b, const e_rvert *v0, const e_rvert *v1, const 
 
 /* ---- fill modes ----------------------------------------------------------------------- */
 
-enum { R_FLAT, R_TEX, R_FLOOR };
-
-typedef struct r_job {
-    int mode;
-    e_color color;
-    const e_texture *tex;
-    const e_color *lut;
-    const e_floor *floor;
-} r_job;
-
-static void r_fill_flat(const e_band *b, const r_trap *t, const r_plane *pz, e_color col)
+static void r_fill_flat(const e_band *b, const r_trap *t, const e_rplane *pz, e_color col)
 {
     uint32_t xl = t->xl, xr = t->xr, z = r_plane_row(pz, t->j0);
     const uint32_t gx = pz->gx;
-    size_t off = (size_t)(t->j0 - b->y0) * E_SCREEN_W;
-    e_color *crow = b->color + off;
-    uint16_t *drow = b->depth + off;
+    const size_t cs = (size_t)b->stride;
+    e_color *crow = b->color + (size_t)(t->j0 - b->y0) * cs;
+    uint16_t *drow = b->depth + (size_t)(t->j0 - b->y0) * E_SCREEN_W;
     int j, x0, x1;
     for (j = t->j0; j < t->j1; j++) {
         R_ROW_SPAN(xl, xr, x0, x1);
         if (x0 < x1) {
             int n = x1 - x0;
             uint32_t zs = z + gx * (uint32_t)x0, ze = zs + gx * (uint32_t)(n - 1);
+            R_PROF_PX(flat_px, n);
             if (E_LIKELY(!R_Z_OUT(zs, ze)))
                 r_span_flat(crow + x0, drow + x0, n, zs, gx, col);
             else
@@ -425,29 +451,22 @@ static void r_fill_flat(const e_band *b, const r_trap *t, const r_plane *pz, e_c
         xl += t->sl;
         xr += t->sr;
         z += pz->gy;
-        crow += E_SCREEN_W;
+        crow += cs;
         drow += E_SCREEN_W;
     }
 }
 
-/* Perspective-correct textured triangle state. q is invz normalised so that the largest
- * vertex value is in [2^29, 2^30); uq = (u - ubase) * q >> us (same for v), so u at a
- * pixel is ubase + uq * 2^us / q. */
-typedef struct r_texp {
-    r_plane z, q, uq, vq;
-    uint32_t qx16, uqx16, vqx16; /* 16 * gx */
-    uint32_t ubase, vbase;
-    int us, vs;
-    r_texa t;
-} r_texp;
+/* Perspective-correct textured triangle (e_rtri_tex). q is invz normalised so that the
+ * largest vertex value is in [2^29, 2^30); uq = (u - ubase) * q >> us (same for v), so u at
+ * a pixel is ubase + uq * 2^us / q. */
 
 static int r_msb64(uint64_t a)
 {
     return (a >> 32) ? 32 + r_msb((uint32_t)(a >> 32)) : r_msb((uint32_t)a);
 }
 
-static void r_texp_make(r_texp *p, const r_setup *s, const e_rvert *v0, const e_rvert *v1,
-                        const e_rvert *v2, const e_texture *tex, const e_color *lut)
+static void r_texp_make(e_rtri_tex *p, const r_setup *s, const e_rvert *v0, const e_rvert *v1,
+                        const e_rvert *v2)
 {
     int32_t w0 = v0->invz ? v0->invz : 1, w1 = v1->invz ? v1->invz : 1;
     int32_t w2 = v2->invz ? v2->invz : 1, wm = w0;
@@ -460,7 +479,7 @@ static void r_texp_make(r_texp *p, const r_setup *s, const e_rvert *v0, const e_
     q1 = (int64_t)w1 << qs;
     q2 = (int64_t)w2 << qs;
 
-    r_plane_make(&p->z, s, (int64_t)w0 << 15, (int64_t)w1 << 15, (int64_t)w2 << 15);
+    r_plane_make(&p->t.z, s, (int64_t)w0 << 15, (int64_t)w1 << 15, (int64_t)w2 << 15);
     r_plane_make(&p->q, s, q0, q1, q2);
 
     p->ubase = (uint32_t)v0->u;
@@ -480,11 +499,10 @@ static void r_texp_make(r_texp *p, const r_setup *s, const e_rvert *v0, const e_
     p->qx16 = p->q.gx << R_SEG_LOG2;
     p->uqx16 = p->uq.gx << R_SEG_LOG2;
     p->vqx16 = p->vq.gx << R_SEG_LOG2;
-    r_texa_make(&p->t, tex, lut);
 }
 
 /* u and v at a point from q, uq, vq: one reciprocal, two multiplies. */
-static E_INLINE void r_persp(const r_texp *p, uint32_t q, uint32_t uq, uint32_t vq,
+static E_INLINE void r_persp(const e_rtri_tex *p, uint32_t q, uint32_t uq, uint32_t vq,
                              uint32_t *u, uint32_t *v)
 {
     int32_t qq = (int32_t)q, r;
@@ -495,21 +513,22 @@ static E_INLINE void r_persp(const r_texp *p, uint32_t q, uint32_t uq, uint32_t 
     *v = p->vbase + r_mulsh((int32_t)vq, r, e - p->vs);
 }
 
-static void r_fill_tex(const e_band *b, const r_trap *t, const r_texp *p)
+static void r_fill_tex(const e_band *b, const r_trap *t, const e_rtri_tex *p, const r_texa *ta)
 {
     uint32_t xl = t->xl, xr = t->xr;
-    uint32_t zr = r_plane_row(&p->z, t->j0), qr = r_plane_row(&p->q, t->j0);
+    uint32_t zr = r_plane_row(&p->t.z, t->j0), qr = r_plane_row(&p->q, t->j0);
     uint32_t ur = r_plane_row(&p->uq, t->j0), vr = r_plane_row(&p->vq, t->j0);
-    const uint32_t gz = p->z.gx;
-    size_t off = (size_t)(t->j0 - b->y0) * E_SCREEN_W;
-    e_color *crow = b->color + off;
-    uint16_t *drow = b->depth + off;
+    const uint32_t gz = p->t.z.gx;
+    const size_t cs = (size_t)b->stride;
+    e_color *crow = b->color + (size_t)(t->j0 - b->y0) * cs;
+    uint16_t *drow = b->depth + (size_t)(t->j0 - b->y0) * E_SCREEN_W;
     int j, x0, x1;
     for (j = t->j0; j < t->j1; j++) {
         R_ROW_SPAN(xl, xr, x0, x1);
         if (x0 < x1) {
             int n = x1 - x0, slow;
             uint32_t ux = (uint32_t)x0;
+            R_PROF_PX(tex_px, n);
             uint32_t z = zr + gz * ux, q = qr + p->q.gx * ux;
             uint32_t uq = ur + p->uq.gx * ux, vq = vr + p->vq.gx * ux;
             uint32_t ua, va, ub, vb;
@@ -538,11 +557,11 @@ static void r_fill_tex(const e_band *b, const r_trap *t, const r_texp *p)
                     dv = (uint32_t)(int32_t)(((int64_t)(int32_t)(vb - va) * r_inv_n[seg]) >> 16);
                 }
                 if (E_UNLIKELY(slow))
-                    r_span_tex_clamp(c, d, seg, z, gz, ua, va, du, dv, &p->t);
-                else if (p->t.key)
-                    r_span_tex_key(c, d, seg, z, gz, ua, va, du, dv, &p->t);
+                    r_span_tex_clamp(c, d, seg, z, gz, ua, va, du, dv, ta);
+                else if (ta->key)
+                    r_span_tex_key(c, d, seg, z, gz, ua, va, du, dv, ta);
                 else
-                    r_span_tex(c, d, seg, z, gz, ua, va, du, dv, &p->t);
+                    r_span_tex(c, d, seg, z, gz, ua, va, du, dv, ta);
                 z += gz * (uint32_t)seg;
                 c += seg;
                 d += seg;
@@ -553,11 +572,11 @@ static void r_fill_tex(const e_band *b, const r_trap *t, const r_texp *p)
         }
         xl += t->sl;
         xr += t->sr;
-        zr += p->z.gy;
+        zr += p->t.z.gy;
         qr += p->q.gy;
         ur += p->uq.gy;
         vr += p->vq.gy;
-        crow += E_SCREEN_W;
+        crow += cs;
         drow += E_SCREEN_W;
     }
 }
@@ -565,60 +584,129 @@ static void r_fill_tex(const e_band *b, const r_trap *t, const r_texp *p)
 static void r_fill_floor(const e_band *b, const r_trap *t, const e_floor *f, const r_texa *ta)
 {
     uint32_t xl = t->xl, xr = t->xr;
-    size_t off = (size_t)(t->j0 - b->y0) * E_SCREEN_W;
-    e_color *crow = b->color + off;
-    uint16_t *drow = b->depth + off;
+    const size_t cs = (size_t)b->stride;
+    e_color *crow = b->color + (size_t)(t->j0 - b->y0) * cs;
+    uint16_t *drow = b->depth + (size_t)(t->j0 - b->y0) * E_SCREEN_W;
     int j, x0, x1;
     e_span sp;
     for (j = t->j0; j < t->j1; j++) {
         R_ROW_SPAN(xl, xr, x0, x1);
+        if (x0 < x1) R_PROF_PX(floor_px, x1 - x0);
         if (x0 < x1 && e_raster_floor_row(f, j, x0, &sp))
             r_span_hz(crow + x0, drow + x0, x1 - x0, sp.invz, sp.u, sp.v, (uint32_t)sp.du,
                       (uint32_t)sp.dv, ta);
         xl += t->sl;
         xr += t->sr;
-        crow += E_SCREEN_W;
+        crow += cs;
         drow += E_SCREEN_W;
     }
 }
 
-/* A triangle whose vertices are all within the guard band. */
-static void r_tri_core(const e_band *b, const e_rvert *v0, const e_rvert *v1,
-                       const e_rvert *v2, const r_job *job)
+/* ---- prepared triangles --------------------------------------------------------------- */
+
+int e_raster_in_guard(const e_rvert *v0, const e_rvert *v1, const e_rvert *v2)
 {
-    r_trap t[2];
+    return v0->x >= -R_GUARD && v0->x <= R_GUARD && v0->y >= -R_GUARD && v0->y <= R_GUARD &&
+           v1->x >= -R_GUARD && v1->x <= R_GUARD && v1->y >= -R_GUARD && v1->y <= R_GUARD &&
+           v2->x >= -R_GUARD && v2->x <= R_GUARD && v2->y >= -R_GUARD && v2->y <= R_GUARD;
+}
+
+int e_raster_prep(e_rtri *t, const e_rvert *v0, const e_rvert *v1, const e_rvert *v2,
+                  int planes)
+{
     r_setup s;
-    int n = r_traps(b, v0, v1, v2, t), k;
-    if (n == 0) return;
-    switch (job->mode) {
-    case R_FLAT: {
-        r_plane pz;
-        if (!r_setup_make(&s, v0, v1, v2)) return;
-        r_plane_make(&pz, &s, (int64_t)(v0->invz ? v0->invz : 1) << 15,
+    int in = e_raster_in_guard(v0, v1, v2);
+    R_PROF_T0(t0);
+    E_ASSERT(in);
+    E_ASSERT(planes == E_RPREP_EDGES || planes == E_RPREP_FLAT);
+    t->ok = 0;
+    t->planes = (uint8_t)planes;
+    t->pad = 0;
+    if (!in || !r_edges(t, v0, v1, v2)) return 0;
+    if (planes == E_RPREP_FLAT) {
+        if (!r_setup_make(&s, v0, v1, v2)) return 0;
+        r_plane_make(&t->z, &s, (int64_t)(v0->invz ? v0->invz : 1) << 15,
                      (int64_t)(v1->invz ? v1->invz : 1) << 15,
                      (int64_t)(v2->invz ? v2->invz : 1) << 15);
-        for (k = 0; k < n; k++) r_fill_flat(b, &t[k], &pz, job->color);
-        break;
     }
-    case R_TEX: {
-        r_texp p;
-        if (!r_setup_make(&s, v0, v1, v2)) return;
-        r_texp_make(&p, &s, v0, v1, v2, job->tex, job->lut);
-        for (k = 0; k < n; k++) r_fill_tex(b, &t[k], &p);
-        break;
-    }
-    default: {
-        r_texa ta;
-        r_texa_make(&ta, job->tex, job->lut);
-        for (k = 0; k < n; k++) r_fill_floor(b, &t[k], job->floor, &ta);
-        break;
-    }
+    t->ok = 1;
+#if defined(E_PROFILE_RASTER)
+    e_raster_profile.tris++;
+#endif
+    R_PROF_ADD(setup_us, t0);
+    return 1;
+}
+
+int e_raster_prep_tex(e_rtri_tex *p, const e_rvert *v0, const e_rvert *v1, const e_rvert *v2)
+{
+    r_setup s;
+    int in = e_raster_in_guard(v0, v1, v2);
+    R_PROF_T0(t0);
+    E_ASSERT(in);
+    p->t.ok = 0;
+    p->t.planes = 2;
+    p->t.pad = 0;
+    if (!in || !r_edges(&p->t, v0, v1, v2) || !r_setup_make(&s, v0, v1, v2)) return 0;
+    r_texp_make(p, &s, v0, v1, v2);
+    p->t.ok = 1;
+#if defined(E_PROFILE_RASTER)
+    e_raster_profile.tris++;
+#endif
+    R_PROF_ADD(setup_us, t0);
+    return 1;
+}
+
+void e_raster_draw_flat(const e_band *b, const e_rtri *t, e_color c)
+{
+    r_trap tz[2];
+    int n, k;
+    if (!t->ok) return;
+    E_ASSERT(t->planes != E_RPREP_EDGES);
+    {
+        R_PROF_T0(t1);
+        n = r_traps(b, t, tz);
+        for (k = 0; k < n; k++) r_fill_flat(b, &tz[k], &t->z, c);
+        R_PROF_ADD(flat_us, t1);
     }
 }
 
-/* ---- guard-band clipping (cold path) -------------------------------------------------- */
+void e_raster_draw_tex(const e_band *b, const e_rtri_tex *t, const e_texture *tex,
+                       const e_color *lut)
+{
+    r_trap tz[2];
+    r_texa ta;
+    int n, k;
+    if (!t->t.ok) return;
+    E_ASSERT(t->t.planes == 2);
+    {
+        R_PROF_T0(t1);
+        n = r_traps(b, &t->t, tz);
+        if (n > 0) r_texa_make(&ta, tex, lut);
+        for (k = 0; k < n; k++) r_fill_tex(b, &tz[k], t, &ta);
+        R_PROF_ADD(tex_us, t1);
+    }
+}
+
+void e_raster_draw_floor(const e_band *b, const e_rtri *t, const e_floor *f,
+                         const e_texture *tex, const e_color *lut)
+{
+    r_trap tz[2];
+    r_texa ta;
+    int n, k;
+    if (f->h == 0 || !t->ok) return;
+    {
+        R_PROF_T0(t1);
+        n = r_traps(b, t, tz);
+        if (n > 0) r_texa_make(&ta, tex, lut);
+        for (k = 0; k < n; k++) r_fill_floor(b, &tz[k], f, &ta);
+        R_PROF_ADD(floor_us, t1);
+    }
+}
+
+/* ---- guard-band clipping -------------------------------------------------------------- */
 
 #define R_CLIP_MAX 7
+E_STATIC_ASSERT(R_CLIP_MAX == E_RASTER_CLIP_MAX, raster_clip_max_matches);
 
 static int r_inside(const e_rvert *p, int axis, int sign)
 {
@@ -627,8 +715,8 @@ static int r_inside(const e_rvert *p, int axis, int sign)
 }
 
 /* Point where the segment from i (inside) to o (outside) crosses the boundary. Computed
- * from the inside end so that both triangles sharing an edge get the same point. Cold path:
- * 64-bit divisions are fine here. */
+ * from the inside end so that both triangles sharing an edge get the same point. Once per
+ * clipped triangle: 64-bit divisions are fine here. */
 static void r_clip_point(e_rvert *out, const e_rvert *i, const e_rvert *o, int axis, int sign)
 {
     int32_t ci = axis ? i->y : i->x, co = axis ? o->y : o->x;
@@ -684,11 +772,15 @@ static int r_clip_poly(e_rvert *out, const e_rvert *in, int n, int axis, int sig
     return m;
 }
 
-static void r_tri_clipped(const e_band *b, const e_rvert *v0, const e_rvert *v1,
-                          const e_rvert *v2, const r_job *job)
+int e_raster_clip_guard(const e_rvert *v0, const e_rvert *v1, const e_rvert *v2,
+                        e_rvert out[E_RASTER_CLIP_MAX])
 {
     e_rvert pa[R_CLIP_MAX + 1], pb[R_CLIP_MAX + 1];
     int n = 3, k;
+    R_PROF_T0(t0);
+#if defined(E_PROFILE_RASTER)
+    e_raster_profile.clips++;
+#endif
     pa[0] = *v0;
     pa[1] = *v1;
     pa[2] = *v2;
@@ -696,7 +788,46 @@ static void r_tri_clipped(const e_band *b, const e_rvert *v0, const e_rvert *v1,
     n = r_clip_poly(pa, pb, n, 0, 1);
     n = r_clip_poly(pb, pa, n, 1, -1);
     n = r_clip_poly(pa, pb, n, 1, 1);
-    for (k = 1; k + 1 < n; k++) r_tri_core(b, &pa[0], &pa[k], &pa[k + 1], job);
+    if (n < 3) n = 0;
+    for (k = 0; k < n; k++) out[k] = pa[k];
+    R_PROF_ADD(clip_us, t0);
+    return n;
+}
+
+/* ---- e_raster_tri_*: prepare and draw in one call ------------------------------------- */
+
+enum { R_FLAT, R_TEX, R_FLOOR };
+
+typedef struct r_job {
+    int mode;
+    e_color color;
+    const e_texture *tex;
+    const e_color *lut;
+    const e_floor *floor;
+} r_job;
+
+/* A triangle whose vertices are all within the guard band. */
+static void r_tri_core(const e_band *b, const e_rvert *v0, const e_rvert *v1,
+                       const e_rvert *v2, const r_job *job)
+{
+    switch (job->mode) {
+    case R_FLAT: {
+        e_rtri t;
+        if (e_raster_prep(&t, v0, v1, v2, E_RPREP_FLAT)) e_raster_draw_flat(b, &t, job->color);
+        break;
+    }
+    case R_TEX: {
+        e_rtri_tex t;
+        if (e_raster_prep_tex(&t, v0, v1, v2)) e_raster_draw_tex(b, &t, job->tex, job->lut);
+        break;
+    }
+    default: {
+        e_rtri t;
+        if (e_raster_prep(&t, v0, v1, v2, E_RPREP_EDGES))
+            e_raster_draw_floor(b, &t, job->floor, job->tex, job->lut);
+        break;
+    }
+    }
 }
 
 /* Entry point of every triangle mode: trivial rejection, then the guard band. */
@@ -715,10 +846,13 @@ static void r_tri(const e_band *b, const e_rvert *v0, const e_rvert *v1, const e
     /* Rows covered are within [ceil(ymin - 0.5), ceil(ymax - 0.5)), same for columns. */
     if (((ymax + 7) >> 4) <= b->y0 || ((ymin + 7) >> 4) >= b->y0 + b->h) return;
     if (((xmax + 7) >> 4) <= 0 || ((xmin + 7) >> 4) >= E_SCREEN_W) return;
-    if (xmin >= -R_GUARD && xmax <= R_GUARD && ymin >= -R_GUARD && ymax <= R_GUARD)
+    if (xmin >= -R_GUARD && xmax <= R_GUARD && ymin >= -R_GUARD && ymax <= R_GUARD) {
         r_tri_core(b, v0, v1, v2, job);
-    else
-        r_tri_clipped(b, v0, v1, v2, job);
+    } else {
+        e_rvert p[E_RASTER_CLIP_MAX];
+        int n = e_raster_clip_guard(v0, v1, v2, p), k;
+        for (k = 1; k + 1 < n; k++) r_tri_core(b, &p[0], &p[k], &p[k + 1], job);
+    }
 }
 
 /* ---- public triangle and span entry points -------------------------------------------- */
@@ -766,7 +900,7 @@ void e_raster_span_h(const e_band *b, int y, int x0, int x1, const e_span *s,
 {
     r_texa ta;
     uint32_t u = s->u, v = s->v;
-    size_t off;
+    size_t row;
     if (y < b->y0 || y >= b->y0 + b->h) return;
     if (x0 < 0) {
         /* Advance the texture coordinates to the first visible pixel. */
@@ -777,9 +911,10 @@ void e_raster_span_h(const e_band *b, int y, int x0, int x1, const e_span *s,
     if (x1 > E_SCREEN_W) x1 = E_SCREEN_W;
     if (x0 >= x1) return;
     r_texa_make(&ta, tex, lut);
-    off = (size_t)(y - b->y0) * E_SCREEN_W + (size_t)x0;
-    r_span_hz(b->color + off, b->depth + off, x1 - x0, s->invz, u, v, (uint32_t)s->du,
-              (uint32_t)s->dv, &ta);
+    row = (size_t)(y - b->y0);
+    r_span_hz(b->color + row * (size_t)b->stride + (size_t)x0,
+              b->depth + row * E_SCREEN_W + (size_t)x0, x1 - x0, s->invz, u, v,
+              (uint32_t)s->du, (uint32_t)s->dv, &ta);
 }
 
 /* ---- horizontal planes -------------------------------------------------- */

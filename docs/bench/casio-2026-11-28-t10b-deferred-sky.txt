@@ -1,0 +1,23 @@
+tinyengine TinyBench (T10), fixed 1/24 s step, 336 script frames
+memory @ 117 MHz: RAM 16 KB write 177 us, read 175 us; XRAM 16 KB write 177 us, read 175 us; ALU 1M iterations 43006 us (sink 1)
+memory @ 191 MHz: RAM 16 KB write 108 us, read 108 us; XRAM 16 KB write 108 us, read 107 us; ALU 1M iterations 26479 us (sink 1)
+clock 117 MHz, 336 frames
+  fps 15.3  frame 65109 us (max 77431)  dupdate 11155 us
+  update      1961 us
+  cull         928 us
+  transform   9034 us
+  raster     41760 us
+  present      160 us
+  raster detail: clear 7364, setup 1904, clip 832, flat 5773, tex 65, floor 21901 us
+  fps per segment: stand 16.3; walk 14.1; turn 15.1; run 15.2; orbit 15.4; turn back 16.0; run 16.5;
+  pixels/frame: flat 40038, tex 97, floor 42329; tri setups 120; guard clips 14; tris max 190
+clock 191 MHz, 336 frames
+  fps 25.5  frame 39110 us (max 46420)  dupdate 6758 us
+  update      1343 us
+  cull         606 us
+  transform   5464 us
+  raster     24754 us
+  present      110 us
+  raster detail: clear 4408, setup 1148, clip 486, flat 3359, tex 38, floor 13028 us
+  fps per segment: stand 27.2; walk 23.5; turn 25.1; run 25.3; orbit 25.6; turn back 26.5; run 27.4;
+  pixels/frame: flat 40038, tex 97, floor 42329; tri setups 120; guard clips 14; tris max 190

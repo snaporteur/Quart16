@@ -93,14 +93,18 @@
 /* Per-frame rendering limits                                                */
 /* ------------------------------------------------------------------------- */
 
-/* Vertices transformed per frame (all visible instances together).
- * RAM: E_MAX_VERTS * sizeof(transformed vertex) = 2048 * 8 B = 16 KB
- * (32 KB if the pipeline also keeps view-space positions for clipping). */
+/* Screen vertices per frame (all visible instances together, plus the ones
+ * guard-band clipping adds). RAM: E_MAX_VERTS * sizeof(e_rvert) = 2048 * 20 B
+ * = 40 KB of frame arena. Measured worst case on the city (T10,
+ * tests/bench_city.c, 3000 random cameras up to 25 m): 662, so 2048 keeps a
+ * x3 margin. */
 #define E_MAX_VERTS 2048
 
-/* Triangles kept per frame after culling and clipping.
- * RAM: E_MAX_TRIS * ~8 B = 16 KB. */
-#define E_MAX_TRIS 2048
+/* Triangles kept per frame after culling and clipping (guard-band fan pieces
+ * included). RAM: E_MAX_TRIS * 12 B = 12 KB of frame arena. Measured worst
+ * case on the city (T10, tests/bench_city.c): 181, so 1024 keeps a x5
+ * margin (it was 2048 before T10). */
+#define E_MAX_TRIS 1024
 
 /* Entries of the band bins (one per triangle per band it touches; most
  * triangles touch 1-2 bands). RAM: E_MAX_BIN_ENTRIES * 2 B (uint16 triangle
