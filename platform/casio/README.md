@@ -109,6 +109,14 @@ is the desktop build.
   transform 5.5, update 1.3, present 0.1. Steps: setup/clip once per frame and drawing
   into the VRAM gave 22.8 fps, but painting the sky into the slow VRAM first doubled the
   clear (9.1 ms); `e_band_fill_sky` (sky only where nothing was drawn) brought it back.
+- **With the new formats and limbed characters (2026-11-28, develop c4403ca): 14.4 fps at
+  117 MHz, 24.0 fps at 191 MHz** (`docs/bench/casio-2026-11-28-limbed-characters.txt`,
+  same script). At 191 MHz a frame is 41.6 ms (+6.3%): raster 25.2 (floors 13.0), dupdate
+  6.8, transform 6.4 (+0.9), update 2.2 (+0.9), cull 0.8 (+0.2); 143 triangle setups per
+  frame (120 before), at most 257 triangles. Slowest segment: walking, 22.4 fps. The delta
+  covers every change since T10 (formats, slopes, volumes, scenes, tilt, limbed characters);
+  the likely costs, not isolated: the parts drawn one by one (transform, cull), the poses
+  computed in g_update and the volume collisions (update).
 - **How T10 works:** the bands are drawn
   straight into the VRAM (`band_target()` hands the engine `gint_vram` at (38, 1) with a
   396-pixel row stride, through `e_render_to`), so `present` should drop to ~0; triangles
