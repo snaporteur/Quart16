@@ -165,7 +165,7 @@
 #define E_FRUSTUM_CORNER_DEN 9
 
 /* Default depth where fog starts (fog level 0 before it), for game data with
- * no fog range (fog_end == 0); compiled data takes it from [fog] in game.toml. */
+ * no fog range (fog_end == 0); compiled data takes it from the scene's fog. */
 #define E_FOG_START E_FX(12)
 
 /*

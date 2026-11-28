@@ -294,7 +294,7 @@ E_TEST(init_rejects_bad_data)
     E_CHECK(e_init(&bad) == NULL);
 }
 
-/* The fog range comes from the game data ([fog] in game.toml), with the
+/* The fog range comes from the game data (the scene's fog), with the
  * E_FOG_START / E_DRAW_DISTANCE defaults when fog_end is 0. */
 static uint64_t g_fog_arena_buf[(2u * E_SCREEN_W * E_BAND_H * 2u) / 8u + 64u];
 

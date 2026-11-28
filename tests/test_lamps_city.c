@@ -4,9 +4,8 @@
  * is unlit, and the corpse, the weapons and the impact marker render next to
  * a lamp.
  *
- * The placement rules live in compiler/tests/gen_sample_assets.rs (which also
- * checks them on the generated map); this test checks the compiled data the
- * engine reads.
+ * The lamps are instances of assets/scenes/city.scene.json; this test checks
+ * the placement rules on the compiled data the engine reads.
  *
  * Set E_TEST_PPM_DIR to a directory to save the props frame as a PPM image
  * (assets_props.ppm, assets_lamps.ppm):

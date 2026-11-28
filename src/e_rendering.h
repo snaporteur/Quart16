@@ -49,8 +49,8 @@
  *    - Light: e_face.light for yaw 0, recomputed from the rotated normal and
  *      sun_dir otherwise (ambient + (255 - ambient) * max(0, n.sun), the
  *      compiler's formula); E_MAT_UNLIT is full light. Fog: from the depth Z,
- *      fog start -> level 0 to fog end -> E_FOG_LEVELS - 1 (game data, [fog] in
- *      game.toml; defaults E_FOG_START and E_DRAW_DISTANCE), rounded
+ *      fog start -> level 0 to fog end -> E_FOG_LEVELS - 1 (game data, the
+ *      scene's fog; defaults E_FOG_START and E_DRAW_DISTANCE), rounded
  *      (E_MAT_NO_FOG: level 0). Mesh faces get the level of their
  *      instance's LOD depth; grid sides the mean depth of their corners, at
  *      least 9/11 of the camera's Chebyshev distance to the side (a bound of

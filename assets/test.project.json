@@ -1,0 +1,5 @@
+{
+  "format": "tinyengine.project", "version": 1,
+  "extends": "project.json",
+  "start": { "scene": "test", "spawn": "start" }
+}

@@ -3,51 +3,51 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use tinyengine_compiler::{compile, report, write_outputs};
+use tinyengine_compiler::{compile, project, report, write_outputs};
 
-/// Compiles tinyengine assets (OBJ, PNG, Tiled maps) into data.c / data.h.
+/// Compiles tinyengine assets (JSON project, scenes and objects, PNG textures) into data.c / data.h.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// Assets directory (holds game.toml, models/, textures/, maps/).
+    /// Assets directory (holds project.json, scenes/, objects/, textures/).
     assets_dir: PathBuf,
-    /// Manifest file in the assets directory.
-    #[arg(long, default_value = compile::DEFAULT_MANIFEST)]
-    manifest: String,
+    /// Project file in the assets directory.
+    #[arg(long, default_value = project::DEFAULT_PROJECT)]
+    project: String,
     /// Output directory for data.c and data.h.
     #[arg(short, long, default_value = ".")]
     out: PathBuf,
     /// Print the budget report.
     #[arg(long)]
     report: bool,
-    /// Flash budget in KiB (overrides game.toml [budget] flash_kb).
+    /// Flash budget in KiB (overrides the project's budget.flash_kb).
     #[arg(long, value_name = "KIB")]
     flash_kb: Option<u32>,
-    /// Maximum triangles per prefab (overrides game.toml).
+    /// Maximum triangles per object (overrides the project).
     #[arg(long, value_name = "N")]
     max_tris: Option<u32>,
-    /// Maximum vertices per prefab (overrides game.toml).
+    /// Maximum vertices per object (overrides the project).
     #[arg(long, value_name = "N")]
     max_verts: Option<u32>,
 }
 
 fn run(cli: &Cli) -> anyhow::Result<()> {
-    let c = compile::compile_manifest(&cli.assets_dir, &cli.manifest)?;
+    let c = compile::compile_project(&cli.assets_dir, &cli.project)?;
     for w in &c.warnings {
         eprintln!("warning: {w}");
     }
-    let b = &c.manifest.budget;
+    let b = &c.project.budget;
     let limits = report::Limits {
         flash_bytes: cli.flash_kb.unwrap_or(b.flash_kb) as usize * 1024,
-        max_tris_per_prefab: cli.max_tris.unwrap_or(b.max_tris_per_prefab),
-        max_verts_per_prefab: cli.max_verts.unwrap_or(b.max_verts_per_prefab),
+        max_tris_per_object: cli.max_tris.unwrap_or(b.max_tris_per_object),
+        max_verts_per_object: cli.max_verts.unwrap_or(b.max_verts_per_object),
     };
     if cli.report {
         print!("{}", report::report(&c.game, &limits));
-        if c.manifest.pvs {
+        if c.scene.pvs {
             println!("{}", report::pvs_line(&c.pvs));
         }
-        if c.manifest.roads {
+        if c.scene.roads {
             println!("{}", report::roads_line(&c.game.roads));
         }
     }

@@ -26,7 +26,7 @@
 //! | `IrChunk`                  | `s_chunks[]` (`e_chunk`, row-major `cz * cw + cx`)        |
 //! | `IrRoads`                  | `s_road_nodes[]`, `s_road_lanes[]`, `s_roads` (`e_road_graph`) |
 //! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
-//! | prefab/ground/player names | `DATA_*` macros in `data.h`                               |
+//! | object/ground/player names | `DATA_*` macros in `data.h`                               |
 
 use std::collections::HashSet;
 use std::fmt::Write as _;
@@ -849,7 +849,7 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     let _ = writeln!(o, "extern const e_game_data g_game_data;\n");
     let _ = writeln!(
         o,
-        "/* Map size in cells ({} m and {} m per cell and height step; source map {}x{}). */",
+        "/* Map size in cells ({} m and {} m per cell and height step; scene {}x{}). */",
         CELL_SIZE_M, HEIGHT_STEP_M, g.map.src_width, g.map.src_height
     );
     let _ = writeln!(o, "#define DATA_MAP_CELLS_W {}", usize::from(g.map.cw) * CHUNK_CELLS);
@@ -863,7 +863,10 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
         let _ = writeln!(o, "#define {m} {v}");
         Ok(())
     };
-    let _ = writeln!(o, "/* Prefab indices (e_game_data.prefabs). */");
+    let _ = writeln!(
+        o,
+        "/* Prefab indices (e_game_data.prefabs): one per object file, in alphabetical order. */"
+    );
     for (i, p) in g.prefabs.iter().enumerate() {
         define(&mut o, format!("DATA_PREFAB_{}", macro_name(&p.name)), i.to_string())?;
     }
@@ -872,7 +875,7 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     let _ = writeln!(
         o,
         "\n/* Ground types: the e_cell.ground value (a material index) of the cells of each \
-         [[ground]]\n * of the manifest, e.g. cell->ground == DATA_GROUND_SIDEWALK. */"
+         terrain\n * material of the scene, e.g. cell->ground == DATA_GROUND_SIDEWALK. */"
     );
     for gr in &g.grounds {
         define(&mut o, format!("DATA_GROUND_{}", macro_name(&gr.name)), gr.material.to_string())?;

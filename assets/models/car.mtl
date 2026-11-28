@@ -1,6 +1,0 @@
-# car: flat colours.
-newmtl body
-Kd 0.15 0.30 0.80
-
-newmtl windscreen
-Kd 0.62 0.82 0.97

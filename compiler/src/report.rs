@@ -10,8 +10,8 @@ use crate::ir::{FOG_LEVELS, IrGame, LIGHT_LEVELS};
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub flash_bytes: usize,
-    pub max_tris_per_prefab: u32,
-    pub max_verts_per_prefab: u32,
+    pub max_tris_per_object: u32,
+    pub max_verts_per_object: u32,
 }
 
 fn kib(b: usize) -> String {
@@ -69,7 +69,7 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
     row(
         "tables",
         s.tables,
-        format!("{} materials, {} prefabs, game data", g.materials.len(), g.prefabs.len()),
+        format!("{} materials, {} objects, game data", g.materials.len(), g.prefabs.len()),
     );
     let _ = writeln!(
         o,
@@ -82,8 +82,8 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
     let _ = writeln!(o);
     let _ = writeln!(
         o,
-        "  {:<14} {:>5} {:>6} {:>7} {:>9} {:>9}  lod full/box/impostor",
-        "prefab", "tris", "verts", "bytes", "box tris", "radius"
+        "  {:<14} {:>5} {:>6} {:>7} {:>9} {:>9}  lod full/far/impostor",
+        "object", "tris", "verts", "bytes", "far tris", "radius"
     );
     for p in &g.prefabs {
         let m = &g.meshes[usize::from(p.mesh_full)];
@@ -107,8 +107,8 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
     }
     let _ = writeln!(
         o,
-        "  limits: {} tris and {} verts per prefab",
-        limits.max_tris_per_prefab, limits.max_verts_per_prefab
+        "  limits: {} tris and {} verts per object",
+        limits.max_tris_per_object, limits.max_verts_per_object
     );
     o
 }
@@ -171,20 +171,20 @@ pub fn check(g: &IrGame, limits: &Limits) -> Result<()> {
     }
     for p in &g.prefabs {
         let m = &g.meshes[usize::from(p.mesh_full)];
-        if m.faces.len() > limits.max_tris_per_prefab as usize {
+        if m.faces.len() > limits.max_tris_per_object as usize {
             errors.push(format!(
-                "prefab {:?}: {} triangles > max_tris_per_prefab {}",
+                "object {:?}: {} triangles > max_tris_per_object {}",
                 p.name,
                 m.faces.len(),
-                limits.max_tris_per_prefab
+                limits.max_tris_per_object
             ));
         }
-        if m.verts.len() > limits.max_verts_per_prefab as usize {
+        if m.verts.len() > limits.max_verts_per_object as usize {
             errors.push(format!(
-                "prefab {:?}: {} vertices > max_verts_per_prefab {}",
+                "object {:?}: {} vertices > max_verts_per_object {}",
                 p.name,
                 m.verts.len(),
-                limits.max_verts_per_prefab
+                limits.max_verts_per_object
             ));
         }
     }
