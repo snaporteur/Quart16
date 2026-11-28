@@ -126,6 +126,8 @@ typedef struct e_dynamic {
     e_vec3   pos;
     uint16_t prefab;
     e_angle  yaw;
+    e_angle  pitch;   /* tilt, e_draw_prefab_rot: 0 for upright objects */
+    e_angle  roll;
 } e_dynamic;
 
 /* How the bands draw their triangles (e_renderer.raster_path). Every path
@@ -174,6 +176,10 @@ void e_renderer_set_data(e_renderer *r, const e_game_data *data);
 /* Queues a prefab for the next frame. Returns 0 (and counts it) when the
  * queue is full or the prefab index is invalid. */
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
+
+/* Same with a full orientation (e_draw_prefab_rot). */
+int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                          e_angle roll);
 
 /* Renders one frame (see above), then clears the dynamic queue. `frame` is
  * the per-frame arena, already reset by the caller. target may be NULL (the

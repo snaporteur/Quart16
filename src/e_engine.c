@@ -158,3 +158,10 @@ void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw)
     E_ASSERT(e != NULL);
     (void)e_renderer_submit(&e->renderer, prefab, pos, yaw);
 }
+
+void e_draw_prefab_rot(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                       e_angle roll)
+{
+    E_ASSERT(e != NULL);
+    (void)e_renderer_submit_rot(&e->renderer, prefab, pos, yaw, pitch, roll);
+}

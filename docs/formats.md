@@ -166,7 +166,10 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
   named instance through `DATA_INSTANCE_<SCENE>_<ID>`: its index in
   `e_game_data.instances`, numbered chunk after chunk (`e_world_instance` gives its
   position).
-- `pos`: the object's origin, absolute metres. `yaw`: any angle. No pitch, roll or scale.
+- `pos`: the object's origin, absolute metres. `yaw`: any angle. `pitch` and `roll`
+  (optional, degrees, assets version 8) tilt it: R = Ry(yaw) Rx(pitch) Rz(roll), each
+  right-handed (pitch > 0 raises the −Z front, roll > 0 the +X side). An object with blocking
+  volumes or zones cannot be tilted (they are upright prisms). No scale.
 - `props`: integer values, or references `"scene:<name>"` and `"spawn:<name>"`, which the
   compiler turns into indices (a spawn is looked up in the scene given by the same props).
   Keys become `DATA_PROP_<KEY>` (alphabetical), read with `e_world_prop`. Values are 32-bit

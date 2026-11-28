@@ -42,7 +42,7 @@
 
 /* Version of this format. e_init refuses data with another version.
  * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
-#define E_ASSETS_VERSION 7u
+#define E_ASSETS_VERSION 8u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -239,7 +239,7 @@ typedef struct e_prefab {
 } e_prefab;
 
 /*
- * One placed prefab. 12 bytes. The position is relative to the origin of the
+ * One placed prefab. 16 bytes. The position is relative to the origin of the
  * chunk that holds the instance (its minimum X/Z corner, at Y = 0), in 8.8
  * metres; an instance belongs to the chunk that contains its position, and the
  * chunk bounding box includes the instance's bounding sphere.
@@ -252,6 +252,8 @@ typedef struct e_instance {
     int16_t  x, y, z;   /* pivot position in the chunk, 8.8 metres */
     e_angle  yaw;       /* rotation around +Y; multiples of E_ANGLE_QUARTER are
                            the common, cheapest case */
+    e_angle  pitch;     /* tilt (version 8): R = Ry(yaw) Rx(pitch) Rz(roll), as */
+    e_angle  roll;      /* e_draw_prefab_rot; 0 and 0 for an upright object */
     uint8_t  flags;     /* reserved, 0 */
     uint8_t  pad;
 } e_instance;
@@ -633,7 +635,7 @@ E_STATIC_ASSERT(sizeof(e_vtx16) == 6, e_vtx16_is_6_bytes);
 E_STATIC_ASSERT(sizeof(e_face) == 12, e_face_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_uv) == 4, e_uv_is_4_bytes);
 E_STATIC_ASSERT(sizeof(e_material) == 4, e_material_is_4_bytes);
-E_STATIC_ASSERT(sizeof(e_instance) == 12, e_instance_is_12_bytes);
+E_STATIC_ASSERT(sizeof(e_instance) == 16, e_instance_is_16_bytes);
 E_STATIC_ASSERT(sizeof(e_cell) == 4, e_cell_is_4_bytes);
 E_STATIC_ASSERT(sizeof(e_slope) == 6, e_slope_is_6_bytes);
 E_STATIC_ASSERT(sizeof(e_vxz) == 8, e_vxz_is_8_bytes);

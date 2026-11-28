@@ -204,6 +204,15 @@ e_world *e_engine_world(e_engine *e);
  */
 void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw);
 
+/*
+ * Same, with a full orientation: R = Ry(yaw) * Rx(pitch) * Rz(roll), every
+ * angle right-handed about its axis (pitch > 0 raises the -Z front, roll > 0
+ * raises the +X side). A tilted object relights its faces and draws its
+ * horizontal faces as ordinary triangles. pitch = roll = 0 is e_draw_prefab.
+ */
+void e_draw_prefab_rot(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                       e_angle roll);
+
 /* ------------------------------------------------------------------------- */
 /* Hooks                                                                     */
 /* ------------------------------------------------------------------------- */

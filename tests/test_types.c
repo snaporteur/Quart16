@@ -182,7 +182,7 @@ E_TEST(config_and_asset_constants)
     E_CHECK_EQ_INT(E_VTX_TO_FX(-384), E_FX_FRAC(-3, 2));
     E_CHECK_EQ_INT(sizeof(e_face), 12);
     E_CHECK_EQ_INT(sizeof(e_cell), 4);
-    E_CHECK_EQ_INT(sizeof(e_instance), 12);
+    E_CHECK_EQ_INT(sizeof(e_instance), 16);
 }
 
 E_TEST(palette_row_indexing)

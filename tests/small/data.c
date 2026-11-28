@@ -4,8 +4,8 @@
  */
 #include "data.h"
 
-#if E_ASSETS_VERSION != 7
-#error "data.c was generated for E_ASSETS_VERSION 7: regenerate it with compiler/"
+#if E_ASSETS_VERSION != 8
+#error "data.c was generated for E_ASSETS_VERSION 8: regenerate it with compiler/"
 #endif
 
 /* The compiler's model of the e_assets.h layout (4- and 8-byte pointers). */
@@ -17,7 +17,7 @@ E_STATIC_ASSERT(sizeof(e_palette) == (sizeof(void *) == 4 ? 524u : sizeof(void *
 E_STATIC_ASSERT(sizeof(e_texture) == (sizeof(void *) == 4 ? 8u : sizeof(void *) == 8 ? 16u : sizeof(e_texture)), data_layout_e_texture);
 E_STATIC_ASSERT(sizeof(e_material) == 4, data_layout_e_material);
 E_STATIC_ASSERT(sizeof(e_prefab) == (sizeof(void *) == 4 ? 24u : sizeof(void *) == 8 ? 32u : sizeof(e_prefab)), data_layout_e_prefab);
-E_STATIC_ASSERT(sizeof(e_instance) == 12, data_layout_e_instance);
+E_STATIC_ASSERT(sizeof(e_instance) == 16, data_layout_e_instance);
 E_STATIC_ASSERT(sizeof(e_cell) == 4, data_layout_e_cell);
 E_STATIC_ASSERT(sizeof(e_slope) == 6, data_layout_e_slope);
 E_STATIC_ASSERT(sizeof(e_spawn) == 16, data_layout_e_spawn);
@@ -1079,13 +1079,13 @@ static const e_cell s_cells[1024] = {
 
 /* Instances: x, y, z relative to the chunk's min corner (8.8 m); yaw: 65536 = one turn, counter-clockwise from above. */
 static const e_instance s_instances[7] = {
-    {.prefab=3,.x=3072,.y=64,.z=3072,.yaw=0,.flags=0}, /* chunk 0: building_a */
-    {.prefab=4,.x=3840,.y=64,.z=3840,.yaw=49152,.flags=0}, /* chunk 1: building_b */
-    {.prefab=7,.x=1536,.y=64,.z=6656,.yaw=0,.flags=0}, /* chunk 2: door */
-    {.prefab=3,.x=2048,.y=64,.z=4096,.yaw=32768,.flags=0}, /* chunk 2: building_a */
-    {.prefab=4,.x=4864,.y=64,.z=5888,.yaw=16384,.flags=0}, /* chunk 2: building_b */
-    {.prefab=3,.x=6656,.y=64,.z=6656,.yaw=0,.flags=0}, /* chunk 3: building_a */
-    {.prefab=12,.x=3584,.y=64,.z=4608,.yaw=0,.flags=0}, /* chunk 3: ramp */
+    {.prefab=3,.x=3072,.y=64,.z=3072,.yaw=0,.pitch=0,.roll=0,.flags=0}, /* chunk 0: building_a */
+    {.prefab=4,.x=3840,.y=64,.z=3840,.yaw=49152,.pitch=0,.roll=0,.flags=0}, /* chunk 1: building_b */
+    {.prefab=7,.x=1536,.y=64,.z=6656,.yaw=0,.pitch=0,.roll=0,.flags=0}, /* chunk 2: door */
+    {.prefab=3,.x=2048,.y=64,.z=4096,.yaw=32768,.pitch=0,.roll=0,.flags=0}, /* chunk 2: building_a */
+    {.prefab=4,.x=4864,.y=64,.z=5888,.yaw=16384,.pitch=0,.roll=0,.flags=0}, /* chunk 2: building_b */
+    {.prefab=3,.x=6656,.y=64,.z=6656,.yaw=0,.pitch=0,.roll=0,.flags=0}, /* chunk 3: building_a */
+    {.prefab=12,.x=3584,.y=64,.z=4608,.yaw=0,.pitch=0,.roll=0,.flags=0}, /* chunk 3: ramp */
 };
 
 /* Potentially visible sets (compiler/src/pvs.rs): per chunk, 32 masks [eye level][region z][region x];
@@ -1242,7 +1242,7 @@ static const e_cell s_test_room_cells[256] = {
 
 /* Instances: x, y, z relative to the chunk's min corner (8.8 m); yaw: 65536 = one turn, counter-clockwise from above. */
 static const e_instance s_test_room_instances[1] = {
-    {.prefab=7,.x=4096,.y=64,.z=3584,.yaw=0,.flags=0}, /* chunk 0: door */
+    {.prefab=7,.x=4096,.y=64,.z=3584,.yaw=0,.pitch=0,.roll=0,.flags=0}, /* chunk 0: door */
 };
 
 /* Volumes (docs/formats.md 5.1): base points in world metres, counter-clockwise from above. */
