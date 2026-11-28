@@ -9,10 +9,16 @@
 #   make -f Makefile.numworks run      build, then install on a calculator over USB
 #   make -f Makefile.numworks clean
 #
-# Emulator (host cc + raylib, platform/numworks/sim):
-#   make -f Makefile.numworks sim          build platform/numworks/build-sim/tinyengine_sim
-#   make -f Makefile.numworks sim-run      run it in a window
-#   make -f Makefile.numworks sim-shots    scripted headless run, PNGs in build-sim/shots/
+# Emulator of the N0120 (QEMU + raylib, platform/numworks/emu): runs the device
+# code on an emulated Cortex-M7 and times it at 550 MHz.
+#   make -f Makefile.numworks sim          build platform/numworks/build-emu/
+#   make -f Makefile.numworks sim-run      run it in a window, at the calculator's speed
+#   make -f Makefile.numworks sim-shots    scripted headless run: timing report, PNGs in
+#                                          platform/numworks/build-emu/shots/
+#
+# Host build (this Mac's CPU, UBSan; its speed means nothing, platform/numworks/sim):
+#   make -f Makefile.numworks host-run     run it in a window
+#   make -f Makefile.numworks host-shots   scripted headless run, PNGs in build-sim/shots/
 #
 # Needs arm-none-eabi-gcc and Node.js: the NumWorks SDK (eadk.h, the linker
 # scripts, the icon converter and the USB installer) is the npm package nwlink,
@@ -116,50 +122,55 @@ $(BUILD_DIR)/icon.o: $(ICON)
 	$(Q)$(NWLINK) png-icon-o $< $@
 
 # ---------------------------------------------------------------------------
-# EADK emulator (host)
+# Host build (UBSan)
 # ---------------------------------------------------------------------------
 # main_numworks.c and the engine built for the host against
 # platform/numworks/sim/eadk.h, with E_TARGET_NUMWORKS (same heap size and
-# limits as the device) and UBSan. raylib comes from Homebrew by default.
+# limits as the device) and UBSan. It checks the code, not its speed. raylib
+# comes from Homebrew by default.
 
 SIM_DIR ?= platform/numworks/build-sim
 SIM_CC ?= cc
 RAYLIB ?= $(firstword $(wildcard /opt/homebrew/opt/raylib /usr/local/opt/raylib))
-SIM_CFLAGS := -std=c99 -O2 -g -Wall -Wextra -DE_TARGET_NUMWORKS -Isrc -I. \
-              -Iplatform/numworks/sim -fsanitize=undefined -fno-sanitize-recover=undefined
-SIM_LDLIBS := -fsanitize=undefined
+RAYLIB_CFLAGS :=
+RAYLIB_LDLIBS :=
 ifneq ($(RAYLIB),)
-SIM_CFLAGS += -I$(RAYLIB)/include
-SIM_LDLIBS += -L$(RAYLIB)/lib
+RAYLIB_CFLAGS += -I$(RAYLIB)/include
+RAYLIB_LDLIBS += -L$(RAYLIB)/lib
 endif
-SIM_LDLIBS += -lraylib -lm
+RAYLIB_LDLIBS += -lraylib -lm
 ifeq ($(shell uname -s),Darwin)
-SIM_LDLIBS += -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
+RAYLIB_LDLIBS += -framework OpenGL -framework Cocoa -framework IOKit -framework CoreVideo
 endif
+SIM_CFLAGS := -std=c99 -O2 -g -Wall -Wextra -DE_TARGET_NUMWORKS -Isrc -I. \
+              -Iplatform/numworks/sim -fsanitize=undefined -fno-sanitize-recover=undefined \
+              $(RAYLIB_CFLAGS)
+SIM_LDLIBS := -fsanitize=undefined $(RAYLIB_LDLIBS)
 
 SIM_SRC := $(SRC) platform/numworks/sim/eadk_sim.c
 SIM_OBJ := $(addprefix $(SIM_DIR)/,$(SIM_SRC:.c=.o))
 
-# The scripted run of sim-shots: 30 fps virtual clock; stand still, walk,
-# turn left while walking, walk, run (OK), orbit the camera (var).
+# The scripted run of sim-shots and host-shots: stand still, walk, turn left
+# while walking, walk, run (OK), orbit the camera (var). host-shots uses a 30 fps
+# virtual clock; sim-shots uses the emulated calculator's clock.
 SIM_FRAMES ?= 240
 SIM_DT_MS ?= 33
-SIM_INPUT ?= 20:none;60:up;25:up+left;45:up;40:up+ok;30:var
+SIM_INPUT ?= 1:toolbox;19:none;60:up;25:up+left;45:up;40:up+ok;30:var
 SIM_SHOT_AT ?= 1,20,80,105,150,190,240
+SIM_SCRIPT = EADK_SIM_FRAMES=$(SIM_FRAMES) EADK_SIM_INPUT="$(SIM_INPUT)" \
+             EADK_SIM_SHOT_AT=$(SIM_SHOT_AT)
 
-.PHONY: sim
-sim: $(SIM_DIR)/$(APP)_sim
+.PHONY: host
+host: $(SIM_DIR)/$(APP)_sim
 
-.PHONY: sim-run
-sim-run: $(SIM_DIR)/$(APP)_sim
+.PHONY: host-run
+host-run: $(SIM_DIR)/$(APP)_sim
 	./$<
 
-.PHONY: sim-shots
-sim-shots: $(SIM_DIR)/$(APP)_sim
+.PHONY: host-shots
+host-shots: $(SIM_DIR)/$(APP)_sim
 	@mkdir -p $(SIM_DIR)/shots
-	EADK_SIM_FRAMES=$(SIM_FRAMES) EADK_SIM_DT_MS=$(SIM_DT_MS) \
-	EADK_SIM_INPUT="$(SIM_INPUT)" EADK_SIM_SHOT=$(SIM_DIR)/shots/frame \
-	EADK_SIM_SHOT_AT=$(SIM_SHOT_AT) ./$<
+	$(SIM_SCRIPT) EADK_SIM_DT_MS=$(SIM_DT_MS) EADK_SIM_SHOT=$(SIM_DIR)/shots/frame ./$<
 
 $(SIM_DIR)/$(APP)_sim: $(SIM_OBJ)
 	@echo "LD      $@"
@@ -170,9 +181,71 @@ $(SIM_DIR)/%.o: %.c
 	@echo "CC      $<"
 	$(Q)$(SIM_CC) $(SIM_CFLAGS) -MMD -MP -c $< -o $@
 
+# ---------------------------------------------------------------------------
+# N0120 emulator (QEMU)
+# ---------------------------------------------------------------------------
+# Three parts (platform/numworks/emu/nwemu.h): the guest (the very objects of
+# the device build, plus startup code and EADK calls), a QEMU plugin holding the
+# time model, and the host program that shows the screen. The hardware
+# parameters are NW_* environment variables (emu/host.c).
+#
+# Needs qemu, capstone, glib (installed with qemu) and raylib, from Homebrew.
+
+EMU_SRC := platform/numworks/emu
+EMU_DIR ?= platform/numworks/build-emu
+HOMEBREW ?= $(firstword $(wildcard /opt/homebrew /usr/local))
+EMU_ELF := $(EMU_DIR)/$(APP)_emu.elf
+EMU_PLUGIN := $(EMU_DIR)/nwplugin.so
+EMU_HOST := $(EMU_DIR)/nwemu
+EMU_HOST_CFLAGS := -std=gnu11 -O2 -g -Wall -Wextra -I$(EMU_SRC)
+PLUGIN_CFLAGS = $(EMU_HOST_CFLAGS) -fPIC -shared -I$(HOMEBREW)/include \
+                $(shell pkg-config --cflags glib-2.0)
+PLUGIN_LDLIBS = -L$(HOMEBREW)/lib -lcapstone $(shell pkg-config --libs glib-2.0)
+ifeq ($(shell uname -s),Darwin)
+# The qemu_plugin_* functions are in the qemu binary that loads the plugin.
+PLUGIN_LDLIBS += -undefined dynamic_lookup
+endif
+EMU_RUN = ./$(EMU_HOST) $(EMU_PLUGIN) $(EMU_ELF) $(NW_RAM_LENGTH)
+
+.PHONY: sim
+sim: $(EMU_ELF) $(EMU_PLUGIN) $(EMU_HOST)
+
+.PHONY: sim-run
+sim-run: sim
+	$(EMU_RUN)
+
+.PHONY: sim-shots
+sim-shots: sim
+	@mkdir -p $(EMU_DIR)/shots
+	$(SIM_SCRIPT) EADK_SIM_SHOT=$(EMU_DIR)/shots/frame $(EMU_RUN)
+
+# The device objects, linked for the emulated memory map with the same RAM limit
+# as the calculator: an app that does not fit fails here too.
+$(EMU_ELF): $(OBJ) $(EMU_DIR)/guest.o $(EMU_SRC)/guest.ld
+	@echo "LD      $@"
+	$(Q)$(CC) $(CFLAGS) $(EADK_CFLAGS) --specs=nano.specs -nostartfiles \
+		-Wl,--gc-sections -Wl,--defsym=NW_RAM_LENGTH=$(NW_RAM_LENGTH) \
+		-T $(EMU_SRC)/guest.ld $(OBJ) $(EMU_DIR)/guest.o -o $@
+
+$(EMU_DIR)/guest.o: $(EMU_SRC)/guest.c $(EMU_SRC)/nwemu.h
+	@mkdir -p $(dir $@)
+	@echo "CC      $<"
+	$(Q)$(CC) $(CFLAGS) $(EADK_CFLAGS) -I$(EMU_SRC) -c $< -o $@
+
+$(EMU_PLUGIN): $(EMU_SRC)/plugin.c $(EMU_SRC)/timing.c $(EMU_SRC)/timing.h $(EMU_SRC)/nwemu.h
+	@mkdir -p $(dir $@)
+	@echo "PLUGIN  $@"
+	$(Q)$(SIM_CC) $(PLUGIN_CFLAGS) $(filter %.c,$^) $(PLUGIN_LDLIBS) -o $@
+
+$(EMU_HOST): $(EMU_SRC)/host.c platform/numworks/sim/eadk_sim.c platform/numworks/sim/eadk.h $(EMU_SRC)/nwemu.h
+	@mkdir -p $(dir $@)
+	@echo "HOSTCC  $@"
+	$(Q)$(SIM_CC) $(EMU_HOST_CFLAGS) -DEADK_SIM_NO_REPORT -Iplatform/numworks/sim \
+		$(RAYLIB_CFLAGS) $(filter %.c,$^) $(RAYLIB_LDLIBS) -o $@
+
 .PHONY: clean
 clean:
 	@echo "CLEAN"
-	$(Q)rm -rf $(BUILD_DIR) $(SIM_DIR)
+	$(Q)rm -rf $(BUILD_DIR) $(SIM_DIR) $(EMU_DIR)
 
 -include $(OBJ:.o=.d) $(SIM_OBJ:.o=.d)

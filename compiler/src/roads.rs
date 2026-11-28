@@ -614,7 +614,7 @@ mod tests {
         let (cw, ch) = (w.div_ceil(CHUNK_CELLS), h.div_ceil(CHUNK_CELLS));
         let mut chunks = vec![
             IrChunk {
-                cells: vec![IrCell { height: 1, ground: KERB, flags: 0 }; 256],
+                cells: vec![IrCell { height: 1, ground: KERB, flags: 0, slope: 0 }; 256],
                 ..Default::default()
             };
             cw * ch
@@ -623,11 +623,19 @@ mod tests {
             for (x, c) in row.bytes().enumerate() {
                 if c == b'#' {
                     let k = &mut chunks[(z / 16) * cw + x / 16];
-                    k.cells[(z % 16) * 16 + x % 16] = IrCell { height: 0, ground: ROAD, flags: 0 };
+                    k.cells[(z % 16) * 16 + x % 16] =
+                        IrCell { height: 0, ground: ROAD, flags: 0, slope: 0 };
                 }
             }
         }
-        IrMap { src_width: w as u32, src_height: h as u32, cw: cw as u16, ch: ch as u16, chunks }
+        IrMap {
+            src_width: w as u32,
+            src_height: h as u32,
+            cw: cw as u16,
+            ch: ch as u16,
+            chunks,
+            ..Default::default()
+        }
     }
 
     /// A 16 x 16 cross: an east-west road (rows 6-9) and a north-south road (columns 6-9),

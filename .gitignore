@@ -5,3 +5,4 @@ compiler/target/
 .DS_Store
 .claude/worktrees/
 platform/numworks/build-sim/
+platform/numworks/build-emu/

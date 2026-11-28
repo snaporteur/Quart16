@@ -258,6 +258,10 @@ void g_ai_set_enabled(int enabled);
  * emptied). */
 void g_ai_init(e_engine *e);
 
+/* Removes what the spawner may despawn, wherever it is: its pedestrians,
+ * corpses and cars (a cutscene clears the stage with it). */
+void g_ai_clear(e_engine *e);
+
 /*
  * Called once per frame by game.c, after the player controller has written
  * the player's intent and before any character or car moves (see the frame

@@ -1,6 +1,0 @@
-# corpse: flat colours, the characters' red and face colour.
-newmtl body
-Kd 0.80 0.15 0.12
-
-newmtl head
-Kd 0.95 0.80 0.60

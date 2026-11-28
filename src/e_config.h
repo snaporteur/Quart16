@@ -139,7 +139,7 @@
 #define E_CHUNK_SIZE  (E_CELL_SIZE * E_CHUNK_CELLS)   /* 32 m */
 
 /* Highest step the player climbs without jumping: 0.5 m (2 height units).
- * Grid stairs rise by at most this much per cell. */
+ * A slope may rise by more per cell: steepness is E_CELL_STEEP. */
 #define E_STEP_MAX E_FX_FRAC(1, 2)
 
 /* Gravity used by e_world_move_box, in m/s^2. */
@@ -165,7 +165,7 @@
 #define E_FRUSTUM_CORNER_DEN 9
 
 /* Default depth where fog starts (fog level 0 before it), for game data with
- * no fog range (fog_end == 0); compiled data takes it from [fog] in game.toml. */
+ * no fog range (fog_end == 0); compiled data takes it from the scene's fog. */
 #define E_FOG_START E_FX(12)
 
 /*
@@ -196,12 +196,35 @@
 #define E_PVS_REGIONS_SIDE  (E_CHUNK_CELLS / E_PVS_REGION_CELLS)
 #define E_PVS_MASKS         (E_PVS_LEVELS * E_PVS_REGIONS_SIDE * E_PVS_REGIONS_SIDE)
 
-/* Dynamic objects (e_draw_prefab) per frame: the game's characters and cars
+/* Dynamic objects (e_draw_prefab*) per frame: the game's characters and cars
  * (G_MAX_CHARACTERS 12 + G_MAX_VEHICLES 8 in g_character.h / g_vehicle.h),
  * the impact markers (G_WPN_MAX_IMPACTS 4) and a few weapons in hand, checked
- * by game.c. RAM: sizeof(e_dynamic) = 16 B each in the renderer, persistent:
- * 448 B. */
+ * by game.c. RAM: sizeof(e_dynamic) = 28 B each in the renderer, in the
+ * persistent arena of the engine heap: 784 B. */
 #define E_MAX_DYNAMIC 28
+
+/* The 2D layer of one frame (e_draw_text, e_draw_rect; e_text.h): how many
+ * elements (a rectangle, or one line of text) and how many characters. A full
+ * screen line is 53 characters of the 6 px font. RAM: 12 B per element and
+ * 1 B per character, in the renderer (persistent arena): 544 B. */
+#define E_MAX_OVERLAY_ITEMS 24
+#define E_MAX_OVERLAY_CHARS 256
+
+/* Cutscenes (e_cutscene.h). The actors of one cutscene share the
+ * E_MAX_DYNAMIC objects of the frame with what the game draws; 8 B of RAM
+ * each in the engine state. The subtitle box spans the screen but for a
+ * margin; the compiler wraps the texts to it (compiler/src/cutscene.rs:
+ * margin and padding on both sides, and the room of the waiting mark). */
+#define E_CUTSCENE_MAX_ACTORS 12
+#define E_SUBTITLE_MARGIN     4
+#define E_SUBTITLE_PAD        4
+#define E_SUBTITLE_BG         E_RGB(0, 0, 0)
+#define E_SUBTITLE_FG         E_RGB(255, 255, 255)
+#define E_SUBTITLE_SPEAKER_FG E_RGB(255, 208, 64)
+
+/* Most parts of a limbed character (the renderer poses them on the stack:
+ * 48 B each). */
+#define E_CHARACTER_MAX_PARTS 16
 
 /* Near plane: 0.25 m. A bigger value gives more 1/z depth precision and less
  * clipping; the third-person camera never gets closer to a wall than this. */

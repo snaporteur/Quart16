@@ -29,8 +29,9 @@
 
 #include <string.h>
 
-/* The ground index of sidewalk cells (e_cell.ground). The compiler emits it
- * in data.h; 1 is its place in assets/game.toml, kept as a fallback. */
+/* The ground value of sidewalk cells (e_cell.ground). The compiler emits it
+ * in data.h; 1 is its place in the city's terrain materials, kept as a
+ * fallback for data without it. */
 #ifndef DATA_GROUND_SIDEWALK
 #define DATA_GROUND_SIDEWALK 1
 #endif
@@ -148,18 +149,26 @@ static e_fx g_ai_centre(int c)
     return (e_fx)((uint32_t)c << E_CELL_SHIFT) + G_AI_HALF_CELL;
 }
 
+/* Highest surface at the centre of cell (cx, cz): the cell top, or an
+ * object's blocking volume over it (a building). */
+static e_fx g_ai_top(const e_world *w, int cx, int cz)
+{
+    return e_world_height_at(w, g_ai_centre(cx), g_ai_centre(cz));
+}
+
 static int g_ai_sidewalk(const e_world *w, int cx, int cz)
 {
     const e_cell *c = e_world_cell_at(w, cx, cz);
     return c->ground == DATA_GROUND_SIDEWALK &&
-           !(c->flags & (E_CELL_SOLID | E_CELL_WATER));
+           !(c->flags & (E_CELL_SOLID | E_CELL_WATER)) &&
+           g_ai_top(w, cx, cz) <= e_cell_top(c) + E_STEP_MAX;
 }
 
 /* A cell a character cannot walk into from floor height y. */
 static int g_ai_blocked(const e_world *w, int cx, int cz, e_fx y)
 {
     const e_cell *c = e_world_cell_at(w, cx, cz);
-    return (c->flags & (E_CELL_SOLID | E_CELL_WATER)) || e_cell_top(c) > y + E_STEP_MAX;
+    return (c->flags & (E_CELL_SOLID | E_CELL_WATER)) || g_ai_top(w, cx, cz) > y + E_STEP_MAX;
 }
 
 /* 1 when cell (cx, cz) is in the active chunks. */
@@ -940,6 +949,19 @@ static void g_ai_count(g_ai_census *c)
             c->cars++;
         }
     }
+}
+
+void g_ai_clear(e_engine *e)
+{
+    int i;
+    for (i = 0; i < G_MAX_VEHICLES; i++) {
+        if (g_ai_owned_car(g_vehicle_get(i))) g_vehicle_remove(e, i);
+    }
+    for (i = 0; i < G_MAX_CHARACTERS; i++) {
+        const g_character *ch = g_character_get(i);
+        if (g_ai_owned_walker(ch) || g_ai_owned_corpse(ch)) g_character_remove(i);
+    }
+    memset(g_ai_s.hidden, 0, sizeof(g_ai_s.hidden));
 }
 
 /* 1 when a thing at (x, z) is hidden: out of the view and not near. */

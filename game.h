@@ -17,6 +17,10 @@
  *                     values (T13; a stub until then)
  *   g_ai.c/.h         pedestrian and driver brains, the spawner (T14; a stub
  *                     until then)
+ *   g_hud.c/.h        health, weapon and rounds; frame rate and position in
+ *                     debug mode
+ *   g_cutscene.c/.h   cutscenes: the game's side of e_cutscene_*, the
+ *                     reactions to their events
  * Every g_*.c includes game.h, which includes the module headers. Units: see
  * g_character.h (16.16 metres, 65536 = one turn, 0 = north, CCW).
  *
@@ -29,6 +33,9 @@
  * ---------------------------------------------------------------------------
  * Frame order (g_update)
  * ---------------------------------------------------------------------------
+ *   0. A cutscene (g_cutscene_update): while one plays, it is the whole frame
+ *      (the world stands still, only its two buttons act); in the frame it
+ *      ends the steps below follow.
  *   1. START toggles the debug free camera.
  *   2. Respawn, then the player controller. In debug mode SELECT respawns
  *      the player at the spawn point (revived if dead, out of its car); in
@@ -44,7 +51,9 @@
  *      G_INTENT_NEXT_WEAPON switches weapons (g_weapon_next), the one-shot
  *      bits (JUMP, USE, NEXT_WEAPON) are cleared, then, if the intent had USE,
  *      g_vehicle_try_enter (so a character that just got in does not leave in
- *      step 5 of the same frame).
+ *      step 5 of the same frame). For the player on foot inside a door zone
+ *      (tag `door`, props `to_scene` and `to_spawn`), USE asks for that scene
+ *      instead (next_scene), done by g_scene_switch at the end of the frame.
  *   4b. g_weapon_update: cooldowns, shots of the characters with FIRE.
  *   5. Cars, in pool order: g_vehicle_step with the driver's intent (a zero
  *      intent without a driver); the driver's one-shot bits are then cleared.
@@ -52,12 +61,14 @@
  *      runs over the living characters on foot it hits fast enough
  *      (crushing, g_vehicle.h) and drives over corpses.
  *   5b. g_characters_tick: the dead_time of every corpse grows by dt.
+ *   5c. A scene asked for by a door in step 4: g_scene_switch.
  *   6. Camera: the debug free camera, or the follow camera on the player,
  *      or on the player's car (G_VEH_CAM_* distances) while it drives; on a
  *      dead player it keeps orbiting the body, its focus lowered to
  *      G_CAM_DEAD_FOCUS above the floor.
  *   7. Drawing: g_characters_draw (characters on foot, corpses),
- *      g_vehicle_draw, g_weapon_draw (weapons in hand, impact markers).
+ *      g_vehicle_draw, g_weapon_draw (weapons in hand, impact markers), then
+ *      g_hud_draw (the 2D layer, over the 3D image).
  * In debug mode the player (and the car it drives) is frozen: not stepped,
  * still drawn; everything else keeps moving.
  *
@@ -79,6 +90,9 @@
  *   LEFT / RIGHT steer
  *   Y            leave the car
  *   L / R, START as on foot (no shooting from a car)
+ * Cutscene:
+ *   A            [Z]          go on after a waiting subtitle
+ *   SELECT       [Backspace]  skip the cutscene
  * Debug free camera (the player is frozen but still drawn):
  *   UP / DOWN    fly forward / backward along the view direction
  *   LEFT / RIGHT turn the camera
@@ -103,6 +117,8 @@
 #include "g_vehicle.h"
 #include "g_ai.h"
 #include "g_weapon.h"
+#include "g_hud.h"
+#include "g_cutscene.h"
 
 /* The player's box and eye height: every character's (g_character.h). */
 #define G_PLAYER_HALF_W   G_CHAR_HALF_W
@@ -146,9 +162,16 @@ typedef struct g_state {
     e_angle  cam_elev;      /* current elevation of the orbit (signed) */
     e_vec3   cam_focus;     /* lagged head position, the orbit centre */
     e_fx     cam_dist;      /* current distance from the focus */
+    e_fx     cam_foot_dist; /* on-foot target distance in this scene: its
+                               camera_dist, or G_CAM_DIST */
+
+    /* Scene change asked for during the frame (a door), done at its end. */
+    int16_t  next_scene;    /* index into e_game_data.scenes, -1: none */
+    int16_t  next_spawn;    /* spawn of that scene */
 
     /* Debug. */
     uint8_t  debug;         /* 1: free camera */
+    uint8_t  cutscene;      /* 1: a cutscene has the screen (g_cutscene.c) */
     uint32_t frames;        /* g_update calls since g_init */
 } g_state;
 
@@ -159,6 +182,18 @@ void g_init(e_engine *e);
 /* Called at every e_update with the same input and time step: runs the frame
  * order above. */
 void g_update(e_engine *e, const e_input *in, e_fx dt);
+
+/*
+ * Moves the game to scene `scene` (index into e_game_data.scenes, DATA_SCENE_*
+ * in data.h), the player at its spawn `spawn` (DATA_SPAWN_<SCENE>_<NAME>):
+ * only the player's state goes along (health, weapons and ammo; out of its
+ * car first). Every other character, every car, the AI and the impacts are
+ * removed, the AI starts again in the new scene and the camera snaps behind
+ * the player at the scene's distance. Returns 0 (nothing changes) on an
+ * invalid scene or spawn. Not during a frame's character loop: a door asks
+ * for it with next_scene, and g_update does it at the end of the frame.
+ */
+int g_scene_switch(e_engine *e, int scene, int spawn);
 
 /* Puts the player on the floor at (x, z), facing `heading`, standing still
  * (out of its car first), and snaps the camera behind it at the next update

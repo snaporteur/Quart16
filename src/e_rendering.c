@@ -9,6 +9,7 @@
  *   texture coordinates        16.16 texels
  */
 #include "e_rendering.h"
+#include "e_anim.h"
 
 #include <string.h>
 
@@ -73,13 +74,28 @@ typedef struct r_pv {
 
 /* A kept instance. A NULL mesh never occurs; `impostor` replaces it with a box
  * of its extents in material `mat`. */
+enum {
+    R_INST_MESH = 0,    /* u.mesh */
+    R_INST_BOX = 1,     /* a box with the extents of u.mesh, in `mat` */
+    R_INST_PARTS = 2,   /* the posed parts of u.character */
+    R_INST_SPRITE = 3   /* cell `aux` of u.sprite */
+};
+
 typedef struct r_inst {
-    const e_mesh *mesh;
+    union {
+        const e_mesh      *mesh;
+        const e_character *character;
+        const e_impostor  *sprite;
+    } u;
     e_vec3  pos;
-    e_fx    zfog;      /* view depth of the bounding sphere centre */
+    e_fx    zfog;      /* LOD depth, which gives the fog level */
+    e_fx    time;      /* R_INST_PARTS: seconds into the animation */
     e_angle yaw;
-    uint8_t impostor;
-    uint8_t mat;
+    e_angle pitch, roll; /* 0 for the common, upright case */
+    uint16_t aux;      /* R_INST_PARTS: the animation; R_INST_SPRITE: the cell */
+    uint8_t kind;      /* R_INST_* */
+    uint8_t mat;       /* R_INST_BOX */
+    uint8_t mirror;    /* R_INST_SPRITE: flipped */
     uint8_t skirt;     /* static instance: extend its bottom (R_SKIRT) */
 } r_inst;
 
@@ -150,17 +166,25 @@ static E_INLINE uint8_t r_fog_level(const e_renderer *r, const e_material *m, e_
 
 int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
 {
-    int k;
     memset(r, 0, sizeof(*r));
-    r->data = data;
     r->use_pvs = 1;
     r->band_color = E_ARENA_NEW(persistent, e_color, E_SCREEN_W * E_BAND_H);
     r->band_depth = E_ARENA_NEW(persistent, uint16_t, E_SCREEN_W * E_BAND_H);
     if (r->band_color == NULL || r->band_depth == NULL) return 0;
+    e_renderer_set_data(r, data);
+    return 1;
+}
+
+void e_renderer_set_data(e_renderer *r, const e_game_data *data)
+{
+    int k;
+    r->data = data;
+    r->ndynamic = 0;
+    e_overlay_clear(&r->overlay);
 
     /* Fog level L at depth Z is round((L_max) * (Z - start) / (end - start)):
      * level k starts at start + (k - 1/2) / L_max * (end - start). start and
-     * end come from the game data ([fog] in game.toml); fog_end == 0 (hand-built
+     * end come from the game data (the scene's fog); fog_end == 0 (hand-built
      * data) means the E_FOG_START / E_DRAW_DISTANCE defaults. With the fog off
      * (start == end == E_DRAW_DISTANCE) every level starts at the far plane, so
      * nothing on screen is fogged. */
@@ -183,10 +207,10 @@ int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
     r->light_side[1] = r_light(data, -E_FX_ONE, 0, 0);
     r->light_side[2] = r_light(data, 0, 0, E_FX_ONE);
     r->light_side[3] = r_light(data, 0, 0, -E_FX_ONE);
-    return 1;
 }
 
-int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
+static int r_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                    e_angle roll, int anim, e_fx time)
 {
     e_dynamic *d;
     if (prefab >= r->data->nprefabs || r->ndynamic >= E_MAX_DYNAMIC) {
@@ -195,9 +219,30 @@ int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
     }
     d = &r->dynamic[r->ndynamic++];
     d->pos = pos;
+    d->time = time;
     d->prefab = prefab;
     d->yaw = yaw;
+    d->pitch = pitch;
+    d->roll = roll;
+    d->anim = (int16_t)(anim < 0 || anim > 255 ? -1 : anim);
     return 1;
+}
+
+int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw)
+{
+    return r_submit(r, prefab, pos, yaw, 0, 0, -1, 0);
+}
+
+int e_renderer_submit_anim(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                           e_fx time)
+{
+    return r_submit(r, prefab, pos, yaw, 0, 0, anim, time);
+}
+
+int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                          e_angle roll)
+{
+    return r_submit(r, prefab, pos, yaw, pitch, roll, -1, 0);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -540,7 +585,7 @@ static const e_cell *r_row(const e_world *w, int ccx, int gz)
 static E_INLINE uint32_t r_cell_key(const e_cell *c)
 {
     return (uint32_t)c->height | ((uint32_t)c->ground << 8) |
-           ((uint32_t)(c->flags & E_CELL_NO_FLOOR) << 16);
+           ((uint32_t)(c->flags & (E_CELL_NO_FLOOR | E_CELL_SLOPED)) << 16);
 }
 
 /* Bits i (0..15) of the cells of `row` higher than the same cell of `other`
@@ -555,14 +600,17 @@ static uint32_t r_higher(const e_cell *row, const e_cell *other)
 }
 
 /* Run boundaries of a row: bit i set when a run starts at cell i (0..16);
- * bits 0 and 16 always (the chunk edges). */
+ * bits 0 and 16 always (the chunk edges). A sloped cell is always a run of
+ * its own. */
 static uint32_t r_row_breaks(const e_cell *row)
 {
     uint32_t m = 1u | (1u << 16);
     int i;
     if (row == NULL) return m;
     for (i = 1; i < 16; i++) {
-        if (r_cell_key(&row[i - 1]) != r_cell_key(&row[i])) m |= 1u << i;
+        if (r_cell_key(&row[i - 1]) != r_cell_key(&row[i]) ||
+            ((row[i - 1].flags | row[i].flags) & E_CELL_SLOPED))
+            m |= 1u << i;
     }
     return m;
 }
@@ -630,16 +678,18 @@ static void r_grid_top(r_ctx *c, int gx0, int gz, int a, int b, const e_cell *ce
     }
 }
 
-/* A vertical quad from (xa, za) to (xb, zb) between heights lo and hi, in the
- * ground material of `hi_cell`, with light dir (index into light_side). */
-static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e_fx hi,
-                        const e_cell *hi_cell, int dir)
+/* A vertical quad from (xa, za) to (xb, zb), from height loa up to hia at the
+ * first end and from lob up to hib at the second (lo <= hi at each end; one
+ * end may be a single point), in the ground material of `hi_cell`, with light
+ * dir (index into light_side). */
+static void r_grid_side4(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx loa, e_fx hia,
+                         e_fx lob, e_fx hib, const e_cell *hi_cell, int dir)
 {
     const e_material *m = &c->data->materials[hi_cell->ground];
     r_pv p[4];
     r_attr at;
-    e_vec3 bmin = e_v3(e_fxmin(xa, xb), lo, e_fxmin(za, zb));
-    e_vec3 bmax = e_v3(e_fxmax(xa, xb), hi, e_fxmax(za, zb));
+    e_vec3 bmin = e_v3(e_fxmin(xa, xb), e_fxmin(loa, lob), e_fxmin(za, zb));
+    e_vec3 bmax = e_v3(e_fxmax(xa, xb), e_fxmax(hia, hib), e_fxmax(za, zb));
 
     e_fx zfog;
 
@@ -654,11 +704,10 @@ static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e
         e_fx dz = e_fxmax(0, e_fxmax(bmin.z - c->view.pos.z, c->view.pos.z - bmax.z));
         zfog = e_fxmul(e_fxmax(dx, dz), R_DEPTH_PER_DISTANCE);
     }
-    lo -= R_SKIRT;
-    r_pv_world(c, &p[0], xa, lo, za);
-    r_pv_world(c, &p[1], xb, lo, zb);
-    r_pv_world(c, &p[2], xb, hi, zb);
-    r_pv_world(c, &p[3], xa, hi, za);
+    r_pv_world(c, &p[0], xa, loa - R_SKIRT, za);
+    r_pv_world(c, &p[1], xb, lob - R_SKIRT, zb);
+    r_pv_world(c, &p[2], xb, hib, zb);
+    r_pv_world(c, &p[3], xa, hia, za);
     at.kind = R_FLAT;
     at.mat = hi_cell->ground;
     at.light = r_light_level(m, c->r->light_side[dir]);
@@ -670,6 +719,133 @@ static void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo, e
     at.fog = r_fog_level(c->r, m, zfog);
     r_emit(c, &p[0], &p[1], &p[2], &at);
     r_emit(c, &p[0], &p[2], &p[3], &at);
+}
+
+/* A vertical quad between heights lo and hi along the whole segment. */
+static E_INLINE void r_grid_side(r_ctx *c, e_fx xa, e_fx za, e_fx xb, e_fx zb, e_fx lo,
+                                 e_fx hi, const e_cell *hi_cell, int dir)
+{
+    r_grid_side4(c, xa, za, xb, zb, lo, hi, lo, hi, hi_cell, dir);
+}
+
+/* Corners of each edge of a cell, in the order of r_grid_side_slope: north and
+ * south from west to east, west and east from north to south. */
+enum { R_EDGE_N = 0, R_EDGE_S = 1, R_EDGE_W = 2, R_EDGE_E = 3 };
+static const uint8_t r_edge_corners[4][2] = {
+    { E_SLOPE_NW, E_SLOPE_NE }, { E_SLOPE_SW, E_SLOPE_SE },
+    { E_SLOPE_NW, E_SLOPE_SW }, { E_SLOPE_NE, E_SLOPE_SE },
+};
+
+/* Heights of the ends of edge `edge` of cell (gx, gz). */
+static void r_edge(const e_world *w, const e_cell *cell, int gx, int gz, int edge, e_fx *h0,
+                   e_fx *h1)
+{
+    const e_slope *s;
+    if (!(cell->flags & E_CELL_SLOPED)) {
+        *h0 = *h1 = e_cell_top(cell);
+        return;
+    }
+    s = e_world_slope_at(w, gx, gz);
+    *h0 = (e_fx)s->h[r_edge_corners[edge][0]] * E_HEIGHT_STEP;
+    *h1 = (e_fx)s->h[r_edge_corners[edge][1]] * E_HEIGHT_STEP;
+}
+
+/* One part of a sloped side: from p0 to p1, the low surface (lo0, lo1) up to
+ * the high one (hi0, hi1), in the higher cell `hc`. `plus` is 1 when the
+ * higher cell is on the plus side (south or east) of the edge, so the face
+ * looks to the minus side. */
+static void r_slope_part(r_ctx *c, e_fx x0, e_fx z0, e_fx x1, e_fx z1, e_fx lo0, e_fx hi0,
+                         e_fx lo1, e_fx hi1, const e_cell *hc, int plus, int along_x)
+{
+    const e_vec3 *cam = &c->view.pos;
+    if (hc->flags & E_CELL_NO_FLOOR) return;
+    if (along_x) {
+        /* north / south side: the face looks south (2) or north (3) */
+        if (plus ? cam->z >= z0 : cam->z <= z0) return;
+        r_grid_side4(c, x0, z0, x1, z1, lo0, hi0, lo1, hi1, hc, plus ? 3 : 2);
+    } else {
+        if (plus ? cam->x >= x0 : cam->x <= x0) return;
+        r_grid_side4(c, x0, z0, x1, z1, lo0, hi0, lo1, hi1, hc, plus ? 1 : 0);
+    }
+}
+
+/* The side on the edge from (x0, z0) to (x1, z1) between cell a (minus side,
+ * edge heights a0, a1) and cell b (plus side, b0, b1), when either is sloped:
+ * the higher cell's material, two parts with a triangle each when the edges
+ * cross. */
+static void r_grid_side_slope(r_ctx *c, e_fx x0, e_fx z0, e_fx x1, e_fx z1, e_fx a0, e_fx a1,
+                              e_fx b0, e_fx b1, const e_cell *ca, const e_cell *cb,
+                              int along_x)
+{
+    e_fx d0 = a0 - b0, d1 = a1 - b1;
+    if (d0 >= 0 && d1 >= 0) {
+        if (d0 != 0 || d1 != 0) r_slope_part(c, x0, z0, x1, z1, b0, a0, b1, a1, ca, 0, along_x);
+    } else if (d0 <= 0 && d1 <= 0) {
+        r_slope_part(c, x0, z0, x1, z1, a0, b0, a1, b1, cb, 1, along_x);
+    } else {
+        /* The edges cross at t = d0 / (d0 - d1), where both are at hx. */
+        int64_t den = (int64_t)d0 - d1;
+        e_fx xm = x0 + (e_fx)(((int64_t)(x1 - x0) * d0) / den);
+        e_fx zm = z0 + (e_fx)(((int64_t)(z1 - z0) * d0) / den);
+        e_fx hm = a0 + (e_fx)(((int64_t)(a1 - a0) * d0) / den);
+        if (d0 > 0) {
+            r_slope_part(c, x0, z0, xm, zm, b0, a0, hm, hm, ca, 0, along_x);
+            r_slope_part(c, xm, zm, x1, z1, hm, hm, a1, b1, cb, 1, along_x);
+        } else {
+            r_slope_part(c, x0, z0, xm, zm, a0, b0, hm, hm, cb, 1, along_x);
+            r_slope_part(c, xm, zm, x1, z1, hm, hm, b1, a1, ca, 0, along_x);
+        }
+    }
+}
+
+/* The top of sloped cell (gx, gz): its two triangles, textured like the flat
+ * tops (one repeat per cell, laid in world X/Z) with perspective-correct
+ * textured triangles, each with its own light and fog level. */
+static void r_grid_slope(r_ctx *c, int gx, int gz, const e_cell *cell)
+{
+    const e_slope *s = e_world_slope_at(c->w, gx, gz);
+    const e_material *m = &c->data->materials[cell->ground];
+    e_fx x0 = (e_fx)gx << E_CELL_SHIFT, z0 = (e_fx)gz << E_CELL_SHIFT;
+    e_fx lo = (e_fx)s->h[0], hi = lo;
+    r_pv p[4];
+    e_uv uv[2][3];
+    r_attr at;
+    int k, tex = m->texture != E_NO_TEXTURE;
+    int16_t span = 0;
+
+    for (k = 1; k < 4; k++) {
+        lo = e_fxmin(lo, (e_fx)s->h[k]);
+        hi = e_fxmax(hi, (e_fx)s->h[k]);
+    }
+    if (!e_view_box_visible(&c->view, e_v3(x0, lo * E_HEIGHT_STEP, z0),
+                            e_v3(x0 + E_CELL_SIZE, hi * E_HEIGHT_STEP, z0 + E_CELL_SIZE)))
+        return;
+    r_pv_world(c, &p[E_SLOPE_NW], x0, (e_fx)s->h[E_SLOPE_NW] * E_HEIGHT_STEP, z0);
+    r_pv_world(c, &p[E_SLOPE_NE], x0 + E_CELL_SIZE, (e_fx)s->h[E_SLOPE_NE] * E_HEIGHT_STEP, z0);
+    r_pv_world(c, &p[E_SLOPE_SW], x0, (e_fx)s->h[E_SLOPE_SW] * E_HEIGHT_STEP, z0 + E_CELL_SIZE);
+    r_pv_world(c, &p[E_SLOPE_SE], x0 + E_CELL_SIZE, (e_fx)s->h[E_SLOPE_SE] * E_HEIGHT_STEP,
+               z0 + E_CELL_SIZE);
+    if (tex) span = (int16_t)(1 << (c->data->textures[m->texture].log2w + E_UV_SHIFT));
+    /* Counter-clockwise from above: NW, SE, NE and NW, SW, SE. */
+    uv[0][0].u = 0;    uv[0][0].v = 0;
+    uv[0][1].u = span; uv[0][1].v = span;
+    uv[0][2].u = span; uv[0][2].v = 0;
+    uv[1][0].u = 0;    uv[1][0].v = 0;
+    uv[1][1].u = 0;    uv[1][1].v = span;
+    uv[1][2].u = span; uv[1][2].v = span;
+    at.mat = cell->ground;
+    at.plane = R_NO_PLANE;
+    at.cull = 1;
+    at.kind = tex ? R_TEX : R_FLAT;
+    for (k = 0; k < 2; k++) {
+        r_pv *a = &p[E_SLOPE_NW];
+        r_pv *b = k == 0 ? &p[E_SLOPE_SE] : &p[E_SLOPE_SW];
+        r_pv *d = k == 0 ? &p[E_SLOPE_NE] : &p[E_SLOPE_SE];
+        at.light = r_light_level(m, s->light[k]);
+        at.fog = r_fog_level(c->r, m, r_mean_z(a, b, d));
+        at.uv = tex ? uv[k] : NULL;
+        r_emit(c, a, b, d, &at);
+    }
 }
 
 /* All the grid surfaces of chunk (ccx, ccz). */
@@ -701,7 +877,10 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
             for (a = 0; a < 16; a = b) {
                 for (b = a + 1; !((mc >> b) & 1u); b++) {
                 }
-                if (!(row[a].flags & E_CELL_NO_FLOOR))
+                if (row[a].flags & E_CELL_NO_FLOOR) continue;
+                if (row[a].flags & E_CELL_SLOPED)
+                    r_grid_slope(c, gx0 + a, gz, &row[a]);
+                else
                     r_grid_top(c, gx0, gz, a, b, &row[a], mp | mc | hn, mn | mc | hs);
             }
         }
@@ -717,6 +896,16 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
                 }
                 ca = &rowp[a];
                 cb = &row[a];
+                if ((ca->flags | cb->flags) & E_CELL_SLOPED) {
+                    /* a piece next to a sloped cell is a single cell */
+                    e_fx a0, a1, b0, b1;
+                    r_edge(w, ca, gx0 + a, gz - 1, R_EDGE_S, &a0, &a1);
+                    r_edge(w, cb, gx0 + a, gz, R_EDGE_N, &b0, &b1);
+                    r_grid_side_slope(c, (e_fx)(gx0 + a) << E_CELL_SHIFT, zl,
+                                      (e_fx)(gx0 + a + 1) << E_CELL_SHIFT, zl, a0, a1, b0, b1,
+                                      ca, cb, 1);
+                    continue;
+                }
                 if (ca->height == cb->height) continue;
                 if (ca->height > cb->height) {
                     /* north cell higher: the face looks south (+Z) */
@@ -745,8 +934,15 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
                 ca = &row[a - 1];
             }
             cb = &row[a];
-            if (ca->height == cb->height) continue;
             xl = (e_fx)(gx0 + a) << E_CELL_SHIFT;
+            if ((ca->flags | cb->flags) & E_CELL_SLOPED) {
+                e_fx a0, a1, b0, b1;
+                r_edge(w, ca, gx0 + a - 1, gz, R_EDGE_E, &a0, &a1);
+                r_edge(w, cb, gx0 + a, gz, R_EDGE_W, &b0, &b1);
+                r_grid_side_slope(c, xl, zl, xl, zl + E_CELL_SIZE, a0, a1, b0, b1, ca, cb, 0);
+                continue;
+            }
+            if (ca->height == cb->height) continue;
             if (ca->height > cb->height) {
                 /* west cell higher: the face looks east (+X) */
                 if ((ca->flags & E_CELL_NO_FLOOR) || v->pos.x <= xl) continue;
@@ -773,10 +969,14 @@ static void r_grid_chunk(r_ctx *c, int ccx, int ccz)
 /* Mesh m at pos turned by yaw. Every face gets the fog level of depth zfog:
  * one level per instance, so that the faces of a box do not show a patchwork
  * of levels (horizontal faces still get theirs per row). */
-static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_fx zfog, int skirt)
+static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_angle pitch,
+                   e_angle roll, const e_mat3 *rot, e_fx zfog, int skirt)
 {
     const e_game_data *d = c->data;
-    e_mat3 ry = e_mat3_rot_y(yaw);
+    int tilted = pitch != 0 || roll != 0 || rot != NULL;
+    e_mat3 ry = rot != NULL ? *rot
+                : tilted    ? e_mat3_yaw_pitch_roll(yaw, pitch, roll)
+                            : e_mat3_rot_y(yaw);
     e_mat3 mv = e_mat3_mul(&c->view.rot, &ry);
     e_vec3 t = e_view_from_world(&c->view, pos);
     e_fx sy = ry.m[0][2], cy = ry.m[0][0];
@@ -805,13 +1005,18 @@ static void r_mesh(r_ctx *c, const e_mesh *m, e_vec3 pos, e_angle yaw, e_fx zfog
         uint8_t light = f->light;
         r_attr at;
 
-        if (yaw != 0) {
+        if (tilted) {
+            /* Rotate the normal by the whole orientation and relight it. */
+            e_vec3 n = e_mat3_mul_vec(&ry, e_v3((e_fx)f->n[0] * 516, (e_fx)f->n[1] * 516,
+                                                (e_fx)f->n[2] * 516));
+            light = r_light(d, n.x, n.y, n.z);
+        } else if (yaw != 0) {
             /* Rotate the normal by Ry(yaw) and relight it. */
             e_fx nx = (e_fx)f->n[0] * 516, ny = (e_fx)f->n[1] * 516, nz = (e_fx)f->n[2] * 516;
             light = r_light(d, e_fxmul(cy, nx) + e_fxmul(sy, nz), ny,
                             e_fxmul(cy, nz) - e_fxmul(sy, nx));
         }
-        if (f->flags & E_FACE_HORIZONTAL) {
+        if ((f->flags & E_FACE_HORIZONTAL) && !tilted) {
             r_floor_attr(c, &at, f->material, light,
                          pos.y + E_VTX_TO_FX(m->verts[f->v[0]].y), zfog);
         } else {
@@ -849,7 +1054,7 @@ static const int8_t r_box_normals[5][3] = {
 
 /* The impostor of mesh m: a box of its extents in material mat. */
 static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_angle yaw,
-                       e_fx zfog, int skirt)
+                       e_angle pitch, e_angle roll, e_fx zfog, int skirt)
 {
     e_vtx16 vt[8];
     e_face fc[10];
@@ -878,7 +1083,7 @@ static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_ang
     box.nverts = 8;
     box.nfaces = 10;
     box.bbox_min = m->bbox_min;
-    r_mesh(c, &box, pos, yaw, zfog, skirt);
+    r_mesh(c, &box, pos, yaw, pitch, roll, NULL, zfog, skirt);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -887,14 +1092,15 @@ static void r_impostor(r_ctx *c, const e_mesh *m, uint8_t mat, e_vec3 pos, e_ang
 
 /* Culls and picks the LOD of an instance. zmin: a lower bound of the depth of
  * any on-screen point of its chunk (0 for a dynamic object). */
-static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, int skirt,
-                            e_fx zmin)
+static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                            e_angle roll, int anim, e_fx time, int skirt, e_fx zmin)
 {
     const e_prefab *pf;
     const e_mesh *m0;
     const e_vec3 *f = &c->view.fwd;
     e_vec3 ctr;
-    e_fx sy, cy, dist, fx, fz;
+    e_fx sy, cy, dist, fx, fz, radius;
+    int tilted = pitch != 0 || roll != 0;
     r_inst *ri;
 
     if (prefab >= c->data->nprefabs) return;
@@ -903,10 +1109,22 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
     if (m0 == NULL) return;
     sy = e_sin(yaw);
     cy = e_cos(yaw);
+    /* Posed limbs and sprites reach past the sphere of the mesh at rest. */
+    radius = m0->radius;
+    if (anim >= 0 || pf->impostor != NULL) radius += radius >> 1;
     ctr = e_v3(E_VTX_TO_FX(m0->center.x), E_VTX_TO_FX(m0->center.y), E_VTX_TO_FX(m0->center.z));
+    if (tilted) {
+        /* Tilted: the sphere's centre turns with the whole orientation, and the
+         * LOD and fog depth is the sphere's nearest depth (conservative). */
+        e_mat3 rot = e_mat3_yaw_pitch_roll(yaw, pitch, roll);
+        ctr = e_vec3_add(pos, e_mat3_mul_vec(&rot, ctr));
+        if (!e_view_sphere_visible(&c->view, ctr, radius)) return;
+        dist = e_fxmax(e_vec3_dot(e_vec3_sub(ctr, c->view.pos), *f) - m0->radius, zmin);
+        goto keep;
+    }
     ctr = e_v3(pos.x + e_fxmul(cy, ctr.x) + e_fxmul(sy, ctr.z), pos.y + ctr.y,
                pos.z + e_fxmul(cy, ctr.z) - e_fxmul(sy, ctr.x));
-    if (!e_view_sphere_visible(&c->view, ctr, m0->radius)) return;
+    if (!e_view_sphere_visible(&c->view, ctr, radius)) return;
     /* LOD and fog depth (e_assets.h): the smallest view depth of the mesh's
      * bounding box, at least zmin. The box corner nearest along the view axis
      * is found per axis: in mesh space the view axis is (fx, fwd.y, fz). Since
@@ -920,6 +1138,7 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
                    e_fxmul(E_VTX_TO_FX(m0->bbox_max.y), f->y)) +
            e_fxmin(e_fxmul(E_VTX_TO_FX(m0->bbox_min.z), fz), e_fxmul(E_VTX_TO_FX(m0->bbox_max.z), fz));
     dist = e_fxmax(dist, zmin);
+keep:
     if (c->ninst >= c->icap) {
         c->dropped++;
         return;
@@ -927,21 +1146,106 @@ static void r_cull_instance(r_ctx *c, uint16_t prefab, e_vec3 pos, e_angle yaw, 
     ri = &c->inst[c->ninst];
     ri->pos = pos;
     ri->zfog = dist;
+    ri->time = time;
     ri->yaw = yaw;
-    ri->impostor = 0;
-    ri->skirt = (uint8_t)skirt;
+    ri->pitch = pitch;
+    ri->roll = roll;
+    ri->aux = 0;
+    ri->kind = R_INST_MESH;
     ri->mat = pf->impostor_material;
+    ri->mirror = 0;
+    ri->skirt = (uint8_t)skirt;
+    ri->u.mesh = m0;
     if (dist < pf->lod_dist[E_LOD_FULL]) {
-        ri->mesh = m0;
+        const e_character *ch = pf->character;
+        if (ch != NULL && anim >= 0 && anim < ch->nanims && !tilted &&
+            ch->nparts <= E_CHARACTER_MAX_PARTS) {
+            ri->kind = R_INST_PARTS;
+            ri->u.character = ch;
+            ri->aux = (uint16_t)anim;
+        }
     } else if (pf->mesh[E_LOD_BOX] != NULL && dist < pf->lod_dist[E_LOD_BOX]) {
-        ri->mesh = pf->mesh[E_LOD_BOX];
+        ri->u.mesh = pf->mesh[E_LOD_BOX];
     } else if (dist < pf->lod_dist[E_LOD_IMPOSTOR]) {
-        ri->mesh = m0;
-        ri->impostor = 1;
+        if (pf->impostor != NULL && !tilted) {
+            int mirror;
+            ri->kind = R_INST_SPRITE;
+            ri->aux = e_anim_sprite_cell(pf->impostor, pf->character, anim, time, pos, yaw,
+                                         c->view.pos, &mirror);
+            ri->mirror = (uint8_t)mirror;
+            ri->u.sprite = pf->impostor;
+        } else {
+            ri->kind = R_INST_BOX;
+        }
     } else {
         return;
     }
     c->ninst++;
+}
+
+/* A character at the full level: its parts posed and drawn one by one, with
+ * the character's fog level. */
+static void r_parts(r_ctx *c, const r_inst *ri)
+{
+    const e_character *ch = ri->u.character;
+    e_mat3 rot[E_CHARACTER_MAX_PARTS];
+    e_vec3 joint[E_CHARACTER_MAX_PARTS];
+    int i;
+    e_anim_pose(ch, ri->aux, ri->time, ri->pos, ri->yaw, rot, joint);
+    for (i = 0; i < ch->nparts; i++)
+        r_mesh(c, ch->parts[i].mesh, joint[i], 0, 0, 0, &rot[i], ri->zfog, 0);
+}
+
+/* An impostor sprite: an upright quad through the object's origin,
+ * facing the camera (its right is the camera's right, horizontal since the
+ * camera has no roll), textured with the sprite's atlas cell (half a texel
+ * inside it, so that no neighbour bleeds in), one fog level at its centre's
+ * depth. */
+static void r_sprite(r_ctx *c, const r_inst *ri)
+{
+    const e_impostor *im = ri->u.sprite;
+    const e_material *m = &c->data->materials[im->material];
+    e_vec3 right = e_v3(c->view.rot.m[0][0], 0, c->view.rot.m[0][2]);
+    e_fx hw = im->width >> 1;
+    e_vec3 b = e_v3(ri->pos.x, ri->pos.y + im->bottom, ri->pos.z);
+    e_vec3 ctr = e_v3(b.x, b.y + (im->height >> 1), b.z);
+    e_vec3 side = e_vec3_scale(right, hw);
+    r_pv p[4];
+    e_uv uv[2][3];
+    r_attr at;
+    int16_t u0, u1, v0, v1;
+    int col = ri->aux % im->cols, row = ri->aux / im->cols;
+    const int16_t half = 1 << (E_UV_SHIFT - 1);
+
+    u0 = (int16_t)(((col * im->sprite_w) << E_UV_SHIFT) + half);
+    u1 = (int16_t)((((col + 1) * im->sprite_w) << E_UV_SHIFT) - half);
+    v0 = (int16_t)(((row * im->sprite_h) << E_UV_SHIFT) + half);
+    v1 = (int16_t)((((row + 1) * im->sprite_h) << E_UV_SHIFT) - half);
+    if (ri->mirror) {
+        int16_t t = u0;
+        u0 = u1;
+        u1 = t;
+    }
+    r_pv_world(c, &p[0], b.x - side.x, b.y, b.z - side.z);
+    r_pv_world(c, &p[1], b.x + side.x, b.y, b.z + side.z);
+    r_pv_world(c, &p[2], b.x + side.x, b.y + im->height, b.z + side.z);
+    r_pv_world(c, &p[3], b.x - side.x, b.y + im->height, b.z - side.z);
+    uv[0][0].u = u0; uv[0][0].v = v1;
+    uv[0][1].u = u1; uv[0][1].v = v1;
+    uv[0][2].u = u1; uv[0][2].v = v0;
+    uv[1][0].u = u0; uv[1][0].v = v1;
+    uv[1][1].u = u1; uv[1][1].v = v0;
+    uv[1][2].u = u0; uv[1][2].v = v0;
+    at.kind = m->texture != E_NO_TEXTURE ? R_TEX : R_FLAT;
+    at.mat = im->material;
+    at.light = r_light_level(m, 255);
+    at.fog = r_fog_level(c->r, m, e_vec3_dot(e_vec3_sub(ctr, c->view.pos), c->view.fwd));
+    at.plane = R_NO_PLANE;
+    at.cull = 0;
+    at.uv = uv[0];
+    r_emit(c, &p[0], &p[1], &p[2], &at);
+    at.uv = uv[1];
+    r_emit(c, &p[0], &p[2], &p[3], &at);
 }
 
 /* The PVS mask of the camera (e_assets.h), or all ones when the PVS does not
@@ -1206,12 +1510,15 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
                     r_cull_instance(&c, in->prefab,
                                     e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
                                          oz + E_VTX_TO_FX(in->z)),
-                                    in->yaw, 1, zmin);
+                                    in->yaw, in->pitch, in->roll, -1, 0, 1, zmin);
                 }
             }
         }
-        for (i = 0; i < r->ndynamic; i++)
-            r_cull_instance(&c, r->dynamic[i].prefab, r->dynamic[i].pos, r->dynamic[i].yaw, 0, 0);
+        for (i = 0; i < r->ndynamic; i++) {
+            const e_dynamic *dy = &r->dynamic[i];
+            r_cull_instance(&c, dy->prefab, dy->pos, dy->yaw, dy->pitch, dy->roll, dy->anim,
+                            dy->time, 0, 0);
+        }
         t1 = e_platform_time_us();
 
         /* ---- 2. Transform ---- */
@@ -1224,10 +1531,22 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     }
     for (i = 0; i < c.ninst; i++) {
         const r_inst *ri = &c.inst[i];
-        if (ri->impostor)
-            r_impostor(&c, ri->mesh, ri->mat, ri->pos, ri->yaw, ri->zfog, ri->skirt);
-        else
-            r_mesh(&c, ri->mesh, ri->pos, ri->yaw, ri->zfog, ri->skirt);
+        switch (ri->kind) {
+        case R_INST_SPRITE:
+            r_sprite(&c, ri);
+            break;
+        case R_INST_PARTS:
+            r_parts(&c, ri);
+            break;
+        case R_INST_BOX:
+            r_impostor(&c, ri->u.mesh, ri->mat, ri->pos, ri->yaw, ri->pitch, ri->roll, ri->zfog,
+                       ri->skirt);
+            break;
+        default:
+            r_mesh(&c, ri->u.mesh, ri->pos, ri->yaw, ri->pitch, ri->roll, NULL, ri->zfog,
+                   ri->skirt);
+            break;
+        }
     }
 
     /* Binning: counting sort of the triangles by band. */
@@ -1293,6 +1612,7 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
             e_band_clear(&b, r->data->sky_color);
             for (k = 0; k < count[band]; k++) r_draw(&c, &b, band, bins[start[band] + k]);
         }
+        e_overlay_draw(&r->overlay, r->data->font, &b);
         tb = e_platform_time_us();
         present(user, b.y0, E_BAND_H, b.color);
         raster_us += tb - ta;
@@ -1312,4 +1632,5 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     st->verts_drawn = c.nverts;
     st->bin_entries = c.nbin;
     r->ndynamic = 0;
+    e_overlay_clear(&r->overlay);
 }

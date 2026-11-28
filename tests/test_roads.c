@@ -91,10 +91,11 @@ E_TEST(graph_is_present)
     E_CHECK(e_road_node_at(D, 2)->flags & E_ROAD_NODE_JUNCTION);
     E_CHECK(e_road_node_at(D, 0)->flags & E_ROAD_NODE_DEAD_END);
     E_CHECK_EQ_INT(E_ROAD_POS_TO_FX(e_road_node_at(D, 2)->x), FX(32));
-    /* The new prefabs and ground macros. */
-    E_CHECK_EQ_INT(DATA_PREFAB_PEDESTRIAN, 7);
-    E_CHECK_EQ_INT(DATA_PREFAB_CAR, 8);
-    E_CHECK(DATA_PREFAB_COUNT >= 9); /* later prefabs are appended (M6: 14) */
+    /* The prefab and ground macros: one prefab per object file, in
+     * alphabetical order. */
+    E_CHECK_EQ_INT(DATA_PREFAB_CAR, 5);
+    E_CHECK_EQ_INT(DATA_PREFAB_PEDESTRIAN, 9);
+    E_CHECK_EQ_INT(DATA_PREFAB_COUNT, 15);
     E_CHECK(DATA_GROUND_SIDEWALK != DATA_GROUND_ROAD);
 }
 

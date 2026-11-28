@@ -1,30 +1,18 @@
-//! OBJ → [`IrMesh`]: triangulation, merging, pivot, 8.8 quantization, per-face normal, light
-//! and horizontal flag, bounding sphere and box. Also builds the box LOD meshes.
+//! Triangles → [`IrMesh`]: 8.8 quantization, shared positions, per-face normal, light and
+//! horizontal flag, bounding sphere and box. Also builds the generated box LOD meshes.
 //!
-//! All the groups/objects of an OBJ file are merged into one mesh; positions are shared after
-//! quantization, texture coordinates are stored per face corner. Polygons are fan-triangulated
-//! by `tobj`, so concave polygons must be triangulated in the modelling tool.
-//!
-//! Materials: `map_Kd` makes a textured material (the texture is looked up by file name in
-//! `textures/`), otherwise `Kd` gives a flat colour. `illum 0` sets `E_MAT_UNLIT`.
-
-use std::collections::HashMap;
-use std::path::Path;
+//! Positions are shared after quantization; texture coordinates are stored per face corner.
+//! The triangles come from the object files (`object.rs`).
 
 use anyhow::{Context, Result, bail};
+use std::collections::HashMap;
 
-use crate::color::Rgb;
 use crate::ir::{
-    FACE_HORIZONTAL, IrFace, IrMesh, MAT_UNLIT, MESH_MAX_FACES, MESH_MAX_VERTS, MaterialKind,
-    UV_SHIFT, m_to_8_8,
+    FACE_HORIZONTAL, IrFace, IrMesh, MESH_MAX_FACES, MESH_MAX_VERTS, UV_SHIFT, m_to_8_8,
 };
-use crate::library::Library;
 
 /// |normal.y| at or above this marks a face as horizontal (≈ 2.6°).
 pub const HORIZONTAL_COS: f64 = 0.999;
-
-/// Colour used for faces without a material.
-pub const DEFAULT_COLOR: Rgb = Rgb::new(0x80, 0x80, 0x80);
 
 #[derive(Debug, Clone, Copy)]
 pub struct Lighting {
@@ -48,153 +36,17 @@ impl Lighting {
     }
 }
 
-/// Where the mesh origin (the instance pivot) goes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Pivot {
-    /// Bottom centre of the bounding box (the default, see `e_assets.h`).
-    BottomCenter,
-    /// Keep the OBJ origin.
-    Origin,
-}
-
-/// Texture coordinates of a triangle's corners (OBJ convention) and the texture size.
+/// Texture coordinates of a triangle's corners (texture repeats, `v` downward) and the
+/// texture size.
 pub type TriUv = ([[f64; 2]; 3], (u32, u32));
-
-/// A resolved source material: library material index and texture size when textured.
-type ResolvedMaterial = (u8, Option<(u32, u32)>);
 
 /// One source triangle before quantization.
 #[derive(Debug, Clone, Copy)]
 pub struct RawTri {
     pub p: [[f64; 3]; 3],
-    /// Texture coordinates (OBJ convention: v = 0 at the bottom) and the texture size.
+    /// Texture coordinates and the texture size, for textured materials.
     pub uv: Option<TriUv>,
     pub material: u8,
-}
-
-pub fn load_obj(
-    path: &Path,
-    name: &str,
-    lib: &mut Library,
-    light: &Lighting,
-    pivot: Pivot,
-) -> Result<IrMesh> {
-    let opts = tobj::LoadOptions {
-        triangulate: true,
-        single_index: false,
-        ignore_points: true,
-        ignore_lines: true,
-    };
-    let (models, mats) =
-        tobj::load_obj(path, &opts).with_context(|| format!("cannot load {}", path.display()))?;
-    let uses_materials = models.iter().any(|m| m.mesh.material_id.is_some());
-    let mats = match mats {
-        Ok(m) => m,
-        Err(e) if uses_materials => bail!("{}: cannot load its MTL file: {e}", path.display()),
-        Err(_) => Vec::new(),
-    };
-
-    // Source material index → (library material, texture size if textured).
-    let mut mat_map: Vec<Option<ResolvedMaterial>> = vec![None; mats.len()];
-    let mut tris = Vec::new();
-    let mut warned_default = false;
-    for model in &models {
-        let m = &model.mesh;
-        let (material, tex) = match m.material_id {
-            Some(id) if id < mats.len() => {
-                if mat_map[id].is_none() {
-                    mat_map[id] = Some(resolve_material(&mats[id], lib).with_context(|| {
-                        format!("{}: material {:?}", path.display(), mats[id].name)
-                    })?);
-                }
-                mat_map[id].unwrap()
-            }
-            _ => {
-                if !warned_default {
-                    lib.warnings.push(format!(
-                        "{}: faces without a material use {DEFAULT_COLOR}",
-                        path.display()
-                    ));
-                    warned_default = true;
-                }
-                (lib.material(MaterialKind::Flat(DEFAULT_COLOR), 0, "default")?, None)
-            }
-        };
-        if tex.is_some() && (m.texcoords.is_empty() || m.texcoord_indices.len() != m.indices.len())
-        {
-            bail!(
-                "{}: object {:?} uses a texture but has no texture coordinates",
-                path.display(),
-                model.name
-            );
-        }
-        let pos = |i: u32| {
-            let i = i as usize * 3;
-            [
-                f64::from(m.positions[i]),
-                f64::from(m.positions[i + 1]),
-                f64::from(m.positions[i + 2]),
-            ]
-        };
-        let tc = |i: u32| {
-            let i = i as usize * 2;
-            [f64::from(m.texcoords[i]), f64::from(m.texcoords[i + 1])]
-        };
-        for (t, idx) in m.indices.chunks_exact(3).enumerate() {
-            let uv = tex.map(|size| {
-                let ti = &m.texcoord_indices[t * 3..t * 3 + 3];
-                ([tc(ti[0]), tc(ti[1]), tc(ti[2])], size)
-            });
-            tris.push(RawTri { p: [pos(idx[0]), pos(idx[1]), pos(idx[2])], uv, material });
-        }
-    }
-    if pivot == Pivot::BottomCenter {
-        recenter(&mut tris);
-    }
-    build_mesh(name, &tris, light, &mut lib.warnings).with_context(|| format!("{}", path.display()))
-}
-
-fn resolve_material(m: &tobj::Material, lib: &mut Library) -> Result<ResolvedMaterial> {
-    let flags = if m.illumination_model == Some(0) { MAT_UNLIT } else { 0 };
-    if let Some(tex) = &m.diffuse_texture {
-        let stem = Path::new(tex.trim())
-            .file_stem()
-            .and_then(|s| s.to_str())
-            .with_context(|| format!("invalid map_Kd {tex:?}"))?
-            .to_string();
-        let ti = lib.texture(&stem)?;
-        let size = (lib.textures[ti].width, lib.textures[ti].height);
-        Ok((lib.material(MaterialKind::Texture(ti), flags, &m.name)?, Some(size)))
-    } else {
-        let kd = m.diffuse.unwrap_or_else(|| {
-            let c = DEFAULT_COLOR;
-            [f32::from(c.r) / 255.0, f32::from(c.g) / 255.0, f32::from(c.b) / 255.0]
-        });
-        Ok((lib.material(MaterialKind::Flat(Rgb::from_f32(kd)), flags, &m.name)?, None))
-    }
-}
-
-/// Moves the triangles so the bottom centre of their bounding box is the origin.
-pub fn recenter(tris: &mut [RawTri]) {
-    let mut lo = [f64::INFINITY; 3];
-    let mut hi = [f64::NEG_INFINITY; 3];
-    for p in tris.iter().flat_map(|t| t.p.iter()) {
-        for k in 0..3 {
-            lo[k] = lo[k].min(p[k]);
-            hi[k] = hi[k].max(p[k]);
-        }
-    }
-    if tris.is_empty() {
-        return;
-    }
-    let off = [(lo[0] + hi[0]) / 2.0, lo[1], (lo[2] + hi[2]) / 2.0];
-    for t in tris.iter_mut() {
-        for p in &mut t.p {
-            for k in 0..3 {
-                p[k] -= off[k];
-            }
-        }
-    }
 }
 
 /// Quantizes and merges triangles into a mesh.
@@ -368,19 +220,17 @@ pub fn quantize_position(p: [f64; 3]) -> Result<[i16; 3]> {
     Ok(q)
 }
 
-/// OBJ texture coordinates → texel coordinates in 12.4 fixed point, `v` flipped so row 0 is
-/// the top of the image. The face is shifted by whole texture repeats so its minimum lies in
-/// the first repeat; the engine wraps with masks, so this changes nothing on screen.
+/// Texture coordinates in texture repeats (`[0, 0]` the top left corner of the image, `v`
+/// downward) → texel coordinates in 12.4 fixed point. The face is shifted by whole texture
+/// repeats so its minimum lies in the first repeat; the engine wraps with masks, so this
+/// changes nothing on screen.
 pub fn texel_uvs(uv: [[f64; 2]; 3], w: u32, h: u32) -> Result<[[i16; 2]; 3]> {
     let one = f64::from(1u32 << UV_SHIFT);
     let size = [i64::from(w) << UV_SHIFT, i64::from(h) << UV_SHIFT];
     let t: Vec<[i64; 2]> = uv
         .iter()
         .map(|c| {
-            [
-                (c[0] * f64::from(w) * one).round() as i64,
-                ((1.0 - c[1]) * f64::from(h) * one).round() as i64,
-            ]
+            [(c[0] * f64::from(w) * one).round() as i64, (c[1] * f64::from(h) * one).round() as i64]
         })
         .collect();
     let mut out = [[0i16; 2]; 3];
@@ -473,13 +323,6 @@ mod tests {
     }
 
     #[test]
-    fn recenter_puts_the_pivot_at_the_bottom_centre() {
-        let mut tris = [tri([[2.0, 1.0, 4.0], [4.0, 1.0, 4.0], [2.0, 3.0, 8.0]])];
-        recenter(&mut tris);
-        assert_eq!(tris[0].p, [[-1.0, 0.0, -2.0], [1.0, 0.0, -2.0], [-1.0, 2.0, 2.0]]);
-    }
-
-    #[test]
     fn degenerate_triangles_are_dropped() {
         let tris = [
             tri([[0.0, 0.0, 0.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0]]),
@@ -513,15 +356,15 @@ mod tests {
     }
 
     #[test]
-    fn texel_uvs_flip_wrap_and_use_12_4() {
-        // Full texture on a 32x32: v flipped, 16 units per texel.
-        let uv = texel_uvs([[0.0, 0.0], [1.0, 0.0], [1.0, 1.0]], 32, 32).unwrap();
+    fn texel_uvs_use_repeats_v_down_and_12_4() {
+        // Full texture on a 32x32: 16 units per texel, v = 0 is the top row.
+        let uv = texel_uvs([[0.0, 1.0], [1.0, 1.0], [1.0, 0.0]], 32, 32).unwrap();
         assert_eq!(uv, [[0, 512], [512, 512], [512, 0]]);
         // Repeats 3..4 are shifted back to 0..1.
-        let uv = texel_uvs([[3.0, 0.0], [4.0, 0.0], [3.5, -1.0]], 16, 8).unwrap();
+        let uv = texel_uvs([[3.0, 1.0], [4.0, 1.0], [3.5, 2.0]], 16, 8).unwrap();
         assert_eq!(uv, [[0, 0], [256, 0], [128, 128]]);
         // Negative coordinates wrap too; sub-texel precision is kept.
-        let uv = texel_uvs([[-0.5, 0.5], [0.0, 0.5], [0.01, 1.0]], 32, 32).unwrap();
+        let uv = texel_uvs([[-0.5, 0.5], [0.0, 0.5], [0.01, 0.0]], 32, 32).unwrap();
         assert_eq!(uv, [[256, 256], [512, 256], [517, 0]]);
         // A face spanning more than 2047 texels is rejected.
         assert!(texel_uvs([[0.0, 0.0], [17.0, 0.0], [0.0, 1.0]], 128, 128).is_err());

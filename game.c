@@ -42,6 +42,7 @@
  *   5. It looks at G_CAM_LOOK_UP above the focus: slightly down at the head.
  */
 #include "game.h"
+#include "data.h" /* DATA_TAG_DOOR, DATA_PROP_TO_*: without them doors are compiled out */
 
 #include <string.h>
 
@@ -132,7 +133,7 @@ static g_cam_target g_camera_target(void)
         e_fx head = (p->flags & G_CHAR_DEAD) ? G_CAM_DEAD_FOCUS : G_PLAYER_HEAD;
         t.head = e_v3(p->body.x, p->body.y + head, p->body.z);
         t.heading = p->heading;
-        t.dist = G_CAM_DIST;
+        t.dist = g_s.cam_foot_dist;
     }
     return t;
 }
@@ -164,10 +165,11 @@ static e_fx g_free_dist(const e_world *w, e_vec3 from, e_vec3 dir, e_fx len)
     return e_fxmul(t, len) - G_CAM_WALL_MARGIN;
 }
 
-/* 1 when the cell at (x, z) rises above height y. */
+/* 1 when the surface at (x, z) (a cell, or a building's volume) rises above
+ * height y. */
 static int g_cell_above(const e_world *w, e_fx x, e_fx z, e_fx y)
 {
-    return e_cell_top(e_world_cell_at_pos(w, x, z)) > y;
+    return e_world_height_at(w, x, z) > y;
 }
 
 /* Keeps the camera G_CAM_CLEARANCE away from the sides of the neighbouring
@@ -365,6 +367,8 @@ static void g_consume(g_intent *it)
 
 /* Characters on foot, in pool order: step, then USE tries to get into a car.
  * The player is frozen in debug mode. */
+static int g_door(e_engine *e, const g_character *ch);
+
 static void g_step_characters(e_engine *e, e_fx dt)
 {
     int i;
@@ -389,11 +393,96 @@ static void g_step_characters(e_engine *e, e_fx dt)
          * read the same USE as "leave the car". */
         use = (ch->intent.buttons & G_INTENT_USE) != 0;
         g_consume(&ch->intent);
-        if (use) {
+        if (use && !(i == g_s.player && g_door(e, ch))) {
             g_vehicle_try_enter(e, i);
         }
     }
 }
+
+/* ------------------------------------------------------------------------- */
+/* Scenes                                                                    */
+/* ------------------------------------------------------------------------- */
+
+/* The on-foot camera distance of the current scene. */
+static e_fx g_scene_cam_dist(e_engine *e)
+{
+    const e_game_data *d = e_engine_world(e)->data;
+    return d->camera_dist > 0 ? d->camera_dist : G_CAM_DIST;
+}
+
+int g_scene_switch(e_engine *e, int scene, int spawn)
+{
+    const e_game_data *d = e_engine_world(e)->data;
+    const e_game_data *next;
+    const e_spawn *sp;
+    g_character keep, *p;
+    int player;
+
+    if (d->scenes == NULL || scene < 0 || scene >= d->nscenes) return 0;
+    next = d->scenes[scene];
+    if (spawn < 0 || spawn >= next->nspawns) return 0;
+    p = g_player();
+    if (p->flags & G_CHAR_IN_VEHICLE) g_vehicle_exit(e, p->vehicle);
+    keep = *p;
+    if (!e_set_scene(e, next)) return 0;
+
+    /* Only the player's state goes along. */
+    g_characters_reset();
+    g_vehicles_reset();
+    g_weapons_reset();
+    g_s.player = -1;
+    sp = &next->spawns[spawn];
+    player = g_character_spawn(e, sp->pos[0], sp->pos[2], sp->yaw, G_CTRL_NONE,
+                               G_CHAR_PERSISTENT);
+    E_ASSERT(player >= 0);
+    p = g_character_get(player);
+    p->prefab = keep.prefab;
+    p->weapon = keep.weapon;
+    memcpy(p->ammo, keep.ammo, sizeof(p->ammo));
+    if (keep.flags & G_CHAR_DEAD) {
+        g_character_kill(e, player, -1);
+        p->dead_time = keep.dead_time;
+    } else {
+        p->health = keep.health;
+    }
+    g_set_player(player);
+    g_ai_init(e);
+    g_s.cam_foot_dist = g_scene_cam_dist(e);
+    g_s.cam_dist = g_s.cam_foot_dist;
+    g_s.next_scene = -1;
+    g_s.cutscene = 0; /* e_set_scene ended it */
+    return 1;
+}
+
+#if defined(DATA_TAG_DOOR) && defined(DATA_PROP_TO_SCENE) && defined(DATA_PROP_TO_SPAWN)
+/* The player pressed USE on foot: inside a door zone (tag door, props
+ * to_scene and to_spawn), asks for that scene and returns 1. */
+static int g_door(e_engine *e, const g_character *ch)
+{
+    const e_world *w = e_engine_world(e);
+    e_world_zone z[4];
+    int n = e_world_zones_at(w, e_v3(ch->body.x, ch->body.y + E_FX(1), ch->body.z), z, 4), k;
+    for (k = 0; k < n && k < 4; k++) {
+        int32_t scene, spawn;
+        if (z[k].tag != DATA_TAG_DOOR ||
+            !e_world_prop(w, z[k].instance, DATA_PROP_TO_SCENE, &scene) ||
+            !e_world_prop(w, z[k].instance, DATA_PROP_TO_SPAWN, &spawn))
+            continue;
+        g_s.next_scene = (int16_t)scene;
+        g_s.next_spawn = (int16_t)spawn;
+        return 1;
+    }
+    return 0;
+}
+#else
+/* No door in the game data. */
+static int g_door(e_engine *e, const g_character *ch)
+{
+    (void)e;
+    (void)ch;
+    return 0;
+}
+#endif
 
 /* Cars, in pool order, each with its driver's intent (a zero intent without
  * a driver). The car the player drives is frozen in debug mode. */
@@ -428,9 +517,12 @@ void g_init(e_engine *e)
     int player;
 
     g_s.debug = 0;
+    g_s.cutscene = 0;
     g_s.frames = 0;
     g_s.cam_elev = G_CAM_ELEV;
-    g_s.cam_dist = G_CAM_DIST;
+    g_s.cam_foot_dist = g_scene_cam_dist(e);
+    g_s.cam_dist = g_s.cam_foot_dist;
+    g_s.next_scene = -1;
 
     /* Empty pools, then the protagonist at the spawn point: persistent, and
      * standing still whenever it is not the player. */
@@ -442,20 +534,28 @@ void g_init(e_engine *e)
     E_ASSERT(player >= 0);
     g_set_player(player);   /* orbit offset 0, camera snapped behind */
     g_weapons_reset();
+    g_hud_reset();
     g_weapon_give(g_character_get(player), G_WPN_PISTOL, G_WPN_START_PISTOL_AMMO);
     g_weapon_give(g_character_get(player), G_WPN_RIFLE, G_WPN_START_RIFLE_AMMO);
     g_character_get(player)->weapon = G_WPN_NONE;   /* hands until SELECT */
     g_ai_init(e);
 
     g_camera_follow(e, &none, 0);
+    g_cutscene_intro(e);
 }
 
-void g_update(e_engine *e, const e_input *in, e_fx dt)
+void g_update(e_engine *e, const e_input *input, e_fx dt)
 {
+    e_input frame = *input;
+    const e_input *in = &frame;
     g_character *p;
 
-    /* 1. Debug toggle. */
+    /* 0. A cutscene has the frame to itself. */
     g_s.frames++;
+    g_hud_update(dt);
+    if (g_cutscene_update(e, &frame, dt)) return;
+
+    /* 1. Debug toggle. */
     if (in->pressed & E_BTN_START) {
         g_s.debug = (uint8_t)!g_s.debug;
         g_s.cam_snap = 1;
@@ -482,6 +582,12 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
     g_step_vehicles(e, dt);
     g_characters_tick(dt);
 
+    /* 5c. A door asked for another scene: go there now that nothing moves. */
+    if (g_s.next_scene >= 0) {
+        g_scene_switch(e, g_s.next_scene, g_s.next_spawn);
+        g_s.next_scene = -1;
+    }
+
     /* 6. Camera. */
     if (g_s.debug) {
         g_camera_fly(e, in, dt);
@@ -493,4 +599,5 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
     g_characters_draw(e);
     g_vehicle_draw(e);
     g_weapon_draw(e);
+    g_hud_draw(e);
 }

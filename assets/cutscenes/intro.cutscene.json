@@ -1,0 +1,45 @@
+{
+  "format": "tinyengine.cutscene", "version": 1,
+  "scene": "city",
+  "duration": 12.0,
+  "camera": [
+    { "t": 0.0,  "pos": [112, 9, 108],      "target": [126, 1, 108] },
+    { "t": 4.0,  "pos": [123, 3, 112],      "target": [131, 1.2, 107],   "ease": "smooth" },
+    { "t": 4.5,  "pos": [139, 2.5, 101.5],  "target": [134, 0.8, 106],   "ease": "cut" },
+    { "t": 8.0,  "pos": [139, 2.5, 101.5],  "target": [124, 0.8, 107],   "ease": "smooth" },
+    { "t": 8.5,  "pos": [136, 2.2, 112],    "target": [130.5, 1.4, 108], "ease": "cut" },
+    { "t": 10.3, "pos": [130, 3.4, 112.5],   "target": [131, 1.4, 108] },
+    { "t": 12.0, "pos": [126.65, 2.76, 108], "target": [131, 1.85, 108], "ease": "smooth" }
+  ],
+  "actors": {
+    "player": {
+      "keys": [
+        { "t": 0.0, "pos": [127, 108], "yaw": 270, "animation": "walk" },
+        { "t": 3.0, "pos": [131, 108], "yaw": 270, "animation": "idle" }
+      ]
+    },
+    "passer_by": {
+      "object": "pedestrian",
+      "keys": [
+        { "t": 0.0,  "pos": [140, 113], "yaw": 90, "animation": "walk" },
+        { "t": 12.0, "pos": [124, 113], "yaw": 90 }
+      ]
+    },
+    "taxi": {
+      "object": "car",
+      "keys": [
+        { "t": 0.0, "pos": [160, 106], "yaw": 90 },
+        { "t": 4.5, "pos": [142, 106], "yaw": 90 },
+        { "t": 8.5, "pos": [118, 106], "yaw": 90 },
+        { "t": 12.0, "pos": [100, 106], "yaw": 90 }
+      ]
+    }
+  },
+  "subtitles": [
+    { "t": 0.8, "duration": 3.0, "text": "Bienvenue en ville." },
+    { "t": 4.8, "duration": 3.2, "speaker": "Radio",
+      "text": "Circulation fluide ce matin sur l'avenue principale. Bonne route à tous !" },
+    { "t": 9.0, "wait": true, "speaker": "Moi",
+      "text": "Bon. Il est temps de se mettre au travail." }
+  ]
+}

@@ -1,5 +1,9 @@
 # tinyengine — plan
 
+> **Asset formats changed after M6:** Tiled maps, OBJ models and `game.toml` were replaced by
+> the JSON project, scene and object files of [docs/formats.md](docs/formats.md), which also
+> holds the order of the next steps. This plan keeps the history of M0–M6.
+
 ## 1. Goal
 
 A 3D engine in C, small enough for a calculator, running a basic GTA III–like open world: a

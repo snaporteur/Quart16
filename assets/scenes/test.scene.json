@@ -1,0 +1,25 @@
+{
+  "format": "tinyengine.scene", "version": 1,
+  "size": [32, 32],
+  "pvs": true,
+  "roads": true,
+  "environment": {
+    "sky": "#8cb8e0",
+    "fog": { "enabled": true, "start": 12, "end": 26 }
+  },
+  "terrain": { "materials": ["road", "sidewalk", "grass", "concrete"] },
+  "spawns": {
+    "start": { "pos": [31, 24], "yaw": 180 },
+    "from_room": { "pos": [6, 56], "yaw": 180 }
+  },
+  "instances": [
+    { "id": "door_room", "object": "door", "pos": [6, 0.25, 58], "yaw": 0,
+      "props": { "to_scene": "scene:test_room", "to_spawn": "spawn:start" } },
+    { "id": "building_a_001", "object": "building_a", "pos": [12, 0.25, 12], "yaw": 0 },
+    { "id": "building_b_001", "object": "building_b", "pos": [47, 0.25, 15], "yaw": 270 },
+    { "id": "building_a_002", "object": "building_a", "pos": [8, 0.25, 48], "yaw": 180 },
+    { "id": "building_b_002", "object": "building_b", "pos": [19, 0.25, 55], "yaw": 90 },
+    { "id": "building_a_003", "object": "building_a", "pos": [58, 0.25, 58], "yaw": 0 },
+    { "id": "ramp_001", "object": "ramp", "pos": [46, 0.25, 50], "yaw": 0 }
+  ]
+}

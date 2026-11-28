@@ -55,6 +55,13 @@
 #define E_BTN_SELECT (1u << 11)
 #define E_BTN_COUNT  12
 
+/* The buttons e_cutscene_step reads; define them before including this header
+ * (or in e_config.h) to change them. */
+#ifndef E_CUTSCENE_BTN_NEXT
+#  define E_CUTSCENE_BTN_NEXT E_BTN_A       /* past a waiting subtitle */
+#  define E_CUTSCENE_BTN_SKIP E_BTN_SELECT  /* end the whole cutscene */
+#endif
+
 /* State of the buttons for one update. */
 typedef struct e_input {
     uint32_t held;     /* E_BTN_* bits of the buttons down now */
@@ -153,6 +160,17 @@ typedef struct e_engine e_engine;
  */
 e_engine *e_init(const e_game_data *data);
 
+/*
+ * Switches to another scene of the same game (an entry of data->scenes, see
+ * e_assets.h): the world and the renderer read `scene` from now on, the
+ * active chunks move to its default spawn, and pending dynamic objects are
+ * dropped. Nothing is allocated or loaded. The game moves its characters and
+ * the camera itself (g_scene_switch in game.c). Returns 0 and changes nothing
+ * when scene is NULL, has another version, or does not share this game's
+ * textures, materials, meshes and prefabs.
+ */
+int e_set_scene(e_engine *e, const e_game_data *scene);
+
 /* Advances the game by dt seconds (e_fx, e.g. E_FX_FRAC(1, 24)); calls
  * g_update. `in` must not be NULL. */
 void e_update(e_engine *e, const e_input *in, e_fx dt);
@@ -190,8 +208,134 @@ e_world *e_engine_world(e_engine *e);
  * mesh pivot) turned by yaw, in the next e_render only: call it every frame,
  * e.g. from g_update. At most E_MAX_DYNAMIC per frame (e_rendering.h); extra
  * calls and invalid prefabs are ignored.
+ *
+ * Like a placed instance, the object takes the level of detail of its view
+ * depth (e_assets.h): the full mesh, the far mesh, then its sprite impostor
+ * (or a box), then nothing. A limbed character is in its rest pose.
  */
 void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw);
+
+/*
+ * Same, in the pose of animation `anim` of the prefab's character (an index
+ * into its anims, -1 for the rest pose) at `time` seconds from the
+ * animation's start. At the full level the parts are posed down the skeleton;
+ * further away the far mesh, or the sprite of that animation. A prefab
+ * without a character (or an invalid `anim`) is drawn as by e_draw_prefab.
+ */
+void e_draw_prefab_anim(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                        e_fx time);
+
+/*
+ * Same as e_draw_prefab with a full orientation: R = Ry(yaw) * Rx(pitch) *
+ * Rz(roll), every angle right-handed about its axis (pitch > 0 raises the -Z
+ * front, roll > 0 raises the +X side). A tilted object relights its faces,
+ * draws its horizontal faces as ordinary triangles and, having no upright
+ * sprite, is a box at the impostor level. pitch = roll = 0 is e_draw_prefab.
+ */
+void e_draw_prefab_rot(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                       e_angle roll);
+
+/* ------------------------------------------------------------------------- */
+/* Text (the 2D layer, drawn over the 3D image)                              */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * Draws the UTF-8 string `text` in the game's font with its top left corner at
+ * screen pixel (x, y), in the next e_render only: call it every frame. '\n'
+ * starts a new line (font->h + 1 pixels lower), a character the font lacks
+ * shows as '?', and what is off the screen is clipped. The string is copied.
+ * At most E_MAX_OVERLAY_ITEMS lines and rectangles and E_MAX_OVERLAY_CHARS
+ * characters per frame (e_config.h); what does not fit is dropped. Does
+ * nothing when the game data has no font.
+ */
+void e_draw_text(e_engine *e, int x, int y, const char *text, e_color color);
+
+/*
+ * Draws a filled rectangle of w x h pixels at (x, y), clipped to the screen, in
+ * the next e_render only. Rectangles and texts are drawn in call order: a box
+ * behind a text is drawn first.
+ */
+void e_draw_rect(e_engine *e, int x, int y, int w, int h, e_color color);
+
+/* Width in pixels of the widest line of `text` in the game's font (0 without a
+ * font), e.g. to right-align or centre it. */
+int e_text_width(const e_game_data *d, const char *text);
+
+/* The text `id` of the game data (DATA_TEXT_*, or a "text:" instance prop), or
+ * "" for an invalid index. The pointer stays valid until the end. */
+const char *e_text(const e_game_data *d, int id);
+
+/* Index of the animation called `name` of character prefab `prefab`, or -1
+ * (no such animation, or not a character). */
+int e_character_anim(const e_game_data *d, uint16_t prefab, const char *name);
+
+/* ------------------------------------------------------------------------- */
+/* Cutscenes                                                                 */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The engine plays one cutscene at a time (e_assets.h, docs/formats.md section
+ * 6). It owns the clock, the camera, the actors and the subtitles; the game
+ * decides what happens around it. A game does, from g_update:
+ *
+ *     e_cutscene_play(e, DATA_CUTSCENE_INTRO);      once, to start it
+ *     ...
+ *     if (e_cutscene_step(e, in, dt)) {             every frame while it runs
+ *         draw what stays visible (not the player, if the cutscene has one),
+ *         and move nothing;
+ *     }
+ *     while ((ev = e_cutscene_event(e)) >= 0) react to DATA_EVENT_*;
+ *     once it has ended: put the player at e_cutscene_player's pose and take
+ *     the camera back.
+ *
+ * g_cutscene.c does all of this for the demo game.
+ */
+
+/*
+ * Starts cutscene `id` (DATA_CUTSCENE_*) at its beginning and places the camera
+ * on it. Returns 0, changing nothing, when the id is invalid, the cutscene
+ * belongs to another scene than the current one, one is already running, or
+ * events of the last one have not all been taken (e_cutscene_event).
+ */
+int e_cutscene_play(e_engine *e, int id);
+
+/* Same with a cutscene given directly, e.g. one written in C. It must stay
+ * valid while it plays, set its `scene`, and have a duration > 0 and at most
+ * E_CUTSCENE_MAX_ACTORS actors. */
+int e_cutscene_play_data(e_engine *e, const e_cutscene *cut);
+
+/*
+ * One frame of the running cutscene; call it from g_update. A new press of
+ * E_CUTSCENE_BTN_SKIP ends it; a new press of E_CUTSCENE_BTN_NEXT resumes
+ * after a waiting subtitle (`in` may be NULL: no button). Then the clock moves
+ * on by dt (it stops at a waiting subtitle; looping animations go on), the
+ * camera is placed, and the actors and the subtitle are queued for the next
+ * e_render. Returns 1 while the cutscene goes on, 0 when none runs or it has
+ * just ended (nothing queued then: the game draws its own frame).
+ */
+int e_cutscene_step(e_engine *e, const e_input *in, e_fx dt);
+
+/* Resumes after a waiting subtitle, or ends the cutscene, without a button. */
+void e_cutscene_advance(e_engine *e);
+void e_cutscene_skip(e_engine *e);
+
+/* 1 while a cutscene runs; and while it waits for the player. */
+int e_cutscene_running(const e_engine *e);
+int e_cutscene_waiting(const e_engine *e);
+
+/*
+ * The id (DATA_EVENT_*) of the next event that happened and has not been taken,
+ * or -1. Events come in order; ending or skipping a cutscene makes all the
+ * remaining ones happen. Changing scene (e_set_scene) forgets them.
+ */
+int e_cutscene_event(e_engine *e);
+
+/*
+ * The pose of the `player` actor of the running cutscene, or, after its end,
+ * the one it ended with. pos and yaw may be NULL. Returns 0 when there is no
+ * cutscene or it has no such actor.
+ */
+int e_cutscene_player(const e_engine *e, e_vec3 *pos, e_angle *yaw);
 
 /* ------------------------------------------------------------------------- */
 /* Hooks                                                                     */

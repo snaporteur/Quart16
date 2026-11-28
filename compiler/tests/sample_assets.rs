@@ -1,9 +1,10 @@
-//! Compiles the committed sample assets (`assets/`) and checks the result: the small test
-//! map (`test.toml`) and the city (`game.toml`).
+//! Compiles the committed assets (`assets/`) and checks the result: the small test scene
+//! (`test.project.json`) and the city (`project.json`).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
-use tinyengine_compiler::compile::{Compiled, compile, compile_manifest};
+use serde_json::{Value, json};
+use tinyengine_compiler::compile::{Compiled, compile, compile_project};
 use tinyengine_compiler::ir::{FACE_HORIZONTAL, IrGame, MAT_UNLIT};
 use tinyengine_compiler::roads::{NODE_DEAD_END, NODE_JUNCTION, ROAD_DIR_SHIFT, ROAD_POS_ONE};
 use tinyengine_compiler::{emit_c, report};
@@ -14,7 +15,73 @@ fn assets() -> PathBuf {
 
 /// The small test map.
 fn sample() -> Compiled {
-    compile_manifest(&assets(), "test.toml").expect("the sample assets compile")
+    compile_project(&assets(), "test.project.json").expect("the sample assets compile")
+}
+
+/// The object files in alphabetical order: the prefab index order.
+const OBJECTS: [&str; 15] = [
+    "block_long",
+    "block_low",
+    "block_tall",
+    "building_a",
+    "building_b",
+    "car",
+    "corpse",
+    "door",
+    "impact",
+    "pedestrian",
+    "pistol",
+    "player",
+    "ramp",
+    "rifle",
+    "streetlamp",
+];
+
+/// A copy of the assets in a temp dir.
+fn copy_assets() -> (tempfile::TempDir, PathBuf) {
+    fn copy(src: &Path, dst: &Path) {
+        std::fs::create_dir_all(dst).unwrap();
+        for e in std::fs::read_dir(src).unwrap() {
+            let p = e.unwrap().path();
+            let to = dst.join(p.file_name().unwrap());
+            if p.is_dir() {
+                copy(&p, &to);
+            } else {
+                std::fs::copy(&p, &to).unwrap();
+            }
+        }
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let tmp = dir.path().to_path_buf();
+    copy(&assets(), &tmp);
+    (dir, tmp)
+}
+
+/// Edits a JSON file of a copied assets dir in place.
+fn edit(path: &Path, f: impl FnOnce(&mut Value)) {
+    let mut v: Value = serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap();
+    f(&mut v);
+    std::fs::write(path, v.to_string()).unwrap();
+}
+
+/// A copy of the assets with the file `file` edited by `f`, compiled as the test project.
+fn sample_edited(file: &str, f: impl FnOnce(&mut Value)) -> anyhow::Result<Compiled> {
+    let (_d, tmp) = copy_assets();
+    edit(&tmp.join(file), f);
+    compile_project(&tmp, "test.project.json")
+}
+
+/// Same as [`sample_edited`] on the test scene.
+fn sample_with(f: impl FnOnce(&mut Value)) -> anyhow::Result<Compiled> {
+    sample_edited("scenes/test.scene.json", f)
+}
+
+/// The error message of a compilation that must fail.
+fn error(r: anyhow::Result<Compiled>) -> String {
+    match r {
+        Ok(_) => panic!("accepted"),
+        Err(e) => format!("{e:#}"),
+    }
 }
 
 fn prefab<'a>(g: &'a IrGame, name: &str) -> &'a tinyengine_compiler::ir::IrPrefab {
@@ -27,30 +94,15 @@ fn sample_compiles_without_warnings() {
     assert!(c.warnings.is_empty(), "{:?}", c.warnings);
     let g = &c.game;
     let names: Vec<&str> = g.prefabs.iter().map(|p| p.name.as_str()).collect();
-    assert_eq!(
-        names,
-        [
-            "building_a",
-            "building_b",
-            "ramp",
-            "player",
-            "block_tall",
-            "block_long",
-            "block_low",
-            "pedestrian",
-            "car",
-            "corpse",
-            "pistol",
-            "rifle",
-            "impact",
-            "streetlamp"
-        ]
-    );
-    assert_eq!((g.map.cw, g.map.ch), (2, 2));
-    assert_eq!(g.textures.len(), 2);
-    // Only building_a and the car have more than 12 triangles, so only they get a box LOD.
+    assert_eq!(names, OBJECTS);
+    assert_eq!((g.start().map.cw, g.start().map.ch), (2, 2));
+    // road, sidewalk, and the impostor atlases of the car, the player and the pedestrian.
+    assert_eq!(g.textures.len(), 5);
+    // building_a has more than 12 triangles, so it gets a box LOD.
     assert!(prefab(g, "building_a").mesh_box.is_some());
-    assert!(prefab(g, "car").mesh_box.is_some());
+    // The car and the characters go straight to their sprites (lod[0] == lod[1]): no far
+    // box, although they have more than 12 triangles.
+    assert!(prefab(g, "car").mesh_box.is_none());
     assert!(prefab(g, "pedestrian").mesh_box.is_none());
     assert!(prefab(g, "building_b").mesh_box.is_none());
     // building_b's walls are textured.
@@ -61,7 +113,15 @@ fn sample_compiles_without_warnings() {
 fn sample_meshes_face_outward_and_sit_on_their_pivot() {
     let g = sample().game;
     // The bottom-centre prefabs (the M6 props keep their OBJ origin, see m6_props_*).
-    for m in g.meshes.iter().filter(|m| !M6_PROPS.iter().any(|p| m.name.starts_with(p))) {
+    // The door is three separate boxes (not convex around one point), checked elsewhere.
+    for m in g.meshes.iter().filter(|m| {
+        // The door and the limbed characters are several boxes (not convex around one
+        // point); each part of a character is checked on its own below.
+        !M6_PROPS.iter().any(|p| m.name.starts_with(p))
+            && m.name != "door"
+            && !m.name.starts_with("player")
+            && !m.name.starts_with("pedestrian")
+    }) {
         assert_eq!(m.bmin[1], 0, "{}: pivot at the bottom", m.name);
         assert!(i32::from(m.bmin[0]) + i32::from(m.bmax[0]) <= 1, "{}: centred in X", m.name);
         assert!(i32::from(m.bmin[2]) + i32::from(m.bmax[2]) <= 1, "{}: centred in Z", m.name);
@@ -77,20 +137,16 @@ fn sample_meshes_face_outward_and_sit_on_their_pivot() {
         }
     }
     let player = &g.meshes[usize::from(prefab(&g, "player").mesh_full)];
-    assert_eq!(player.bmax, [64, 461, 38]); // 0.25, 1.8, 0.15 m in 8.8
+    assert_eq!(player.bmax, [64, 456, 31]); // 0.25, 1.78, 0.12 m in 8.8
 }
 
-/// The M6 props, appended after the car (prefab indices 9 to 13).
+/// The M6 props, whose origin is where the game places them (not their bottom centre).
 const M6_PROPS: [&str; 5] = ["corpse", "pistol", "rifle", "impact", "streetlamp"];
 
-/// Sizes, pivots (OBJ origin) and LODs of the M6 props, as documented in game.toml.
+/// Sizes, origins and LODs of the M6 props.
 #[test]
 fn m6_props_have_their_size_pivot_and_lod() {
     let g = sample().game;
-    let index = |name: &str| g.prefabs.iter().position(|p| p.name == name).unwrap();
-    for (i, name) in M6_PROPS.iter().enumerate() {
-        assert_eq!(index(name), 9 + i, "{name}: appended after the car");
-    }
     // (name, bmin, bmax) in 8.8 metres: the extents put the pivot where the game needs it.
     let expect: [(&str, [i16; 3], [i16; 3]); 5] = [
         // 0.5 x 0.35 x 1.8 m, feet end at the origin, head at z = -1.8.
@@ -135,63 +191,350 @@ fn m6_props_have_their_size_pivot_and_lod() {
     let head = corpse.faces.iter().filter(|f| f.material != corpse.faces[0].material).count();
     assert_eq!(head, 8);
     assert!(prefab(&g, "corpse").mesh_box.is_none());
-    // Unlit (illum 0): the whole impact, and the lamp head's sides and bottom.
+    // Unlit materials: the whole impact, and the lamp head's sides and bottom.
     assert_eq!(unlit(mesh("impact")), 12);
     assert_eq!(unlit(mesh("streetlamp")), 10);
     assert_eq!(mesh("streetlamp").faces.len(), 32);
-    // The lamp's far mesh is the authored lod_model, inside the full bounds, up to 26 m.
+    // The lamp's far mesh is the authored far_mesh, inside the full bounds, up to 26 m.
     let lamp = prefab(&g, "streetlamp");
-    let far = &g.meshes[usize::from(lamp.mesh_box.expect("lod_model"))];
+    let far = &g.meshes[usize::from(lamp.mesh_box.expect("far_mesh"))];
     assert_eq!(far.faces.len(), 16);
     assert_eq!(unlit(far), 4);
     assert_eq!(lamp.lod_dist, [10 << 16, 26 << 16, 26 << 16]);
 }
 
-/// `lod_model` needs `pivot = "origin"`, excludes `box_lod = false`, and must fit in the full
-/// mesh's bounds.
+/// An authored `far_mesh` must fit in the full mesh's bounds; `"none"` is its only keyword.
 #[test]
-fn lod_model_is_checked() {
-    let lamp = "name = \"streetlamp\"\npivot = \"origin\"\n";
-    for (bad, why) in [
-        ("name = \"streetlamp\"\n", "needs pivot"),
-        ("name = \"streetlamp\"\nbox_lod = false\npivot = \"origin\"\n", "exclude each other"),
-        ("name = \"streetlamp\"\npivot = \"origin\"\nmodel = \"pistol.obj\"\n", "outside"),
+fn far_mesh_is_checked() {
+    let lamp = "objects/streetlamp.object.json";
+    let e = error(sample_edited(lamp, |v| v["far_mesh"]["vertices"][0] = json!([-3, 0, 0])));
+    assert!(e.contains("far_mesh goes outside"), "{e}");
+    let e = error(sample_edited(lamp, |v| v["far_mesh"] = json!("box")));
+    assert!(e.contains("the only keyword is \"none\""), "{e}");
+    // "none": no far mesh at all.
+    let c = sample_edited(lamp, |v| v["far_mesh"] = json!("none")).unwrap();
+    assert!(prefab(&c.game, "streetlamp").mesh_box.is_none());
+}
+
+#[test]
+fn objects_are_checked() {
+    let car = |f: fn(&mut Value)| error(sample_edited("objects/car.object.json", f));
+    let e = car(|v| v["meshes"][0]["faces"][0]["material"] = json!("chrome"));
+    assert!(e.contains("material \"chrome\" is not in the project"), "{e}");
+    let e = car(|v| v["meshes"][0]["faces"][0]["material"] = json!("road"));
+    assert!(e.contains("is textured, the face needs \"uv\""), "{e}");
+    let e = car(|v| v["meshes"][0]["faces"][0]["v"] = json!([0, 1, 99]));
+    assert!(e.contains("vertex 99 does not exist"), "{e}");
+    for (vol, why) in [
+        (
+            json!({ "role": "wall", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 0, "top": 1 }),
+            "role",
+        ),
+        (json!({ "role": "zone", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 0, "top": 1 }), "tag"),
+        (
+            json!({ "role": "solid", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 0, "top": 1 }),
+            "material",
+        ),
+        (
+            json!({ "role": "collision", "base": [[0, 0], [2, 0], [1, 0.2], [2, 2], [0, 2]],
+                 "bottom": 0, "top": 1 }),
+            "convex",
+        ),
+        (
+            json!({ "role": "collision", "base": [[0, 0], [1, 0], [0, 1]], "bottom": 2, "top": 1 }),
+            "below",
+        ),
+        (
+            json!({ "role": "collision", "base": [[0, 0], [1, 0], [1, 1], [0, 1]], "bottom": 0,
+                 "top": [1, 1, 2, 1] }),
+            "one plane",
+        ),
+        (json!({ "role": "collision", "base": [[0, 0], [1, 0]], "bottom": 0, "top": 1 }), "3 to 8"),
     ] {
-        let (_d, tmp) = assets_with("");
-        let text = std::fs::read_to_string(tmp.join("game.toml")).unwrap();
-        assert!(text.contains(lamp));
-        std::fs::write(tmp.join("game.toml"), text.replace(lamp, bad)).unwrap();
-        match compile_manifest(&tmp, "t.toml") {
-            Ok(_) => panic!("{bad}: accepted"),
-            Err(err) => assert!(format!("{err:#}").contains(why), "{bad}: {err:#}"),
-        }
+        let e = error(sample_edited("objects/car.object.json", |v| v["volumes"] = json!([vol])));
+        assert!(e.contains(why), "{why}: {e}");
     }
+    let e = car(|v| v["colour"] = json!("#ffffff"));
+    assert!(e.contains("unknown field"), "{e}");
+    let e = car(|v| v["lod"] = json!([10, 5, 26]));
+    assert!(e.contains("lod must be"), "{e}");
+    let e = car(|v| v["version"] = json!(2));
+    assert!(e.contains("\"version\" 2 is not supported"), "{e}");
+}
+
+/// A double-sided face is drawn from both sides: its triangles again, reversed.
+#[test]
+fn double_sided_faces_get_their_back() {
+    let ramp = "objects/ramp.object.json";
+    let c = sample_edited(ramp, |v| v["meshes"][0]["faces"][0]["double_sided"] = json!(true));
+    let g = c.unwrap().game;
+    let m = &g.meshes[usize::from(prefab(&g, "ramp").mesh_full)];
+    let before = sample().game;
+    let m0 = &before.meshes[usize::from(prefab(&before, "ramp").mesh_full)];
+    let n = m.faces.len() - m0.faces.len();
+    assert!(n == 1 || n == 2, "{n} extra triangles");
+    // The back triangles follow the front ones of the same face, with opposite normals.
+    assert_eq!(m.faces[n].n.map(|c| -c), m.faces[0].n);
+}
+
+/// A solid volume is drawn (its faces join the object's mesh) and blocks; a detail volume is
+/// only drawn.
+#[test]
+fn drawn_volumes_join_the_mesh() {
+    let before = sample().game;
+    let ramp = |g: &IrGame| g.meshes[usize::from(prefab(g, "ramp").mesh_full)].faces.len();
+    let c = sample_edited("objects/ramp.object.json", |v| {
+        v["volumes"] = json!([
+            { "role": "solid", "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]], "bottom": 0,
+              "top": 1, "material": { "top": "sidewalk", "sides": "ramp", "bottom": "none" } },
+            { "role": "detail", "base": [[0, 0], [0.5, 0], [0, 0.5]], "bottom": 2, "top": 2.5,
+              "material": "ramp" },
+        ])
+    })
+    .unwrap();
+    let g = c.game;
+    // Box: 2 top + 8 side triangles; prism: 1 top + 6 sides + 1 bottom.
+    assert_eq!(ramp(&g), ramp(&before) + 10 + 8);
+    let m = &g.meshes[usize::from(prefab(&g, "ramp").mesh_full)];
+    assert!(m.has_uvs, "the sidewalk top is textured");
+    // Only the solid one reaches the engine, once per ramp instance.
+    assert_eq!(g.start().map.volumes.len(), 5 + 1 + 1, "buildings, the door's zone, the ramp");
+}
+
+/// The test project compiles two scenes: the map and the room, whose doors lead to each other.
+#[test]
+fn the_test_project_has_a_map_and_a_room() {
+    let c = sample();
+    let g = &c.game;
+    let names: Vec<&str> = g.scenes.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["test", "test_room"]);
+    assert_eq!(g.start, 0);
+    let room = &g.scenes[1];
+    assert_eq!(room.camera_dist, 3 << 16);
+    assert_eq!(room.spawn.pos, [16 << 16, 1 << 14, 18 << 16]);
+    // The room has no fog: it shares the map's shade LUT.
+    assert_eq!((g.luts.len(), room.lut), (1, 0));
+    // Its door leads to the map's spawn "from_room" (index 0 of "from_room", "start").
+    let p: Vec<i32> = room.map.props.iter().map(|p| p.value).collect();
+    assert_eq!(p, [0, 0]); // to_scene = test (0), to_spawn = from_room (0)
+    let map_door: Vec<i32> = g.scenes[0].map.props.iter().map(|p| p.value).collect();
+    assert_eq!(map_door, [1, 0]); // to_scene = test_room (1), to_spawn = start (0)
+    let h = emit_c::emit_data_h(g).unwrap();
+    for needle in [
+        "#define DATA_SCENE_TEST_ROOM 1",
+        "#define DATA_SPAWN_TEST_FROM_ROOM 0",
+        "#define DATA_TAG_DOOR 1",
+        "#define DATA_INSTANCE_TEST_ROOM_DOOR_OUT 0",
+        "extern const e_game_data g_scene_test_room;",
+    ] {
+        assert!(h.contains(needle), "data.h lacks {needle:?}");
+    }
+    let data_c = emit_c::emit_data_c(g);
+    assert!(
+        data_c
+            .contains("const e_game_data *const g_scenes[2] = {&g_game_data, &g_scene_test_room};")
+    );
+    assert!(data_c.contains("static const e_cell s_test_room_cells[256]"));
+}
+
+/// A scene with another fog colour gets its own shade LUT.
+#[test]
+fn each_fog_colour_has_its_shade_lut() {
+    let (_d, tmp) = copy_assets();
+    edit(&tmp.join("scenes/test_room.scene.json"), |v| {
+        v["environment"]["fog"] = json!({ "start": 2, "end": 10, "color": "#ff0000" })
+    });
+    let c = compile_project(&tmp, "test.project.json").unwrap();
+    assert_eq!(c.game.luts.len(), 2);
+    assert_eq!(c.game.scenes[1].lut, 1);
+    let data_c = emit_c::emit_data_c(&c.game);
+    assert!(data_c.contains("static const e_palette s_palettes1[1]"));
+    assert!(data_c.contains(".palettes=s_palettes1"));
+}
+
+/// The limbed player: 6 parts with their meshes around their joints, parents first, and
+/// three looping animations.
+#[test]
+fn the_player_is_a_limbed_character() {
+    let g = sample().game;
+    let ch = prefab(&g, "player").character.as_ref().unwrap();
+    let names: Vec<&str> = ch.parts.iter().map(|p| p.name.as_str()).collect();
+    assert_eq!(names, ["torso", "head", "arm_l", "arm_r", "leg_l", "leg_r"]);
+    assert_eq!(ch.parts[0].parent, 255);
+    assert!(ch.parts[1..].iter().all(|p| p.parent == 0));
+    // The torso's joint is the hips (0.8 m); the head's is 0.65 m above it.
+    assert_eq!(ch.parts[0].joint, [0, 205, 0]);
+    assert_eq!(ch.parts[1].joint, [0, 166, 0]);
+    // The right arm hangs from its shoulder: its mesh is below its joint.
+    let arm = &g.meshes[usize::from(ch.parts[3].mesh)];
+    assert!(arm.bmax[1] <= 8 && arm.bmin[1] < -140, "{:?} {:?}", arm.bmin, arm.bmax);
+    let anims: Vec<(&str, usize, bool)> =
+        ch.anims.iter().map(|a| (a.name.as_str(), a.times.len(), a.looping)).collect();
+    assert_eq!(anims, [("idle", 2, true), ("walk", 2, true), ("run", 2, true)]);
+    // walk, key 0: left leg 25 degrees forward (pitch), right leg back.
+    let walk = &ch.anims[1];
+    assert_eq!(walk.angles[4 * 3], crate_angle(25.0));
+    assert_eq!(walk.angles[5 * 3], crate_angle(-25.0));
+    assert_eq!(walk.times, [0, 400]);
+    let h = emit_c::emit_data_h(&g).unwrap();
+    assert!(h.contains("#define DATA_ANIM_PLAYER_WALK 1"));
+    assert!(emit_c::emit_data_c(&g).contains(".character=&s_char"));
+}
+
+fn crate_angle(deg: f64) -> u16 {
+    tinyengine_compiler::project::degrees_to_angle(deg)
+}
+
+/// The player's impostor: 8 directions, 5 stored (mirror), 6 frames in a 128 x 128 atlas
+/// with transparent texels, drawn unlit.
+#[test]
+fn the_player_has_sprite_impostors() {
+    let g = sample().game;
+    let im = prefab(&g, "player").impostor.as_ref().unwrap();
+    assert_eq!((im.ndirs, im.mirror, im.sprite_w, im.sprite_h, im.cols), (8, true, 16, 32, 8));
+    // Sorted by animation (idle 0, walk 1, run 2) then time.
+    assert_eq!(im.frames, [(0, 0), (1, 0), (1, 267), (1, 533), (2, 0), (2, 250)]);
+    let m = &g.materials[usize::from(im.material)];
+    assert_eq!(m.flags & MAT_UNLIT, MAT_UNLIT);
+    let tinyengine_compiler::ir::MaterialKind::Texture(t) = m.kind else { panic!("flat") };
+    let atlas = &g.textures[t];
+    assert_eq!((atlas.width, atlas.height), (128, 128));
+    assert!(atlas.has_alpha);
+    // 30 sprites, each with some opaque texels; the last two cells of row 3 are empty.
+    let cell_opaque = |c: usize| {
+        let (x0, y0) = ((c % 8) * 16, (c / 8) * 32);
+        (0..32)
+            .flat_map(|y| (0..16).map(move |x| (x, y)))
+            .filter(|&(x, y)| atlas.rgba[(y0 + y) * 128 + x0 + x][3] >= 128)
+            .count()
+    };
+    for c in 0..30 {
+        assert!(cell_opaque(c) > 20, "sprite {c} is almost empty");
+    }
+    assert_eq!(cell_opaque(30) + cell_opaque(31), 0);
+    // A quad wide enough for any pose seen from any side, the height of the character.
+    assert!((1.0..1.5).contains(&(f64::from(im.width) / 65536.0)));
+    assert!((f64::from(im.height) / 65536.0 - 1.78).abs() < 0.02);
+}
+
+/// Any object may have sprites, without a character: they show its full mesh at rest. The
+/// car goes from its 3D model straight to them.
+#[test]
+fn any_object_may_have_sprites() {
+    let g = sample().game;
+    let p = prefab(&g, "car");
+    assert!(p.character.is_none() && p.mesh_box.is_none());
+    let im = p.impostor.as_ref().unwrap();
+    assert_eq!((im.ndirs, im.mirror, im.sprite_w, im.sprite_h, im.cols), (16, true, 32, 16, 4));
+    assert_eq!(im.frames, [(255, 0)]);
+    // As wide as the car seen from a corner, as high as the car.
+    assert!((f64::from(im.width) / 65536.0 - 2.0 * 0.9f64.hypot(2.1)).abs() < 0.01);
+    assert!((f64::from(im.height) / 65536.0 - 1.4).abs() < 0.01);
+    assert!(emit_c::emit_data_c(&g).contains(".impostor=&s_imp"));
+    // With a far level (lod[0] < lod[1]) the generated box comes back, before the sprites.
+    let car = "objects/car.object.json";
+    let far = sample_edited(car, |v| v["lod"] = json!([14, 20, 26])).unwrap();
+    assert!(prefab(&far.game, "car").mesh_box.is_some());
+    let e = error(sample_edited(car, |v| {
+        v["impostor"] = json!({ "frames": [{ "animation": "walk" }] })
+    }));
+    assert!(e.contains("only a character has animations"), "{e}");
+}
+
+/// A character's skeleton and animations are checked.
+#[test]
+fn characters_are_checked() {
+    let player = "objects/player.object.json";
+    for (f, why) in [
+        (
+            json!({ "parts": [{ "name": "a", "parent": "b", "joint": [0, 0, 0], "mesh": "torso" }] }),
+            "listed before",
+        ),
+        (json!({ "parts": [{ "name": "a", "joint": [0, 0, 0], "mesh": "nope" }] }), "not in"),
+        (
+            json!({ "parts": [{ "name": "a", "joint": [0, 0, 0], "mesh": "torso" }] }),
+            "belongs to no part",
+        ),
+    ] {
+        let e = error(sample_edited(player, |v| v["character"] = f.clone()));
+        assert!(e.contains(why), "{why}: {e}");
+    }
+    let e = error(sample_edited(player, |v| {
+        v["character"]["animations"][1]["keys"][1]["t"] = json!(0.0)
+    }));
+    assert!(e.contains("key times must increase"), "{e}");
+    let e = error(sample_edited(player, |v| {
+        v["character"]["animations"][1]["keys"][0]["angles"]["tail"] = json!([1, 0, 0])
+    }));
+    assert!(e.contains("no part is named \"tail\""), "{e}");
+    let e = error(sample_edited(player, |v| v["impostor"]["directions"] = json!(5)));
+    assert!(e.contains("4, 8 or 16"), "{e}");
+    let e = error(sample_edited(player, |v| v["impostor"]["size"] = json!([16, 24])));
+    assert!(e.contains("powers of two"), "{e}");
+    let e =
+        error(sample_edited(player, |v| v["impostor"]["frames"][0]["animation"] = json!("dance")));
+    assert!(e.contains("no animation is named \"dance\""), "{e}");
+    // 9 frames x 5 directions do not fit in a 128 x 128 atlas of 16 x 32 sprites.
+    let e = error(sample_edited(player, |v| {
+        v["impostor"]["frames"] = json!([{}, {}, {}, {}, {}, {}, {}, {}, {}])
+    }));
+    assert!(e.contains("do not fit"), "{e}");
+}
+
+/// The test project extends the game's: same objects and materials, its own start.
+#[test]
+fn the_test_project_extends_the_game_project() {
+    let (small, city) = (sample(), compile(&assets()).unwrap());
+    assert_eq!(small.project.start.scene, "test");
+    assert_eq!(city.project.start.scene, "city");
+    assert_eq!(small.project.materials, city.project.materials);
+    let names = |c: &Compiled| c.game.prefabs.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
+    assert_eq!(names(&small), names(&city));
+    let grounds = |c: &Compiled| c.game.grounds.iter().map(|g| g.material).collect::<Vec<_>>();
+    assert_eq!(grounds(&small), grounds(&city));
+}
+
+#[test]
+fn unused_materials_are_reported() {
+    let c =
+        sample_edited("project.json", |v| v["materials"]["gold"] = json!({ "color": "#ffd700" }))
+            .unwrap();
+    assert_eq!(c.warnings, ["material \"gold\" is not used; not emitted"]);
 }
 
 #[test]
 fn sample_map_has_roads_sidewalks_buildings_and_a_ramp() {
     let g = sample().game;
-    let m = &g.map;
+    let m = &g.start().map;
     let cell = |x, z| m.cell(x, z).unwrap();
     let road = g.grounds[0].material;
     let sidewalk = g.grounds[1].material;
     // Road crossing at height 0, sidewalks one 0.25 m step up.
     assert_eq!((cell(15, 3).height, cell(15, 3).ground), (0, road));
     assert_eq!((cell(12, 3).height, cell(12, 3).ground), (1, sidewalk));
-    // A building footprint: solid, no floor, 9 m above the kerb.
-    assert_eq!((cell(5, 5).height, cell(5, 5).flags), (37, 0x05));
-    // Ramp: stair cells rising 2 steps (0.5 m) per cell, then the platform.
+    // A building footprint: ground level, not drawn; the walls are the building's collision
+    // volume, 9 m above the kerb (X 8-16, Z 8-16 m).
+    assert_eq!((cell(5, 5).height, cell(5, 5).flags), (1, 0x04));
+    let wall = g.start().map.volumes.iter().find(|v| v.pts.contains(&[8 << 16, 8 << 16])).unwrap();
+    assert_eq!((wall.top.h0, wall.bottom.h0), (37 << 14, 1 << 14));
+    assert_eq!(g.start().map.volumes.len(), 6, "the five buildings and the door's zone");
+    // Ramp: sloped cells rising east from the kerb (0.25 m) to the 2.25 m platform, not
+    // drawn (the ramp object covers them); `height` is the highest corner.
     let ramp: Vec<u8> = (21..=25).map(|x| cell(x, 24).height).collect();
-    assert_eq!(ramp, [3, 5, 7, 9, 9]);
-    assert_eq!(cell(22, 25).flags, 0x06);
-    // Instances: 6, each in the chunk holding its position.
+    assert_eq!(ramp, [4, 6, 8, 9, 9]);
+    assert_eq!(cell(22, 25).flags, 0x14);
+    let edges: Vec<[u8; 4]> = (21..=24).map(|x| m.slope(x, 24).unwrap().h).collect();
+    assert_eq!(edges, [[1, 4, 1, 4], [4, 6, 4, 6], [6, 8, 6, 8], [8, 9, 8, 9]]);
+    assert!(m.slope(25, 24).is_none());
+    // Instances: 6 and the door to the room, each in the chunk holding its position.
     let n: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
-    assert_eq!(n, 6);
+    assert_eq!(n, 7);
     let r = &m.chunks[3].instances[1];
-    assert_eq!((r.prefab, r.x, r.y, r.z), (2, 14 * 256, 64, 18 * 256));
+    let ramp = OBJECTS.iter().position(|&o| o == "ramp").unwrap() as u16;
+    assert_eq!((r.prefab, r.x, r.y, r.z), (ramp, 14 * 256, 64, 18 * 256));
     // Spawn on the road, facing south.
-    assert_eq!(g.spawn.pos, [31 << 16, 0, 24 << 16]);
-    assert_eq!(g.spawn.yaw, 0x8000);
+    assert_eq!(g.start().spawn.pos, [31 << 16, 0, 24 << 16]);
+    assert_eq!(g.start().spawn.yaw, 0x8000);
 }
 
 #[test]
@@ -211,8 +554,8 @@ fn emitted_c_matches_the_contract_shape() {
         assert!(c.contains(needle), "data.c lacks {needle:?}");
     }
     let h = emit_c::emit_data_h(&g).unwrap();
-    assert!(h.contains("#define DATA_PREFAB_BUILDING_A 0"));
-    assert!(h.contains("#define DATA_PLAYER_PREFAB 3"));
+    assert!(h.contains("#define DATA_PREFAB_BLOCK_LONG 0"));
+    assert!(h.contains("#define DATA_PLAYER_PREFAB 11"));
     assert!(h.contains("extern const e_game_data g_game_data;"));
 }
 
@@ -221,19 +564,19 @@ fn exceeded_budgets_fail_with_every_reason() {
     let g = sample().game;
     let ok = report::Limits {
         flash_bytes: 512 * 1024,
-        max_tris_per_prefab: 256,
-        max_verts_per_prefab: 512,
+        max_tris_per_object: 256,
+        max_verts_per_object: 512,
     };
     report::check(&g, &ok).unwrap();
     let tight = report::Limits {
         flash_bytes: 16 * 1024,
-        max_tris_per_prefab: 10,
-        max_verts_per_prefab: 512,
+        max_tris_per_object: 10,
+        max_verts_per_object: 512,
     };
     let err = report::check(&g, &tight).unwrap_err().to_string();
     assert!(err.contains("flash budget exceeded"), "{err}");
-    assert!(err.contains("prefab \"building_a\": 20 triangles > max_tris_per_prefab 10"), "{err}");
-    assert!(err.contains("prefab \"player\": 12 triangles"), "{err}");
+    assert!(err.contains("object \"building_a\": 20 triangles > max_tris_per_object 10"), "{err}");
+    assert!(err.contains("object \"player\": 64 triangles"), "{err}");
     assert!(!err.contains("\"building_b\""), "{err}");
 }
 
@@ -242,28 +585,28 @@ fn city_compiles_with_a_pvs() {
     let c = compile(&assets()).expect("the city compiles");
     assert!(c.warnings.is_empty(), "{:?}", c.warnings);
     let g = &c.game;
-    assert_eq!((g.map.cw, g.map.ch), (8, 8));
+    assert_eq!((g.start().map.cw, g.start().map.ch), (8, 8));
     // Same prefabs and grounds as the small map, so the same data.h macros.
-    assert_eq!(g.prefabs.len(), 14);
-    assert_eq!(g.player_prefab, 3);
+    assert_eq!(g.prefabs.len(), 15);
+    assert_eq!(g.player_prefab, 11);
     // 32 masks per chunk; every mask holds its own chunk, and the PVS culls something.
     let n = tinyengine_compiler::pvs::PVS_MASKS;
-    for ch in &g.map.chunks {
+    for ch in &g.start().map.chunks {
         assert_eq!(ch.pvs.len(), n);
         assert!(ch.pvs.iter().all(|&m| m & (1 << 4) != 0));
     }
     for l in 0..2 {
-        assert!(c.pvs.visible[l] * 10 < c.pvs.candidates[l] * 9, "{:?}", c.pvs);
+        assert!(c.pvs[0].visible[l] * 10 < c.pvs[0].candidates[l] * 9, "{:?}", c.pvs);
     }
     // The low eyes see no more than the high ones.
-    assert!(c.pvs.visible[0] <= c.pvs.visible[1]);
+    assert!(c.pvs[0].visible[0] <= c.pvs[0].visible[1]);
     // The packed LUT is far below the 32 KB of a full 8 x 8 x 256 table.
-    let lut = &g.shade_lut;
+    let lut = &g.luts[0].lut;
     assert_eq!(lut.ncolors, g.palette_used);
-    assert!(lut.shade.len() * 2 < 16 * 1024);
+    assert!(lut.shade.len() * 2 < 24 * 1024);
     // Flash: well within the budget.
     let total = emit_c::sizes(g).total();
-    assert!(total < 128 * 1024, "{total} bytes");
+    assert!(total < 256 * 1024, "{total} bytes"); // of the 5 MB budget
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -274,7 +617,7 @@ fn city_compiles_with_a_pvs() {
 fn on_road(g: &IrGame, x: i64, z: i64) -> bool {
     let road = g.grounds.iter().find(|gr| gr.name == "road").unwrap().material;
     let cell = 2 * ROAD_POS_ONE;
-    g.map.cell(x.div_euclid(cell), z.div_euclid(cell)).is_some_and(|c| c.ground == road)
+    g.start().map.cell(x.div_euclid(cell), z.div_euclid(cell)).is_some_and(|c| c.ground == road)
 }
 
 /// Every point of the segment a-b, every 1/16 m, is on a road cell.
@@ -292,7 +635,7 @@ fn segment_on_road(g: &IrGame, a: (i64, i64), b: (i64, i64)) -> Result<(), (i64,
 /// The invariants of a road graph: indices, sorted outgoing lanes, right-hand offsets, every
 /// lane and every junction crossing on road cells, an exit at every node.
 fn check_road_graph(g: &IrGame) {
-    let r = &g.roads;
+    let r = &g.start().roads;
     assert!(!r.nodes.is_empty());
     for (i, n) in r.nodes.iter().enumerate() {
         assert!(n.nout >= 1, "node {i} has no exit");
@@ -346,15 +689,15 @@ fn check_road_graph(g: &IrGame) {
 fn sample_road_graph_is_a_cross() {
     let g = sample().game;
     check_road_graph(&g);
-    let r = &g.roads;
+    let r = &g.start().roads;
     assert_eq!((r.nodes.len(), r.lanes.len(), r.dead_ends()), (5, 8, 4));
     assert_eq!(r.components.len(), 1);
     // The junction of the crossing: cells 14-17 both ways, centre (32, 32) m.
     let j = &r.nodes[2];
     assert_eq!((j.x, j.z, j.nout, j.flags), (512, 512, 4, NODE_JUNCTION));
     let h = emit_c::emit_data_h(&g).unwrap();
-    assert!(h.contains("#define DATA_PREFAB_PEDESTRIAN 7"), "{h}");
-    assert!(h.contains("#define DATA_PREFAB_CAR 8"), "{h}");
+    assert!(h.contains("#define DATA_PREFAB_PEDESTRIAN 9"), "{h}");
+    assert!(h.contains("#define DATA_PREFAB_CAR 5"), "{h}");
     assert!(h.contains("#define DATA_GROUND_SIDEWALK 1"), "{h}");
     assert!(h.contains("#define DATA_ROAD_LANE_COUNT 8"), "{h}");
 }
@@ -364,13 +707,13 @@ fn city_road_graph_is_connected_and_stays_on_the_roads() {
     let c = compile(&assets()).unwrap();
     let g = &c.game;
     check_road_graph(g);
-    let r = &g.roads;
+    let r = &g.start().roads;
     assert_eq!(r.components.len(), 1, "{}", report::roads_line(r));
     // Every road cell of the city lies in a node area or within a lane width of a lane.
     let road = g.grounds[0].material;
     for z in 0..128i64 {
         for x in 0..128i64 {
-            if g.map.cell(x, z).unwrap().ground != road {
+            if g.start().map.cell(x, z).unwrap().ground != road {
                 continue;
             }
             let (px, pz) = (x * 32 + 16, z * 32 + 16);
@@ -393,61 +736,32 @@ fn city_road_graph_is_connected_and_stays_on_the_roads() {
 
 #[test]
 fn roads_can_be_disabled() {
-    // A copy of the assets whose test manifest turns the graph off.
-    let dir = tempfile::tempdir().unwrap();
-    let (src, tmp) = (assets(), dir.path().to_path_buf());
-    for sub in ["models", "textures", "maps"] {
-        std::fs::create_dir(tmp.join(sub)).unwrap();
-        for e in std::fs::read_dir(src.join(sub)).unwrap() {
-            let p = e.unwrap().path();
-            std::fs::copy(&p, tmp.join(sub).join(p.file_name().unwrap())).unwrap();
-        }
-    }
-    std::fs::copy(src.join("game.toml"), tmp.join("game.toml")).unwrap();
-    let text = std::fs::read_to_string(src.join("test.toml")).unwrap();
-    let text = text.replace("extends = \"game.toml\"", "extends = \"game.toml\"\nroads = false");
-    std::fs::write(tmp.join("t.toml"), text).unwrap();
-    let c = compile_manifest(&tmp, "t.toml").unwrap();
-    assert!(c.game.roads.nodes.is_empty());
+    let c = sample_with(|v| v["roads"] = json!(false)).unwrap();
+    assert!(c.game.start().roads.nodes.is_empty());
     let data_c = emit_c::emit_data_c(&c.game);
     assert!(data_c.contains(".roads=NULL"));
     assert!(!data_c.contains("s_road_nodes"));
 }
 
-/// A copy of the assets in a temp dir, with `t.toml` = test.toml plus `extra` appended.
-fn assets_with(extra: &str) -> (tempfile::TempDir, PathBuf) {
-    let dir = tempfile::tempdir().unwrap();
-    let (src, tmp) = (assets(), dir.path().to_path_buf());
-    for sub in ["models", "textures", "maps"] {
-        std::fs::create_dir(tmp.join(sub)).unwrap();
-        for e in std::fs::read_dir(src.join(sub)).unwrap() {
-            let p = e.unwrap().path();
-            std::fs::copy(&p, tmp.join(sub).join(p.file_name().unwrap())).unwrap();
-        }
-    }
-    std::fs::copy(src.join("game.toml"), tmp.join("game.toml")).unwrap();
-    let text = std::fs::read_to_string(src.join("test.toml")).unwrap() + extra;
-    std::fs::write(tmp.join("t.toml"), text).unwrap();
-    (dir, tmp)
-}
-
 #[test]
 fn fog_defaults_to_12_26_and_the_sky() {
     let g = sample().game;
-    assert_eq!(g.fog_start, 12 << 16);
-    assert_eq!(g.fog_end, 26 << 16);
-    assert_eq!(g.fog_color, g.sky);
+    assert_eq!(g.start().fog_start, 12 << 16);
+    assert_eq!(g.start().fog_end, 26 << 16);
+    assert_eq!(g.start().fog_color, g.start().sky);
 }
 
 #[test]
 fn fog_is_configurable() {
-    let (_d, tmp) = assets_with("\n[fog]\nstart = 4.0\nend = 18.5\ncolor = \"#ff0000\"\n");
-    let c = compile_manifest(&tmp, "t.toml").unwrap();
-    assert_eq!(c.game.fog_start, 4 << 16);
-    assert_eq!(c.game.fog_end, (37 << 16) / 2);
+    let c = sample_with(|v| {
+        v["environment"]["fog"] = json!({ "start": 4.0, "end": 18.5, "color": "#ff0000" })
+    })
+    .unwrap();
+    assert_eq!(c.game.start().fog_start, 4 << 16);
+    assert_eq!(c.game.start().fog_end, (37 << 16) / 2);
     // The last fog level of the shade LUT is the fog colour, not the sky.
-    let lut = &c.game.shade_lut;
-    let red = c.game.fog_color.to_rgb565();
+    let lut = &c.game.luts[0].lut;
+    let red = c.game.start().fog_color.to_rgb565();
     assert_eq!(red, 0xF800);
     assert!(lut.row(15, 0).iter().all(|&p| p == red));
     assert!(lut.row(15, 7).iter().all(|&p| p == red));
@@ -458,25 +772,21 @@ fn fog_is_configurable() {
 
 #[test]
 fn fog_can_be_turned_off() {
-    let (_d, tmp) = assets_with("\n[fog]\nenabled = false\n");
-    let c = compile_manifest(&tmp, "t.toml").unwrap();
-    assert_eq!(c.game.fog_start, 26 << 16);
-    assert_eq!(c.game.fog_end, 26 << 16);
+    let c = sample_with(|v| v["environment"]["fog"] = json!({ "enabled": false })).unwrap();
+    assert_eq!(c.game.start().fog_start, 26 << 16);
+    assert_eq!(c.game.start().fog_end, 26 << 16);
 }
 
 #[test]
 fn fog_rejects_a_bad_range() {
-    for bad in ["start = 20.0\nend = 10.0", "end = 30.0", "start = -1.0"] {
-        let (_d, tmp) = assets_with(&format!("\n[fog]\n{bad}\n"));
-        match compile_manifest(&tmp, "t.toml") {
-            Ok(_) => panic!("{bad}: accepted"),
-            Err(err) => assert!(format!("{err:#}").contains("fog"), "{bad}: {err:#}"),
-        }
+    for bad in [json!({ "start": 20, "end": 10 }), json!({ "end": 30 }), json!({ "start": -1 })] {
+        let e = error(sample_with(|v| v["environment"]["fog"] = bad.clone()));
+        assert!(e.contains("fog"), "{bad}: {e}");
     }
 }
 
 // ---------------------------------------------------------------------------------------------
-// Street lamps of the city (placement rules: compiler/tests/gen_sample_assets.rs).
+// Street lamps of the city.
 // ---------------------------------------------------------------------------------------------
 
 /// In the compiled city, every street lamp stands on a sidewalk cell, and the end of its arm
@@ -490,22 +800,22 @@ fn city_lamps_hang_over_straight_road() {
     let lamp = g.prefabs.iter().position(|p| p.name == "streetlamp").unwrap() as u16;
     let sidewalk = g.grounds.iter().find(|gr| gr.name == "sidewalk").unwrap().material;
     let mut n = 0;
-    for (ci, ch) in g.map.chunks.iter().enumerate() {
+    for (ci, ch) in g.start().map.chunks.iter().enumerate() {
         let (ox, oz) = (
-            (ci % usize::from(g.map.cw)) as f64 * 32.0,
-            (ci / usize::from(g.map.cw)) as f64 * 32.0,
+            (ci % usize::from(g.start().map.cw)) as f64 * 32.0,
+            (ci / usize::from(g.start().map.cw)) as f64 * 32.0,
         );
         for i in ch.instances.iter().filter(|i| i.prefab == lamp) {
             n += 1;
             let (x, z) = (ox + f64::from(i.x) / 256.0, oz + f64::from(i.z) / 256.0);
-            let c = g.map.cell((x / 2.0) as i64, (z / 2.0) as i64).unwrap();
+            let c = g.start().map.cell((x / 2.0) as i64, (z / 2.0) as i64).unwrap();
             assert_eq!((c.ground, c.flags), (sidewalk, 0), "lamp at ({x}, {z})");
             assert_eq!(i.y, i16::from(c.height) * 64, "lamp at ({x}, {z}) on its cell");
             let (dx, dz) = tinyengine_compiler::ir::rotate_y(0.0, -1.3, i.yaw);
             let (tx, tz) = (x + dx, z + dz);
             let one = ROAD_POS_ONE as f64;
             assert!(on_road(&g, (tx * one) as i64, (tz * one) as i64), "lamp at ({x}, {z}): arm");
-            for node in g.roads.nodes.iter().filter(|n| n.flags & NODE_JUNCTION != 0) {
+            for node in g.start().roads.nodes.iter().filter(|n| n.flags & NODE_JUNCTION != 0) {
                 let (nx, nz) = (f64::from(node.x) / one, f64::from(node.z) / one);
                 let (hx, hz) = (f64::from(node.hx) / one + 2.0, f64::from(node.hz) / one + 2.0);
                 assert!(
@@ -517,5 +827,118 @@ fn city_lamps_hang_over_straight_road() {
     }
     assert!((100..300).contains(&n), "{n} lamps");
     let small = sample().game;
-    assert!(small.map.chunks.iter().all(|c| c.instances.iter().all(|i| i.prefab != lamp)));
+    assert!(small.start().map.chunks.iter().all(|c| c.instances.iter().all(|i| i.prefab != lamp)));
+}
+
+#[test]
+fn the_font_and_the_texts_are_compiled_and_checked() {
+    let c = sample();
+    let font = c.game.font.as_ref().unwrap();
+    assert_eq!((font.w, font.h, font.codes.len()), (6, 9, 145));
+    assert!(['a', 'é', 'Ç', 'œ', '€', '’'].iter().all(|&ch| font.has(ch)));
+    // `A` of the X11 6x9 font: its top row is the single pixel in the middle.
+    let a = font.codes.binary_search(&u16::from(b'A')).unwrap();
+    assert_eq!(font.rows[a * 9 + 1], 0x20);
+    let names: Vec<&str> = c.game.texts.iter().map(|t| t.0.as_str()).collect();
+    assert_eq!(names, ["debug_fps", "hud_health", "weapon_none", "weapon_pistol", "weapon_rifle"]);
+    let h = tinyengine_compiler::emit_c::emit_data_h(&c.game).unwrap();
+    assert!(h.contains("#define DATA_TEXT_HUD_HEALTH 1\n"));
+    let data = tinyengine_compiler::emit_c::emit_data_c(&c.game);
+    assert!(data.contains(".font=&s_font") && data.contains("\"Vie\", /* 1: hud_health */"));
+
+    // A text with a character the font lacks, or too wide for the screen, is refused.
+    let project = "project.json";
+    let e = error(sample_edited(project, |p| p["texts"]["hud_health"] = json!("Vie ♥")));
+    assert!(e.contains("text \"hud_health\"") && e.contains("U+2665"), "{e}");
+    let e = error(sample_edited(project, |p| p["texts"]["long"] = json!("x".repeat(60))));
+    assert!(e.contains("wider than the screen"), "{e}");
+    let e = error(sample_edited(project, |p| {
+        p.as_object_mut().unwrap().remove("font");
+    }));
+    assert!(e.contains("needs a `font`"), "{e}");
+    // An instance prop can name a text.
+    let c = sample_with(|s| s["instances"][0]["props"] = json!({ "label": "text:weapon_rifle" }))
+        .unwrap();
+    assert!(c.game.scenes.iter().any(|s| s.map.props.iter().any(|p| p.value == 4)));
+}
+
+#[test]
+fn cutscenes_are_compiled_for_the_compiled_scenes() {
+    // The test project has the test map's cutscene only, and no intro.
+    let c = sample();
+    let g = &c.game;
+    assert_eq!(g.cutscenes.len(), 1);
+    let talk = &g.cutscenes[0];
+    assert_eq!(
+        (talk.name.as_str(), g.scenes[usize::from(talk.scene)].name.as_str()),
+        ("talk", "test")
+    );
+    assert_eq!(g.events, ["give_ammo"]);
+    assert_eq!(g.intro, None);
+    let names: Vec<&str> = talk.actors.iter().map(|a| a.name.as_str()).collect();
+    assert_eq!(names, ["player", "van", "vendor"]);
+    assert_eq!((talk.actors[0].flags, talk.actors[0].prefab), (1, g.player_prefab));
+    // A `[x, z]` position stands on the terrain, at height 0 here.
+    assert_eq!(talk.actors[0].keys[0].pos, [31 << 16, 0, 24 << 16]);
+    // A key without `animation` keeps the one before; a car has none.
+    assert_eq!(talk.actors[1].keys[1].anim, -1);
+    assert_eq!(talk.camera.iter().map(|k| k.ease).collect::<Vec<_>>(), [0, 1, 2, 0]);
+    assert_eq!(talk.subtitles[1].duration, 0);
+    let h = emit_c::emit_data_h(g).unwrap();
+    assert!(h.contains("#define DATA_CUTSCENE_TALK 0\n"));
+    assert!(h.contains("#define DATA_EVENT_GIVE_AMMO 0\n"));
+    assert!(!h.contains("DATA_INTRO_CUTSCENE 0"));
+
+    // The game's project starts with the intro.
+    let city = compile(&assets()).unwrap().game;
+    assert_eq!(city.cutscenes.len(), 1);
+    assert_eq!(city.intro, Some(0));
+    assert!(emit_c::emit_data_h(&city).unwrap().contains("#define DATA_INTRO_CUTSCENE 0\n"));
+}
+
+#[test]
+fn cutscenes_are_checked() {
+    let talk = |f: fn(&mut Value)| error(sample_edited("cutscenes/talk.cutscene.json", f));
+    let has = |e: String, what: &str| assert!(e.contains(what), "{what:?} not in: {e}");
+    has(talk(|c| c["scene"] = json!("tset")), "there is no scene");
+    has(talk(|c| c["duration"] = json!(0)), "duration");
+    has(talk(|c| c["camera"][1]["t"] = json!(0.0)), "out of order");
+    has(talk(|c| c["camera"][1]["ease"] = json!("bounce")), "ease");
+    has(talk(|c| c["camera"][0]["target"] = json!([31, 30, 19])), "degrees up or down");
+    has(talk(|c| c["camera"][0]["target"] = json!([31, 3, 18])), "same point");
+    has(talk(|c| c["actors"]["player"]["object"] = json!("car")), "takes no `object`");
+    has(talk(|c| c["actors"]["van"]["object"] = json!("bus")), "not an object");
+    has(talk(|c| c["actors"]["van"]["keys"][0]["animation"] = json!("walk")), "no `character`");
+    has(talk(|c| c["actors"]["vendor"]["keys"][0]["animation"] = json!("fly")), "no animation");
+    has(talk(|c| c["actors"]["vendor"]["keys"] = json!([])), "at least one key");
+    has(talk(|c| c["actors"]["vendor"]["keys"][0]["pos"] = json!([900, 3])), "outside the scene");
+    has(talk(|c| c["events"][0]["t"] = json!(9.0)), "outside the cutscene");
+    has(talk(|c| c["subtitles"][0]["wait"] = json!(true)), "exactly one of");
+    has(talk(|c| c["subtitles"][0]["duration"] = json!(2.0)), "before the one before");
+    has(talk(|c| c["subtitles"][0]["duration"] = json!(5.0)), "end by");
+    has(talk(|c| c["subtitles"][0]["text"] = json!("mot ".repeat(40))), "at most 2");
+    has(talk(|c| c["subtitles"][0]["text"] = json!("♥")), "U+2665");
+    has(talk(|c| c["subtitles"][1]["speaker"] = json!("a\nb")), "speaker");
+    has(
+        talk(|c| {
+            for i in 0..10 {
+                c["actors"][format!("extra_{i}")] =
+                    json!({ "object": "car", "keys": [{ "t": 0, "pos": [1, 1] }] });
+            }
+        }),
+        "13 actors",
+    );
+
+    let start = |f: fn(&mut Value)| error(sample_edited("test.project.json", f));
+    has(
+        start(|p| p["start"]["cutscene"] = json!("intro")),
+        "not a cutscene of the compiled scenes",
+    );
+    // `talk` plays in the test map, not in a game that starts in the room.
+    has(
+        start(|p| {
+            p["start"] = json!({ "scene": "test_room", "spawn": "start", "cutscene": "talk" });
+        }),
+        "does not play in the start scene",
+    );
 }

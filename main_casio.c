@@ -52,6 +52,7 @@
 
 #if defined(CASIO_BENCH)
 #  include "e_raster.h"
+#  include "g_cutscene.h"
 #  include <gint/defs/attributes.h>
 #  include <stdio.h>
 #  include <stdarg.h>
@@ -538,6 +539,7 @@ static void bench_pass(int speed, bench_result *res)
     clock_resync();
     memset(res, 0, sizeof(*res));
     res->mhz = (uint32_t)clock_freq()->Iphi_f / 1000000u;
+    g_cutscene_set_intro(0);         /* measure the game, not the intro */
     engine = e_init(&g_game_data);   /* the same start state for both passes */
     if (engine == NULL) {
         return;

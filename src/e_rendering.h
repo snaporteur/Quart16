@@ -3,7 +3,7 @@
  * clipping, binning, then the band loop and present.
  *
  * Internal to the engine: e_engine.c owns one e_renderer and calls it from
- * e_render. The game reaches it only through e_engine.h (e_draw_prefab).
+ * e_render. The game reaches it only through e_engine.h (e_draw_prefab*).
  *
  * ---------------------------------------------------------------------------
  * One frame (e_renderer_frame)
@@ -14,12 +14,14 @@
  *    is inside the map and not above E_PVS_EYE_MAX, when the PVS mask of the
  *    camera's eye region has it (e_assets.h; r->use_pvs turns this off, and
  *    r->pvs_culled counts the chunks it skipped). Its instances, and the
- *    dynamic objects of e_draw_prefab, are kept when their bounding sphere
- *    does; each gets a level of detail from its LOD depth (e_assets.h: the
+ *    dynamic objects of e_draw_prefab*, are kept when their bounding sphere
+ *    (half as large again for an animated or a sprite prefab) does; each gets a level of detail from its LOD depth (e_assets.h: the
  *    nearest depth of its bounding box, at least 9/11 of the camera's
- *    Chebyshev distance to its chunk): the full mesh, the box mesh, an
- *    impostor (a box with the extents of the full mesh in the prefab's
- *    impostor material) or nothing. At most E_MAX_INSTANCES_VISIBLE are kept.
+ *    Chebyshev distance to its chunk): the full mesh (an animated character:
+ *    its posed parts), the box mesh, the impostor (the prefab's sprite when it
+ *    has one and stands upright, else a box with the extents of the full mesh
+ *    in the prefab's impostor material) or nothing. At most
+ *    E_MAX_INSTANCES_VISIBLE are kept.
  *    The same depth gives the instance its single fog level, so an instance
  *    is in full fog before it is dropped or its chunk leaves the window.
  *
@@ -28,7 +30,10 @@
  *    - Grid surfaces, generated from the cells of the kept chunks:
  *        tops: each row of a chunk is cut into runs of identical cells
  *          (height, ground, NO_FLOOR), one polygon per run, skipped for
- *          E_CELL_NO_FLOOR and when the camera is not above it. The long edges
+ *          E_CELL_NO_FLOOR and when the camera is not above it. A sloped
+ *          cell (E_CELL_SLOPED) is a run of its own, drawn as its two
+ *          triangles, textured (R_TEX, one repeat per cell) and back-face
+ *          culled, with the light of its e_slope and one fog level each. The long edges
  *          of a run also get a vertex at every run boundary of the
  *          neighbouring row, so that no vertex of a neighbour lies inside an
  *          edge (no T-junction, hence no crack between rows);
@@ -36,9 +41,14 @@
  *          height, facing the lower cell, in the higher cell's ground
  *          material, flat; skipped when the higher cell is NO_FLOOR (its
  *          instance mesh has its own walls) and when the camera is behind it.
- *          Nothing is drawn against the outside of the map. North and south
+ *          Next to a sloped cell the side follows both edges (one cell per
+ *          piece, two triangles when the edges cross, in the higher cell's
+ *          material). Nothing is drawn against the outside of the map. North and south
  *          sides are cut into 2-cell pieces (the top above them gets the
  *          matching vertices), so that each piece gets its own fog level.
+ *    - Characters: the parts are posed down the skeleton (e_anim.h) and each
+ *      drawn as a mesh with the character's fog level.
+ *    - Sprites: an upright textured quad facing the camera.
  *    - Meshes: vertices are rotated camera-relative (view = Rview * (Ryaw p +
  *      T - C), composed once per instance), projected lazily (only the ones a
  *      kept triangle uses), shared between the faces of the mesh.
@@ -49,8 +59,8 @@
  *    - Light: e_face.light for yaw 0, recomputed from the rotated normal and
  *      sun_dir otherwise (ambient + (255 - ambient) * max(0, n.sun), the
  *      compiler's formula); E_MAT_UNLIT is full light. Fog: from the depth Z,
- *      fog start -> level 0 to fog end -> E_FOG_LEVELS - 1 (game data, [fog] in
- *      game.toml; defaults E_FOG_START and E_DRAW_DISTANCE), rounded
+ *      fog start -> level 0 to fog end -> E_FOG_LEVELS - 1 (game data, the
+ *      scene's fog; defaults E_FOG_START and E_DRAW_DISTANCE), rounded
  *      (E_MAT_NO_FOG: level 0). Mesh faces get the level of their
  *      instance's LOD depth; grid sides the mean depth of their corners, at
  *      least 9/11 of the camera's Chebyshev distance to the side (a bound of
@@ -84,6 +94,8 @@
  *    its last band, so each later band only clips the prepared edges to its
  *    rows, and the slot is then recycled (task T10). With the arena full the
  *    setup is simply redone per band: same pixels, never a drop.
+ *    The 2D layer (e_text.h: e_draw_text, e_draw_rect) is drawn into each
+ *    band last, over the 3D and the sky, just before present.
  *
  * Memory: the band colour and depth buffers are persistent (allocated by
  * e_renderer_init); everything else lives in the frame arena, which the
@@ -91,7 +103,7 @@
  *   screen vertices  E_MAX_VERTS * 20 B        = 40 KB
  *   triangles        E_MAX_TRIS * 12 B         = 12 KB
  *   bins             2 B per bin entry (<= E_MAX_BIN_ENTRIES), as used
- *   kept instances   E_MAX_INSTANCES_VISIBLE * 24 B = 3 KB
+ *   kept instances   E_MAX_INSTANCES_VISIBLE * 36 B = 4.6 KB
  *   plane cache      E_RENDER_MAX_PLANES * ~80 B    = 4 KB
  *   mesh scratch     16 B per vertex of the mesh being transformed
  *   setup cache      one pointer per kept triangle, plus 64 B (128 B when
@@ -110,17 +122,22 @@
 #include "e_camera.h"
 #include "e_world.h"
 #include "e_engine.h"
+#include "e_text.h"
 
 /* Distinct horizontal planes (height, texture width) per frame. A horizontal
  * face beyond that is drawn with one fog level for the whole triangle (and
  * flat when textured). RAM: ~80 B each, per frame. */
 #define E_RENDER_MAX_PLANES 48
 
-/* One e_draw_prefab submission. */
+/* One object to draw this frame (an e_draw_prefab* call). 28 bytes. */
 typedef struct e_dynamic {
     e_vec3   pos;
+    e_fx     time;     /* seconds into `anim` */
     uint16_t prefab;
     e_angle  yaw;
+    e_angle  pitch;    /* tilt: 0 for upright objects */
+    e_angle  roll;
+    int16_t  anim;     /* animation of the prefab's character, -1: rest pose */
 } e_dynamic;
 
 /* How the bands draw their triangles (e_renderer.raster_path). Every path
@@ -155,17 +172,33 @@ typedef struct e_renderer {
     uint32_t  ndynamic;
     uint32_t  dynamic_dropped;      /* submissions beyond E_MAX_DYNAMIC */
     e_dynamic dynamic[E_MAX_DYNAMIC];
+    e_overlay overlay;              /* the 2D layer of the next frame */
 } e_renderer;
 
 /* Allocates the band buffers from `persistent` and precomputes the lighting
  * and fog constants of the game. Returns 0 when the arena is full. */
 int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent);
 
+/* Points the renderer at another scene of the same game (e_set_scene): the
+ * fog range and the light levels of `data`, and no pending dynamic object or
+ * 2D element.
+ * Allocates nothing. */
+void e_renderer_set_data(e_renderer *r, const e_game_data *data);
+
 /* Queues a prefab for the next frame. Returns 0 (and counts it) when the
  * queue is full or the prefab index is invalid. */
 int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
 
-/* Renders one frame (see above), then clears the dynamic queue. `frame` is
+/* Same in a pose of the prefab's character (e_draw_prefab_anim). */
+int e_renderer_submit_anim(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, int anim,
+                           e_fx time);
+
+/* Same with a full orientation (e_draw_prefab_rot). */
+int e_renderer_submit_rot(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw, e_angle pitch,
+                          e_angle roll);
+
+/* Renders one frame (see above), then clears the dynamic queue and the 2D
+ * layer. `frame` is
  * the per-frame arena, already reset by the caller. target may be NULL (the
  * bands are drawn into the renderer's band buffer); otherwise it gives the
  * colour memory of each band (e_target_fn, e_engine.h). Fills the render fields of
