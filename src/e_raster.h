@@ -186,6 +186,7 @@ typedef struct e_raster_prof {
     uint32_t clip_us;      /* guard-band clipping (cold path) */
     uint32_t flat_px, tex_px, floor_px;
     uint32_t tris;         /* triangle x band calls that reached setup */
+    uint32_t clips;        /* guard-band clipper calls (triangle x band) */
 } e_raster_prof;
 
 extern e_raster_prof e_raster_profile;

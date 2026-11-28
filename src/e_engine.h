@@ -113,6 +113,10 @@ typedef struct e_stats {
                                            E_MAX_BIN_ENTRIES, instances);
                                            0 in a healthy frame */
     uint32_t chunks_drawn;              /* active chunks inside the frustum */
+    uint32_t verts_drawn;               /* screen vertices of the last frame
+                                           (<= E_MAX_VERTS) */
+    uint32_t bin_entries;               /* triangle x band entries of the last
+                                           frame (<= E_MAX_BIN_ENTRIES) */
 } e_stats;
 
 /* ------------------------------------------------------------------------- */

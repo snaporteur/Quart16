@@ -1090,5 +1090,7 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     st->verts_transformed = c.transformed;
     st->instances_drawn = c.ninst;
     st->chunks_drawn = c.chunks;
+    st->verts_drawn = c.nverts;
+    st->bin_entries = c.nbin;
     r->ndynamic = 0;
 }

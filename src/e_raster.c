@@ -730,6 +730,9 @@ static void r_tri_clipped(const e_band *b, const e_rvert *v0, const e_rvert *v1,
     e_rvert pa[R_CLIP_MAX + 1], pb[R_CLIP_MAX + 1];
     int n = 3, k;
     R_PROF_T0(t0);
+#if defined(E_PROFILE_RASTER)
+    e_raster_profile.clips++;
+#endif
     pa[0] = *v0;
     pa[1] = *v1;
     pa[2] = *v2;

@@ -139,7 +139,8 @@ int e_renderer_submit(e_renderer *r, uint16_t prefab, e_vec3 pos, e_angle yaw);
 /* Renders one frame (see above), then clears the dynamic queue. `frame` is
  * the per-frame arena, already reset by the caller. Fills the render fields of
  * *stats (stage_us[CULL..PRESENT], tris_*, verts_transformed,
- * instances_drawn, chunks_drawn); the caller fills the others. */
+ * instances_drawn, chunks_drawn, verts_drawn, bin_entries); the caller
+ * fills the others. */
 void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *frame,
                       e_present_fn present, void *user, e_stats *stats);
 
