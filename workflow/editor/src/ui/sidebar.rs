@@ -99,18 +99,43 @@ impl Editor {
         let Some(id) = self.active else { return };
         match (self.docs.get(id).map(|d| d.kind), self.tool) {
             (Some(Kind::Scene), Tool::Displacement) => self.displacement_panel(ui, id),
-            (Some(Kind::Scene), Tool::Texture) => {
-                // Faces of blocks, else the ground.
-                match self.objects.get(&id).is_some_and(|s| !s.faces.is_empty()) {
-                    true => self.face_panel(ui, id),
-                    false => self.paint_panel(ui),
-                }
-            }
+            (Some(Kind::Scene), Tool::Texture) => self.map_texture_panel(ui, id),
             (Some(Kind::Scene), Tool::Block) => self.block_panel(ui, id),
             (Some(Kind::Scene), Tool::Clip) => self.clip_panel(ui, id),
             (Some(Kind::Scene), Tool::Vertex) => self.vertex_panel(ui, id),
             (Some(Kind::Object), _) => self.object_panel(ui, id),
             _ => ui.text_disabled("This tool has no setting"),
+        }
+    }
+
+    fn map_texture_panel(&mut self, ui: &Ui, id: usize) {
+        for (label, on) in [("Paint", false), ("Select faces", true)] {
+            if ui.radio_button_bool(label, self.select_faces == on) {
+                self.select_faces = on;
+                self.texture_hint = None;
+                if let Some(s) = self.objects.get_mut(&id) {
+                    s.faces.clear();
+                }
+            }
+            #[cfg(test)]
+            super::tests::record_item(ui, label);
+            ui.same_line();
+        }
+        ui.new_line();
+        if let Some(name) = self.texture_hint.clone() {
+            ui.text_wrapped(format!("{name} is an object of the library: its tab edits it."));
+            if super::dialogs::wide_button(ui, "Open object") {
+                self.open_asset(&Asset { kind: AssetKind::Object, name });
+            }
+            ui.separator();
+        }
+        if !self.select_faces {
+            self.paint_panel(ui);
+            ui.checkbox("Whole block", &mut self.whole_block);
+        } else if self.objects.get(&id).is_some_and(|s| !s.faces.is_empty()) {
+            self.face_panel(ui, id);
+        } else {
+            ui.text_disabled("Click faces of blocks");
         }
     }
 

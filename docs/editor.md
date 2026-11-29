@@ -203,8 +203,10 @@ centre, and one entity.
   not their origin, land on the grid.
 - **Clipping** and **vertex** work on the selected blocks and zones, in all of them at once. With
   both sides kept, a cut makes two entities.
-- **Texture**: in the camera view, a click on a block selects its face (Shift paints it, Alt takes
-  its material) and the Tool window shows the mapping; a click on the ground paints it.
+- **Texture**, in the camera view and in the 2D views: "Paint" gives the face under the mouse the
+  current material, or the whole block; the ground is painted where no block is in front. "Select
+  faces" selects them (Cmd or Ctrl adds) for their mapping. Alt takes a material. A library object
+  is not painted: the Tool window says so, with "Open object".
 - A block that was turned and is then edited keeps its shape, with a yaw of 0.
 - **Collisions** follow the mesh: the prism itself when it is upright (its top and bottom may
   slope), else its outline, one per mesh. "Collide" and "Do not collide" change those selected.

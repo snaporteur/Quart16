@@ -21,7 +21,6 @@ use crate::doc::shapes::{self, Owner};
 use crate::geom::camera::Kind;
 use crate::geom::grid::snap;
 use crate::geom::mesh::Tri;
-use crate::geom::pick::Ray;
 use crate::view::{Layer, Lines, line};
 
 pub const ORANGE: [f32; 3] = [1.0, 0.58, 0.1];
@@ -394,16 +393,15 @@ impl Editor {
         found.into_iter().map(|f| f.1).collect()
     }
 
-    /// The face of a block or of an object under the mouse of the camera view, and how far.
-    pub(super) fn hit_distance(&self, state: &ObjState, p: &PaneInput) -> Option<f32> {
-        let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
-        state.tris.iter().filter_map(|(_, t)| ray.triangle(t)).reduce(f32::min)
+    /// The face of a block or of an object under the mouse, and how far.
+    pub(super) fn nearest_face(&self, state: &ObjState, p: &PaneInput) -> Option<(f32, Face)> {
+        let ray = p.ray();
+        let hits = state.tris.iter().filter_map(|(f, t)| Some((ray.triangle(t)?, *f)));
+        hits.min_by(|a, b| a.0.total_cmp(&b.0))
     }
 
     fn hit_face(&self, state: &ObjState, p: &PaneInput) -> Option<Face> {
-        let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
-        let hits = state.tris.iter().filter_map(|(f, t)| Some((ray.triangle(t)?, *f)));
-        hits.min_by(|a, b| a.0.total_cmp(&b.0)).map(|h| h.1)
+        self.nearest_face(state, p).map(|h| h.1)
     }
 
     fn part_tool(&mut self, ui: &Ui, id: usize, o: &Object, state: &mut ObjState, p: &PaneInput) {
@@ -828,7 +826,7 @@ impl Editor {
     }
 
     pub(super) fn face_tool(&mut self, ui: &Ui, id: usize, state: &mut ObjState, p: &PaneInput) {
-        if p.kind != Kind::Camera || !p.pressed {
+        if (p.kind != Kind::Camera && !state.scene) || !p.pressed {
             return;
         }
         let io = ui.io();

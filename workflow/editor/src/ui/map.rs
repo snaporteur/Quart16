@@ -790,17 +790,7 @@ impl Editor {
                 }
             }
             Tool::Block | Tool::Clip | Tool::Vertex => {}
-            Tool::Texture if p.kind == Kind::Camera && p.pressed => {
-                // A block in front of the ground is clicked, else the ground is painted.
-                let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
-                let ground = state.ground_hit(&ray).unwrap_or(f32::MAX);
-                if self.hit_distance(tools, p).is_some_and(|d| d < ground) {
-                    self.face_tool(ui, id, tools, p);
-                } else {
-                    tools.faces.clear();
-                    self.brush_tool(ui, id, s, state, p);
-                }
-            }
+            Tool::Texture if p.pressed => self.texture_tool(ui, id, s, state, tools, p),
             Tool::Displacement | Tool::Texture => self.brush_tool(ui, id, s, state, p),
             Tool::Entity => {
                 if p.pressed {
@@ -809,6 +799,75 @@ impl Editor {
                 }
             }
         }
+    }
+
+    /// A press of the texture tool: a block's face, else the ground.
+    fn texture_tool(
+        &mut self,
+        ui: &Ui,
+        id: usize,
+        s: &Scene,
+        state: &mut MapState,
+        tools: &mut ObjState,
+        p: &PaneInput,
+    ) {
+        let ray = p.ray();
+        // From the side the terrain and the objects hide nothing: only lines are seen.
+        let side = !matches!(p.kind, Kind::Camera | Kind::Top);
+        let ground = state.ground_hit(&ray).filter(|_| !side).unwrap_or(f32::MAX);
+        let object = state.items.iter().filter_map(|i| {
+            let Key::Entity(e) = &i.key else { return None };
+            let name = map::entity(s, e)?.object.clone();
+            if side || s.blocks.iter().any(|b| b.0 == name) {
+                return None;
+            }
+            Some((ray.local(i.m).triangles(&i.model.as_ref()?.tris)?, name))
+        });
+        let object = object.min_by(|a, b| a.0.total_cmp(&b.0));
+        let before = ground.min(object.as_ref().map_or(f32::MAX, |o| o.0));
+        self.texture_hint = None;
+        match self.nearest_face(tools, p).filter(|f| f.0 <= before) {
+            Some((_, f)) if !self.select_faces && !ui.io().key_alt => self.paint_face(id, f),
+            Some(_) => self.face_tool(ui, id, tools, p),
+            None => {
+                tools.faces.clear();
+                match object.filter(|o| o.0 < ground) {
+                    // It is not edited in the map: the window says where it is.
+                    Some((_, name)) => self.texture_hint = Some(name),
+                    None if self.select_faces => {}
+                    None => self.brush_tool(ui, id, s, state, p),
+                }
+            }
+        }
+    }
+
+    /// Gives a face of a block the current material, or the whole block.
+    fn paint_face(&mut self, id: usize, f: Face) {
+        let Some(all) = self.shapes(id) else { return };
+        let owner = all.owner(part_of(f));
+        let list: Vec<Face> = if self.whole_block {
+            let mine = |p: &ops::Part| all.owner(*p) == owner;
+            let faces = |p: ops::Part| match p {
+                ops::Part::Mesh(i) => {
+                    let n = all.object.meshes[i].faces.len();
+                    (0..n).map(|k| Face::Mesh(i, k)).collect()
+                }
+                ops::Part::Volume(_) => Vec::new(),
+            };
+            ops::parts(&all.object).into_iter().filter(mine).flat_map(faces).collect()
+        } else {
+            vec![f]
+        };
+        let m = self.some_material();
+        // The window shows what was used, even when none was chosen.
+        self.material.clone_from(&m);
+        if list.iter().all(|f| ops::material(&all.object, *f).as_ref() == Some(&m)) {
+            return;
+        }
+        self.edit_object(id, |o| {
+            list.iter().for_each(|f| ops::set_material(o, *f, &m));
+            Ok(())
+        });
     }
 
     /// Puts a block that is being drawn on the ground, or at the depth of the selected

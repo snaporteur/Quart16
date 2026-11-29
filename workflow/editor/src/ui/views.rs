@@ -5,10 +5,13 @@ use imgui::{ButtonFlags, ItemHoveredFlags, MouseButton, MouseCursor, StyleVar, T
 
 use super::{Keys, Output};
 use crate::geom::camera::{Free, Kind, Ortho};
+use crate::geom::pick::Ray;
 use crate::view::{Request, SLOTS};
 
 /// Space between the views, which also resizes them.
 const GAP: f32 = 4.0;
+/// Where the ray of a 2D view starts, in metres: above and around any map.
+const FAR: f32 = 10000.0;
 /// Metres per second of the free camera.
 const FLY_SPEED: f32 = 12.0;
 /// Zoom factor of one notch of the wheel.
@@ -40,6 +43,17 @@ pub struct PaneInput {
 }
 
 impl PaneInput {
+    /// What is under the mouse: from the eye, or from far in front of a 2D view.
+    pub fn ray(&self) -> Ray {
+        if self.kind == Kind::Camera {
+            return Ray::through(self.free.matrix(self.size), self.size, self.mouse);
+        }
+        let (u, v) = self.kind.axes();
+        let at = self.plane();
+        let towards = u.cross(v);
+        Ray { from: u * at.x + v * at.y + towards * FAR, dir: -towards }
+    }
+
     /// The position of the mouse in the plane of a 2D view.
     pub fn plane(&self) -> Vec2 {
         self.ortho.plane_at(self.kind, self.size, self.mouse)

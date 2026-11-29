@@ -148,6 +148,11 @@ pub struct Editor {
     /// The texture tool: the current material, and the radius it paints on the terrain.
     material: String,
     no_draw: bool,
+    /// On a map it paints the faces of blocks, whole blocks, or selects the faces.
+    whole_block: bool,
+    select_faces: bool,
+    /// The library object that was clicked with it: it has no face to paint here.
+    texture_hint: Option<String>,
     paint_radius: f32,
     runner: Runner,
     /// What the runner does is a build alone.
@@ -221,6 +226,9 @@ impl Editor {
             brush: Brush { mode: Mode::Raise, radius: 6.0, force: 0.25, weld: true },
             material: String::new(),
             no_draw: false,
+            whole_block: false,
+            select_faces: false,
+            texture_hint: None,
             paint_radius: 0.0,
             runner: Runner::default(),
             building: false,
@@ -1428,9 +1436,7 @@ mod tests {
         d.settle();
         let c = (lo + hi) * 0.5;
         let face = Vec3::new(c.x as f32, (y + 2.5) as f32, c.z as f32);
-        d.ctx.io_mut().add_key_event(Key::ModShift, true);
         d.click(0, face);
-        d.ctx.io_mut().add_key_event(Key::ModShift, false);
         let painted = |d: &Driver| {
             let o = crate::doc::shapes::block(&d.scene(), id).unwrap().clone();
             o.meshes.iter().flat_map(|m| &m.faces).filter(|f| f.material == "road").count()
@@ -1439,6 +1445,47 @@ mod tests {
         assert!(
             d.scene().blocks.iter().any(|b| b.1.meshes[0].faces.iter().any(|f| f.uv.is_some()))
         );
+
+        // From above and from the side as well, and the ground is left alone.
+        let ground = d.scene().grids.clone();
+        let mid = Vec3::new(c.x as f32, c.y as f32, c.z as f32);
+        d.look(mid);
+        d.click(1, mid);
+        assert_eq!(painted(&d), 2);
+        d.click(2, mid);
+        assert_eq!(painted(&d), 3);
+        d.click(2, mid);
+        assert_eq!((painted(&d), &*d.scene().grids), (3, &*ground));
+        // The whole block; Alt takes a material; selecting paints nothing.
+        d.editor.material = "grass".into();
+        d.editor.whole_block = true;
+        d.click(1, mid);
+        assert_eq!(painted(&d), 0);
+        d.editor.whole_block = false;
+        d.editor.material = "concrete".into();
+        d.ctx.io_mut().add_key_event(Key::ModAlt, true);
+        d.click(1, mid);
+        d.ctx.io_mut().add_key_event(Key::ModAlt, false);
+        assert_eq!(d.editor.material, "grass");
+        d.press("Select faces");
+        let steps = d.active().history.now.clone();
+        d.click(1, mid);
+        assert_eq!(d.obj().faces.len(), 1);
+        assert!(Arc::ptr_eq(&steps, &d.active().history.now));
+        d.press("Paint");
+        assert!(d.obj().faces.is_empty());
+        // Beside the block the ground is painted; a library object is not painted through.
+        d.editor.material = "grass".into();
+        d.click(1, mid + Vec3::new(8.0, 0.0, 3.0));
+        assert!(d.scene().grids != ground);
+        d.shortcut('z', false);
+        let ground = d.scene().grids.clone();
+        let at = d.pos("building_a_001");
+        d.look(at);
+        d.click(1, at);
+        assert_eq!(d.editor.texture_hint.as_deref(), Some("building_a"));
+        assert!(d.scene().grids == ground);
+        d.look(mid);
 
         // Copies have their own object, and are grouped in one.
         d.editor.tool = T::Select;
