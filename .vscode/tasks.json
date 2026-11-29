@@ -1,0 +1,94 @@
+{
+  // Each task configures its preset (quick when nothing changed), then builds.
+  // Installing on a NumWorks calculator is left to the terminal:
+  // cmake --build --preset numworks-install
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "Build: desktop",
+      "type": "shell",
+      "command": "cmake --preset desktop && cmake --build --preset desktop",
+      "group": { "kind": "build", "isDefault": true },
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+    },
+    {
+      "label": "Build: desktop (debug)",
+      "type": "shell",
+      "command": "cmake --preset desktop-debug && cmake --build --preset desktop-debug",
+      "group": "build",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+    },
+    {
+      "label": "Build: strict checks",
+      "type": "shell",
+      "command": "cmake --preset strict && cmake --build --preset strict",
+      "group": "build",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+    },
+    {
+      "label": "Test: desktop",
+      "type": "shell",
+      "command": "ctest --preset desktop",
+      "dependsOn": "Build: desktop",
+      "group": { "kind": "test", "isDefault": true },
+      "problemMatcher": []
+    },
+    {
+      "label": "Assets: report",
+      "type": "shell",
+      "command": "cmake --preset desktop && cmake --build --preset asset-report",
+      "problemMatcher": []
+    },
+    {
+      "label": "NumWorks: build the app",
+      "type": "shell",
+      "command": "cmake --preset numworks && cmake --build --preset numworks",
+      "group": "build",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+    },
+    {
+      "label": "NumWorks: section sizes",
+      "type": "shell",
+      "command": "cmake --preset numworks && cmake --build --preset numworks-size",
+      "problemMatcher": []
+    },
+    {
+      "label": "NumWorks: emulator window",
+      "type": "shell",
+      "command": "cmake --preset numworks-emu && cmake --build --preset numworks-emu-run",
+      "problemMatcher": []
+    },
+    {
+      "label": "NumWorks: emulator scripted run",
+      "type": "shell",
+      "command": "cmake --preset numworks-emu && cmake --build --preset numworks-emu-shots",
+      "problemMatcher": []
+    },
+    {
+      "label": "NumWorks: host window (UBSan)",
+      "type": "shell",
+      "command": "cmake --preset numworks-host && cmake --build --preset numworks-host-run",
+      "problemMatcher": []
+    },
+    {
+      "label": "NumWorks: host scripted run (UBSan)",
+      "type": "shell",
+      "command": "cmake --preset numworks-host && cmake --build --preset numworks-host-shots",
+      "problemMatcher": []
+    },
+    {
+      "label": "Casio: build the add-in",
+      "type": "shell",
+      "command": "cmake --preset casio && cmake --build --preset casio",
+      "group": "build",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+    },
+    {
+      "label": "Casio: build TinyBench",
+      "type": "shell",
+      "command": "cmake --preset casio-bench && cmake --build --preset casio-bench",
+      "group": "build",
+      "problemMatcher": { "base": "$gcc", "fileLocation": ["autoDetect", "${workspaceFolder}"] }
+    }
+  ]
+}

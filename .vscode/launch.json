@@ -1,0 +1,45 @@
+{
+  // Debugging on macOS, with LLDB through the C/C++ extension. Everything runs
+  // from the desktop-debug preset (-g, engine assertions on).
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Desktop app",
+      "type": "cppdbg",
+      "request": "launch",
+      "MIMode": "lldb",
+      "program": "${workspaceFolder}/build/desktop-debug/tinyengine",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build: desktop (debug)"
+    },
+    {
+      "name": "Test open in the editor",
+      "type": "cppdbg",
+      "request": "launch",
+      "MIMode": "lldb",
+      "program": "${workspaceFolder}/build/desktop-debug/${fileBasenameNoExtension}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build: desktop (debug)"
+    },
+    {
+      "name": "Test by name",
+      "type": "cppdbg",
+      "request": "launch",
+      "MIMode": "lldb",
+      "program": "${workspaceFolder}/build/desktop-debug/${input:test}",
+      "args": [],
+      "cwd": "${workspaceFolder}",
+      "preLaunchTask": "Build: desktop (debug)"
+    }
+  ],
+  "inputs": [
+    {
+      "id": "test",
+      "type": "promptString",
+      "description": "Test or benchmark to debug (the name of its file in tests/, without .c)",
+      "default": "test_math"
+    }
+  ]
+}
