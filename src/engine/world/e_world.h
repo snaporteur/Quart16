@@ -1,6 +1,7 @@
 /*
  * e_world.h - the cell grid: cell access, ground height, active chunks, box
- * movement with collisions, and the camera raycast (task T6).
+ * movement with collisions, and the camera raycast. Its modules are listed in
+ * e_world_internal.h.
  *
  * The world is the e_game_data map of e_assets.h, read in place. Axes and units
  * are those of e_assets.h: right-handed, Y up, X east, Z south, metres in e_fx;
@@ -35,7 +36,7 @@
  * walk down or across it but not up. The raycast does not use the surface: for
  * the ray a sloped cell is a column of its highest corner.
  *
- * Volumes (version 6): each chunk lists the volumes over its cells. A body
+ * Volumes: each chunk lists the volumes over its cells. A body
  * collides with a blocking volume over the part of the volume's base its
  * footprint covers (lowest bottom, highest top there):
  *   - a volume whose bottom is at or above the head (y + height) is overhead:
@@ -66,11 +67,9 @@
 /* Height of the border cell returned outside the map, in E_HEIGHT_STEP units. */
 #define E_WORLD_BORDER_HEIGHT 255u
 
-/* One entry of the active chunk set. `cells` is what the renderer reads: the
- * chunk's own cells in version 1, a decompressed copy once chunks are packed. */
+/* One entry of the active chunk set. */
 typedef struct e_world_active {
     const e_chunk *chunk;
-    const e_cell  *cells;
     int16_t        cx, cz;   /* chunk coordinates */
 } e_world_active;
 
