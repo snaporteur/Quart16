@@ -1,5 +1,5 @@
 /*
- * test_world.c - tests for src/e_world.h: cells and borders, height and slopes,
+ * test_world.c - tests for src/engine/world/e_world.h: cells and borders, height and slopes,
  * active chunks, box movement and collisions, raycast.
  *
  * The maps are hand-written here with the real e_assets.h types. Map A is 2 x 2

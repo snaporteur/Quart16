@@ -1,23 +1,39 @@
-# tinyengine - desktop build (raylib front-end) and host unit tests.
+# tinyengine - desktop build (raylib front-end), assets and host unit tests.
 #
 #   cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build
 #   ctest --test-dir build --output-on-failure
 #   ./build/tinyengine [--frames N] [--screenshot out.png]
+#   cmake --build build --target asset_report     # the asset compiler's budgets
 #
-# Targets:
-#   tinyengine_core      static library: every src/*.c (globbed, so new engine
-#                        files need no CMake change); E_DEBUG in Debug builds
-#   tinyengine_core_dbg  the same sources, always built with E_DEBUG, for tests
-#   tinyengine_game      object library: game.c, every g_*.c (globbed) and data.c
-#                        (desktop executable only; the tests build the game
-#                        modules by inclusion, see tests/game_unity.h)
-#   tinyengine           the raylib desktop executable (E_TARGET=desktop only)
-#   test_*               one executable per tests/test_*.c, registered in CTest
-#   no_float_in_src      CTest check that device code has no floating point
-cmake_minimum_required(VERSION 3.16)
+# Needs a C compiler and cargo (the asset compiler); raylib for the desktop
+# executable. The build compiles the assets: there are no data files to
+# regenerate by hand.
+#
+# Layout:
+#   cmake/                    helper modules (compile settings, asset compilation)
+#   workflow/CMakeLists.txt   the asset compiler, built for the host with cargo
+#   src/engine/CMakeLists.txt tinyengine_core (+ _dbg and _prof for the host)
+#   src/game/CMakeLists.txt   tinyengine_game: the game and its generated data
+#   tests/CMakeLists.txt      test_*, bench_*, no_float_in_src
+#   main.c                    the desktop executable, below
+#
+# Options:
+#   E_TARGET             desktop (default), numworks or casio: defines E_TARGET_*
+#   E_GAME_PROJECT       asset project of the game (default assets/project.json)
+#   E_WERROR             warnings are errors
+#   E_STRICT_CONVERSION  -Wconversion -Wsign-conversion on device code
+#   E_BUILD_TESTS        tests and benchmarks (default ON, OFF when cross compiling)
+#   E_CARGO, E_CARGO_TARGET_DIR, E_CARGO_FLAGS   see workflow/CMakeLists.txt
+#
+# Generated data (data.c, data.h), in ${build}/generated/:
+#   city/    assets/project.json: the game by default, and the city tests
+#   game/    E_GAME_PROJECT, when it is not assets/project.json
+#   small/   assets/test.project.json, the small test map (tests only)
+cmake_minimum_required(VERSION 3.20)
 project(tinyengine LANGUAGES C)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
+list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
 
 if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "Build type" FORCE)
@@ -32,61 +48,52 @@ if(NOT E_TARGET_UPPER MATCHES "^(DESKTOP|NUMWORKS|CASIO)$")
     message(FATAL_ERROR "E_TARGET must be desktop, numworks or casio (got '${E_TARGET}')")
 endif()
 
+if(CMAKE_CROSSCOMPILING)
+    set(E_TESTS_DEFAULT OFF)
+else()
+    set(E_TESTS_DEFAULT ON)
+endif()
 option(E_WERROR "Treat warnings as errors" OFF)
 option(E_STRICT_CONVERSION "Add -Wconversion -Wsign-conversion for device code" OFF)
-option(E_BUILD_TESTS "Build the host unit tests" ON)
+option(E_BUILD_TESTS "Build the host unit tests and benchmarks" ${E_TESTS_DEFAULT})
 
-# Flags shared by every C target of this project.
-set(E_WARNINGS -Wall -Wextra -Wpedantic -Wshadow -Wstrict-prototypes
-    -Wmissing-prototypes -Wvla)
-if(E_WERROR)
-    list(APPEND E_WARNINGS -Werror)
+include(TinyEngineTargets)
+include(TinyEngineAssets)
+
+# --- Asset compiler and assets ------------------------------------------------
+
+add_subdirectory(workflow)
+
+# The datasets are declared here, apart from the directories that compile them
+# (see e_add_assets).
+set(E_GAME_PROJECT "assets/project.json" CACHE STRING
+    "Asset project file of the game (relative paths: from the repository root)")
+set(E_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
+
+get_filename_component(game_project "${E_GAME_PROJECT}" ABSOLUTE
+    BASE_DIR "${PROJECT_SOURCE_DIR}")
+if(game_project STREQUAL "${PROJECT_SOURCE_DIR}/assets/project.json")
+    set(E_GAME_DATASET city)
+else()
+    set(E_GAME_DATASET game)
 endif()
+set(E_GAME_DATA_DIR "${E_GENERATED_DIR}/${E_GAME_DATASET}")
 
-function(e_setup_target target)
-    set_target_properties(${target} PROPERTIES C_STANDARD 99 C_STANDARD_REQUIRED ON
-        C_EXTENSIONS OFF)
-    if(CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${target} PRIVATE ${E_WARNINGS})
+e_add_assets(${E_GAME_DATASET} "${game_project}")
+if(E_BUILD_TESTS)
+    if(NOT E_GAME_DATASET STREQUAL "city")
+        e_add_assets(city assets/project.json)
     endif()
-endfunction()
+    e_add_assets(small assets/test.project.json)
+endif()
+e_add_asset_report(asset_report "${game_project}")
 
-# --- Engine core ------------------------------------------------------------
+# --- Engine and game ----------------------------------------------------------
 
-file(GLOB E_CORE_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.c")
-file(GLOB E_CORE_HEADERS CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/*.h")
+add_subdirectory(src/engine)
+add_subdirectory(src/game)
 
-# Device code (src/, game.c, g_*.c, data.c): optional stricter conversion warnings.
-function(e_setup_device_target target)
-    e_setup_target(${target})
-    if(E_STRICT_CONVERSION AND CMAKE_C_COMPILER_ID MATCHES "GNU|Clang")
-        target_compile_options(${target} PRIVATE -Wconversion -Wsign-conversion)
-    endif()
-endfunction()
-
-function(e_add_core target)
-    add_library(${target} STATIC ${E_CORE_SOURCES} ${E_CORE_HEADERS})
-    target_include_directories(${target} PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}/src")
-    target_compile_definitions(${target} PUBLIC E_TARGET_${E_TARGET_UPPER}=1)
-    e_setup_device_target(${target})
-endfunction()
-
-e_add_core(tinyengine_core)
-target_compile_definitions(tinyengine_core PUBLIC $<$<CONFIG:Debug>:E_DEBUG=1>)
-
-# --- Game and data (desktop executable only) ---------------------------------
-
-# An object library, so its objects are always linked: the engine calls
-# g_init / g_update, and an archive could be skipped by an order-dependent
-# linker before those references appear.
-file(GLOB E_GAME_MODULES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/g_*.c"
-                                           "${CMAKE_CURRENT_SOURCE_DIR}/g_*.h")
-add_library(tinyengine_game OBJECT game.c data.c game.h data.h ${E_GAME_MODULES})
-target_include_directories(tinyengine_game PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_link_libraries(tinyengine_game PUBLIC tinyengine_core)
-e_setup_device_target(tinyengine_game)
-
-# --- Desktop executable (raylib) --------------------------------------------
+# --- Desktop executable (raylib) ----------------------------------------------
 
 if(E_TARGET_UPPER STREQUAL "DESKTOP")
     find_package(raylib CONFIG QUIET)
@@ -105,6 +112,7 @@ if(E_TARGET_UPPER STREQUAL "DESKTOP")
     if(E_RAYLIB)
         add_executable(tinyengine main.c)
         target_link_libraries(tinyengine PRIVATE tinyengine_game tinyengine_core ${E_RAYLIB})
+        add_dependencies(tinyengine tinyengine_assets_${E_GAME_DATASET})
         e_setup_target(tinyengine)
     else()
         message(WARNING "raylib not found: the desktop executable is not built "
@@ -116,24 +124,5 @@ endif()
 
 if(E_BUILD_TESTS)
     enable_testing()
-
-    e_add_core(tinyengine_core_dbg)
-    target_compile_definitions(tinyengine_core_dbg PUBLIC E_DEBUG=1)
-
-    file(GLOB E_TEST_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/tests/test_*.c")
-    foreach(test_source IN LISTS E_TEST_SOURCES)
-        get_filename_component(test_name "${test_source}" NAME_WE)
-        add_executable(${test_name} "${test_source}" tests/e_test.h)
-        target_include_directories(${test_name} PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/tests")
-        target_link_libraries(${test_name} PRIVATE tinyengine_core_dbg)
-        if(NOT WIN32)
-            target_link_libraries(${test_name} PRIVATE m)
-        endif()
-        e_setup_target(${test_name})
-        add_test(NAME ${test_name} COMMAND ${test_name})
-    endforeach()
-
-    add_test(NAME no_float_in_src
-        COMMAND ${CMAKE_COMMAND} -DROOT=${CMAKE_CURRENT_SOURCE_DIR}
-                -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/check_no_float.cmake)
+    add_subdirectory(tests)
 endif()

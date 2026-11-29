@@ -14,7 +14,7 @@
  *      character slots and the 8 car slots.
  * A decision only writes intents (and the brain state); game.c applies them.
  *
- * Roads: the lanes are those of src/e_roads.h (T12): straight lanes, right
+ * Roads: the lanes are those of e_roads.h (T12): straight lanes, right
  * hand traffic, and a straight connector from the end of a lane to the start
  * of the next one across a node (always on road). Lane ids are stored as
  * uint16 in g_drive_brain (G_LANE_NONE = none).

@@ -7,7 +7,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::project::{FontDef, check_name};
 
-/// `E_SCREEN_W` (`src/e_config.h`): no line of a text may be wider.
+/// `E_SCREEN_W` (`src/engine/core/e_config.h`): no line of a text may be wider.
 pub const SCREEN_W: usize = 320;
 /// Most glyphs of one font (`e_overlay.glyphs` are bytes).
 pub const MAX_GLYPHS: usize = 256;

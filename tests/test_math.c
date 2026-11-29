@@ -1,5 +1,5 @@
 /*
- * test_math.c - accuracy and edge-case tests for src/e_math.h (host only).
+ * test_math.c - accuracy and edge-case tests for src/engine/core/e_math.h (host only).
  *
  * Uses tests/e_test.h (run `./build/test_math trig` to run one group). Each group prints the
  * accuracy it measured. Floats are allowed in tests; the double-precision references are

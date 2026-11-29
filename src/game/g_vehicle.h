@@ -179,7 +179,7 @@
 /*
  * The lane-following state of an AI driver: owned by g_ai.c, zeroed by
  * g_vehicle_spawn except lane = next_lane = G_LANE_NONE. Lane ids are the lane
- * indices of the road graph that T12 adds (src/e_roads.h, in flash).
+ * indices of the road graph that T12 adds (e_roads.h, in flash).
  */
 typedef struct g_drive_brain {
     uint16_t lane;          /* the lane the car follows, or G_LANE_NONE */

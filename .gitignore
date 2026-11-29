@@ -1,5 +1,10 @@
 build/
-compiler/target/
+# cargo's target directory (workflow/Cargo.toml); CMake shares it between builds.
+workflow/target/
+# Written by the asset compiler: the build generates it in <build>/generated/.
+/data.c
+/data.h
+/tests/small/
 *.g3a
 *.nwa
 .DS_Store

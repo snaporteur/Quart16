@@ -3,7 +3,7 @@
 //! Every value here is already quantized to the units the engine uses, so the C emitter
 //! (`emit_c.rs`) only has to lay the data out.
 //!
-//! # Conventions (the same as `src/e_assets.h`)
+//! # Conventions (the same as `src/engine/e_assets.h`)
 //!
 //! * **Axes.** Right-handed, **+Y is up**, X east, Z south. The ground plane is X/Z. Scene
 //!   arrays are row-major from the north-west corner: column → world **+X**, row → world

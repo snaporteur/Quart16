@@ -1,5 +1,5 @@
 /*
- * e_assets.h - read-only game data formats: the contract with compiler/.
+ * e_assets.h - read-only game data formats: the contract with workflow/compiler/.
  *
  * Contract header (task T0). The Rust compiler (task T3) emits data.c, a tree of
  * `static const` objects of these types rooted at one e_game_data. The engine
@@ -432,7 +432,7 @@ typedef struct e_slope {
  * E_PVS_EYE_MAX, the engine draws only the active chunks of the mask of the
  * camera's region at the lowest level that covers its height. pvs == NULL
  * (npvs == 0) means "everything is potentially visible".
- * The compiler's algorithm is described in compiler/src/pvs.rs. It assumes
+ * The compiler's algorithm is described in workflow/compiler/src/pvs.rs. It assumes
  * that SOLID cells are opaque up to their top (the meshes that draw them fill
  * their footprint) and that the camera is never inside a SOLID column.
  */
@@ -532,9 +532,9 @@ typedef struct e_chunk {
 
 /*
  * The road network the traffic AI drives on, derived by the compiler
- * (compiler/src/roads.rs) from the cells whose ground is the manifest's ground
- * named "road". Read in place from flash through src/e_roads.h; the engine
- * itself never uses it.
+ * (workflow/compiler/src/roads.rs) from the cells whose ground is the
+ * manifest's ground named "road". Read in place from flash through
+ * e_roads.h; the engine itself never uses it.
  *
  * Model (orthogonal street grid):
  *   - a node is a junction (a rectangle of road cells where roads cross, meet
