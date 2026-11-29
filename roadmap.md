@@ -94,6 +94,7 @@ Open design questions:
 | `drive_across_the_city` asserts on host timings and can fail on a loaded machine | `tests/test_city.c` |
 | `E_NUMWORKS_LTO=ON` builds the app but fails to link the emulator (`guest.c is not in the OS region`) | `platform/numworks/emu/guest.ld` |
 | The ban on spawning or removing from inside the play listener is documented, not enforced; there is one listener per engine | `src/engine/play/e_play.h` |
+| The desktop program crashes, instead of reporting an error, when no display is available (also with `--screenshot`) | `main.c` |
 | In the demo city, the north-east edge of the map shows the void | `assets/scenes/city.scene.json` |
 
 ## Open limits
@@ -115,7 +116,7 @@ Open design questions:
 
 - No calculator test of the current build.
 - The VS Code files have not been tried in the editor.
-- The desktop window and its screenshot option have not been run on the current build (no
+- The desktop window and its screenshot option have not been checked on the current build (no
   display was available).
 - CMake 3.20, the stated minimum, has not been tried (4.4.3 was used).
 - The ccache path of the build (ccache is not installed on the development Mac).
