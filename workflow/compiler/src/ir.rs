@@ -126,7 +126,7 @@ pub const VOL_ZONE: u8 = 0x02;
 pub const EASE_LINEAR: u8 = 0;
 /// `E_CUT_SMOOTH`: the camera eases in and out.
 pub const EASE_SMOOTH: u8 = 1;
-/// `E_CUT_CUT`: the camera jumps to this key.
+/// `E_CUT_JUMP`: the camera jumps to this key.
 pub const EASE_CUT: u8 = 2;
 /// `E_CUT_ACTOR_PLAYER`: the cutscene actor is the player's character.
 pub const ACTOR_PLAYER: u8 = 0x01;

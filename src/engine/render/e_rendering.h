@@ -166,7 +166,7 @@ enum {
     E_RASTER_PATH_NOCACHE = 1,  /* clipping at bin time, setup redone in
                                    every band (what a full arena falls back
                                    to) */
-    E_RASTER_PATH_LEGACY = 2    /* the reference path: e_raster_tri_* in every
+    E_RASTER_PATH_IMMEDIATE = 2 /* the reference path: e_raster_tri_* in every
                                    band, which clips and sets up each time */
 };
 

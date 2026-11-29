@@ -211,7 +211,7 @@ static void r_store(e_render_frame *f, uint16_t i0, uint16_t i1, uint16_t i2, co
 
     if (area == 0 || (cull && area > 0)) return; /* front faces have area < 0 */
     if (!r_band_range(a, b, d, &b0, &b1)) return;
-    if (f->r->raster_path != E_RASTER_PATH_LEGACY && !e_raster_in_guard(a, b, d)) {
+    if (f->r->raster_path != E_RASTER_PATH_IMMEDIATE && !e_raster_in_guard(a, b, d)) {
         r_store_clipped(f, i0, i1, i2, at);
         return;
     }

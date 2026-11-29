@@ -4,10 +4,10 @@
  * G_MAX_VEHICLES cars. tests/test_vehicle.c covers the physics in detail on
  * the small map.
  *
- * The scripted drive puts one car next to the spawn point (only here: the
- * game itself spawns no car), gets in, drives east along the middle road and
- * turns south at the next crossing. Set E_TEST_PPM_DIR to a directory to save
- * a few frames of it as PPM images (drive_*.ppm):
+ * The scripted drive spawns one car of its own next to the spawn point, gets
+ * in, drives east along the middle road and turns south at the next crossing.
+ * Set E_TEST_PPM_DIR to a directory to save a few frames of it as PPM images
+ * (drive_*.ppm):
  *     E_TEST_PPM_DIR=/tmp ./build/test_vehicle_city
  */
 #include "e_test.h"

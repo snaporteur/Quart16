@@ -52,7 +52,7 @@
 #define E_CAMERA_PITCH_MAX E_ANGLE_DEG(80)
 
 /* K of invz = K / Z (Z in metres). With E_NEAR = 0.25 m the near plane maps
- * to 65532 and the far plane (32 m) to 511. */
+ * to 65532 and 32 m, beyond the far plane, to 511. */
 #define E_INVZ_K 16383
 
 E_STATIC_ASSERT((int64_t)E_INVZ_K * E_FX_ONE / E_NEAR <= 65535, invz_k_fits_at_the_near_plane);

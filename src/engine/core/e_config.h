@@ -1,9 +1,9 @@
 /*
  * e_config.h - per-target configuration: screen, bands, heap, limits, world.
  *
- * Contract header. Every size limit of the engine is a constant here, and the
- * budgets that can be checked at compile time are checked with E_STATIC_ASSERT
- * at the end of this file.
+ * Every size limit of the engine is a constant here, and the budgets that can
+ * be checked at compile time are checked with E_STATIC_ASSERT at the end of this
+ * file.
  *
  * The target is chosen by defining exactly one of E_TARGET_DESKTOP,
  * E_TARGET_NUMWORKS or E_TARGET_CASIO on the compiler command line
@@ -64,14 +64,16 @@
 
 /*
  * Size of the single static engine heap (e_memory.h): persistent
- * arena + per-frame arena + pools. Estimated use (plan.md section 3.3):
+ * arena + per-frame arena + pools. Its main users (docs/memory.md):
  *   band colour + depth          47 360 B  persistent
- *   transformed vertices         16-32 KB  per frame (E_MAX_VERTS * 8-16 B)
- *   triangle list + band bins    ~24 KB    per frame
+ *   screen vertices               40 KB    per frame (E_MAX_VERTS * 20 B)
+ *   triangle list                 12 KB    per frame (E_MAX_TRIS * 12 B)
+ *   band bins                      2 B     per frame and bin entry used
+ *   kept instances               4.6 KB    per frame (E_MAX_INSTANCES_VISIBLE
+ *                                          * 36 B)
  *   active chunks                 ~110 B   (in the engine state)
- *   visible instances             ~2 KB    per frame
- *   engine + game state           ~4 KB    persistent
- *   total                       ~100-125 KB
+ * Measured with the demo's city on a 64-bit computer (tests/bench_city.c,
+ * tests/test_city.c): 50 800 B persistent, frame arena peak 73 216 B.
  * The desktop uses the NumWorks size on purpose, so that an overflow shows up
  * on the desktop first. The 200 KB engine RAM budget (heap + static data +
  * stack) is therefore met by the NumWorks and desktop builds; the Casio has
@@ -96,12 +98,13 @@
 /* Screen vertices per frame (all visible instances together, plus the ones
  * guard-band clipping adds). RAM: E_MAX_VERTS * sizeof(e_rvert) = 2048 * 20 B
  * = 40 KB of frame arena. Measured worst case on the city (tests/bench_city.c,
- * 3000 random cameras up to 25 m): 662, so 2048 keeps a x3 margin. */
+ * 3000 random cameras up to 25 m): 661, so 2048 keeps a x3 margin. */
 #define E_MAX_VERTS 2048
 
 /* Triangles kept per frame after culling and clipping (guard-band fan pieces
  * included). RAM: E_MAX_TRIS * 12 B = 12 KB of frame arena. Measured worst
- * case on the city (tests/bench_city.c): 181, so 1024 keeps a x5 margin. */
+ * case on the city (tests/bench_city.c, its drive): 210, so 1024 keeps almost
+ * a x5 margin. */
 #define E_MAX_TRIS 1024
 
 /* Entries of the band bins (one per triangle per band it touches; most
@@ -110,7 +113,7 @@
 #define E_MAX_BIN_ENTRIES 4096
 
 /* Instances kept per frame after culling (with their LOD and transform).
- * RAM: E_MAX_INSTANCES_VISIBLE * ~16 B = 2 KB. */
+ * RAM: E_MAX_INSTANCES_VISIBLE * 36 B = 4.6 KB of frame arena. */
 #define E_MAX_INSTANCES_VISIBLE 128
 
 /* Largest mesh the compiler may emit. A mesh is transformed in one go, so it

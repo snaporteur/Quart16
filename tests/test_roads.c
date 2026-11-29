@@ -241,7 +241,7 @@ E_TEST(random_drive_stays_on_the_road)
 }
 
 /* ------------------------------------------------------------------------- */
-/* The new prefabs                                                           */
+/* The car and pedestrian prefabs                                            */
 /* ------------------------------------------------------------------------- */
 
 static e_color g_frame[E_SCREEN_W * E_SCREEN_H];

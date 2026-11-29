@@ -58,10 +58,9 @@ use crate::ir::{CELL_SIZE_M, CHUNK_CELLS, IrMap, IrRoads, ROAD_POS_ONE};
 
 use self::cells::Cells;
 
-/// Widest road, in cells (`E_ROAD_MAX_WIDTH_CELLS`): a run across a road longer than this is a
-/// junction.
+/// Widest road, in cells: a run across a road longer than this is a junction.
 const MAX_ROAD_WIDTH_CELLS: usize = 8;
-/// Longest lane (`E_ROAD_MAX_LANE`), in metres: bounds the engine's integer arithmetic.
+/// Longest lane (`E_ROAD_MAX_LANE_M`), in metres: bounds the engine's integer arithmetic.
 const MAX_LANE_M: i64 = 1024;
 /// Road position units per cell.
 const CELL: i64 = (CELL_SIZE_M as i64) * ROAD_POS_ONE;
