@@ -1,0 +1,193 @@
+//! The references between files: one visitor finds the names a file uses, to list them or to
+//! replace them.
+
+use serde_json::{Map, Value};
+use tinyengine_formats::cutscene::Cutscene;
+use tinyengine_formats::logic::{Classes, Gamestate, Rule};
+use tinyengine_formats::object::Object;
+use tinyengine_formats::project::ProjectFile;
+use tinyengine_formats::scene::{Instance, SceneFile};
+
+use super::project::AssetKind as K;
+
+/// Called with every name of an asset; it may change it.
+type Visit<'a> = &'a mut dyn FnMut(K, &mut String);
+
+fn value(kind: K, v: &mut Value, f: Visit) {
+    if let Value::String(s) = v {
+        f(kind, s);
+    }
+}
+
+/// The part of a string before `sep`, when there is one.
+fn before(kind: K, s: &mut String, sep: char, f: Visit) {
+    if let Some((head, tail)) = s.split_once(sep) {
+        let mut head = head.to_string();
+        f(kind, &mut head);
+        *s = format!("{head}{sep}{tail}");
+    }
+}
+
+/// A value of a type of `classes.json`.
+fn typed(ty: &str, v: &mut Value, f: Visit) {
+    match (ty.trim_end_matches('?'), v) {
+        ("scene", v) => value(K::Scene, v, f),
+        ("object", v) => value(K::Object, v, f),
+        ("entity" | "group", Value::String(s)) => before(K::Scene, s, '/', f),
+        _ => {}
+    }
+}
+
+/// The parameter of a message. The class of its target is not looked up: an input of that
+/// name that takes an asset is enough.
+fn param(input: &str, v: &mut Value, classes: &Classes, f: Visit) {
+    for c in &classes.classes {
+        if let Some(ty) = c.inputs.get(input)
+            && ["scene", "object", "entity", "group"].contains(&ty.trim_end_matches('?'))
+        {
+            return typed(ty, v, f);
+        }
+    }
+}
+
+pub fn entities(list: &mut [Instance], classes: &Classes, f: Visit) {
+    for i in list {
+        if !i.object.is_empty() {
+            f(K::Object, &mut i.object);
+        }
+        if let Some(c) = i.class.as_deref().and_then(|c| classes.find(c).ok()) {
+            for (k, v) in &mut i.keys {
+                if let Some(key) = c.1.keys.get(k) {
+                    typed(&key.ty, v, f);
+                }
+            }
+        }
+        for o in &mut i.outputs {
+            before(K::Scene, &mut o.target, '/', f);
+            if let Some(p) = &mut o.param {
+                param(&o.input, p, classes, f);
+            }
+        }
+        for v in i.props.values_mut() {
+            if let Value::String(s) = v
+                && let Some(name) = s.strip_prefix("scene:")
+            {
+                let mut name = name.to_string();
+                f(K::Scene, &mut name);
+                *s = format!("scene:{name}");
+            }
+        }
+    }
+}
+
+pub fn scene(s: &mut SceneFile, classes: &Classes, f: Visit) {
+    s.terrain.materials.iter_mut().for_each(|m| f(K::Material, m));
+    entities(&mut s.entities, classes, f);
+}
+
+/// The name of a material, unless it is the one that hides a face.
+fn material(m: &mut String, f: Visit) {
+    if m != "none" {
+        f(K::Material, m);
+    }
+}
+
+pub fn object(o: &mut Object, f: Visit) {
+    for face in o.meshes.iter_mut().flat_map(|m| &mut m.faces) {
+        f(K::Material, &mut face.material);
+    }
+    if let Some(Value::Array(faces)) = o.far_mesh.as_mut().and_then(|m| m.get_mut("faces")) {
+        for m in faces.iter_mut().filter_map(|x| x.get_mut("material")) {
+            value(K::Material, m, f);
+        }
+    }
+    for v in &mut o.volumes {
+        match &mut v.material {
+            Some(Value::String(m)) => material(m, f),
+            Some(Value::Object(faces)) => {
+                for m in faces.values_mut() {
+                    if let Value::String(m) = m {
+                        material(m, f);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+pub fn cutscene(c: &mut Cutscene, f: Visit) {
+    f(K::Scene, &mut c.scene);
+    for o in c.actors.values_mut().filter_map(|a| a.object.as_mut()) {
+        f(K::Object, o);
+    }
+}
+
+pub fn project(p: &mut ProjectFile, f: Visit) {
+    if let Some(s) = &mut p.start {
+        f(K::Scene, &mut s.scene);
+    }
+    p.scenes.iter_mut().flatten().for_each(|s| f(K::Scene, s));
+    p.gamestates.iter_mut().flatten().for_each(|g| f(K::Gamestate, g));
+    if let Some(o) = &mut p.player {
+        f(K::Object, o);
+    }
+    for (_, m) in p.materials.iter_mut().flat_map(|m| &mut m.0) {
+        if let Some(t) = &mut m.texture {
+            f(K::Texture, t);
+        }
+    }
+}
+
+fn data(d: &mut Map<String, Value>, classes: &Classes, f: Visit) {
+    for (k, v) in d {
+        if let Some(ty) = classes.state_data.get(k) {
+            typed(ty, v, f);
+        }
+    }
+}
+
+fn actions(list: &mut [Value], classes: &Classes, f: Visit) {
+    for a in list.iter_mut().filter_map(Value::as_object_mut) {
+        if let Some(Value::String(s)) = a.get_mut("send") {
+            before(K::Scene, s, '/', f);
+        }
+        let input = a.get("input").and_then(Value::as_str).unwrap_or_default().to_string();
+        if let Some(p) = a.get_mut("param") {
+            param(&input, p, classes, f);
+        }
+    }
+}
+
+fn rules(list: &mut [Rule], classes: &Classes, f: Visit) {
+    for r in list {
+        if let Some(o) = &mut r.output {
+            before(K::Scene, o, '/', f);
+        }
+        for c in &mut r.conds {
+            for s in [&mut c.once, &mut c.never].into_iter().flatten() {
+                before(K::Gamestate, s, '.', f);
+            }
+            if let Some(s) = &mut c.scene {
+                f(K::Scene, s);
+            }
+        }
+        actions(&mut r.actions, classes, f);
+    }
+}
+
+pub fn gamestate(g: &mut Gamestate, classes: &Classes, f: Visit) {
+    g.loadgroups.iter_mut().for_each(|l| before(K::Scene, l, '/', f));
+    data(&mut g.data, classes, f);
+    rules(&mut g.on, classes, f);
+    for (_, s) in &mut g.states.0 {
+        if let Some(r) = &mut s.run {
+            f(K::Gamestate, r);
+        }
+        s.loadgroups.iter_mut().for_each(|l| before(K::Scene, l, '/', f));
+        data(&mut s.data, classes, f);
+        actions(&mut s.enter, classes, f);
+        actions(&mut s.exit, classes, f);
+        rules(&mut s.on, classes, f);
+    }
+}

@@ -38,7 +38,7 @@ The screen is 320×222 RGB565 on every target, with a view depth limit of 26 m.
  host tools    workflow/compiler      assets/ -> data.c / data.h
                workflow/formats       reading and writing the files of assets/
                workflow/test_assets_gen   code -> textures and terrain grids in assets/
-               workflow/editor        the editor of assets/ (prototype)
+               workflow/editor        the editor of assets/ (in progress)
 ```
 
 ### Front-ends (`main*.c`, `platform/`)

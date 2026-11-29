@@ -1,0 +1,423 @@
+//! The dialogs of the editor: one at a time, over everything.
+
+use std::path::PathBuf;
+
+use imgui::{Condition, FocusedWidget, Key, StyleVar, Ui};
+use tinyengine_formats::file::check_name;
+use tinyengine_formats::project::Material;
+
+use super::Editor;
+use crate::doc::files;
+use crate::doc::project::{Asset, AssetKind};
+
+/// What waits for the unsaved changes to be saved or dropped.
+#[derive(Clone)]
+pub enum After {
+    Close(usize),
+    Quit,
+    /// The file to open, or the system's dialog.
+    OpenProject(Option<PathBuf>),
+}
+
+#[derive(Clone)]
+pub enum Dialog {
+    Error(String),
+    Unsaved(After),
+    /// A document whose file was changed by another program.
+    Changed(usize),
+    New(AssetKind, String),
+    Duplicate(Asset, String),
+    Rename(Asset, String),
+    /// The asset and the files that name it.
+    Delete(Asset, Vec<String>),
+    Material(Box<MaterialForm>),
+}
+
+#[derive(Clone)]
+pub struct MaterialForm {
+    /// None: a new material.
+    edited: Option<String>,
+    name: String,
+    textured: bool,
+    color: [f32; 3],
+    texture: String,
+    unlit: bool,
+    no_fog: bool,
+}
+
+fn parse_color(s: &str) -> Option<[f32; 3]> {
+    let h = s.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
+    let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
+    Some([c(0)?, c(2)?, c(4)?].map(|v| f32::from(v) / 255.0))
+}
+
+fn format_color(c: [f32; 3]) -> String {
+    let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
+    format!("#{r:02x}{g:02x}{b:02x}")
+}
+
+/// The colour of a material, or a grey one.
+pub fn color_of(m: &Material) -> [f32; 3] {
+    m.color.as_deref().and_then(parse_color).unwrap_or([0.5; 3])
+}
+
+impl Dialog {
+    pub fn material(edited: Option<String>, m: Material) -> Self {
+        Self::Material(Box::new(MaterialForm {
+            name: edited.clone().unwrap_or_default(),
+            edited,
+            textured: m.texture.is_some(),
+            color: color_of(&m),
+            texture: m.texture.unwrap_or_default(),
+            unlit: m.unlit,
+            no_fog: m.no_fog,
+        }))
+    }
+
+    /// The form of a new material with the look of another one.
+    pub fn material_copy(name: String, m: Material) -> Self {
+        let Self::Material(mut f) = Self::material(None, m) else { unreachable!() };
+        f.name = name;
+        Self::Material(f)
+    }
+
+    pub fn new_material() -> Self {
+        let color = Some("#808080".to_string());
+        Self::material(None, Material { color, texture: None, unlit: false, no_fog: false })
+    }
+
+    fn title(&self) -> String {
+        match self {
+            Dialog::Error(_) => "Error".into(),
+            Dialog::Unsaved(_) => "Unsaved changes".into(),
+            Dialog::Changed(_) => "File changed".into(),
+            Dialog::New(k, _) => format!("New {}", k.singular()),
+            Dialog::Duplicate(a, _) => format!("Duplicate {}", a.name),
+            Dialog::Rename(a, _) => format!("Rename {}", a.name),
+            Dialog::Delete(a, _) => format!("Delete {}", a.name),
+            Dialog::Material(_) => "Material".into(),
+        }
+    }
+}
+
+/// What a dialog did this frame.
+enum Step {
+    /// It stays, maybe changed.
+    Stay(Dialog),
+    Close,
+    /// It closes and this happens. Another dialog may open.
+    Do(Box<dyn FnOnce(&mut Editor)>),
+}
+
+fn act(f: impl FnOnce(&mut Editor) + 'static) -> Step {
+    Step::Do(Box::new(f))
+}
+
+impl Editor {
+    pub(super) fn dialogs(&mut self, ui: &Ui) {
+        let Some(d) = self.dialog.take() else { return };
+        // The title may change from a frame to the next; what follows ### is the identity.
+        let label = format!("{}###dialog", d.title());
+        let _padding = ui.push_style_var(StyleVar::WindowPadding([12.0, 12.0]));
+        ui.open_popup(&label);
+        let [w, h] = ui.io().display_size;
+        // SAFETY: plain calls into ImGui, in a frame.
+        unsafe {
+            imgui::sys::igSetNextWindowPos(
+                imgui::sys::ImVec2::new(w * 0.5, h * 0.4),
+                Condition::Always as i32,
+                imgui::sys::ImVec2::new(0.5, 0.5),
+            );
+        }
+        let step = ui
+            .modal_popup_config(&label)
+            .resizable(false)
+            .movable(false)
+            .always_auto_resize(true)
+            .save_settings(false)
+            .build(|| {
+                #[cfg(test)]
+                {
+                    self.dialog_rect = [ui.window_pos(), ui.window_size()];
+                }
+                let mut step = self.dialog_body(ui, d.clone());
+                // A changed file needs an answer; the others are cancelled.
+                if ui.is_key_pressed(Key::Escape)
+                    && matches!(step, Step::Stay(_))
+                    && !matches!(d, Dialog::Changed(_))
+                {
+                    step = Step::Close;
+                }
+                if !matches!(step, Step::Stay(_)) {
+                    ui.close_current_popup();
+                }
+                step
+            });
+        match step.unwrap_or(Step::Stay(d)) {
+            Step::Stay(d) => self.dialog = Some(d),
+            Step::Close => {}
+            Step::Do(f) => f(self),
+        }
+    }
+
+    fn dialog_body(&self, ui: &Ui, d: Dialog) -> Step {
+        match d {
+            Dialog::Error(text) => {
+                wrapped(ui, &text);
+                if button(ui, "OK") { Step::Close } else { Step::Stay(Dialog::Error(text)) }
+            }
+            Dialog::Unsaved(after) => self.unsaved(ui, after),
+            Dialog::Changed(id) => {
+                let Some(doc) = self.docs.get(id) else { return Step::Close };
+                wrapped(ui, &format!("Another program changed {}.", doc.title));
+                if button(ui, "Reload") {
+                    return act(move |e| {
+                        let r = e.docs.get_mut(id).map_or(Ok(()), |d| d.reload());
+                        e.report(r);
+                    });
+                }
+                ui.same_line();
+                if button(ui, "Keep mine") {
+                    return act(move |e| {
+                        if let Some(d) = e.docs.get_mut(id) {
+                            d.ignore_disk();
+                        }
+                    });
+                }
+                Step::Stay(Dialog::Changed(id))
+            }
+            Dialog::New(kind, name) => self.named(
+                ui,
+                name,
+                "Create",
+                move |name| Dialog::New(kind, name),
+                move |e, name| {
+                    let material = e.materials().first().map(|m| m.0.clone());
+                    let Some(material) = material else {
+                        e.dialog = Some(Dialog::Error("The project has no material yet".into()));
+                        return;
+                    };
+                    let asset = Asset { kind, name };
+                    if e.file_operation(|p| files::create(p, &asset, &material)) {
+                        e.open_asset(&asset);
+                    }
+                },
+            ),
+            Dialog::Duplicate(asset, name) => {
+                let again = asset.clone();
+                self.named(
+                    ui,
+                    name,
+                    "Duplicate",
+                    move |name| Dialog::Duplicate(again, name),
+                    move |e, name| {
+                        let to = Asset { kind: asset.kind, name };
+                        if e.file_operation(|p| files::duplicate(p, &asset, &to.name)) {
+                            e.open_asset(&to);
+                        }
+                    },
+                )
+            }
+            Dialog::Rename(asset, name) => {
+                wrapped(
+                    ui,
+                    "Every file that names it is changed, and everything is saved first. This \
+                     cannot be undone. C code that names it is not changed.",
+                );
+                let again = asset.clone();
+                self.named(
+                    ui,
+                    name,
+                    "Rename",
+                    move |name| Dialog::Rename(again, name),
+                    move |e, name| {
+                        e.file_operation(|p| files::rename(p, &asset, &name));
+                    },
+                )
+            }
+            Dialog::Delete(asset, users) => {
+                if users.is_empty() {
+                    ui.text("No file of the project names it.");
+                } else {
+                    ui.text(format!("{} file(s) name it and will not compile:", users.len()));
+                    users.iter().take(12).for_each(|u| ui.bullet_text(u));
+                }
+                if asset.kind != AssetKind::Material {
+                    ui.text("Everything is saved first. This cannot be undone.");
+                }
+                if button(ui, "Delete") {
+                    return act(move |e| {
+                        if asset.kind == AssetKind::Material {
+                            e.edit_materials(|m| m.retain(|x| x.0 != asset.name));
+                        } else {
+                            e.file_operation(|p| files::delete(p, &asset));
+                        }
+                    });
+                }
+                ui.same_line();
+                if button(ui, "Cancel") {
+                    return Step::Close;
+                }
+                Step::Stay(Dialog::Delete(asset, users))
+            }
+            Dialog::Material(form) => self.material_form(ui, form),
+        }
+    }
+
+    fn unsaved(&self, ui: &Ui, after: After) -> Step {
+        let ids: Vec<usize> = match after {
+            After::Close(id) => vec![id],
+            _ => self.docs.dirty().map(|d| d.id).collect(),
+        };
+        for d in ids.iter().filter_map(|&id| self.docs.get(id)) {
+            ui.bullet_text(&d.title);
+        }
+        let next = after.clone();
+        if button(ui, "Save") {
+            return act(move |e| {
+                if e.save(&ids) {
+                    e.after(next);
+                }
+            });
+        }
+        ui.same_line();
+        if button(ui, "Discard") {
+            return act(move |e| e.after(next));
+        }
+        ui.same_line();
+        if button(ui, "Cancel") {
+            return Step::Close;
+        }
+        Step::Stay(Dialog::Unsaved(after))
+    }
+
+    /// A dialog that asks for a name.
+    fn named(
+        &self,
+        ui: &Ui,
+        mut name: String,
+        verb: &str,
+        stay: impl FnOnce(String) -> Dialog,
+        done: impl FnOnce(&mut Editor, String) + 'static,
+    ) -> Step {
+        if ui.is_window_appearing() {
+            ui.set_keyboard_focus_here();
+        }
+        ui.set_next_item_width(320.0);
+        let enter = ui.input_text("##name", &mut name).enter_returns_true(true).build();
+        let valid = check_name(&name).is_ok();
+        if enter && !valid {
+            // Enter left the field: come back to it.
+            ui.set_keyboard_focus_here_with_offset(FocusedWidget::Previous);
+        }
+        ui.text_disabled("Lower-case letters, digits and _");
+        let clicked = {
+            let _d = ui.begin_disabled(!valid);
+            button(ui, verb)
+        };
+        if valid && (enter || clicked) {
+            return act(move |e| done(e, name));
+        }
+        ui.same_line();
+        if button(ui, "Cancel") {
+            return Step::Close;
+        }
+        Step::Stay(stay(name))
+    }
+
+    fn material_form(&self, ui: &Ui, mut f: Box<MaterialForm>) -> Step {
+        ui.set_next_item_width(240.0);
+        match &f.edited {
+            Some(name) => ui.text(name),
+            None => drop(ui.input_text("Name", &mut f.name).build()),
+        }
+        if ui.radio_button_bool("Colour", !f.textured) {
+            f.textured = false;
+        }
+        ui.same_line();
+        if ui.radio_button_bool("Texture", f.textured) {
+            f.textured = true;
+        }
+        ui.set_next_item_width(240.0);
+        if f.textured {
+            let textures = self.project.iter().flat_map(|p| &p.assets);
+            let textures = textures.filter(|a| a.kind == AssetKind::Texture);
+            if let Some(_c) = ui.begin_combo("##texture", &f.texture) {
+                for t in textures {
+                    if ui.selectable_config(&t.name).selected(t.name == f.texture).build() {
+                        f.texture = t.name.clone();
+                    }
+                }
+            }
+        } else {
+            ui.color_edit3("##color", &mut f.color);
+        }
+        ui.checkbox("Unlit", &mut f.unlit);
+        ui.checkbox("No fog", &mut f.no_fog);
+        let taken = f.edited.is_none()
+            && self.materials().iter().any(|m| m.0 == f.name || f.name == "none");
+        let valid = check_name(&f.name).is_ok()
+            && f.name != "none"
+            && !taken
+            && (!f.textured || !f.texture.is_empty());
+        if taken {
+            ui.text("This name is already used");
+        }
+        let ok = {
+            let _d = ui.begin_disabled(!valid);
+            button(ui, "OK")
+        };
+        if ok {
+            return act(move |e| {
+                let material = Material {
+                    color: (!f.textured).then(|| format_color(f.color)),
+                    texture: f.textured.then_some(f.texture),
+                    unlit: f.unlit,
+                    no_fog: f.no_fog,
+                };
+                e.set_material(f.name, material);
+            });
+        }
+        ui.same_line();
+        if button(ui, "Cancel") {
+            return Step::Close;
+        }
+        Step::Stay(Dialog::Material(f))
+    }
+
+    /// Adds or changes a material, unless it would stay the same.
+    fn set_material(&mut self, name: String, m: Material) {
+        if self.materials().iter().any(|x| x.0 == name && x.1 == m) {
+            return;
+        }
+        self.edit_materials(|list| match list.iter_mut().find(|x| x.0 == name) {
+            Some(x) => x.1 = m,
+            None => list.push((name, m)),
+        });
+    }
+}
+
+fn button(ui: &Ui, label: &str) -> bool {
+    ui.button_with_size(label, [100.0, 0.0])
+}
+
+fn wrapped(ui: &Ui, text: &str) {
+    let _wrap = ui.push_text_wrap_pos_with_pos(480.0);
+    ui.text(text);
+    ui.spacing();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn colours_survive_a_round_trip() {
+        for c in ["#000000", "#ffffff", "#8cb8e0", "#0102fe"] {
+            assert_eq!(format_color(parse_color(c).unwrap()), c);
+        }
+        for c in ["", "8cb8e0", "#8cb8e", "#8cb8e0f", "#gggggg", "#é1234"] {
+            assert_eq!(parse_color(c), None, "{c}");
+        }
+    }
+}

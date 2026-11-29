@@ -26,7 +26,7 @@ header opens with a comment describing its module.
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
   compiler and its source formats (version 1, scenes 2; assets version 14), entities with
   messages, loadgroups and gamestates, the demo game on the engine's
-  modules, the source formats read and written, the editor's prototype (milestones M0 and M1), one CMake build for every target, the NumWorks emulator, the VS Code
+  modules, the source formats read and written, the editor's shell (milestones M0 to M2), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
 - **Verified 2026-11-29:** 28/28 tests (presets `desktop`, `desktop-debug`, `strict`,
   `numworks-host` with UBSan); `bench_city` hashes `cb48ac5a` (drive), `a33569fc` (random);
@@ -164,7 +164,7 @@ cmake --build --preset asset-report             # data budgets
 cargo test --manifest-path workflow/Cargo.toml --workspace
 cargo clippy --manifest-path workflow/Cargo.toml --workspace --all-targets -- -D warnings
 cargo fmt --manifest-path workflow/Cargo.toml --all --check
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/scenes/city.scene.json
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check tests/assets
 cmake --preset numworks && cmake --build --preset numworks      # tinyengine.nwa + .bin
 cmake --build --preset numworks-size                            # RAM = .data + .bss

@@ -7,3 +7,10 @@ members = ["compiler", "editor", "formats", "test_assets_gen"]
 # run by hand, never by the game build: `-p tinyengine-test-assets-gen` or `--workspace`.
 default-members = ["compiler"]
 resolver = "3"
+
+# The editor checks the project in the background: even a development build must do it quickly.
+# Overflow checks and assertions stay on.
+[profile.dev.package.tinyengine-compiler]
+opt-level = 2
+[profile.dev.package.tinyengine-formats]
+opt-level = 2

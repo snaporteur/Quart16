@@ -1,12 +1,13 @@
 # Editor
 
 Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
-with document tabs and the four views, which does not read the content of the files yet) and M1
-(the source formats, read and written).
+with document tabs and the four views), M1 (the source formats, read and written) and M2 (the
+shell: project, content browser, undo, saving, problems, textures). The views of scenes and objects
+show a sample box until M3; gamestates and the project settings have no editor yet.
 
 ```bash
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/scenes/city.scene.json
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- <files> --screenshot out.png
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- <project> <files> --screenshot out.png
 ```
 
 The second form draws one frame without a window.
@@ -86,8 +87,9 @@ click to go to the source. **Console**: output of the build and of the running g
 - **Properties:** double click or `Ctrl+Enter` (`Cmd+Enter` on macOS) opens the dialog of the
   selection. With nothing selected it opens the document's properties.
 - **Undo and redo:** one history per tab. Material edits belong to the history of the project
-  file, the one of the Project Settings tab. Renaming and deleting from the content browser change
-  several files: they are confirmed and cannot be undone.
+  file, the one of the Project Settings tab. Creating, duplicating, renaming and deleting files
+  save every document first, are confirmed and cannot be undone. C code that names an asset is
+  not changed by a rename.
 - **Saving:** explicit. Files are written atomically (temporary file, then rename). A file
   changed on disk by something else asks to be reloaded.
 
@@ -235,9 +237,10 @@ A form editor, no graph.
 
 ## 7. Textures
 
-A viewer: zoom, tiled preview, size, materials using the texture. **Replace** copies another PNG
-over it, under the same name, after checking that its sides are powers of two from 8 to 128 and
-that the project's shared 256-colour palette still holds. Import adds a texture.
+A viewer: zoom, tiled preview, size, materials using the texture. **Replace** takes another PNG
+under the same name, after checking that its sides are powers of two from 8 to 128. Like any
+change it can be undone, and it is written when saved. Import adds a texture. (The compiler reduces
+all the colours to the shared palette by itself: there is nothing to check about it.)
 
 ## 8. Project settings
 
@@ -269,7 +272,7 @@ compile it. `-DE_CARGO_FLAGS="--locked --offline"` must keep working.
 |---|---|---|
 | `doc/` | open documents, edits, undo history, references between files, saving | no |
 | `geom/` | picking, snapping, prisms, clipping, vertex edits, terrain brushes | no |
-| `build/` | checks, compilation in a background thread, running the game | no |
+| `check/` | checks, compilation in a background thread, running the game | no |
 | `view/` | `wgpu` renderers of the four views | yes |
 | `tools/` | one file per tool: input to edits | no |
 | `ui/` | ImGui windows: shell, browser, dialogs, timeline, gamestate forms | yes |
@@ -284,14 +287,14 @@ Everything that changes data goes through `doc/`, so it can be tested without a 
 | Versions | `imgui` 0.12, `imgui-wgpu` 0.28, `wgpu` 29, `imgui-winit-support` 0.13, `winit` 0.30: they work together on macOS. Exact versions pinned in `workflow/editor/Cargo.toml` |
 | Rust | 1.92 is installed and above the minimum `wgpu` 29 declares (1.87) |
 | Trade-off | `imgui-rs` is the long-established binding, but its last release (May 2024) carries an old Dear ImGui. Its API is kept inside `ui/` and `app`, to limit the cost of a change |
-| Native file dialogs | `rfd`, to confirm in M2 (nothing opens a file from the menus before) |
+| Native file dialogs | `rfd` 0.18, without blocking the window |
 | Rendering | each view draws into a texture shown by ImGui; textured faces with nearest filtering and the project's sun; fog optional |
 | Geometry | the same rules as the compiler (terrain diagonal, side faces, volume faces and texture mapping), shared code rather than a copy |
 | Redraw | only on input or change, to leave the CPU idle |
 | Undo | snapshots of the edited document; an operation touching several files is one step |
 | Validation | the compiler as a library. It stops at its first error until M9 |
 | Written files | one canonical layout close to today's (one entity, vertex or face per line). The first save of a hand-written file reformats it |
-| Settings | recent projects and window layout in the user's configuration directory, nothing in the project |
+| Settings | recent projects in the user's configuration directory, nothing in the project |
 
 ## 10. Changes needed outside the editor
 

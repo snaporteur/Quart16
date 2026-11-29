@@ -5,9 +5,10 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use imgui::{FontConfig, FontSource};
-use imgui_wgpu::{Renderer, RendererConfig};
+use imgui_wgpu::{Renderer, RendererConfig, Texture, TextureConfig};
 
-use crate::ui::{Editor, Keys, apply_style};
+use crate::doc::content::Image;
+use crate::ui::{Editor, Images, Input, Keys, Pick, apply_style};
 use crate::view::ViewRenderer;
 
 /// Height of the text, points.
@@ -18,6 +19,14 @@ pub struct Gfx {
     queue: wgpu::Queue,
     imgui: Renderer,
     views: ViewRenderer,
+    images: Images,
+}
+
+/// What a frame asked for, beyond its drawing.
+pub struct Asked {
+    pub animating: bool,
+    pub quit: bool,
+    pub pick: Option<Pick>,
 }
 
 /// The ImGui context, with the font for `scale` pixels per point.
@@ -49,7 +58,7 @@ impl Gfx {
         let config = RendererConfig { texture_format: format, ..RendererConfig::new_srgb() };
         let mut imgui = Renderer::new(ctx, &device, &queue, config);
         let views = ViewRenderer::new(&device, &mut imgui);
-        Ok(Self { device, queue, imgui, views })
+        Ok(Self { device, queue, imgui, views, images: Images::new() })
     }
 
     /// The window moved to a screen of another density.
@@ -58,8 +67,7 @@ impl Gfx {
         self.imgui.reload_font_texture(ctx, &self.device, &self.queue);
     }
 
-    /// Builds and draws a frame. `cursor` is called with the interface once it is built. Returns
-    /// whether to animate, and whether to quit.
+    /// Builds and draws a frame. `cursor` is called with the interface once it is built.
     pub fn frame(
         &mut self,
         ctx: &mut imgui::Context,
@@ -67,14 +75,16 @@ impl Gfx {
         keys: Keys,
         target: &wgpu::TextureView,
         cursor: impl FnOnce(&imgui::Ui),
-    ) -> Result<(bool, bool)> {
+    ) -> Result<Asked> {
         let ui = ctx.new_frame();
-        let out = editor.frame(ui, self.views.textures(), keys);
+        let input = Input { views: self.views.textures(), images: &self.images, keys };
+        let out = editor.frame(ui, input);
         cursor(ui);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         for r in &out.views {
             self.views.draw(&self.device, &mut encoder, &mut self.imgui, r);
         }
+        out.uploads.iter().for_each(|i| self.upload(i));
         let data = ctx.render();
         {
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -98,7 +108,22 @@ impl Gfx {
                 .context("cannot draw the interface")?;
         }
         self.queue.submit([encoder.finish()]);
-        Ok((out.animating, out.quit))
+        Ok(Asked { animating: out.animating, quit: out.quit, pick: out.pick })
+    }
+
+    /// Makes an image available to the next frames, with sharp texels.
+    fn upload(&mut self, image: &Image) {
+        let [width, height] = image.size;
+        let config = TextureConfig {
+            size: wgpu::Extent3d { width, height, depth_or_array_layers: 1 },
+            label: Some("image"),
+            format: Some(wgpu::TextureFormat::Rgba8Unorm),
+            sampler_desc: wgpu::SamplerDescriptor::default(),
+            ..Default::default()
+        };
+        let texture = Texture::new(&self.device, &self.imgui, config);
+        texture.write(&self.queue, &image.rgba, width, height);
+        self.images.insert(image.key, self.imgui.textures.insert(texture));
     }
 }
 
@@ -123,8 +148,10 @@ pub fn screenshot(mut editor: Editor, [w, h]: [u32; 2], path: &Path) -> Result<(
         view_formats: &[],
     });
     let view = texture.create_view(&Default::default());
-    // ImGui needs a few frames to settle the size of its tabs.
-    for _ in 0..4 {
+    // ImGui needs a few frames to settle the size of its tabs, and the check takes some time.
+    let start = std::time::Instant::now();
+    while start.elapsed().as_secs() < 3 {
+        std::thread::sleep(std::time::Duration::from_millis(16));
         ctx.io_mut().delta_time = 1.0 / 60.0;
         gfx.frame(&mut ctx, &mut editor, Keys::default(), &view, |_| ())?;
     }

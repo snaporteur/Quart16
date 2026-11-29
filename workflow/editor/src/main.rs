@@ -1,16 +1,19 @@
-//! The tinyengine editor (`docs/editor.md`): the prototype of milestone M0.
+//! The tinyengine editor (`docs/editor.md`).
 //!
 //! - [`geom`]: view cameras and grids. No GPU.
-//! - [`doc`]: the open documents. No GPU.
+//! - [`doc`]: the open project and documents: undo, saving, references. No GPU.
+//! - [`check`]: checking the project with the compiler, in the background. No GPU.
 //! - [`view`]: the `wgpu` renderer of the views.
 //! - [`ui`]: the ImGui interface.
 //! - [`gfx`]: the device and one frame of the whole interface, in a window or not.
 //! - [`app`]: the window and its events.
 
 mod app;
+mod check;
 mod doc;
 mod geom;
 mod gfx;
+mod settings;
 mod ui;
 mod view;
 
@@ -23,7 +26,8 @@ use clap::Parser;
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// Files to open, one tab each (.scene.json, .object.json, .gamestate.json, .png).
+    /// A project file, then files to open, one tab each (.scene.json, .object.json,
+    /// .gamestate.json, .png). Without a project file, the project.json of the files' folder.
     files: Vec<PathBuf>,
     /// Draw one frame without opening a window, write it to this PNG file and quit.
     #[arg(long, value_name = "PNG")]
@@ -32,11 +36,14 @@ struct Cli {
 
 fn main() -> Result<()> {
     let cli = Cli::parse();
-    let mut docs = doc::Documents::default();
+    let settings = match cli.screenshot {
+        Some(_) => settings::Settings::default(),
+        None => settings::Settings::load(),
+    };
+    let mut editor = ui::Editor::new(settings);
     for f in &cli.files {
-        docs.open(f)?;
+        editor.open_path(f)?;
     }
-    let editor = ui::Editor::new(docs);
     match &cli.screenshot {
         Some(path) => gfx::screenshot(editor, [1440, 900], path),
         None => app::run(editor),

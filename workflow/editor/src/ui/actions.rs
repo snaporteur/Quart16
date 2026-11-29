@@ -1,0 +1,347 @@
+//! What the menus, the shortcuts and the dialogs do.
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use imgui::Ui;
+use tinyengine_formats::file::Ordered;
+use tinyengine_formats::project::{Material, ProjectFile};
+
+use super::dialogs::{After, Dialog};
+use super::{Editor, Keys, Pick};
+use crate::doc::content::{Content, Image};
+use crate::doc::project::{Asset, AssetKind, Project};
+use crate::doc::{files, project};
+use crate::geom::grid;
+
+/// Most characters of the console.
+const MAX_CONSOLE: usize = 100_000;
+
+impl Editor {
+    /// Shows the error of an action that failed.
+    pub(super) fn report<T>(&mut self, r: Result<T>) -> Option<T> {
+        r.inspect_err(|e| self.dialog = Some(Dialog::Error(format!("{e:#}")))).ok()
+    }
+
+    pub(super) fn shortcuts(&mut self, ui: &Ui, keys: Keys) {
+        if self.dialog.is_some() || ui.io().want_text_input {
+            return;
+        }
+        if !keys.modifier {
+            if keys.finer {
+                self.grid = grid::finer(self.grid);
+            }
+            if keys.coarser {
+                self.grid = grid::coarser(self.grid);
+            }
+        }
+        match keys.shortcut {
+            Some(('o', false)) => self.ask_project(),
+            Some(('s', false)) => self.save_active(),
+            Some(('s', true)) => drop(self.save_all()),
+            Some(('z', false)) => self.undo(),
+            Some(('z', true)) | Some(('y', false)) => self.redo(),
+            Some(('w', false)) => {
+                if let Some(id) = self.active {
+                    self.request_close(id);
+                }
+            }
+            Some(('q', false)) => self.request_quit(),
+            _ => {}
+        }
+    }
+
+    /// Opens what the command line or the system names: a project, or a file of one.
+    pub fn open_path(&mut self, path: &Path) -> Result<()> {
+        let file = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
+        if file == "project.json" || file.ends_with(".project.json") {
+            return self.open_project(path);
+        }
+        if self.project.is_none() {
+            let p = project::find(path)
+                .with_context(|| format!("{} is not in a project", path.display()))?;
+            self.open_project(&p)?;
+        }
+        self.open_tab(path)
+    }
+
+    pub(super) fn ask_project(&mut self) {
+        if self.docs.dirty().next().is_some() {
+            self.dialog = Some(Dialog::Unsaved(After::OpenProject(None)));
+        } else {
+            self.pick = Some(Pick::Project);
+        }
+    }
+
+    pub(super) fn open_recent(&mut self, path: PathBuf) {
+        if self.docs.dirty().next().is_some() {
+            self.dialog = Some(Dialog::Unsaved(After::OpenProject(Some(path))));
+        } else {
+            let r = self.open_project(&path);
+            self.report(r);
+        }
+    }
+
+    /// Opens a project in place of the present one, whose changes are lost.
+    pub(super) fn open_project(&mut self, path: &Path) -> Result<()> {
+        let p = Project::open(path)?;
+        self.docs.list.clear();
+        self.views.clear();
+        self.problems.clear();
+        self.active = None;
+        self.docs.open(&p.materials, false)?;
+        self.settings.add_recent(&p.path);
+        self.project = Some(p);
+        self.check();
+        Ok(())
+    }
+
+    pub(super) fn open_tab(&mut self, path: &Path) -> Result<()> {
+        let id = self.docs.open(path, true)?;
+        self.select = Some(id);
+        Ok(())
+    }
+
+    pub(super) fn open_asset(&mut self, asset: &Asset) {
+        let Some(p) = &self.project else { return };
+        if asset.kind == AssetKind::Material {
+            let found = self.materials().into_iter().find(|m| m.0 == asset.name);
+            self.dialog = found.map(|(name, m)| Dialog::material(Some(name), m));
+            return;
+        }
+        let r = self.open_tab(&p.file(asset));
+        self.report(r);
+    }
+
+    /// A file the system's dialog gave.
+    pub fn picked(&mut self, pick: Pick, path: &Path) {
+        let r = match pick {
+            Pick::Project => self.open_project(path),
+            Pick::ImportTexture => self.import_texture(path),
+            Pick::ReplaceTexture(id) => self.replace_texture(id, path),
+        };
+        self.report(r);
+    }
+
+    fn import_texture(&mut self, path: &Path) -> Result<()> {
+        let Some(p) = &self.project else { return Ok(()) };
+        let asset = files::import_texture(p, path)?;
+        self.refresh()?;
+        self.open_asset(&asset);
+        Ok(())
+    }
+
+    /// Another image under the same name. It is written when the document is saved.
+    fn replace_texture(&mut self, id: usize, path: &Path) -> Result<()> {
+        let image = Image::load(path)?;
+        image.check_texture()?;
+        if let Some(d) = self.docs.get_mut(id) {
+            d.history.edit(|c| *c = Content::Texture(image));
+        }
+        Ok(())
+    }
+
+    pub(super) fn undo(&mut self) {
+        if let Some(d) = self.active.and_then(|id| self.docs.get_mut(id)) {
+            d.history.undo();
+        }
+    }
+
+    pub(super) fn redo(&mut self) {
+        if let Some(d) = self.active.and_then(|id| self.docs.get_mut(id)) {
+            d.history.redo();
+        }
+    }
+
+    pub(super) fn save_active(&mut self) {
+        if let Some(id) = self.active {
+            self.save(&[id]);
+        }
+    }
+
+    pub(super) fn save_all(&mut self) -> bool {
+        let ids: Vec<_> = self.docs.dirty().map(|d| d.id).collect();
+        self.save(&ids)
+    }
+
+    /// Saves documents, unless another program changed one: the user chooses first.
+    pub(super) fn save(&mut self, ids: &[usize]) -> bool {
+        let mut saved = false;
+        for &id in ids {
+            let Some(d) = self.docs.get_mut(id).filter(|d| d.history.dirty()) else { continue };
+            if d.changed_on_disk() {
+                self.dialog = Some(Dialog::Changed(id));
+                return false;
+            }
+            let r = d.save();
+            if self.report(r).is_none() {
+                return false;
+            }
+            saved = true;
+        }
+        if saved {
+            let r = self.refresh();
+            return self.report(r).is_some();
+        }
+        true
+    }
+
+    /// The files on the disk changed: lists the assets again and checks the project.
+    pub(super) fn refresh(&mut self) -> Result<()> {
+        if let Some(p) = &self.project {
+            // The classes or the chain of `extends` may have changed as well.
+            let images = p.images.clone();
+            let mut p = Project::open(&p.path)?;
+            p.images = images;
+            p.rescan()?;
+            self.docs.open(&p.materials, false)?;
+            self.project = Some(p);
+        }
+        self.check();
+        Ok(())
+    }
+
+    /// The window comes back to the front: another program may have changed the files.
+    pub fn focus(&mut self) {
+        let mut changed = false;
+        for d in &mut self.docs.list {
+            if !d.changed_on_disk() {
+                continue;
+            }
+            changed = true;
+            if d.history.dirty() || d.reload().is_err() {
+                self.dialog.get_or_insert(Dialog::Changed(d.id));
+            }
+        }
+        if let Some(p) = &mut self.project {
+            let before = p.assets.clone();
+            let r = p.rescan();
+            changed |= p.assets != before;
+            self.report(r);
+        }
+        if changed {
+            self.check();
+        }
+    }
+
+    pub(super) fn check(&mut self) {
+        if let Some(p) = &self.project {
+            let files = p.assets.iter().map(|a| p.file(a)).collect();
+            self.checker.start(&p.path, files, self.wake.clone());
+        }
+    }
+
+    pub(super) fn poll_check(&mut self) {
+        let Some((report, again)) = self.checker.poll() else { return };
+        self.problems = report.problems;
+        self.console.push_str(&report.log);
+        self.console.push('\n');
+        if self.console.len() > MAX_CONSOLE {
+            let cut = self.console.len() - MAX_CONSOLE;
+            let cut = (cut..).find(|&i| self.console.is_char_boundary(i)).unwrap_or(0);
+            self.console.drain(..cut);
+        }
+        if again {
+            self.check();
+        }
+    }
+
+    pub(super) fn request_close(&mut self, id: usize) {
+        if self.docs.get(id).is_some_and(|d| d.history.dirty()) {
+            self.dialog = Some(Dialog::Unsaved(After::Close(id)));
+        } else {
+            self.close(id);
+        }
+    }
+
+    /// Closes a tab without saving.
+    pub(super) fn close(&mut self, id: usize) {
+        let materials = self.project.as_ref().map(|p| p.materials.clone());
+        let mut r = Ok(());
+        match self.docs.get_mut(id) {
+            Some(d) if Some(&d.path) == materials.as_ref() => {
+                d.tab = false;
+                if d.history.dirty() {
+                    r = d.reload();
+                }
+            }
+            _ => self.docs.close(id),
+        }
+        self.report(r);
+        self.views.retain(|v| v.0 != id);
+        if self.active == Some(id) {
+            self.active = None;
+        }
+    }
+
+    pub fn request_quit(&mut self) {
+        if self.docs.dirty().next().is_some() {
+            self.dialog = Some(Dialog::Unsaved(After::Quit));
+        } else {
+            self.quit = true;
+        }
+    }
+
+    /// What was waiting for the unsaved changes to be saved or dropped.
+    pub(super) fn after(&mut self, after: After) {
+        match after {
+            After::Close(id) => self.close(id),
+            After::Quit => self.quit = true,
+            After::OpenProject(None) => self.pick = Some(Pick::Project),
+            After::OpenProject(Some(p)) => {
+                let r = self.open_project(&p);
+                self.report(r);
+            }
+        }
+    }
+
+    /// The materials, with the changes that are not saved.
+    pub(super) fn materials(&self) -> Vec<(String, Material)> {
+        let doc = self.project.as_ref().and_then(|p| {
+            let d = self.docs.list.iter().find(|d| d.path == p.materials)?;
+            match &*d.history.now {
+                Content::Project(f) => f.materials.clone(),
+                _ => None,
+            }
+        });
+        doc.map(|m| m.0).unwrap_or_default()
+    }
+
+    /// Changes the materials: one step to undo in the project's tab.
+    pub(super) fn edit_materials(&mut self, f: impl FnOnce(&mut Vec<(String, Material)>)) {
+        let Some(p) = &self.project else { return };
+        let Some(d) = self.docs.list.iter_mut().find(|d| d.path == p.materials) else { return };
+        d.history.edit(|c| {
+            if let Content::Project(ProjectFile { materials, .. }) = c {
+                f(&mut materials.get_or_insert_with(Ordered::default).0);
+            }
+        });
+    }
+
+    /// An operation on the files of the project. Everything is saved, and every document is
+    /// read again afterwards, those whose file is gone being closed.
+    pub(super) fn file_operation(&mut self, f: impl FnOnce(&Project) -> Result<()>) -> bool {
+        if !self.save_all() {
+            return false;
+        }
+        let Some(p) = &self.project else { return false };
+        let done = f(p);
+        let gone: Vec<_> =
+            self.docs.list.iter().filter(|d| !d.path.exists()).map(|d| d.id).collect();
+        gone.into_iter().for_each(|id| self.close(id));
+        let mut r = Ok(());
+        for d in self.docs.list.iter_mut().filter(|d| d.changed_on_disk()) {
+            r = r.and(d.reload());
+        }
+        let refreshed = self.refresh();
+        self.report(done.and(r).and(refreshed)).is_some()
+    }
+
+    pub(super) fn open_settings(&mut self) {
+        if let Some(p) = &self.project {
+            let path = p.path.clone();
+            let r = self.open_tab(&path);
+            self.report(r);
+        }
+    }
+}

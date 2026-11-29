@@ -1,12 +1,29 @@
-//! The open documents: one per tab. The prototype knows their names, not their content.
+//! The open documents and the open project. Everything that changes data goes through here.
+//!
+//! - [`content`]: what a file holds, read from and written to the disk.
+//! - [`history`]: undo and redo, one history per document.
+//! - [`project`]: the open project and the list of its assets.
+//! - [`refs`]: the references between files.
+//! - [`files`]: creating, duplicating, renaming and deleting assets.
+
+pub mod content;
+pub mod files;
+pub mod history;
+pub mod project;
+pub mod refs;
 
 use std::path::{Path, PathBuf};
+use std::time::SystemTime;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result};
+
+use content::Content;
+use history::History;
 
 /// What a file holds, which picks its editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kind {
+    Project,
     Scene,
     Object,
     Gamestate,
@@ -15,7 +32,10 @@ pub enum Kind {
 
 impl Kind {
     /// The kind of a file and the title of its tab, from its name.
-    fn of(file: &str) -> Option<(Kind, String)> {
+    pub fn of(file: &str) -> Option<(Kind, String)> {
+        if file == "project.json" || file.ends_with(".project.json") {
+            return Some((Kind::Project, file.trim_end_matches(".json").into()));
+        }
         for (suffix, kind, short) in [
             (".scene.json", Kind::Scene, ".scene"),
             (".object.json", Kind::Object, ".object"),
@@ -35,8 +55,21 @@ impl Kind {
     }
 }
 
+/// The state of a file on the disk, to notice that another program changed it.
+type Stamp = Vec<(PathBuf, Option<(SystemTime, u64)>)>;
+
+fn stamp(path: &Path, content: &Content) -> Stamp {
+    content
+        .files(path)
+        .into_iter()
+        .map(|p| {
+            let s = p.metadata().ok().and_then(|m| Some((m.modified().ok()?, m.len())));
+            (p, s)
+        })
+        .collect()
+}
+
 /// An open file.
-#[derive(Debug)]
 pub struct Document {
     /// Unique and never reused: identifies the tab.
     pub id: usize,
@@ -44,61 +77,169 @@ pub struct Document {
     /// Title of the tab, e.g. `city.scene`.
     pub title: String,
     pub path: PathBuf,
+    /// It has a tab. The file of the project's materials is open even without one.
+    pub tab: bool,
+    pub history: History,
+    stamp: Stamp,
+}
+
+impl Document {
+    /// Another program changed the file since it was read or written.
+    pub fn changed_on_disk(&self) -> bool {
+        stamp(&self.path, &self.history.saved) != self.stamp
+    }
+
+    /// Keeps the document as it is although the file changed on the disk.
+    pub fn ignore_disk(&mut self) {
+        self.stamp = stamp(&self.path, &self.history.saved);
+    }
+
+    /// Reads the file again and forgets the history.
+    pub fn reload(&mut self) -> Result<()> {
+        let content = Content::load(self.kind, &self.path)?;
+        self.stamp = stamp(&self.path, &content);
+        self.history = History::new(content);
+        Ok(())
+    }
+
+    pub fn save(&mut self) -> Result<()> {
+        self.history.now.save(&self.history.saved, &self.path)?;
+        self.history.mark_saved();
+        self.ignore_disk();
+        Ok(())
+    }
 }
 
 /// The open documents, in the order of the tabs.
-#[derive(Debug, Default)]
+#[derive(Default)]
 pub struct Documents {
     pub list: Vec<Document>,
     next_id: usize,
 }
 
 impl Documents {
-    /// Opens a file, or does nothing when it is already open.
-    pub fn open(&mut self, path: &Path) -> Result<()> {
+    /// Opens a file, or finds it when it is already open. Returns its document.
+    pub fn open(&mut self, path: &Path, tab: bool) -> Result<usize> {
         let path =
             path.canonicalize().with_context(|| format!("cannot open {}", path.display()))?;
-        let file = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
-        let Some((kind, title)) = Kind::of(file) else {
-            bail!("{}: the editor does not open this type of file", path.display());
-        };
-        if self.list.iter().all(|d| d.path != path) {
-            self.list.push(Document { id: self.next_id, kind, title, path });
-            self.next_id += 1;
+        if let Some(d) = self.list.iter_mut().find(|d| d.path == path) {
+            d.tab |= tab;
+            return Ok(d.id);
         }
-        Ok(())
+        let file = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
+        let (kind, title) = Kind::of(file).with_context(|| {
+            format!("{}: the editor does not open this type of file", path.display())
+        })?;
+        let content = Content::load(kind, &path)?;
+        let stamp = stamp(&path, &content);
+        let id = self.next_id;
+        self.next_id += 1;
+        let history = History::new(content);
+        self.list.push(Document { id, kind, title, path, tab, history, stamp });
+        Ok(id)
+    }
+
+    pub fn get(&self, id: usize) -> Option<&Document> {
+        self.list.iter().find(|d| d.id == id)
+    }
+
+    pub fn get_mut(&mut self, id: usize) -> Option<&mut Document> {
+        self.list.iter_mut().find(|d| d.id == id)
     }
 
     pub fn close(&mut self, id: usize) {
         self.list.retain(|d| d.id != id);
     }
+
+    pub fn dirty(&self) -> impl Iterator<Item = &Document> {
+        self.list.iter().filter(|d| d.history.dirty())
+    }
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    #[test]
-    fn the_name_gives_the_kind_and_the_title() {
-        assert_eq!(Kind::of("city.scene.json"), Some((Kind::Scene, "city.scene".into())));
-        assert_eq!(Kind::of("car.object.json"), Some((Kind::Object, "car.object".into())));
-        assert_eq!(Kind::of("a.gamestate.json"), Some((Kind::Gamestate, "a.gamestate".into())));
-        assert_eq!(Kind::of("road.png"), Some((Kind::Texture, "road.png".into())));
-        assert_eq!(Kind::of("project.json"), None);
-        assert_eq!(Kind::of(".png"), None);
+    /// A copy of the test assets.
+    pub fn assets() -> (tempfile::TempDir, PathBuf) {
+        fn copy(src: &Path, dst: &Path) {
+            std::fs::create_dir_all(dst).unwrap();
+            for e in std::fs::read_dir(src).unwrap() {
+                let p = e.unwrap().path();
+                let to = dst.join(p.file_name().unwrap());
+                if p.is_dir() {
+                    copy(&p, &to);
+                } else {
+                    std::fs::copy(&p, &to).unwrap();
+                }
+            }
+        }
+        let tmp = tempfile::tempdir().unwrap();
+        copy(&Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/assets"), tmp.path());
+        let dir = tmp.path().canonicalize().unwrap();
+        (tmp, dir)
     }
 
     #[test]
-    fn a_file_has_one_tab_and_ids_are_not_reused() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/assets");
+    fn the_name_gives_the_kind_and_the_title() {
+        let of = |f| Kind::of(f).map(|(k, t)| (k, t.to_string()));
+        assert_eq!(of("city.scene.json"), Some((Kind::Scene, "city.scene".into())));
+        assert_eq!(of("car.object.json"), Some((Kind::Object, "car.object".into())));
+        assert_eq!(of("a.gamestate.json"), Some((Kind::Gamestate, "a.gamestate".into())));
+        assert_eq!(of("road.png"), Some((Kind::Texture, "road.png".into())));
+        assert_eq!(of("test.project.json"), Some((Kind::Project, "test.project".into())));
+        assert_eq!(of("project.json"), Some((Kind::Project, "project".into())));
+        assert_eq!(of("classes.json"), None);
+        assert_eq!(of(".png"), None);
+    }
+
+    #[test]
+    fn a_file_is_open_once_and_ids_are_not_reused() {
+        let (_t, dir) = assets();
         let mut docs = Documents::default();
-        docs.open(&root.join("scenes/city.scene.json")).unwrap();
-        docs.open(&root.join("objects/../scenes/city.scene.json")).unwrap();
-        assert_eq!(docs.list.len(), 1);
+        let a = docs.open(&dir.join("scenes/city.scene.json"), true).unwrap();
+        let b = docs.open(&dir.join("objects/../scenes/city.scene.json"), true).unwrap();
+        assert_eq!((a, b, docs.list.len()), (0, 0, 1));
         docs.close(0);
-        docs.open(&root.join("objects/car.object.json")).unwrap();
-        assert_eq!((docs.list.len(), docs.list[0].id), (1, 1));
-        assert!(docs.open(&root.join("project.json")).is_err());
-        assert!(docs.open(&root.join("scenes/none.scene.json")).is_err());
+        assert_eq!(docs.open(&dir.join("objects/car.object.json"), true).unwrap(), 1);
+        assert!(docs.open(&dir.join("classes.json"), true).is_err());
+        assert!(docs.open(&dir.join("scenes/none.scene.json"), true).is_err());
+    }
+
+    #[test]
+    fn saving_writes_only_what_changed() {
+        let (_t, dir) = assets();
+        let mut docs = Documents::default();
+        let path = dir.join("scenes/test.scene.json");
+        let group = dir.join("scenes/test.mission_01.group.json");
+        let before = std::fs::read(&group).unwrap();
+        let id = docs.open(&path, true).unwrap();
+        let d = docs.get_mut(id).unwrap();
+        d.history.edit(|c| {
+            let Content::Scene(s) = c else { panic!() };
+            s.file.entities[0].pos[0] = 7.5;
+        });
+        assert!(d.history.dirty());
+        d.save().unwrap();
+        assert!(!d.history.dirty() && !d.changed_on_disk());
+        assert_eq!(std::fs::read(&group).unwrap(), before, "a loadgroup nobody changed");
+        let Content::Scene(s) = Content::load(Kind::Scene, &path).unwrap() else { panic!() };
+        assert_eq!(s.file.entities[0].pos[0], 7.5);
+        assert_eq!(s.groups.len(), 2);
+    }
+
+    #[test]
+    fn a_change_made_by_another_program_is_noticed() {
+        let (_t, dir) = assets();
+        let mut docs = Documents::default();
+        let path = dir.join("gamestates/story.gamestate.json");
+        let id = docs.open(&path, true).unwrap();
+        let d = docs.get_mut(id).unwrap();
+        assert!(!d.changed_on_disk());
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text + "\n\n").unwrap();
+        assert!(d.changed_on_disk());
+        d.reload().unwrap();
+        assert!(!d.changed_on_disk());
     }
 }
