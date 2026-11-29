@@ -46,18 +46,36 @@ set(built "${target_dir}/release/tinyengine-compiler${exe_suffix}")
 set(compiler "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler${exe_suffix}")
 set(E_ASSET_COMPILER "${compiler}" CACHE INTERNAL "The asset compiler executable")
 
-# The inputs of cargo: the manifest, sources and build script of every crate of
-# the workspace (its folders holding a Cargo.toml), so a new crate or file needs
-# no change here.
-file(GLOB crate_manifests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*/Cargo.toml")
+# The inputs of cargo: the manifest, sources (every file below src/, subfolders
+# included) and build script of the compiler's crate, and of the local crates it
+# depends on by `path = "..."`, so a new file or such a crate needs no change
+# here. The other members of the workspace are not part of the game build:
+# editing them rebuilds nothing.
+set(crates "${CMAKE_CURRENT_SOURCE_DIR}/compiler")
+set(unread ${crates})
+set(crate_inputs)
 set(source_globs)
-foreach(crate_manifest IN LISTS crate_manifests)
-    get_filename_component(crate "${crate_manifest}" DIRECTORY)
-    list(APPEND source_globs "${crate}/src/*")
+while(unread)
+    list(GET unread 0 crate)
+    list(REMOVE_AT unread 0)
+    list(APPEND crate_inputs "${crate}/Cargo.toml")
     if(EXISTS "${crate}/build.rs")
-        list(APPEND crate_manifests "${crate}/build.rs")
+        list(APPEND crate_inputs "${crate}/build.rs")
     endif()
-endforeach()
+    list(APPEND source_globs "${crate}/src/*")
+    # A new dependency in the manifest re-runs this search.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${crate}/Cargo.toml")
+    file(STRINGS "${crate}/Cargo.toml" path_lines REGEX "path *= *\"")
+    foreach(line IN LISTS path_lines)
+        if(line MATCHES "path *= *\"([^\"]+)\"")
+            get_filename_component(dependency "${CMAKE_MATCH_1}" ABSOLUTE BASE_DIR "${crate}")
+            if(EXISTS "${dependency}/Cargo.toml" AND NOT dependency IN_LIST crates)
+                list(APPEND crates "${dependency}")
+                list(APPEND unread "${dependency}")
+            endif()
+        endif()
+    endforeach()
+endwhile()
 set(manifest "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler.manifest")
 e_tracked_files(sources "${manifest}" "target dir: ${target_dir}\nflags: ${E_CARGO_FLAGS}"
     ${source_globs})
@@ -79,7 +97,7 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E touch "${compiler}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
             "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock"
-            ${crate_manifests}
+            ${crate_inputs}
             "${manifest}" ${sources}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building the asset compiler (cargo)"
