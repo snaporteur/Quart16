@@ -4,7 +4,7 @@
 use std::path::Path;
 
 use anyhow::{Context as _, Result};
-use imgui::{FontConfig, FontSource};
+use imgui::{FontConfig, FontGlyphRanges, FontSource};
 use imgui_wgpu::{Renderer, RendererConfig, Texture, TextureConfig};
 
 use crate::doc::content::Image;
@@ -61,10 +61,22 @@ pub fn imgui_context(scale: f32, layout: Option<&str>) -> imgui::Context {
     ctx
 }
 
+/// The icons of Boxicons 2.1.4 (`icons/LICENSE`).
+const ICONS: &[u8] = include_bytes!("../icons/boxicons.ttf");
+const ICON_SIZE: f32 = 22.0;
+
 fn set_font(ctx: &mut imgui::Context, scale: f32) {
     let config = FontConfig { size_pixels: FONT_SIZE * scale, ..Default::default() };
     ctx.fonts().clear();
     ctx.fonts().add_font(&[FontSource::DefaultFontData { config: Some(config) }]);
+    ctx.fonts().add_font(&[FontSource::TtfData {
+        data: ICONS,
+        size_pixels: ICON_SIZE * scale,
+        config: Some(FontConfig {
+            glyph_ranges: FontGlyphRanges::from_slice(&[0xe900, 0xefff, 0]),
+            ..Default::default()
+        }),
+    }]);
     ctx.io_mut().font_global_scale = 1.0 / scale;
 }
 

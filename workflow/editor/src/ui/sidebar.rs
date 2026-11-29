@@ -11,86 +11,18 @@ use crate::doc::{Kind, map};
 pub const TOOLS_W: f32 = 44.0;
 const ICON: f32 = 34.0;
 
-/// The strokes of a tool's icon, on 22 x 22 points.
-fn icon(t: Tool) -> &'static [&'static [[f32; 2]]] {
+/// The icon of a tool, a character of the font of Boxicons.
+fn icon(t: Tool) -> char {
     match t {
-        Tool::Select => &[&[
-            [5.0, 3.0],
-            [17.0, 12.0],
-            [11.0, 13.0],
-            [14.0, 19.0],
-            [12.0, 20.0],
-            [9.0, 14.0],
-            [5.0, 18.0],
-            [5.0, 3.0],
-        ]],
-        Tool::Magnify => &[
-            &[
-                [4.0, 9.0],
-                [6.0, 5.0],
-                [10.0, 4.0],
-                [14.0, 6.0],
-                [15.0, 10.0],
-                [13.0, 14.0],
-                [9.0, 15.0],
-                [5.0, 13.0],
-                [4.0, 9.0],
-            ],
-            &[[13.0, 14.0], [19.0, 19.0]],
-        ],
-        Tool::Camera => &[
-            &[[2.0, 7.0], [13.0, 7.0], [13.0, 16.0], [2.0, 16.0], [2.0, 7.0]],
-            &[[13.0, 11.0], [20.0, 7.0], [20.0, 16.0], [13.0, 12.0]],
-        ],
-        Tool::Texture => &[
-            &[[3.0, 3.0], [19.0, 3.0], [19.0, 19.0], [3.0, 19.0], [3.0, 3.0]],
-            &[[3.0, 11.0], [19.0, 11.0]],
-            &[[11.0, 3.0], [11.0, 19.0]],
-            &[[3.0, 11.0], [11.0, 3.0]],
-            &[[11.0, 19.0], [19.0, 11.0]],
-        ],
-        Tool::Block => &[
-            &[
-                [3.0, 7.0],
-                [11.0, 3.0],
-                [19.0, 7.0],
-                [19.0, 15.0],
-                [11.0, 19.0],
-                [3.0, 15.0],
-                [3.0, 7.0],
-            ],
-            &[[3.0, 7.0], [11.0, 11.0], [19.0, 7.0]],
-            &[[11.0, 11.0], [11.0, 19.0]],
-        ],
-        Tool::Clip => &[
-            &[[3.0, 19.0], [19.0, 3.0]],
-            &[[4.0, 12.0], [4.0, 4.0], [12.0, 4.0]],
-            &[[10.0, 18.0], [18.0, 18.0], [18.0, 10.0]],
-        ],
-        Tool::Vertex => &[
-            &[[5.0, 6.0], [17.0, 4.0], [15.0, 17.0], [4.0, 14.0], [5.0, 6.0]],
-            &[[3.0, 4.0], [7.0, 4.0], [7.0, 8.0], [3.0, 8.0], [3.0, 4.0]],
-            &[[15.0, 2.0], [19.0, 2.0], [19.0, 6.0], [15.0, 6.0], [15.0, 2.0]],
-            &[[13.0, 15.0], [17.0, 15.0], [17.0, 19.0], [13.0, 19.0], [13.0, 15.0]],
-        ],
-        Tool::Displacement => &[
-            &[
-                [2.0, 18.0],
-                [6.0, 16.0],
-                [9.0, 11.0],
-                [11.0, 10.0],
-                [13.0, 11.0],
-                [16.0, 16.0],
-                [20.0, 18.0],
-            ],
-            &[[11.0, 8.0], [11.0, 2.0]],
-            &[[8.0, 5.0], [11.0, 2.0], [14.0, 5.0]],
-        ],
-        Tool::Entity => &[
-            &[[11.0, 2.0], [11.0, 12.0]],
-            &[[7.0, 8.0], [11.0, 12.0], [15.0, 8.0]],
-            &[[4.0, 16.0], [18.0, 16.0]],
-        ],
+        Tool::Select => '\u{ef5e}',       // bx-pointer
+        Tool::Magnify => '\u{ec90}',      // bx-zoom-in
+        Tool::Camera => '\u{ec6e}',       // bx-video
+        Tool::Entity => '\u{eb56}',       // bx-map
+        Tool::Block => '\u{ea8d}',        // bx-cube
+        Tool::Texture => '\u{eba7}',      // bx-paint
+        Tool::Clip => '\u{ea92}',         // bx-cut
+        Tool::Vertex => '\u{ebff}',       // bx-shape-polygon
+        Tool::Displacement => '\u{eb2a}', // bx-landscape
     }
 }
 
@@ -110,12 +42,13 @@ impl Editor {
                 _ => [0.0; 4],
             };
             draw.add_rect(p, [p[0] + ICON, p[1] + ICON], back).filled(true).build();
-            for stroke in icon(tool) {
-                for s in stroke.windows(2) {
-                    let at = |q: [f32; 2]| [p[0] + 6.0 + q[0], p[1] + 6.0 + q[1]];
-                    draw.add_line(at(s[0]), at(s[1]), [0.9, 0.9, 0.9, 1.0]).thickness(1.5).build();
-                }
-            }
+            // The second font has the icons; the tests have none.
+            let font = ui.fonts().fonts().get(1).map(|f| ui.push_font(*f));
+            let text = icon(tool).to_string();
+            let size = ui.calc_text_size(&text);
+            let at = [0, 1].map(|k| (p[k] + (ICON - size[k]) * 0.5).round());
+            draw.add_text(at, [0.9, 0.9, 0.9, 1.0], text);
+            drop(font);
             if ui.is_item_hovered() {
                 ui.tooltip_text(label);
             }
