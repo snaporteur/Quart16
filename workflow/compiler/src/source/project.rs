@@ -1,15 +1,13 @@
-//! `assets/project.json`: the project file (start scene, player, sun, materials, budgets), and
-//! the helpers every JSON reader shares (`docs/formats.md` §2, §3).
+//! `project.json`: the project file, with the start scene, the player, the sun, the materials,
+//! the budgets, the font and the texts (`docs/formats.md` §3).
 
 use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
-use serde::de::DeserializeOwned;
 
-/// Version 1 of every source format.
-pub const FORMAT_VERSION: u32 = 1;
+use super::file::{check_header, check_name, read_json};
 
 /// `format` value of the project file.
 pub const PROJECT_FORMAT: &str = "tinyengine.project";
@@ -17,6 +15,13 @@ pub const PROJECT_FORMAT: &str = "tinyengine.project";
 /// Default project file name in the assets directory.
 pub const DEFAULT_PROJECT: &str = "project.json";
 
+/// Most materials of one project (`e_material` indices are a `uint8_t`).
+pub const MAX_MATERIALS: usize = 256;
+
+/// Most files in a chain of `extends`.
+const MAX_EXTENDS_DEPTH: u32 = 8;
+
+/// The content of a project file.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
@@ -54,6 +59,7 @@ pub struct FontDef {
     pub chars: String,
 }
 
+/// Where the game starts.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Start {
@@ -65,6 +71,7 @@ pub struct Start {
     pub cutscene: Option<String>,
 }
 
+/// The light of the whole game.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sun {
@@ -98,15 +105,17 @@ pub struct Material {
     pub no_fog: bool,
 }
 
+/// The limits the compiled game must respect.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Budget {
     /// Total flash budget for the generated data, in KiB.
     #[serde(default = "default_flash_kb")]
     pub flash_kb: u32,
-    /// Largest full mesh of one object.
+    /// Most triangles of one object's full mesh.
     #[serde(default = "default_max_tris")]
     pub max_tris_per_object: u32,
+    /// Most vertices of one object's full mesh.
     #[serde(default = "default_max_verts")]
     pub max_verts_per_object: u32,
 }
@@ -137,11 +146,8 @@ fn default_max_verts() -> u32 {
     512
 }
 
-/// Most materials of one project (`e_material` indices are a `uint8_t`).
-pub const MAX_MATERIALS: usize = 256;
-
 impl Project {
-    /// Loads a project file. A project may start from another one with
+    /// Loads and checks a project file. A project may start from another one with
     /// `"extends": "other.project.json"` (relative to its directory): its top-level keys then
     /// replace those of the other one (whole values, no deep merge).
     pub fn load(path: &Path) -> Result<Self> {
@@ -184,8 +190,9 @@ impl Project {
     }
 }
 
+/// The keys of a project file merged over those of the file it extends.
 fn load_value(path: &Path, depth: u32) -> Result<serde_json::Map<String, serde_json::Value>> {
-    if depth > 8 {
+    if depth > MAX_EXTENDS_DEPTH {
         bail!("project {}: `extends` nests too deep", path.display());
     }
     let mut map: serde_json::Map<String, serde_json::Value> = read_json(path)?;
@@ -199,82 +206,5 @@ fn load_value(path: &Path, depth: u32) -> Result<serde_json::Map<String, serde_j
             Ok(merged)
         }
         Some(_) => bail!("project {}: `extends` must be a file name", path.display()),
-    }
-}
-
-/// Reads and parses a JSON file into `T`, with the file name and the line in the error.
-pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
-    let text =
-        std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
-    serde_json::from_str(&text).with_context(|| format!("invalid JSON file {}", path.display()))
-}
-
-/// Checks the `format` and `version` keys every source file starts with.
-pub fn check_header(format: &str, version: u32, expected: &str) -> Result<()> {
-    if format != expected {
-        bail!("\"format\" is {format:?}, expected {expected:?}");
-    }
-    if version != FORMAT_VERSION {
-        bail!(
-            "\"version\" {version} is not supported (this compiler reads version {FORMAT_VERSION})"
-        );
-    }
-    Ok(())
-}
-
-/// Resource names (file names, materials, spawns, instance ids): `[a-z0-9_]+`.
-pub fn check_name(name: &str) -> Result<()> {
-    if name.is_empty()
-        || !name.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
-    {
-        bail!("{name:?} is not a valid name: use lower-case letters, digits and `_`");
-    }
-    Ok(())
-}
-
-/// The resource files of `dir` with the suffix `suffix` (e.g. `.object.json`), as
-/// `(name, path)` sorted by name: the compiler assigns indices in this order.
-pub fn scan(dir: &Path, suffix: &str) -> Result<Vec<(String, std::path::PathBuf)>> {
-    let mut out = Vec::new();
-    let rd = std::fs::read_dir(dir).with_context(|| format!("cannot read {}", dir.display()))?;
-    for e in rd {
-        let p = e?.path();
-        let Some(file) = p.file_name().and_then(|f| f.to_str()) else { continue };
-        if let Some(name) = file.strip_suffix(suffix) {
-            check_name(name).with_context(|| format!("file {}", p.display()))?;
-            out.push((name.to_string(), p));
-        }
-    }
-    out.sort();
-    Ok(out)
-}
-
-/// Converts authored degrees (counter-clockwise seen from above, 0 = north) to an `e_angle`.
-pub fn degrees_to_angle(deg: f64) -> u16 {
-    ((deg / 360.0 * 65536.0).round() as i64).rem_euclid(65536) as u16
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn names_and_angles() {
-        assert!(check_name("block_tall2").is_ok());
-        assert!(check_name("Block").is_err());
-        assert!(check_name("a-b").is_err());
-        assert!(check_name("").is_err());
-        assert_eq!(degrees_to_angle(0.0), 0);
-        assert_eq!(degrees_to_angle(90.0), 0x4000);
-        assert_eq!(degrees_to_angle(270.0), 0xC000);
-        assert_eq!(degrees_to_angle(-90.0), 0xC000);
-        assert_eq!(degrees_to_angle(360.0), 0);
-    }
-
-    #[test]
-    fn headers_are_checked() {
-        assert!(check_header("tinyengine.scene", 1, "tinyengine.scene").is_ok());
-        assert!(check_header("tinyengine.object", 1, "tinyengine.scene").is_err());
-        assert!(check_header("tinyengine.scene", 2, "tinyengine.scene").is_err());
     }
 }

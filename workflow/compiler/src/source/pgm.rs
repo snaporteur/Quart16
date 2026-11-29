@@ -71,12 +71,15 @@ impl Pgm {
     }
 
     /// The file bytes: `P5\n<w> <h>\n255\n` and the pixels.
+    #[cfg(test)]
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut out = format!("P5\n{} {}\n255\n", self.width, self.height).into_bytes();
         out.extend_from_slice(&self.pixels);
         out
     }
 
+    /// Writes the image, for the tests that need scene files.
+    #[cfg(test)]
     pub fn save(&self, path: &Path) -> Result<()> {
         std::fs::write(path, self.to_bytes())
             .with_context(|| format!("cannot write {}", path.display()))

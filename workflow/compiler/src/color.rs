@@ -15,12 +15,6 @@ impl Rgb {
         Self { r, g, b }
     }
 
-    /// Builds a colour from floating-point channels in `0.0..=1.0` (OBJ `Kd`).
-    pub fn from_f32(c: [f32; 3]) -> Self {
-        let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
-        Self::new(q(c[0]), q(c[1]), q(c[2]))
-    }
-
     /// Parses `#rrggbb` (the leading `#` is optional).
     pub fn parse_hex(s: &str) -> Result<Self> {
         let h = s.trim().trim_start_matches('#');

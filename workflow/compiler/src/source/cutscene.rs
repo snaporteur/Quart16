@@ -1,0 +1,122 @@
+//! `cutscenes/<name>.cutscene.json`: camera, actors, events and subtitles over time
+//! (`docs/formats.md` §6). Times are seconds, positions metres, angles degrees.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use anyhow::{Context, Result, bail};
+use serde::Deserialize;
+
+use super::file::{check_header, check_name, read_json, scan};
+use super::scene::SCENE_SUFFIX;
+use super::{CutsceneSource, SceneSource};
+
+/// `format` value of a cutscene file.
+pub const CUTSCENE_FORMAT: &str = "tinyengine.cutscene";
+
+/// File name suffix of a cutscene.
+pub const CUTSCENE_SUFFIX: &str = ".cutscene.json";
+
+/// The content of a cutscene file.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Cutscene {
+    pub format: String,
+    pub version: u32,
+    /// The scene it plays in.
+    pub scene: String,
+    /// Seconds, waits not counted.
+    pub duration: f64,
+    #[serde(default)]
+    pub camera: Vec<CameraKey>,
+    /// The actors by name; `player` is the player's character.
+    #[serde(default)]
+    pub actors: BTreeMap<String, Actor>,
+    #[serde(default)]
+    pub events: Vec<Event>,
+    #[serde(default)]
+    pub subtitles: Vec<Subtitle>,
+}
+
+/// A position of the camera.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CameraKey {
+    pub t: f64,
+    pub pos: [f64; 3],
+    /// The point looked at.
+    pub target: [f64; 3],
+    /// How to get here from the key before: `linear` (default), `smooth` or `cut`.
+    pub ease: Option<String>,
+}
+
+/// An object moved by the cutscene.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Actor {
+    /// The object drawn; none for the reserved actor `player`.
+    pub object: Option<String>,
+    pub keys: Vec<ActorKey>,
+}
+
+/// A pose of an actor.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ActorKey {
+    pub t: f64,
+    /// `[x, z]` (on the terrain) or `[x, y, z]`, metres.
+    pub pos: Vec<f64>,
+    #[serde(default)]
+    pub yaw: f64,
+    /// An animation of the actor's character, from this key on; absent: as before.
+    pub animation: Option<String>,
+}
+
+/// A named moment the game's code reacts to.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Event {
+    pub t: f64,
+    pub name: String,
+}
+
+/// A line of dialogue.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Subtitle {
+    pub t: f64,
+    /// Seconds on screen; give this or `wait`.
+    pub duration: Option<f64>,
+    /// `true`: the cutscene waits for the player.
+    pub wait: Option<bool>,
+    pub speaker: Option<String>,
+    pub text: String,
+}
+
+/// Every cutscene of `assets_dir/cutscenes` that plays in one of `scenes`, alphabetical. A
+/// cutscene of a scene that exists but is not compiled is left out; one of a scene that does
+/// not exist is an error. The folder is optional.
+pub(super) fn load_all(assets_dir: &Path, scenes: &[SceneSource]) -> Result<Vec<CutsceneSource>> {
+    let dir = assets_dir.join("cutscenes");
+    if !dir.is_dir() {
+        return Ok(Vec::new());
+    }
+    let mut kept = Vec::new();
+    for (name, path) in scan(&dir, CUTSCENE_SUFFIX)? {
+        let cutscene: Cutscene = read_json(&path)?;
+        let err = || format!("cutscene {name:?} ({})", path.display());
+        check_header(&cutscene.format, cutscene.version, CUTSCENE_FORMAT).with_context(err)?;
+        match scenes.iter().position(|s| s.name == cutscene.scene) {
+            Some(scene) => kept.push(CutsceneSource { name, path, scene, cutscene }),
+            None => {
+                check_name(&cutscene.scene).with_context(err)?;
+                let file =
+                    assets_dir.join("scenes").join(format!("{}{SCENE_SUFFIX}", cutscene.scene));
+                if !file.is_file() {
+                    bail!("{}: there is no scene {:?}", err(), cutscene.scene);
+                }
+            }
+        }
+    }
+    Ok(kept)
+}
