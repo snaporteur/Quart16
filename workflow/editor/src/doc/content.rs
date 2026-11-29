@@ -8,7 +8,6 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use tinyengine_formats::file::scan;
-use tinyengine_formats::logic::Gamestate;
 use tinyengine_formats::object::{MAP_BLOCKS, OBJECT_SUFFIX, Object};
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
@@ -16,6 +15,7 @@ use tinyengine_formats::terrain::TerrainGrids;
 use tinyengine_formats::write;
 
 use super::Kind;
+use super::gamestate::{self, Gamestates};
 
 /// Sides of a texture, in texels: powers of two in this range (`docs/formats.md` §3).
 const TEXTURE_SIDES: (u32, u32) = (8, 128);
@@ -93,7 +93,7 @@ pub enum Content {
     Project(ProjectFile),
     Scene(Scene),
     Object(Object),
-    Gamestate(Gamestate),
+    Gamestate(Gamestates),
     Texture(Image),
 }
 
@@ -140,7 +140,7 @@ impl Content {
         Ok(match kind {
             Kind::Project => Self::Project(ProjectFile::read(path)?),
             Kind::Object => Self::Object(Object::read(path)?),
-            Kind::Gamestate => Self::Gamestate(Gamestate::read(path)?),
+            Kind::Gamestate => Self::Gamestate(Gamestates::load(path)?),
             Kind::Texture => Self::Texture(Image::load(path)?),
             Kind::Scene => {
                 let file = SceneFile::read(path)?;
@@ -167,7 +167,13 @@ impl Content {
         match (self, old) {
             (Self::Project(a), Self::Project(b)) => save_json(path, a, Some(b)),
             (Self::Object(a), Self::Object(b)) => save_json(path, a, Some(b)),
-            (Self::Gamestate(a), Self::Gamestate(b)) => save_json(path, a, Some(b)),
+            (Self::Gamestate(a), Self::Gamestate(b)) => {
+                for (name, g) in &a.files {
+                    let old = b.get(name);
+                    save_json(&gamestate::path(path, name), g, old)?;
+                }
+                Ok(())
+            }
             (Self::Texture(a), _) => write::save_bytes(path, &a.png),
             (Self::Scene(a), Self::Scene(b)) => {
                 // What the scene names is there before it, and goes after it.
@@ -206,6 +212,9 @@ impl Content {
     /// The files this content is made of.
     pub fn files(&self, path: &Path) -> Vec<PathBuf> {
         let mut out = vec![path.to_path_buf()];
+        if let Self::Gamestate(g) = self {
+            out = g.files.iter().map(|f| gamestate::path(path, &f.0)).collect();
+        }
         if let Self::Scene(s) = self {
             out.extend(grid_files(path));
             out.extend(s.groups.iter().map(|g| group_path(path, &g.0)));

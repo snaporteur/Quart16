@@ -13,6 +13,7 @@ use super::shell::Panel;
 use super::{Editor, Keys, Pick};
 use crate::check::run;
 use crate::doc::content::{Content, Image};
+use crate::doc::gamestate;
 use crate::doc::map::Key;
 use crate::doc::project::{Asset, AssetKind, Project};
 use crate::doc::{files, project};
@@ -28,7 +29,16 @@ impl Editor {
     }
 
     pub(super) fn shortcuts(&mut self, ui: &Ui, keys: Keys) {
-        if self.dialog.is_some() || ui.io().want_text_input {
+        if self.dialog.is_some() {
+            return;
+        }
+        if ui.io().want_text_input {
+            // The other shortcuts are the field's. Saving takes what is being typed.
+            match keys.shortcut {
+                Some(('s', false)) => self.save_active(),
+                Some(('s', true)) => drop(self.save_all()),
+                _ => {}
+            }
             return;
         }
         if !keys.modifier {
@@ -106,6 +116,7 @@ impl Editor {
         self.maps.clear();
         (self.inspector, self.popup, self.popup_open) = (None, None, false);
         self.objects.clear();
+        self.gamestates.clear();
         self.shapes_of.clear();
         self.block_models.clear();
         self.models.clear();
@@ -119,7 +130,14 @@ impl Editor {
     }
 
     pub(super) fn open_tab(&mut self, path: &Path) -> Result<()> {
-        let id = self.docs.open(path, true)?;
+        // A sub-gamestate is edited in the document of its main one.
+        let file = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
+        let sub = crate::doc::Kind::of(file).is_some_and(|k| k.0 == crate::doc::Kind::Gamestate);
+        let main = if sub { gamestate::root(path) } else { path.to_path_buf() };
+        let id = self.docs.open(&main, true)?;
+        if sub {
+            self.show_gamestate(id, &gamestate::name_of(path));
+        }
         self.select = Some(id);
         Ok(())
     }
@@ -164,24 +182,28 @@ impl Editor {
     }
 
     pub(super) fn undo(&mut self) {
+        self.flush_gamestates();
         if let Some(d) = self.active.and_then(|id| self.docs.get_mut(id)) {
             d.history.undo();
         }
     }
 
     pub(super) fn redo(&mut self) {
+        self.flush_gamestates();
         if let Some(d) = self.active.and_then(|id| self.docs.get_mut(id)) {
             d.history.redo();
         }
     }
 
     pub(super) fn save_active(&mut self) {
+        self.flush_gamestates();
         if let Some(id) = self.active {
             self.save(&[id]);
         }
     }
 
     pub(super) fn save_all(&mut self) -> bool {
+        self.flush_gamestates();
         let ids: Vec<_> = self.docs.dirty().map(|d| d.id).collect();
         self.save(&ids)
     }
@@ -335,6 +357,7 @@ impl Editor {
     }
 
     pub(super) fn request_close(&mut self, id: usize) {
+        self.flush_gamestates();
         if self.docs.get(id).is_some_and(|d| d.history.dirty()) {
             self.dialog = Some(Dialog::Unsaved(After::Close(id)));
         } else {
@@ -359,6 +382,7 @@ impl Editor {
         self.views.retain(|v| v.0 != id);
         self.maps.remove(&id);
         self.objects.remove(&id);
+        self.gamestates.remove(&id);
         self.shapes_of.remove(&id);
         if self.active == Some(id) {
             self.active = None;
@@ -366,6 +390,7 @@ impl Editor {
     }
 
     pub fn request_quit(&mut self) {
+        self.flush_gamestates();
         if self.docs.dirty().next().is_some() {
             self.dialog = Some(Dialog::Unsaved(After::Quit));
         } else {

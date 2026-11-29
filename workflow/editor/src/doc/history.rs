@@ -73,12 +73,12 @@ mod tests {
         let path = dir.join("gamestates/story.gamestate.json");
         let mut h = History::new(Content::load(Kind::Gamestate, &path).unwrap());
         let start = |h: &History| match &*h.now {
-            Content::Gamestate(g) => g.start.clone(),
+            Content::Gamestate(g) => g.files[0].1.start.clone(),
             _ => panic!(),
         };
         let set = |h: &mut History, s: &str| {
             h.edit(|c| match c {
-                Content::Gamestate(g) => g.start = s.into(),
+                Content::Gamestate(g) => g.files[0].1.start = s.into(),
                 _ => panic!(),
             });
         };

@@ -5,6 +5,7 @@ mod actions;
 mod dialogs;
 mod dock;
 mod docking;
+mod gamestate;
 mod map;
 mod object;
 mod object_forms;
@@ -109,6 +110,8 @@ pub struct Editor {
     maps: HashMap<usize, map::MapState>,
     /// The object editors, by document.
     objects: HashMap<usize, object::ObjState>,
+    /// The gamestate editors, by document.
+    gamestates: HashMap<usize, gamestate::GsState>,
     show_meshes: bool,
     /// Collisions and the other volumes, in objects and on the map.
     show_collisions: bool,
@@ -186,6 +189,7 @@ impl Editor {
             views: Vec::new(),
             maps: HashMap::new(),
             objects: HashMap::new(),
+            gamestates: HashMap::new(),
             show_meshes: true,
             show_collisions: true,
             shape: Shape::Box,
@@ -1752,5 +1756,175 @@ mod tests {
         d.saved_and_valid();
         let m = crate::geom::mesh::Model::new(&d.object());
         assert!(m.materials.contains(&"car_windscreen".to_string()) && m.tris.len() == 24);
+    }
+
+    impl Driver {
+        fn story() -> Self {
+            let mut d = Self::new(&["test.project.json", "gamestates/story.gamestate.json"]);
+            d.settle();
+            d
+        }
+
+        fn gs(&self) -> crate::doc::gamestate::Gamestates {
+            self.editor.gamestates_of(self.editor.active.unwrap()).unwrap()
+        }
+
+        fn gs_at(&mut self, machine: &str, row: crate::doc::gamestate::Row) {
+            let id = self.editor.active.unwrap();
+            let s = self.editor.gamestates.entry(id).or_default();
+            (s.machine, s.row) = (machine.into(), row);
+            self.settle();
+        }
+    }
+
+    #[test]
+    fn looking_at_gamestates_changes_nothing() {
+        use crate::doc::gamestate::Row;
+        // A sub-gamestate opens the document of its main one.
+        let mut d = Driver::new(&["test.project.json", "gamestates/mission_01.gamestate.json"]);
+        d.settle();
+        assert_eq!(d.active().title, "story.gamestate");
+        let id = d.editor.active.unwrap();
+        assert_eq!(d.editor.gamestates[&id].machine, "mission_01");
+        for (m, g) in d.gs().files {
+            let states = g.states.0.iter().map(|s| Row::State(s.0.clone()));
+            for row in [Row::General, Row::All].into_iter().chain(states) {
+                d.gs_at(&m, row.clone());
+                let n = d.gs().rules(&m, &row).map_or(0, |r| r.len());
+                for k in 0..n {
+                    let at = d.find_button(&format!("rule {k}"));
+                    d.drag(MouseButton::Left, at, Vec2::ZERO);
+                    d.press("Edit rule");
+                    let Some(Dialog::Rule(f)) = &d.editor.popup else { panic!("no rule") };
+                    let before = format!("{:?}", f.rule);
+                    d.settle();
+                    let Some(Dialog::Rule(f)) = &d.editor.popup else { panic!("no rule") };
+                    assert_eq!(format!("{:?}", f.rule), before);
+                    d.press("OK");
+                }
+            }
+        }
+        assert!(!d.active().history.dirty());
+    }
+
+    #[test]
+    fn a_field_being_typed_in_is_one_step_to_undo() {
+        use crate::doc::gamestate::Row;
+        let mut d = Driver::story();
+        d.gs_at("mission_01", Row::General);
+        let at = d.find_button("variable kills");
+        d.drag(MouseButton::Left, at, Vec2::ZERO);
+        d.text("12");
+        assert!(!d.active().history.dirty(), "the field has the focus");
+        d.key(Key::Enter);
+        let kills = |d: &Driver| d.gs().get("mission_01").unwrap().vars.0[0].1;
+        assert_eq!(kills(&d), 12);
+        d.shortcut('z', false);
+        assert_eq!(kills(&d), 0);
+        assert!(!d.active().history.dirty());
+        // Saving takes what is being typed.
+        d.drag(MouseButton::Left, at, Vec2::ZERO);
+        d.text("7");
+        d.settle();
+        d.shortcut('s', false);
+        let file = d.dir.join("gamestates/mission_01.gamestate.json");
+        assert!(std::fs::read_to_string(file).unwrap().contains("\"kills\": 7"));
+    }
+
+    /// Milestone M7: a story is made from nothing in the editor, and compiles.
+    #[test]
+    fn a_gamestate_with_a_sub_gamestate_is_made_from_nothing() {
+        use crate::doc::gamestate::Row;
+        use serde_json::json;
+        let mut d = Driver::new(&["test.project.json"]);
+        d.settle();
+        d.editor.dialog = Some(Dialog::New(AssetKind::Gamestate, "quest".into()));
+        d.settle();
+        d.press("Create");
+        assert_eq!(d.active().title, "quest.gamestate");
+        let id = d.editor.active.unwrap();
+        let button = |d: &mut Driver, b: &str, name: &str| {
+            d.press(b);
+            d.text(name);
+            d.key(Key::Enter);
+            assert!(d.editor.dialog.is_none(), "{b}");
+        };
+        button(&mut d, "New state", "fight");
+        assert_eq!(d.editor.gamestates[&id].row, Row::State("fight".into()));
+        button(&mut d, "+ Sub-gamestate", "duel");
+        assert_eq!(d.editor.gamestates[&id].machine, "duel");
+        assert!(d.gs().get("duel").is_some());
+        button(&mut d, "New result", "won");
+        button(&mut d, "New variable", "hits");
+
+        // Rules, through their window.
+        let rule = |d: &mut Driver,
+                    row: Row,
+                    machine: &str,
+                    f: &dyn Fn(&mut tinyengine_formats::logic::Rule)| {
+            d.gs_at(machine, row);
+            d.press("New rule");
+            let Some(Dialog::Rule(r)) = &mut d.editor.popup else { panic!("no rule") };
+            f(&mut r.rule);
+            d.press("OK");
+        };
+        rule(&mut d, Row::State("start".into()), "quest", &|r| {
+            r.output = Some("test/phone.OnPressed".into());
+            r.actions = vec![json!({ "goto": "fight" })];
+        });
+        rule(&mut d, Row::State("fight".into()), "quest", &|r| {
+            (r.output, r.result) = (None, Some("won".into()));
+            r.actions = vec![
+                json!({ "send": "test/text_done", "input": "Show" }),
+                json!({ "goto": "start" }),
+            ];
+        });
+        rule(&mut d, Row::State("start".into()), "duel", &|r| {
+            r.output = Some("test/guard_*.OnDeath".into());
+            r.actions = vec![json!({ "add": "hits", "value": 1 })];
+        });
+        rule(&mut d, Row::All, "duel", &|r| {
+            (r.output, r.var, r.op, r.value) =
+                (None, Some("hits".into()), Some(">=".into()), Some(2));
+            r.actions = vec![json!({ "finish": "won" })];
+        });
+        // A rename is followed everywhere.
+        d.gs_at("duel", Row::General);
+        d.press("Rename result won");
+        (0..3).for_each(|_| d.key(Key::Backspace));
+        d.key(Key::End);
+        (0..3).for_each(|_| d.key(Key::Backspace));
+        d.text("victory");
+        d.key(Key::Enter);
+        let text = format!("{:?}", d.gs());
+        assert!(text.contains("victory") && !text.contains("\"won\""), "{text}");
+        d.settle();
+        assert!(d.mark("problem 0").is_none());
+
+        // The project starts it in place of the story.
+        d.editor.open_path(&d.dir.join("gamestates/story.gamestate.json")).unwrap();
+        d.settle();
+        d.press("Started with the game");
+        d.editor.select = Some(id);
+        d.settle();
+        d.gs_at("quest", Row::General);
+        d.press("Started with the game");
+        d.shortcut('s', true);
+        assert!(d.dir.join("gamestates/duel.gamestate.json").is_file());
+        let c = tinyengine_compiler::compile::compile_project(&d.dir, "test.project.json");
+        let c = c.unwrap_or_else(|e| panic!("{e:#}"));
+        let names: Vec<_> = c.game.logic.machines.iter().map(|m| m.name.clone()).collect();
+        assert_eq!(names, ["quest", "duel"]);
+
+        // A sub-gamestate nothing runs stays in the tree, unattached.
+        let file = d.active().path.clone();
+        d.editor.docs.get_mut(id).unwrap().history.edit(|c| {
+            let Content::Gamestate(g) = c else { panic!() };
+            g.set_run(&file, "quest", "fight", None).unwrap();
+        });
+        assert_eq!(d.gs().unattached(), ["duel"]);
+        assert!(d.gs().get("duel").is_some());
+        d.settle();
+        assert!(d.mark("problem 0").is_some(), "its result is not known any more");
     }
 }

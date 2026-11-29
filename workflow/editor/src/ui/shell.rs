@@ -394,6 +394,9 @@ impl Editor {
             self.texture_viewer(ui, id, area, input, out);
             return path;
         }
+        if kind == Kind::Gamestate {
+            return self.gamestate_editor(ui, id, area);
+        }
         if !kind.has_views() {
             message(ui, area, "This editor is not implemented yet");
             return path;

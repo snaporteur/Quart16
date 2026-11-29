@@ -4,8 +4,8 @@ Specification and development plan of the tinyengine editor. **State:** mileston
 with document tabs and the four views), M1 (the source formats, read and written), M2 (the
 shell: project, content browser, undo, saving, problems, textures), M3 (the map: views, selection,
 placement, properties, LoadGroups, Run), M4 (the terrain: displacement, painting)
-M5 (the objects: modelling, collisions) and M6 (blocks drawn in maps, zones). Gamestates and the project
-settings have no editor yet.
+M5 (the objects: modelling, collisions), M6 (blocks drawn in maps, zones) and M7 (gamestates).
+Cinematics, animations and the project settings have no editor yet.
 
 ```bash
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
@@ -279,21 +279,28 @@ selects the next part under the mouse.
 
 A form editor, no graph.
 
-- **One tab per main gamestate** (those listed in the project's `gamestates`, at most 4). It owns
-  its sub-gamestates.
+- **One tab per main gamestate.** It owns its sub-gamestates: they are undone and saved with it,
+  and opening one opens the tab of its main one. The content browser lists the main ones.
 - Left: a **tree** of the main gamestate and its sub-gamestates, then the states of the selected
   one: "General", "(all states)", then each state.
 - The tree is only a display, computed from the `run` keys of the files. Nothing is stored for it.
-- "+ Sub-gamestate" creates a file and sets it as the `run` of the selected state. A file that no
-  gamestate runs and the project does not list appears under "Unattached".
-- **General:** start state, variables, results, loadgroups, the gamestate's `data`, and flags for
-  a main gamestate.
+- "+ Sub-gamestate" creates a gamestate and sets it as the `run` of the selected state; its file is
+  written when saving. One that nothing runs any more stays under "Unattached" until the tab is
+  closed, and is a main one for the content browser afterwards. Undoing its creation after having
+  saved leaves its file: "Delete file" deletes it.
+- **General:** start state, variables, results, loadgroups, the gamestate's `data`, and for a main
+  gamestate its flags and "Started with the game" (the `gamestates` of the project file, at most
+  4; it is a change of that file, saved with Save all).
 - **State:** data, sub-gamestate (with "Open"), loadgroups, enter actions, rules table (when, if,
   do), exit actions. The rules of a state come before those of all states.
-- Double click opens the **rule dialog**. Every name (entity, output, variable, result, flag,
-  input) comes from a list.
-- The compiler's rules show while editing: no unknown name, no state nothing goes to, no
-  recursion, at most 4 levels, a sub-gamestate under a single main one.
+- Double click or "Edit rule" opens the **rule window**, which floats and does not dock. Every name
+  (entity, output, variable, result, flag, input) comes from a list; a target can also be typed,
+  for the `*`s.
+- Renaming a state, a variable, a result or a flag renames its uses in the tab. Uses in another
+  main gamestate are not changed: they become problems.
+- What is typed in a field is one step to undo, once the field is left.
+- The compiler's rules show while editing, under the form, for the whole tab; a click goes there.
+  A test compares them to what the compiler refuses.
 
 ## 7. Textures
 

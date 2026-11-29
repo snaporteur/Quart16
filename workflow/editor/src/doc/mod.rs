@@ -2,6 +2,7 @@
 //!
 //! - [`content`]: what a file holds, read from and written to the disk.
 //! - [`history`]: undo and redo, one history per document.
+//! - [`gamestate`]: a main gamestate and those it runs.
 //! - [`map`]: the operations on a scene.
 //! - [`shapes`]: the blocks of a scene, and its zones, edited like the meshes of an object.
 //! - [`terrain`]: shaping and painting the ground of a scene.
@@ -12,6 +13,7 @@
 
 pub mod content;
 pub mod files;
+pub mod gamestate;
 pub mod history;
 pub mod map;
 pub mod object;

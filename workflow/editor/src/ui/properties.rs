@@ -29,16 +29,17 @@ const VALUE_W: f32 = 330.0;
 #[derive(Default)]
 pub struct Names {
     pub classes: Classes,
+    pub(super) gamestates: Vec<(String, Gamestate)>,
     texts: Vec<String>,
     objects: Vec<String>,
     cutscenes: Vec<String>,
     events: Vec<String>,
     /// The spawns and the loadgroups of each scene.
-    scenes: BTreeMap<String, (Vec<String>, Vec<String>)>,
+    pub(super) scenes: BTreeMap<String, (Vec<String>, Vec<String>)>,
     /// The targets of the open scene, each with a class.
-    targets: Vec<(String, String)>,
+    pub(super) targets: Vec<(String, String)>,
     /// `scene/name` of the other scenes.
-    far: Vec<(String, String)>,
+    pub(super) far: Vec<(String, String)>,
     scene: String,
     /// What sends something to the entity or listens to it: where, and what.
     inputs: Vec<(String, String)>,
@@ -64,7 +65,8 @@ fn class_of(i: &Instance) -> &str {
 }
 
 impl Names {
-    fn new(e: &Editor, id: usize, s: &Scene, about: Option<&Instance>) -> Self {
+    /// `id` is the document the names are for: a scene, or a gamestate.
+    pub(super) fn new(e: &Editor, id: usize, about: Option<&Instance>) -> Self {
         let mut n = Self::default();
         let Some(p) = &e.project else { return n };
         n.classes = p.classes.clone();
@@ -127,7 +129,6 @@ impl Names {
         if let Some(a) = about {
             n.gamestate_inputs(e, a);
         }
-        let _ = s;
         n
     }
 
@@ -177,7 +178,7 @@ impl Names {
     }
 
     /// The inputs of what an output aims at, with their types.
-    fn inputs_of(&self, target: &str, own: &str) -> Vec<(String, String)> {
+    pub(super) fn inputs_of(&self, target: &str, own: &str) -> Vec<(String, String)> {
         let classes: Vec<&str> = match target {
             "!self" => vec![own],
             "!player" => vec!["player"],
@@ -189,13 +190,46 @@ impl Names {
                 .map(|x| x.1.as_str())
                 .collect(),
         };
+        self.members(&classes, |c| &c.inputs)
+    }
+
+    pub(super) fn inputs_of_classes(&self, classes: &[&str]) -> Vec<(String, String)> {
+        self.members(classes, |c| &c.inputs)
+    }
+
+    /// The outputs of what a target names.
+    pub(super) fn outputs_of(&self, target: &str) -> Vec<(String, String)> {
+        let classes = self.classes_of(target);
+        self.members(&classes, |c| &c.outputs)
+    }
+
+    /// The classes of what a target names, with `*`s.
+    pub(super) fn classes_of(&self, target: &str) -> Vec<&str> {
+        if target == "!player" {
+            return vec!["player"];
+        }
+        let all = self.targets.iter().chain(&self.far);
+        all.filter(|x| {
+            matches(target, &x.0)
+                || (!target.contains('/')
+                    && x.0.split_once('/').is_some_and(|n| matches(target, n.1)))
+        })
+        .map(|x| x.1.as_str())
+        .collect()
+    }
+
+    fn members(
+        &self,
+        classes: &[&str],
+        of: impl Fn(&tinyengine_formats::logic::Class) -> &tinyengine_formats::file::Ordered<String>,
+    ) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = Vec::new();
         for c in &self.classes.classes {
             // Who `!activator` or an unknown name is cannot be known: any input.
             if !classes.is_empty() && !classes.contains(&c.name.as_str()) {
                 continue;
             }
-            for i in &c.inputs.0 {
+            for i in &of(c).0 {
                 if out.iter().all(|o| o.0 != i.0) {
                     out.push(i.clone());
                 }
@@ -204,13 +238,38 @@ impl Names {
         out
     }
 
-    fn list(&self, ty: &str, scene: &str) -> Option<Vec<String>> {
+    /// The loadgroups of every scene, as `scene/group`.
+    pub(super) fn groups(&self) -> Vec<String> {
+        let of = |(s, x): (&String, &(Vec<String>, Vec<String>))| {
+            x.1.iter().map(|g| format!("{s}/{g}")).collect::<Vec<_>>()
+        };
+        self.scenes.iter().flat_map(of).collect()
+    }
+
+    /// Those of a gamestate, with the gamestates of the files and of the open documents.
+    pub(super) fn of_gamestate(e: &Editor, id: usize) -> Self {
+        let mut n = Self::new(e, id, None);
+        let Some(p) = &e.project else { return n };
+        for (name, path) in scan(&p.dir.join("gamestates"), GAMESTATE_SUFFIX).unwrap_or_default() {
+            n.gamestates.extend(Gamestate::read(&path).ok().map(|g| (name, g)));
+        }
+        for d in &e.docs.list {
+            if let Content::Gamestate(g) = &*d.history.now {
+                n.gamestates.retain(|x| g.get(&x.0).is_none());
+                n.gamestates.extend(g.files.iter().cloned());
+            }
+        }
+        n
+    }
+
+    pub(super) fn list(&self, ty: &str, scene: &str) -> Option<Vec<String>> {
         let here = self.scenes.get(scene);
         Some(match ty {
             "text" => self.texts.clone(),
             "scene" => self.scenes.keys().cloned().collect(),
             "spawn" => here.map(|s| s.0.clone()).unwrap_or_default(),
-            "group" => here.map(|s| s.1.clone()).unwrap_or_default(),
+            // A loadgroup is named with its scene, as the compiler wants.
+            "group" => self.groups(),
             "cutscene" => self.cutscenes.clone(),
             "event" => self.events.clone(),
             "object" => self.objects.clone(),
@@ -241,7 +300,7 @@ pub(super) fn label(ui: &Ui, text: &str) {
 }
 
 /// A list to choose from that also takes what is typed.
-fn choose(ui: &Ui, id: &str, value: &mut String, list: &[String]) {
+pub(super) fn choose(ui: &Ui, id: &str, value: &mut String, list: &[String]) {
     let _id = ui.push_id(id);
     let w = ui.calc_item_width();
     ui.set_next_item_width(w - 26.0);
@@ -257,7 +316,14 @@ fn choose(ui: &Ui, id: &str, value: &mut String, list: &[String]) {
 }
 
 /// A value of a type of `classes.json`. Returns whether it changed.
-fn typed(ui: &Ui, id: &str, ty: &str, v: &mut Value, names: &Names, scene: &str) -> bool {
+pub(super) fn typed(
+    ui: &Ui,
+    id: &str,
+    ty: &str,
+    v: &mut Value,
+    names: &Names,
+    scene: &str,
+) -> bool {
     let before = v.clone();
     match ty.trim_end_matches('?') {
         "none" => ui.text_disabled("none"),
@@ -301,7 +367,7 @@ pub struct EntityForm {
 }
 
 impl EntityForm {
-    pub fn new(e: &Editor, doc: usize, s: &Scene, i: &Instance) -> Self {
+    pub fn new(e: &Editor, doc: usize, i: &Instance) -> Self {
         let mut f = Self {
             doc,
             id: i.id.clone(),
@@ -309,7 +375,7 @@ impl EntityForm {
             unchanged: String::new(),
             name: i.name.clone().unwrap_or_default(),
             i: i.clone(),
-            names: Arc::new(Names::new(e, doc, s, Some(i))),
+            names: Arc::new(Names::new(e, doc, Some(i))),
             new_prop: String::new(),
         };
         f.unchanged = f.result();
@@ -564,7 +630,7 @@ impl Editor {
         match key {
             Key::Entity(e) => {
                 let i = map::entity(s, e)?;
-                Some(Dialog::Entity(Box::new(EntityForm::new(self, id, s, i))))
+                Some(Dialog::Entity(Box::new(EntityForm::new(self, id, i))))
             }
             Key::Spawn(n) => {
                 let sp = s.file.spawns.get(n)?;

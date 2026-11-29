@@ -8,6 +8,7 @@ use tinyengine_formats::file::check_name;
 use tinyengine_formats::project::Material;
 
 use super::Editor;
+use super::gamestate::{GsName, RuleForm};
 use super::object_forms::{ObjectForm, PartForm};
 use super::properties::{EntityForm, MapForm, SpawnForm};
 use crate::doc::content::Scene;
@@ -45,6 +46,9 @@ pub enum Dialog {
     NewGroup(usize, String),
     /// A loadgroup of a document, and whether it starts loaded.
     Group(usize, String, bool),
+    /// A name of a gamestate, new or changed.
+    GsName(Box<GsName>, String),
+    Rule(Box<RuleForm>),
 }
 
 #[derive(Clone)]
@@ -116,6 +120,8 @@ impl Dialog {
             Dialog::Part(_) => "Part Properties".into(),
             Dialog::Object(_) => "Object Properties".into(),
             Dialog::NewGroup(..) => "New LoadGroup".into(),
+            Dialog::GsName(n, _) => n.title(),
+            Dialog::Rule(_) => "Rule".into(),
             Dialog::Group(_, n, _) => format!("LoadGroup {n}"),
         }
     }
@@ -145,6 +151,7 @@ impl Dialog {
                 | Dialog::Map(_)
                 | Dialog::Object(_)
                 | Dialog::Material(_)
+                | Dialog::Rule(_)
         )
     }
 
@@ -445,6 +452,17 @@ impl Editor {
                 Step::Stay(Dialog::Delete(asset, users))
             }
             Dialog::Material(form) => self.material_form(ui, form),
+            Dialog::GsName(n, name) => {
+                let again = n.clone();
+                self.named(
+                    ui,
+                    name,
+                    "OK",
+                    move |name| Dialog::GsName(again, name),
+                    move |e, name| e.gs_named(*n, &name),
+                )
+            }
+            Dialog::Rule(form) => self.rule_form(ui, form),
             Dialog::Entity(form) => self.entity_form(ui, form),
             Dialog::Spawn(form) => self.spawn_form(ui, form),
             Dialog::Map(form) => self.map_form(ui, form),
