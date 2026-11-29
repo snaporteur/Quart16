@@ -481,13 +481,16 @@ impl Editor {
         ui.text_disabled(problem.as_deref().unwrap_or(" "));
         let (ok, apply) = {
             let _d = ui.begin_disabled(problem.is_some());
-            let ok = button(ui, "OK");
-            ui.same_line();
-            let apply = button(ui, "Apply");
+            let ok = button(ui, self.form_buttons().0);
+            let mut apply = false;
+            if !self.in_panel {
+                ui.same_line();
+                apply = button(ui, "Apply");
+            }
             (ok, apply)
         };
         ui.same_line();
-        if button(ui, "Cancel") {
+        if button(ui, self.form_buttons().1) {
             return Step::Close;
         }
         if !(ok || apply) {
@@ -532,7 +535,8 @@ impl Editor {
     pub(super) fn apply_spawn(&mut self, f: SpawnForm) {
         let Some(s) = self.scene(f.doc) else { return };
         let taken = f.name != f.old && s.file.spawns.contains_key(&f.name);
-        if taken || check_name(&f.name).is_err() || !f.modified() {
+        let gone = !s.file.spawns.contains_key(&f.old);
+        if gone || taken || check_name(&f.name).is_err() || !f.modified() {
             return;
         }
         let (old, new) = (f.old.clone(), f.name.clone());
@@ -670,13 +674,13 @@ impl Editor {
         ui.text_disabled(if valid { " " } else { "This name is not valid, or is used" });
         let ok = {
             let _d = ui.begin_disabled(!valid);
-            button(ui, "OK")
+            button(ui, self.form_buttons().0)
         };
         if ok {
             return act(move |e| e.apply_spawn(*f));
         }
         ui.same_line();
-        if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Spawn(f)) }
+        if button(ui, self.form_buttons().1) { Step::Close } else { Step::Stay(Dialog::Spawn(f)) }
     }
 
     pub(super) fn map_form(&self, ui: &Ui, mut f: Box<MapForm>) -> Step {

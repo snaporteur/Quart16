@@ -3,7 +3,7 @@
 
 use std::path::PathBuf;
 
-use imgui::{Condition, FocusedWidget, Key, StyleVar, Ui, WindowFocusedFlags};
+use imgui::{Condition, FocusedWidget, Key, StyleVar, Ui, WindowFlags, WindowFocusedFlags};
 use tinyengine_formats::file::check_name;
 use tinyengine_formats::project::Material;
 
@@ -147,60 +147,106 @@ impl Dialog {
                 | Dialog::Material(_)
         )
     }
+
+    /// It belongs to what is selected, and follows it.
+    fn of_selection(&self) -> bool {
+        matches!(self, Dialog::Entity(_) | Dialog::Spawn(_) | Dialog::Part(_))
+    }
 }
 
 impl Editor {
-    /// The window of the properties. It follows the selection; what was changed and not applied
-    /// is applied when the selection changes, as in Hammer.
-    pub(super) fn inspector(&mut self, ui: &Ui) {
+    /// The window "Edit Properties" opens. It does not dock.
+    pub(super) fn properties_popup(&mut self, ui: &Ui) {
+        let mut focus = false;
         if self.dialog.as_ref().is_some_and(Dialog::floats) {
-            if let Some(old) = self.inspector.take() {
+            for old in [self.popup.take(), self.inspector.take()].into_iter().flatten() {
                 self.commit(old);
             }
-            self.inspector = self.dialog.take_if(|d| d.floats());
-            self.focus_inspector = true;
+            self.popup = self.dialog.take_if(|d| d.floats());
+            (self.popup_open, focus) = (true, true);
         }
-        self.follow_selection();
-        let Some(d) = self.inspector.take() else { return };
+        if !self.popup_open {
+            return;
+        }
+        let d = self.popup.take();
+        self.popup = self.follow(d);
         let mut open = true;
-        let label = format!("{}{}", d.title(), super::docking::INSPECTOR);
+        let title = self.popup.as_ref().map_or("Properties".into(), Dialog::title);
         let [w, h] = ui.io().display_size;
         let mut window = ui
-            .window(label)
+            .window(format!("{title}###properties"))
             .opened(&mut open)
+            .flags(WindowFlags::NO_DOCKING)
             .size([600.0, 480.0], Condition::FirstUseEver)
             .position([w * 0.3, h * 0.2], Condition::FirstUseEver);
-        if std::mem::take(&mut self.focus_inspector) {
+        if focus {
             window = window.focused(true);
         }
-        let step = window.build(|| {
-            let focus = WindowFocusedFlags::ROOT_AND_CHILD_WINDOWS;
-            self.panel_focused |= ui.is_window_focused_with_flags(focus);
-            let cancel = self.panel_focused && ui.is_key_pressed(Key::Escape);
-            match self.dialog_body(ui, d.clone()) {
-                Step::Stay(_) if cancel => Step::Close,
-                step => step,
-            }
-        });
-        // Hidden behind another tab: it stays as it is.
-        match step.unwrap_or(Step::Stay(d)) {
-            Step::Stay(d) if open => self.inspector = Some(d),
-            Step::Stay(_) | Step::Close => {}
-            Step::Do(f) => {
-                f(self);
-                // What applies without closing comes back without the focus.
-                if self.dialog.as_ref().is_some_and(Dialog::floats) {
-                    self.inspector = self.dialog.take();
+        let mut close = false;
+        window.build(|| {
+            let root = WindowFocusedFlags::ROOT_AND_CHILD_WINDOWS;
+            let focused = ui.is_window_focused_with_flags(root);
+            self.panel_focused |= focused;
+            let Some(d) = self.popup.take() else {
+                close = focused && ui.is_key_pressed(Key::Escape);
+                ui.text_disabled("Nothing is selected");
+                return;
+            };
+            match self.dialog_body(ui, d) {
+                Step::Stay(d) => {
+                    close = focused && ui.is_key_pressed(Key::Escape);
+                    self.popup = Some(d);
+                }
+                Step::Close => close = true,
+                Step::Do(f) => {
+                    f(self);
+                    // The other window shows what was just applied.
+                    self.inspector = None;
+                    // What applies without closing comes back.
+                    self.popup = self.dialog.take_if(|d| d.floats());
+                    close = self.popup.is_none();
                 }
             }
+        });
+        if close || !open {
+            (self.popup, self.popup_open) = (None, false);
         }
+    }
+
+    /// The window "Properties", which docks: always the selection's.
+    pub(super) fn properties_panel(&mut self, ui: &Ui) {
+        let Some(d) = self.inspector.take() else {
+            ui.text_disabled("Nothing is selected");
+            return;
+        };
+        self.in_panel = true;
+        let step = self.dialog_body(ui, d);
+        self.in_panel = false;
+        self.inspector = match step {
+            Step::Stay(d) => Some(d),
+            Step::Close => self.follow(None),
+            Step::Do(f) => {
+                f(self);
+                if self.popup.as_ref().is_some_and(Dialog::of_selection) {
+                    self.popup = self.follow(None);
+                }
+                self.follow(None)
+            }
+        };
+    }
+
+    /// The buttons under a form: those of a window that closes, or stays.
+    pub(super) fn form_buttons(&self) -> (&'static str, &'static str) {
+        if self.in_panel { ("Apply", "Revert") } else { ("OK", "Cancel") }
     }
 
     /// Applies the changes of a properties form, if it has some and they are valid.
     fn commit(&mut self, d: Dialog) {
         match d {
             Dialog::Entity(f) if f.modified() => {
-                let valid = self.scene(f.doc).is_some_and(|s| f.problem(&s).is_none());
+                let valid = self
+                    .scene(f.doc)
+                    .is_some_and(|s| map::entity(&s, &f.id).is_some() && f.problem(&s).is_none());
                 if valid {
                     self.apply_entity(*f);
                 }
@@ -211,53 +257,49 @@ impl Editor {
         }
     }
 
-    fn follow_selection(&mut self) {
-        let Some(d) = &self.inspector else { return };
-        let Some(id) = self.active else { return };
-        match d {
-            Dialog::Entity(_) | Dialog::Spawn(_) => {
-                let Some(s) = self.scene(id) else { return };
-                let Some(key) = self.maps.get(&id).and_then(|m| m.selection.last().cloned()) else {
-                    return;
-                };
-                let same = match (d, &key) {
-                    (Dialog::Entity(f), map::Key::Entity(e)) => f.doc == id && f.id == *e,
-                    (Dialog::Spawn(f), map::Key::Spawn(n)) => f.doc == id && f.old == *n,
-                    _ => false,
-                };
-                if !same {
-                    if let Some(old) = self.inspector.take() {
-                        self.commit(old);
-                    }
-                    let Some(s) = self.scene(id) else { return };
-                    self.inspector = self.form_of(id, &s, &key);
-                } else if let Some(Dialog::Entity(f)) = &mut self.inspector {
-                    f.refresh(&s);
-                } else if let Some(Dialog::Spawn(f)) = &mut self.inspector {
-                    f.refresh(&s);
-                }
-            }
-            Dialog::Part(f) => {
-                let Some(o) = self.object(id) else { return };
-                let last = self.objects.get(&id).and_then(|s| s.selection.last().copied());
-                let Some(part) = last else { return };
-                let stale = f.doc == id && f.part == part && f.stale(&o);
-                if f.doc != id || f.part != part {
-                    if let Some(old) = self.inspector.take() {
-                        self.commit(old);
-                    }
-                } else if !stale {
-                    return;
-                }
-                let Some(o) = self.object(id).filter(|o| ops::exists(o, part)) else { return };
-                self.inspector = Some(Dialog::Part(Box::new(PartForm::new(id, &o, part))));
-            }
-            _ => {}
+    /// The form of the selection, which is `d` if it is already. What was changed in another
+    /// one and not applied is applied, as in Hammer. Without a selection there is no form.
+    pub(super) fn follow(&mut self, d: Option<Dialog>) -> Option<Dialog> {
+        if d.as_ref().is_some_and(|d| !d.of_selection()) {
+            return d;
         }
+        let id = self.active.unwrap_or(usize::MAX);
+        let key = self.maps.get(&id).and_then(|m| m.selection.last().cloned());
+        let part = self.objects.get(&id).and_then(|o| o.selection.last().copied());
+        match (d, &key, part) {
+            (Some(Dialog::Entity(mut f)), Some(map::Key::Entity(e)), _)
+                if f.doc == id && f.id == *e =>
+            {
+                let s = self.scene(id).filter(|s| map::entity(s, e).is_some())?;
+                f.refresh(&s);
+                return Some(Dialog::Entity(f));
+            }
+            (Some(Dialog::Spawn(mut f)), Some(map::Key::Spawn(n)), _)
+                if f.doc == id && f.old == *n =>
+            {
+                let s = self.scene(id).filter(|s| s.file.spawns.contains_key(n))?;
+                f.refresh(&s);
+                return Some(Dialog::Spawn(f));
+            }
+            (Some(Dialog::Part(f)), _, Some(p)) if f.doc == id && f.part == p => {
+                let o = self.object(id).filter(|o| ops::exists(o, p))?;
+                if !f.stale(&o) {
+                    return Some(Dialog::Part(f));
+                }
+            }
+            (Some(old), ..) => self.commit(old),
+            (None, ..) => {}
+        }
+        if let Some(s) = self.scene(id) {
+            return self.form_of(id, &s, &key?);
+        }
+        let part = part?;
+        let o = self.object(id).filter(|o| ops::exists(o, part))?;
+        Some(Dialog::Part(Box::new(PartForm::new(id, &o, part))))
     }
 
     pub(super) fn dialogs(&mut self, ui: &Ui) {
-        // The floating ones are shown by `inspector`, from the next frame on.
+        // The floating ones are shown by `properties_popup`, from the next frame on.
         let Some(d) = self.dialog.take_if(|d| !d.floats()) else { return };
         // The title may change from a frame to the next; what follows ### is the identity.
         let label = format!("{}###dialog", d.title());

@@ -15,6 +15,8 @@ use crate::view::SLOTS;
 
 const STATUS_H: f32 = 24.0;
 
+const NOTE: &str = "; hidden: ";
+
 /// A window around the documents.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -24,11 +26,34 @@ pub enum Panel {
     Content,
     Problems,
     Console,
+    Properties,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 6] =
-        [Panel::Tool, Panel::Place, Panel::Groups, Panel::Content, Panel::Problems, Panel::Console];
+    pub const ALL: [Panel; 7] = [
+        Panel::Tool,
+        Panel::Place,
+        Panel::Groups,
+        Panel::Content,
+        Panel::Problems,
+        Panel::Console,
+        Panel::Properties,
+    ];
+
+    /// The ones that are shown, from what [`Panel::note`] wrote: at first all but the properties.
+    pub fn shown(layout: Option<&str>) -> [bool; 7] {
+        let note = layout.and_then(|l| l.lines().find_map(|l| l.strip_prefix(NOTE)));
+        Panel::ALL.map(|p| match note {
+            Some(n) => n.split(',').all(|h| h != p.label()),
+            None => p != Panel::Properties,
+        })
+    }
+
+    /// The hidden ones, as a comment line of the saved layout.
+    pub fn note(shown: &[bool; 7]) -> String {
+        let hidden = Panel::ALL.into_iter().filter(|p| !shown[*p as usize]);
+        format!("{NOTE}{}\n", hidden.map(Panel::label).collect::<Vec<_>>().join(","))
+    }
 
     fn label(self) -> &'static str {
         match self {
@@ -38,6 +63,7 @@ impl Panel {
             Panel::Content => "Content",
             Panel::Problems => "Problems",
             Panel::Console => "Console",
+            Panel::Properties => "Properties",
         }
     }
 }
@@ -54,7 +80,7 @@ impl Editor {
                 Some(Kind::Scene) => matches!(self.tool, Tool::Displacement | Tool::Texture),
                 _ => false,
             },
-            Panel::Content | Panel::Problems | Panel::Console => true,
+            Panel::Content | Panel::Problems | Panel::Console | Panel::Properties => true,
         }
     }
 }
@@ -102,7 +128,7 @@ impl Editor {
         self.documents(ui, node.unwrap_or(0), reset, input, out);
         self.panel_focused = false;
         self.panels(ui, reset, input, out);
-        self.inspector(ui);
+        self.properties_popup(ui);
     }
 
     /// A window for each open document.
@@ -165,6 +191,10 @@ impl Editor {
         // A window that was just docked cannot come to the front yet.
         let front = if reset || ui.frame_count() < 3 { None } else { self.front.take() };
         out.animating |= self.front.is_some();
+        let d = self.inspector.take();
+        if self.shown_panels[Panel::Properties as usize] {
+            self.inspector = self.follow(d);
+        }
         for p in Panel::ALL {
             if !self.shown_panels[p as usize] || !self.panel_fits(p) {
                 continue;
@@ -176,6 +206,7 @@ impl Editor {
                 Panel::Place => docking::PLACE,
                 Panel::Groups => docking::GROUPS,
                 Panel::Tool => docking::TOOL,
+                Panel::Properties => docking::INSPECTOR,
             };
             let mut open = true;
             let mut window = ui
@@ -197,11 +228,17 @@ impl Editor {
                     Panel::Place => self.place_panel(ui, scene),
                     Panel::Groups => self.groups_panel(ui, scene),
                     Panel::Tool => self.tool_panel(ui),
+                    Panel::Properties => self.properties_panel(ui),
                 }
                 #[cfg(test)]
                 super::tests::record(p.label(), ui.window_size());
                 // The keys of the views do not act on what another window shows.
-                if focused && matches!(p, Panel::Content | Panel::Problems | Panel::Console) {
+                if focused
+                    && matches!(
+                        p,
+                        Panel::Content | Panel::Problems | Panel::Console | Panel::Properties
+                    )
+                {
                     self.panel_focused = true;
                 }
             });
@@ -311,16 +348,16 @@ impl Editor {
                 let fits = self.panel_fits(p);
                 if ui.menu_item_config(p.label()).selected(shown).enabled(fits).build() {
                     self.shown_panels[p as usize] = !shown;
+                    if !shown {
+                        self.front = Some(p);
+                    }
                 }
-            }
-            if ui.menu_item_config("Properties").shortcut(shortcut("Enter")).build() {
-                self.properties();
             }
             ui.separator();
             if ui.menu_item("Reset the layout") {
                 self.reset_layout = true;
                 self.front = Some(Panel::Content);
-                self.shown_panels = [true; Panel::ALL.len()];
+                self.shown_panels = Panel::shown(None);
             }
         }
         if let Some(_m) = ui.begin_menu("Tools")

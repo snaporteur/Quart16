@@ -103,7 +103,7 @@ impl Editor {
         self.docs.list.clear();
         self.views.clear();
         self.maps.clear();
-        self.inspector = None;
+        (self.inspector, self.popup, self.popup_open) = (None, None, false);
         self.objects.clear();
         self.models.clear();
         self.problems.clear();

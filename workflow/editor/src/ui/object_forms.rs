@@ -130,13 +130,13 @@ impl Editor {
         ui.text_disabled(problem.unwrap_or(" "));
         let ok = {
             let _d = ui.begin_disabled(problem.is_some());
-            button(ui, "OK")
+            button(ui, self.form_buttons().0)
         };
         if ok {
             return act(move |e| e.apply_part(*f));
         }
         ui.same_line();
-        if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Part(f)) }
+        if button(ui, self.form_buttons().1) { Step::Close } else { Step::Stay(Dialog::Part(f)) }
     }
 
     pub(super) fn apply_part(&mut self, f: PartForm) {

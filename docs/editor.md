@@ -64,7 +64,9 @@ dragging its title or its tab:
   tools, which have settings. A hidden window keeps its place.
 - The layout is saved beside the list of recent projects (`layout.ini`). The **Window** menu shows
   or hides each window, and resets the layout.
-- The **properties** are a window too: work goes on next to it. What asks a question (unsaved
+- The **properties** are windows too: work goes on next to them. The one "Edit Properties" opens
+  floats and never docks, and OK closes it. Window > Properties shows another one, which docks and
+  stays, with Apply and Revert; it is hidden at first. What asks a question (unsaved
   changes, deletion, a name, an error) stays a dialog over everything.
 - The keys of the views do nothing while Content, Problems, Console or the properties have the focus.
 - Opening a project means opening a project file (`project.json`, `test.project.json`); the
@@ -100,9 +102,9 @@ opens the file, at the cell the message names. "Copy all" copies them, a right c
   movement keys fly. Keys are read by physical position, so AZERTY gets ZQSD.
 - **Grid:** 1/16 m to 16 m, `[` and `]`. Snapping on by default.
 - **Properties:** the "Edit Properties" button, double click or `Ctrl+Enter` (`Cmd+Enter` on macOS)
-  opens the properties of the selection; with nothing selected, the document's. The window follows
-  the selection: what was changed in it is then applied if it is valid. What moves in the views
-  moves in it.
+  opens the properties of the selection; with nothing selected, the document's. Both windows
+  (§2) follow the selection: what was changed in them is then applied if it is valid, and without a
+  selection they only say so. What moves in the views moves in them.
 - **Undo and redo:** one history per tab. Material edits belong to the history of the project
   file, the one of the Project Settings tab. Creating, duplicating, renaming and deleting files
   save every document first, are confirmed and cannot be undone. C code that names an asset is

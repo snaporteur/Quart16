@@ -12,7 +12,7 @@ pub const CONSOLE: &str = "Console###console";
 pub const PLACE: &str = "Class to place###place";
 pub const GROUPS: &str = "LoadGroups###groups";
 pub const TOOL: &str = "Tool###tool";
-pub const INSPECTOR: &str = "###inspector";
+pub const INSPECTOR: &str = "Properties###inspector";
 
 /// Share of the window the columns take at first.
 const RIGHT: f32 = 0.18;
@@ -57,6 +57,7 @@ unsafe fn default_layout(id: u32, size: sys::ImVec2) {
             (PLACE, high),
             (TOOL, tool),
             (GROUPS, low),
+            (INSPECTOR, low),
             (CONTENT, bottom),
             (PROBLEMS, bottom),
             (CONSOLE, bottom),

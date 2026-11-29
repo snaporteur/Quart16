@@ -141,9 +141,13 @@ pub struct Editor {
     grid: f32,
     dock: Dock,
     dialog: Option<Dialog>,
-    /// The window of the properties.
+    /// The form in the window "Properties", and the one in the window Edit Properties opens,
+    /// which is empty without a selection.
     inspector: Option<Dialog>,
-    focus_inspector: bool,
+    popup: Option<Dialog>,
+    popup_open: bool,
+    /// The form being shown is the one of the window "Properties".
+    in_panel: bool,
     /// The windows around the documents that are shown, and one to bring to the front.
     shown_panels: [bool; Panel::ALL.len()],
     front: Option<Panel>,
@@ -163,6 +167,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(settings: Settings) -> Self {
+        let shown_panels = Panel::shown(settings.layout.as_deref());
         let front = settings.layout.is_none().then_some(Panel::Content);
         Self {
             docs: Documents::default(),
@@ -199,8 +204,10 @@ impl Editor {
             dock: Dock::default(),
             dialog: None,
             inspector: None,
-            focus_inspector: false,
-            shown_panels: [true; Panel::ALL.len()],
+            popup: None,
+            popup_open: false,
+            in_panel: false,
+            shown_panels,
             front,
             panel_focused: false,
             reset_layout: false,
@@ -221,7 +228,8 @@ impl Editor {
     }
 
     pub fn save_layout(&self, text: &str) {
-        self.settings.save_layout(text);
+        let note = Panel::note(&self.shown_panels);
+        self.settings.save_layout(&(note + text));
     }
 
     /// What background threads call to have a frame drawn.
@@ -686,7 +694,7 @@ mod tests {
 
     impl Driver {
         fn form(&mut self) -> &mut properties::EntityForm {
-            match &mut self.editor.inspector {
+            match &mut self.editor.popup {
                 Some(Dialog::Entity(f)) => f,
                 _ => panic!("no form"),
             }
@@ -879,14 +887,14 @@ mod tests {
         assert_eq!(mapdoc::entity(&s, "npc_spawner_001").unwrap().keys["type"], "player");
         d.editor.placing = "trigger_changescene".into();
         d.click(1, at - Vec3::Z * 3.0);
-        assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))), "it needs a scene");
+        assert!(matches!(d.editor.popup, Some(Dialog::Entity(_))), "it needs a scene");
         d.key(Key::Escape);
         d.key(Key::Delete);
 
         // The button opens the properties of the selection.
         d.select(&["streetlamp_001"]);
         d.press("Edit Properties");
-        assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))));
+        assert!(matches!(d.editor.popup, Some(Dialog::Entity(_))));
         d.key(Key::Escape);
 
         // What was placed compiles.
@@ -902,9 +910,9 @@ mod tests {
             d.select(&[id]);
             let before = format!("{:?}", mapdoc::entity(&d.scene(), id));
             d.shortcut('\n', false);
-            assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))), "{id}");
+            assert!(matches!(d.editor.popup, Some(Dialog::Entity(_))), "{id}");
             d.press("OK");
-            assert!(d.editor.inspector.is_none(), "{id}");
+            assert!(d.editor.popup.is_none(), "{id}");
             assert_eq!(format!("{:?}", mapdoc::entity(&d.scene(), id)), before, "{id}");
         }
         assert!(!d.active().history.dirty(), "nothing to save");
@@ -912,7 +920,7 @@ mod tests {
         // Without a selection, the map's.
         d.select(&[]);
         d.shortcut('\n', false);
-        assert!(matches!(d.editor.inspector, Some(Dialog::Map(_))));
+        assert!(matches!(d.editor.popup, Some(Dialog::Map(_))));
         d.key(Key::Escape);
 
         // A double click opens them too.
@@ -926,7 +934,7 @@ mod tests {
                 d.frame();
             }
         }
-        assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))));
+        assert!(matches!(d.editor.popup, Some(Dialog::Entity(_))));
     }
 
     #[test]
@@ -958,7 +966,7 @@ mod tests {
         d.shortcut('\n', false);
         d.form().set("npc_spawner", "");
         d.press("OK");
-        assert!(d.editor.inspector.is_some(), "the type of actor is missing");
+        assert!(d.editor.popup.is_some(), "the type of actor is missing");
     }
 
     #[test]
@@ -1004,9 +1012,14 @@ mod tests {
         let i = mapdoc::entity(&s, "building_a_001").unwrap();
         assert_eq!(i.name.as_deref(), Some("tower"));
         assert_eq!(i.pos[0], start[0] + 2.0);
-        // Undone, it is followed too, and closing it changes nothing.
+        // Without a selection there is only a message, until the next one.
+        d.select(&[]);
+        assert!(d.editor.popup_open && d.editor.popup.is_none());
+        d.select(&["ramp_001"]);
+        assert_eq!(d.form().id, "ramp_001");
         d.press("Cancel");
-        assert!(d.editor.inspector.is_none());
+        assert!(!d.editor.popup_open);
+        assert!(d.editor.popup.is_none());
         // The keys of the map answer again once the map has the focus.
         let at = d.pos("ramp_001");
         d.look(at);
@@ -1061,6 +1074,56 @@ mod tests {
         d.settle();
         assert!(sizes(&mut d).iter().all(|p| p.is_some()));
         assert_eq!(d.active().title, "test.scene");
+    }
+
+    #[test]
+    fn the_docked_properties_stay_and_are_empty_without_a_selection() {
+        let mut d = Driver::map();
+        d.editor.shown_panels[Panel::Properties as usize] = true;
+        d.editor.front = Some(Panel::Properties);
+        d.select(&[]);
+        assert!(d.editor.inspector.is_none() && !d.editor.popup_open);
+        let set = |d: &mut Driver, name: &str| match &mut d.editor.inspector {
+            Some(Dialog::Entity(f)) => f.set("prop_dynamic", name),
+            _ => panic!("no form"),
+        };
+        let name =
+            |d: &Driver| mapdoc::entity(&d.scene(), "building_a_001").and_then(|i| i.name.clone());
+        d.select(&["building_a_001"]);
+        set(&mut d, "one");
+        d.press("Revert");
+        assert_eq!(name(&d), None);
+        set(&mut d, "two");
+        d.press("Apply");
+        assert_eq!(name(&d).as_deref(), Some("two"));
+        assert!(d.editor.inspector.is_some(), "it stays");
+        // Deselecting applies, and empties it.
+        set(&mut d, "three");
+        d.select(&[]);
+        assert_eq!(name(&d).as_deref(), Some("three"));
+        assert!(d.editor.inspector.is_none());
+        // Deleting the selection brings nothing back.
+        d.select(&["building_a_001"]);
+        set(&mut d, "four");
+        let id = d.editor.active.unwrap();
+        d.editor.edit_scene(id, |s| mapdoc::remove(s, &[e("building_a_001")]));
+        d.select(&[]);
+        assert!(mapdoc::entity(&d.scene(), "building_a_001").is_none());
+        // The other window is separate, and shows the same thing.
+        d.select(&["ramp_001"]);
+        d.shortcut('\n', false);
+        assert!(d.editor.popup.is_some() && d.editor.inspector.is_some());
+        d.form().set("prop_dynamic", "slope");
+        d.press("OK");
+        assert!(!d.editor.popup_open);
+        assert!(d.editor.inspector.is_some());
+        let i = mapdoc::entity(&d.scene(), "ramp_001").cloned().unwrap();
+        assert_eq!(i.name.as_deref(), Some("slope"));
+
+        let text = Panel::note(&d.editor.shown_panels);
+        assert_eq!(Panel::shown(Some(&text)), d.editor.shown_panels);
+        let hidden = Panel::note(&Panel::shown(None));
+        assert_eq!(Panel::shown(Some(&hidden)), Panel::shown(None));
     }
 
     #[test]
@@ -1417,14 +1480,14 @@ mod tests {
         d.editor.make_collisions(id, |o, l| Ok(ops::collision_boxes(o, l, false)));
         assert_eq!(d.object().volumes[0].role, "collision");
         d.shortcut('\n', false);
-        assert!(matches!(d.editor.inspector, Some(Dialog::Part(_))));
+        assert!(matches!(d.editor.popup, Some(Dialog::Part(_))));
         let before = format!("{:?}", d.object());
         d.press("OK");
         assert!(d.editor.dialog.is_none());
         assert_eq!(format!("{:?}", d.object()), before, "OK without a change");
         d.obj().selection.clear();
         d.shortcut('\n', false);
-        assert!(matches!(d.editor.inspector, Some(Dialog::Object(_))));
+        assert!(matches!(d.editor.popup, Some(Dialog::Object(_))));
         d.press("OK");
         assert_eq!(format!("{:?}", d.object()), before);
         d.saved_and_valid();
