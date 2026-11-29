@@ -3,9 +3,12 @@
 use std::collections::BTreeSet;
 
 use glam::{Vec2, Vec3};
+use tinyengine_formats::CHUNK_CELLS;
 use tinyengine_formats::object::Object;
 use tinyengine_formats::terrain::{CELL_M, SCENE_FLAG_NO_DRAW, STEP_M, TerrainGrids};
 use tinyengine_formats::volume::Role;
+
+use crate::doc::terrain::steep;
 
 /// A triangle, counter-clockwise seen from outside.
 #[derive(Debug, Clone, Copy)]
@@ -119,13 +122,43 @@ pub struct Ground {
     pub tris: Vec<Tri>,
     /// The border of the map, and where the material or the height changes.
     pub edges: Vec<[Vec3; 2]>,
+    /// The outlines of the cells that are too steep to walk up.
+    pub steep: Vec<[Vec3; 2]>,
+}
+
+/// The number of chunks of a map, along X and Z.
+pub fn chunks([w, h]: [usize; 2]) -> [usize; 2] {
+    [w / CHUNK_CELLS, h / CHUNK_CELLS]
+}
+
+/// The terrain of a chunk is the same in two versions of the grids of a map.
+pub fn same_chunk(a: &TerrainGrids, b: &TerrainGrids, size: [usize; 2], chunk: usize) -> bool {
+    let [w, h] = size;
+    let [cw, _] = chunks(size);
+    let (x, z) = (chunk % cw * CHUNK_CELLS, chunk / cw * CHUNK_CELLS);
+    // One more column and row: the walls depend on the next chunks.
+    let x1 = (x + CHUNK_CELLS + 1).min(w);
+    (z..(z + CHUNK_CELLS + 1).min(h)).all(|z| {
+        let r = z * w + x..z * w + x1;
+        a.ground[r.clone()] == b.ground[r.clone()]
+            && a.corners[r.clone()] == b.corners[r.clone()]
+            && a.flags[r.clone()] == b.flags[r]
+    })
 }
 
 impl Ground {
-    pub fn new(g: &TerrainGrids, [w, h]: [usize; 2]) -> Self {
+    /// The terrain of a chunk.
+    pub fn new(g: &TerrainGrids, size: [usize; 2], chunk: usize) -> Self {
+        let [cw, _] = chunks(size);
+        let (x, z) = (chunk % cw * CHUNK_CELLS, chunk / cw * CHUNK_CELLS);
+        Self::region(g, size, [x, z], [x + CHUNK_CELLS, z + CHUNK_CELLS])
+    }
+
+    fn region(g: &TerrainGrids, [w, h]: [usize; 2], from: [usize; 2], to: [usize; 2]) -> Self {
         let mut out = Self::default();
         let (side, step) = (CELL_M as f32, STEP_M as f32);
-        for i in 0..w * h {
+        let cells = (from[1]..to[1]).flat_map(|z| (from[0]..to[0]).map(move |x| z * w + x));
+        for i in cells {
             let (cx, cz) = (i % w, i / w);
             let (x, z) = (cx as f32 * side, cz as f32 * side);
             let c = g.corners[i].map(|c| f32::from(c) * step);
@@ -135,6 +168,9 @@ impl Ground {
                 Vec3::new(x, c[2], z + side),
                 Vec3::new(x + side, c[3], z + side),
             ];
+            if steep(g.corners[i]) {
+                out.steep.extend([[nw, ne], [ne, se], [se, sw], [sw, nw], [nw, se]]);
+            }
             let material = usize::from(g.ground[i]);
             if g.flags[i] & SCENE_FLAG_NO_DRAW == 0 {
                 for p in [[nw, se, ne], [nw, sw, se]] {
@@ -224,11 +260,11 @@ mod tests {
     fn the_ground_faces_up_and_has_walls_where_heights_differ() {
         let g =
             TerrainGrids { ground: vec![0, 1], corners: vec![[4; 4], [8; 4]], flags: vec![0, 0] };
-        let m = Ground::new(&g, [2, 1]);
+        let m = Ground::region(&g, [2, 1], [0, 0], [2, 1]);
         let up = m.tris.iter().filter(|t| t.normal().y > 0.99).count();
         assert_eq!((up, m.tris.len()), (4, 8), "two cells, a wall seen from both sides");
         assert!(m.tris.iter().filter(|t| t.normal().y < 0.5).all(|t| t.material == 1));
         let flat = TerrainGrids { corners: vec![[4; 4]; 2], flags: vec![1, 0], ..g };
-        assert_eq!(Ground::new(&flat, [2, 1]).tris.len(), 2);
+        assert_eq!(Ground::region(&flat, [2, 1], [0, 0], [2, 1]).tris.len(), 2);
     }
 }

@@ -9,6 +9,7 @@ mod properties;
 mod shell;
 mod sidebar;
 mod style;
+mod terrain;
 mod texture;
 mod views;
 
@@ -23,6 +24,7 @@ use crate::doc::Documents;
 use crate::doc::content::Image;
 use crate::doc::map::Clip;
 use crate::doc::project::Project;
+use crate::doc::terrain::{Brush, Mode};
 use crate::settings::Settings;
 use crate::view::{Request, SLOTS};
 use dialogs::Dialog;
@@ -107,6 +109,11 @@ pub struct Editor {
     /// The object dragged from the content browser.
     dragged: Option<String>,
     clip: Clip,
+    brush: Brush,
+    /// The texture tool: the current material, and the radius it paints on the terrain.
+    material: String,
+    no_draw: bool,
+    paint_radius: f32,
     runner: Runner,
     /// Zoom of the texture viewer, and whether it repeats the image.
     zoom: f32,
@@ -143,6 +150,10 @@ impl Editor {
             placing_object: String::new(),
             dragged: None,
             clip: Clip::default(),
+            brush: Brush { mode: Mode::Raise, radius: 6.0, force: 0.25, weld: true },
+            material: String::new(),
+            no_draw: false,
+            paint_radius: 0.0,
             runner: Runner::default(),
             zoom: 8.0,
             tiled: false,
@@ -934,5 +945,99 @@ mod tests {
         d.shortcut('z', false);
         d.shortcut('s', false);
         assert_eq!(d.scene().file.size, [32, 32]);
+    }
+
+    #[test]
+    fn the_terrain_is_shaped_and_painted() {
+        let mut d = Driver::map();
+        let at = Vec3::new(44.0, 0.0, 20.0);
+        d.look(at);
+        let height = |d: &Driver| mapdoc::ground(&d.scene(), 44.0, 20.0);
+        let before = height(&d);
+        d.editor.tool = super::map::Tool::Displacement;
+        d.click(1, at);
+        assert!(height(&d) > before, "{before}");
+        assert!(d.state().work.is_none());
+        d.shortcut('z', false);
+        assert_eq!(height(&d), before, "a stroke is one step");
+        d.ctx.io_mut().add_key_event(Key::ModShift, true);
+        d.shortcut('z', true);
+        d.ctx.io_mut().add_key_event(Key::ModShift, false);
+        d.shortcut('z', false);
+        // In the camera view too, and not in the side views.
+        d.click(0, at);
+        assert!(height(&d) > before);
+        let n = d.scene().grids.clone();
+        d.click(2, at);
+        assert_eq!(*n, *d.scene().grids);
+        d.shortcut('z', false);
+
+        d.editor.tool = super::map::Tool::Texture;
+        d.editor.material = "concrete".into();
+        let at = at + Vec3::new(0.7, 0.0, 0.7);
+        d.click(1, at);
+        let cell = |d: &Driver| {
+            let s = d.scene();
+            let i = crate::doc::terrain::cell_at(s.file.size, Vec2::new(44.5, 20.5)).unwrap();
+            s.file.terrain.materials[usize::from(s.grids.ground[i])].clone()
+        };
+        assert_eq!(cell(&d), "concrete");
+        d.editor.material = "lamp_pole".into();
+        d.drag_world(1, at, at + Vec3::X * 6.0);
+        assert_eq!(cell(&d), "lamp_pole");
+        assert!(d.scene().file.terrain.materials.contains(&"lamp_pole".to_string()));
+        d.shortcut('z', false);
+        assert_eq!(cell(&d), "concrete", "a stroke is one step");
+        d.shortcut('s', false);
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
+    }
+
+    /// Milestone M4: a new map with relief and roads compiles.
+    #[test]
+    fn a_new_map_with_relief_and_roads_compiles() {
+        let mut d = Driver::new(&["project.json"]);
+        d.editor.dialog = Some(Dialog::New(AssetKind::Scene, "valley".into()));
+        d.settle();
+        d.press("do");
+        d.editor.dock.height = 120.0;
+        assert_eq!(d.active().title, "valley.scene");
+        d.look(Vec3::new(32.0, 4.0, 32.0));
+        let paint = |d: &mut Driver, m: &str| {
+            d.editor.tool = super::map::Tool::Texture;
+            d.editor.material = m.into();
+        };
+        paint(&mut d, "grass");
+        d.editor.paint_radius = 32.0;
+        d.click(1, Vec3::new(32.0, 4.0, 32.0));
+        // A straight road of two cells.
+        paint(&mut d, "road");
+        d.editor.paint_radius = 0.0;
+        let id = d.editor.active.unwrap();
+        d.editor.edit_scene(id, |s| {
+            let mut g = s.grids.clone();
+            let mut m = s.file.terrain.materials.clone();
+            for z in 0..32 {
+                for x in [31.0, 33.0] {
+                    let at = Vec2::new(x, z as f32 * 2.0 + 1.0);
+                    let what = crate::doc::terrain::Paint::Material("road".into());
+                    crate::doc::terrain::paint(&mut g, &mut m, s.file.size, at, 0.0, &what);
+                }
+            }
+            (s.grids, s.file.terrain.materials) = (g, m);
+        });
+        d.editor.tool = super::map::Tool::Displacement;
+        d.editor.brush.force = 2.0;
+        d.click(1, Vec3::new(24.0, 4.0, 28.0));
+        assert!(mapdoc::ground(&d.scene(), 24.0, 28.0) > 5.0);
+        d.shortcut('s', true);
+        let mut file =
+            tinyengine_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
+        file.scenes = None;
+        tinyengine_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
+        let c = tinyengine_compiler::compile::compile_project(&d.dir, "project.json").unwrap();
+        let k = c.game.scenes.iter().position(|s| s.name == "valley").unwrap();
+        assert!(!c.game.scenes[k].roads.lanes.is_empty(), "roads");
+        assert!(c.game.scenes[k].map.chunks.iter().any(|c| !c.slopes.is_empty()), "relief");
     }
 }

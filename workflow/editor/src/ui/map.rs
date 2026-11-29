@@ -11,13 +11,14 @@ use tinyengine_formats::project::{Material, Project as Merged, Sun};
 use tinyengine_formats::terrain::TerrainGrids;
 
 use super::dialogs::{Dialog, color_of, parse_color};
+use super::terrain::Work;
 use super::views::PaneInput;
 use super::{Editor, Output};
 use crate::doc::content::{Content, Image, Scene};
 use crate::doc::map::{self, Clip, Key};
 use crate::geom::camera::Kind;
 use crate::geom::grid::snap;
-use crate::geom::mesh::{Ground, Model, Tri, prism_edges};
+use crate::geom::mesh::{Ground, Model, Tri, chunks, prism_edges, same_chunk};
 use crate::geom::pick::{Ray, bounds};
 use crate::view::{Layer, Lines, Vertex, line};
 
@@ -27,6 +28,7 @@ const YELLOW: [f32; 3] = [0.9, 0.75, 0.2];
 const GREEN: [f32; 3] = [0.19, 0.82, 0.35];
 const RED: [f32; 3] = [1.0, 0.23, 0.19];
 const GROUND: [f32; 3] = [0.40; 3];
+const STEEP: [f32; 3] = [1.0, 0.35, 0.1];
 
 /// Pixels the mouse moves before a press becomes a drag.
 const DRAG_START: f32 = 4.0;
@@ -49,14 +51,18 @@ pub enum Tool {
     Magnify,
     Camera,
     Entity,
+    Texture,
+    Displacement,
 }
 
 impl Tool {
-    pub const ALL: [(Tool, &str, K); 4] = [
+    pub const ALL: [(Tool, &str, K); 6] = [
         (Tool::Select, "Selection (Shift+S)", K::S),
         (Tool::Magnify, "Magnify (Shift+G)", K::G),
         (Tool::Camera, "Camera (Shift+C)", K::C),
         (Tool::Entity, "Entity (Shift+E)", K::E),
+        (Tool::Texture, "Texture application (Shift+A)", K::A),
+        (Tool::Displacement, "Displacement (Shift+D)", K::D),
     ];
 }
 
@@ -122,9 +128,14 @@ pub struct MapState {
     shown: Option<Arc<Content>>,
     shown_hidden: Vec<Option<String>>,
     items: Vec<Item>,
-    ground: Arc<Ground>,
+    /// The terrain, chunk by chunk, and what it was built from.
+    ground: Vec<(Ground, Arc<Layer>)>,
     ground_of: Option<(Arc<TerrainGrids>, Vec<String>, Vec<usize>)>,
-    ground_layer: Arc<Layer>,
+    ground_size: [usize; 2],
+    /// The terrain while the brush is down, not in the document yet.
+    pub(super) work: Option<Work>,
+    /// The view the brush is down in.
+    pub(super) work_slot: usize,
     layer: Arc<Layer>,
     started: bool,
 }
@@ -246,10 +257,13 @@ impl MapState {
         }
     }
 
+    pub(super) fn ground_hit(&self, r: &Ray) -> Option<f32> {
+        self.ground.iter().filter_map(|g| r.triangles(&g.0.tris)).reduce(f32::min)
+    }
+
     /// What a ray meets first: the key, none for the ground, and where.
     fn hit(&self, r: &Ray) -> Option<(Option<Key>, Vec3)> {
-        let mut best: Option<(f32, Option<Key>)> =
-            r.triangles(&self.ground.tris).map(|d| (d, None));
+        let mut best: Option<(f32, Option<Key>)> = self.ground_hit(r).map(|d| (d, None));
         let mut see = |d: f32, k: &Key| {
             if best.as_ref().is_none_or(|b| d < b.0) {
                 best = Some((d, Some(k.clone())));
@@ -406,15 +420,62 @@ impl Editor {
         self.maps.insert(id, state);
     }
 
-    fn build_layers(&self, state: &mut MapState, content: &Content) {
-        let Some(p) = &self.project else { return };
+    /// What drawing needs to know of the project.
+    fn look(&self) -> Option<Look<'_>> {
+        let p = self.project.as_ref()?;
         let sun = Merged::load(&p.path).map_or_else(|_| Sun::default(), |m| m.sun);
-        let look = Look {
+        Some(Look {
             materials: self.materials().into_iter().collect(),
             images: p.images.iter().map(|(n, i)| (n.as_str(), i)).collect(),
             to_sun: -map::vec3(sun.direction).normalize_or_zero(),
             ambient: sun.ambient as f32,
+        })
+    }
+
+    /// Builds again the chunks of the terrain that changed, the brush included.
+    fn refresh_ground(&mut self, id: usize, s: &Scene) {
+        let Some(mut state) = self.maps.remove(&id) else { return };
+        let (grids, names) = match &state.work {
+            Some(w) => (w.grids().clone(), w.materials(s)),
+            None => (s.grids.clone(), s.file.terrain.materials.clone()),
         };
+        let size = s.file.size;
+        let [cw, ch] = chunks(size);
+        let old = state.ground_of.take();
+        let kept = old.filter(|(g, n, stamp)| {
+            // Names are only added at the end: the ones before keep their meaning.
+            let same = names.starts_with(n) && *stamp == state.stamp;
+            same && g.ground.len() == grids.ground.len()
+                && state.ground.len() == cw * ch
+                && state.ground_size == size
+        });
+        let unchanged = kept.as_ref().is_some_and(|k| Arc::ptr_eq(&k.0, &grids));
+        if !unchanged && let Some(look) = self.look() {
+            let mut ground = std::mem::take(&mut state.ground).into_iter();
+            let mut all = Vec::with_capacity(cw * ch);
+            for c in 0..cw * ch {
+                let old = ground.next();
+                let keep = kept.as_ref().is_some_and(|k| same_chunk(&k.0, &grids, size, c));
+                all.push(match old {
+                    Some(g) if keep => g,
+                    _ => {
+                        let g = Ground::new(&grids, size, c);
+                        let mut layer = Layer::new();
+                        look.add(&mut layer, &g.tris, &names, Mat4::IDENTITY);
+                        g.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], GROUND));
+                        (g, Arc::new(layer))
+                    }
+                });
+            }
+            state.ground = all;
+        }
+        state.ground_of = Some((grids, names, state.stamp.clone()));
+        state.ground_size = size;
+        self.maps.insert(id, state);
+    }
+
+    fn build_layers(&self, state: &mut MapState, content: &Content) {
+        let Some(look) = self.look() else { return };
         let mut layer = Layer::new();
         match content {
             Content::Object(o) => {
@@ -425,24 +486,8 @@ impl Editor {
                     line(&mut layer.edges, e[0], e[1], YELLOW);
                     line(&mut layer.marks, e[0], e[1], YELLOW);
                 }
-                state.ground_layer = Arc::new(Layer::new());
             }
             Content::Scene(s) => {
-                // The terrain changes less often than the rest, and is much bigger.
-                let names = &s.file.terrain.materials;
-                let same = state.ground_of.as_ref().is_some_and(|(g, n, stamp)| {
-                    Arc::ptr_eq(g, &s.grids) && n == names && *stamp == state.stamp
-                });
-                if !same {
-                    state.ground = Arc::new(Ground::new(&s.grids, s.file.size));
-                    state.ground_of = Some((s.grids.clone(), names.clone(), state.stamp.clone()));
-                    let mut ground = Layer::new();
-                    look.add(&mut ground, &state.ground.tris, names, Mat4::IDENTITY);
-                    for e in &state.ground.edges {
-                        line(&mut ground.edges, e[0], e[1], GROUND);
-                    }
-                    state.ground_layer = Arc::new(ground);
-                }
                 let shown = |k: &Key| !state.hidden.contains(&map::group_of(s, k));
                 let keys = map::keys(s).into_iter().filter(shown);
                 state.items = keys
@@ -495,6 +540,7 @@ impl Editor {
             }
             return self.status(panes, None);
         };
+        self.refresh_ground(id, &scene);
         let mut state = self.maps.remove(&id).unwrap_or_default();
         state.selection.retain(|k| map::exists(&scene, k));
         if !state.started {
@@ -511,13 +557,22 @@ impl Editor {
             }
             self.map_keys(ui, id, &mut state, panes);
         }
+        let brush = self.brush_ring(&scene, &state, panes);
         let sky = parse_color(&scene.file.environment.sky).unwrap_or([0.5; 3]);
         for r in &mut out.views {
             r.floor = false;
             r.sky = sky;
-            r.layers = vec![state.ground_layer.clone(), state.layer.clone()];
+            r.layers = state.ground.iter().map(|g| g.1.clone()).collect();
+            r.layers.push(state.layer.clone());
+            if self.tool == Tool::Displacement {
+                for e in state.ground.iter().flat_map(|g| &g.0.steep) {
+                    line(&mut r.overlay, e[0], e[1], STEEP);
+                }
+            }
+            r.overlay.extend(brush.iter().copied());
             overlay(&state, r.kind, r.ortho.zoom, r.slot, panes, &mut r.overlay);
         }
+        out.animating |= state.work.is_some();
         let status = self.status(panes, Some(&state));
         self.maps.insert(id, state);
         status
@@ -558,6 +613,7 @@ impl Editor {
                 }
             }
             Tool::Camera => self.camera_tool(id, state, p),
+            Tool::Displacement | Tool::Texture => self.brush_tool(ui, id, s, state, p),
             Tool::Entity => {
                 if p.pressed {
                     let (class, object) = (self.placing.clone(), self.placing_object.clone());

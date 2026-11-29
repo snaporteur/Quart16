@@ -44,6 +44,26 @@ fn icon(t: Tool) -> &'static [&'static [[f32; 2]]] {
             &[[2.0, 7.0], [13.0, 7.0], [13.0, 16.0], [2.0, 16.0], [2.0, 7.0]],
             &[[13.0, 11.0], [20.0, 7.0], [20.0, 16.0], [13.0, 12.0]],
         ],
+        Tool::Texture => &[
+            &[[3.0, 3.0], [19.0, 3.0], [19.0, 19.0], [3.0, 19.0], [3.0, 3.0]],
+            &[[3.0, 11.0], [19.0, 11.0]],
+            &[[11.0, 3.0], [11.0, 19.0]],
+            &[[3.0, 11.0], [11.0, 3.0]],
+            &[[11.0, 19.0], [19.0, 11.0]],
+        ],
+        Tool::Displacement => &[
+            &[
+                [2.0, 18.0],
+                [6.0, 16.0],
+                [9.0, 11.0],
+                [11.0, 10.0],
+                [13.0, 11.0],
+                [16.0, 16.0],
+                [20.0, 18.0],
+            ],
+            &[[11.0, 8.0], [11.0, 2.0]],
+            &[[8.0, 5.0], [11.0, 2.0], [14.0, 5.0]],
+        ],
         Tool::Entity => &[
             &[[11.0, 2.0], [11.0, 12.0]],
             &[[7.0, 8.0], [11.0, 12.0], [15.0, 8.0]],
@@ -85,6 +105,11 @@ impl Editor {
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 5.0]));
         ui.child_window("sidebar").size([SIDEBAR_W, h]).always_use_window_padding(true).build(
             || {
+                match self.tool {
+                    Tool::Displacement => return self.displacement_panel(ui, id),
+                    Tool::Texture => return self.paint_panel(ui),
+                    _ => {}
+                }
                 self.placing_form(ui);
                 let selected = self.maps.get(&id).is_some_and(|m| !m.selection.is_empty());
                 {

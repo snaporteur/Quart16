@@ -206,7 +206,10 @@ impl Editor {
                 "Create",
                 move |name| Dialog::New(kind, name),
                 move |e, name| {
-                    let material = e.materials().first().map(|m| m.0.clone());
+                    // A plain colour if there is one: a map made of road would be refused.
+                    let list = e.materials();
+                    let plain = list.iter().find(|m| m.1.color.is_some() && m.0 != "road");
+                    let material = plain.or(list.first()).map(|m| m.0.clone());
                     let Some(material) = material else {
                         e.dialog = Some(Dialog::Error("The project has no material yet".into()));
                         return;

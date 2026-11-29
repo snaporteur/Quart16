@@ -3,6 +3,7 @@
 //! - [`content`]: what a file holds, read from and written to the disk.
 //! - [`history`]: undo and redo, one history per document.
 //! - [`map`]: the operations on a scene.
+//! - [`terrain`]: shaping and painting the ground of a scene.
 //! - [`project`]: the open project and the list of its assets.
 //! - [`refs`]: the references between files.
 //! - [`files`]: creating, duplicating, renaming and deleting assets.
@@ -13,6 +14,7 @@ pub mod history;
 pub mod map;
 pub mod project;
 pub mod refs;
+pub mod terrain;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

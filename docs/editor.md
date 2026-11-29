@@ -2,8 +2,8 @@
 
 Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
 with document tabs and the four views), M1 (the source formats, read and written), M2 (the
-shell: project, content browser, undo, saving, problems, textures) and M3 (the map: views, selection,
-placement, properties, LoadGroups, Run). Objects are shown but not edited; gamestates and the project
+shell: project, content browser, undo, saving, problems, textures), M3 (the map: views, selection,
+placement, properties, LoadGroups, Run) and M4 (the terrain: displacement, painting). Objects are shown but not edited; gamestates and the project
 settings have no editor yet.
 
 ```bash
@@ -160,8 +160,12 @@ editor-only grouping of this kind.
   flatten. Steps of 0.25 m, heights 0 to 63.75 m, resolution one cell corner every 2 m.
 - "Weld neighbouring corners" on gives smooth slopes; off makes kerbs and cliffs.
 - Cells steeper than 45° are highlighted: going up, they are walls.
-- The texture tool paints cell materials and maintains `terrain.materials`. A `nodraw` entry sets
-  the "do not draw" flag.
+- It works in the top and camera views. A stroke is one step to undo; Shift swaps raise and lower;
+  Ctrl + wheel changes the radius. The sidebar shows the sloped cells of the fullest chunk (256 at
+  most).
+- The texture tool paints the cells with the current material (from its list, or clicked in the
+  content browser) and completes `terrain.materials`. `nodraw` sets the "do not draw" flag. Alt+click
+  takes the material of a cell. A new scene is made of a plain colour.
 - Road cells that the compiler refuses (not orthogonal, wider than 8 cells) show in Problems.
 
 ### 4.4 Blocks in a map

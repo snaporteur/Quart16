@@ -133,6 +133,10 @@ impl Editor {
             {
                 self.dragged = Some(asset.name.clone());
             }
+            if ui.is_item_clicked() && asset.kind == AssetKind::Material {
+                self.material = asset.name.clone();
+                self.no_draw = false;
+            }
             if self.dragged.as_ref() == Some(&asset.name) {
                 ui.tooltip_text(&asset.name);
             }
