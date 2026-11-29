@@ -24,7 +24,8 @@
  * instructions and accesses are not timed; its calls have a fixed cost. */
 #define NW_OS_BASE        0x00300000u
 #define NW_OS_END         0x00400000u
-/* External-app RAM: guest.ld limits .data + .bss to NW_RAM_LENGTH (Makefile). */
+/* External-app RAM: guest.ld limits .data + .bss to NW_RAM_LENGTH (CMake:
+ * E_NUMWORKS_RAM_LENGTH). */
 #define NW_RAM_BASE       0x20000000u
 /* Stack (the OS's on the calculator, so outside the app RAM). */
 #define NW_STACK_TOP      0x20200000u

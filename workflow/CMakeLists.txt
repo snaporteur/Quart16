@@ -46,10 +46,21 @@ set(built "${target_dir}/release/tinyengine-compiler${exe_suffix}")
 set(compiler "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler${exe_suffix}")
 set(E_ASSET_COMPILER "${compiler}" CACHE INTERNAL "The asset compiler executable")
 
-# The compiler's sources. A new crate it depends on is added here.
+# The inputs of cargo: the manifest, sources and build script of every crate of
+# the workspace (its folders holding a Cargo.toml), so a new crate or file needs
+# no change here.
+file(GLOB crate_manifests CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/*/Cargo.toml")
+set(source_globs)
+foreach(crate_manifest IN LISTS crate_manifests)
+    get_filename_component(crate "${crate_manifest}" DIRECTORY)
+    list(APPEND source_globs "${crate}/src/*")
+    if(EXISTS "${crate}/build.rs")
+        list(APPEND crate_manifests "${crate}/build.rs")
+    endif()
+endforeach()
 set(manifest "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler.manifest")
 e_tracked_files(sources "${manifest}" "target dir: ${target_dir}\nflags: ${E_CARGO_FLAGS}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/compiler/src/*.rs")
+    ${source_globs})
 
 # The cross build's environment stays out of cargo, and so does make's job
 # server, which cargo cannot join from here. The copy is removed first because
@@ -68,7 +79,7 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E touch "${compiler}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
             "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock"
-            "${CMAKE_CURRENT_SOURCE_DIR}/compiler/Cargo.toml"
+            ${crate_manifests}
             "${manifest}" ${sources}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building the asset compiler (cargo)"

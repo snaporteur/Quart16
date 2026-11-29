@@ -1,8 +1,8 @@
 /*
  * eadk_sim.c - EADK emulator on raylib, to run main_numworks.c on the Mac.
  *
- * Used twice: by the host build (make host-run / host-shots: this Mac's CPU,
- * with UBSan) and as the screen and keyboard of the N0120 emulator
+ * Used twice: by the host build (targets numworks_host_run and _shots: this
+ * Mac's CPU, with UBSan) and as the screen and keyboard of the N0120 emulator
  * (platform/numworks/emu/host.c, which sets the clock and the timings itself:
  * EADK_SIM_DT_MS and the report below do not apply there).
  * Host-only code (it uses floats, libc and raylib; it is never built for the

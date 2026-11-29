@@ -7,8 +7,9 @@
  * headless. PLATFORM_DEVICE is not defined here, exactly as in a simulator
  * build. Adapted from the owner's raylib_manipulation/sim/.
  *
- * Run it with `make -f Makefile.numworks host-run`; the environment variables
- * that script it are documented in eadk_sim.c and platform/numworks/README.md.
+ * Run it with `cmake --build --preset numworks-host-run`; the environment
+ * variables that script it are documented in eadk_sim.c and
+ * platform/numworks/README.md.
  */
 #ifndef EADK_H
 #define EADK_H
