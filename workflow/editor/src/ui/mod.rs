@@ -1043,6 +1043,27 @@ mod tests {
     }
 
     #[test]
+    fn the_windows_on_the_side_fit_the_document() {
+        let mut d = Driver::new(&["scenes/test.scene.json", "objects/car.object.json"]);
+        d.settle();
+        let side = ["Class to place", "LoadGroups", "Tool"];
+        let sizes = |d: &mut Driver| side.map(|p| d.mark(p));
+        let [place, groups, tool] = sizes(&mut d);
+        assert!(place.is_none() && groups.is_none(), "an object");
+        assert!(tool.unwrap().y > 700.0, "alone, it takes the column");
+        let map = d.editor.docs.list.iter().find(|x| x.title == "test.scene").unwrap().id;
+        d.editor.select = Some(map);
+        d.settle();
+        let [place, groups, tool] = sizes(&mut d);
+        assert!(tool.is_none() && place.unwrap().x == groups.unwrap().x, "a scene");
+        // The brush has settings.
+        d.editor.tool = super::map::Tool::Displacement;
+        d.settle();
+        assert!(sizes(&mut d).iter().all(|p| p.is_some()));
+        assert_eq!(d.active().title, "test.scene");
+    }
+
+    #[test]
     fn a_saved_layout_is_found_again() {
         let mut d = Driver::new(&["scenes/test.scene.json"]);
         let wide = d.settle().views[0].size;

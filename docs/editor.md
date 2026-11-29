@@ -59,6 +59,9 @@ dragging its title or its tab:
 
 - **One window per open file**, in tabs at first; several can be visible at once. The file's type
   picks the editor. A dot marks unsaved changes. Menus and panels act on the last one used.
+- The windows on the side depend on the document in use: "Class to place" and "LoadGroups" for a
+  scene, "Tool" for an object. "Tool" also shows for a scene with the displacement and texture
+  tools, which have settings. A hidden window keeps its place.
 - The layout is saved beside the list of recent projects (`layout.ini`). The **Window** menu shows
   or hides each window, and resets the layout.
 - The **properties** are a window too: work goes on next to it. What asks a question (unsaved

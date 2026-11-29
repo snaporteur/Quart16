@@ -42,6 +42,23 @@ impl Panel {
     }
 }
 
+impl Editor {
+    /// The windows on the side depend on the document: the maps have their own, and the tool's
+    /// settings are there for objects, and for the two tools of maps that have some.
+    fn panel_fits(&self, p: Panel) -> bool {
+        let kind = self.active.and_then(|id| self.docs.get(id)).map(|d| d.kind);
+        match p {
+            Panel::Place | Panel::Groups => kind == Some(Kind::Scene),
+            Panel::Tool => match kind {
+                Some(Kind::Object) => true,
+                Some(Kind::Scene) => matches!(self.tool, Tool::Displacement | Tool::Texture),
+                _ => false,
+            },
+            Panel::Content | Panel::Problems | Panel::Console => true,
+        }
+    }
+}
+
 /// The name of a shortcut on this system.
 fn shortcut(key: &str) -> String {
     format!("{}+{key}", if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" })
@@ -149,7 +166,7 @@ impl Editor {
         let front = if reset || ui.frame_count() < 3 { None } else { self.front.take() };
         out.animating |= self.front.is_some();
         for p in Panel::ALL {
-            if !self.shown_panels[p as usize] {
+            if !self.shown_panels[p as usize] || !self.panel_fits(p) {
                 continue;
             }
             let label = match p {
@@ -161,8 +178,11 @@ impl Editor {
                 Panel::Tool => docking::TOOL,
             };
             let mut open = true;
-            let mut window =
-                ui.window(label).opened(&mut open).size([320.0, 360.0], Condition::FirstUseEver);
+            let mut window = ui
+                .window(label)
+                .focus_on_appearing(false)
+                .opened(&mut open)
+                .size([320.0, 360.0], Condition::FirstUseEver);
             if front == Some(p) {
                 window = window.focused(true);
             }
@@ -178,6 +198,8 @@ impl Editor {
                     Panel::Groups => self.groups_panel(ui, scene),
                     Panel::Tool => self.tool_panel(ui),
                 }
+                #[cfg(test)]
+                super::tests::record(p.label(), ui.window_size());
                 // The keys of the views do not act on what another window shows.
                 if focused && matches!(p, Panel::Content | Panel::Problems | Panel::Console) {
                     self.panel_focused = true;
@@ -286,7 +308,8 @@ impl Editor {
         if let Some(_m) = ui.begin_menu("Window") {
             for p in Panel::ALL {
                 let shown = self.shown_panels[p as usize];
-                if ui.menu_item_config(p.label()).selected(shown).build() {
+                let fits = self.panel_fits(p);
+                if ui.menu_item_config(p.label()).selected(shown).enabled(fits).build() {
                     self.shown_panels[p as usize] = !shown;
                 }
             }
