@@ -20,6 +20,15 @@ A Hammer-like editor of a whole game's content, as `workflow/editor`: specificat
 milestones in [docs/editor.md](docs/editor.md). M0 to M8 are done (prototype, writable
 source formats, shell, map, terrain, objects, blocks of maps, gamestates, cinematics and animations); the project settings and the finish (M9) are next. The compiler still stops at the first error, without its position.
 
+Known limits of the editor, beside M9:
+
+- **Roads**: what the compiler refuses shows only when building, not while painting; and Problems
+  checks the scenes of the project only. Between two turns a road needs at least 9 cells, the turns
+  included (a shorter side is taken for the width of a road): the message does not say so.
+- Renames are not followed everywhere: a cutscene in other scenes, an animation in cutscenes, names
+  in another main gamestate, and nothing in C. A loadgroup cannot be renamed.
+- Painting the faces of blocks takes a click per face. The far mesh of an object is not edited.
+
 ## Types in JSON
 
 Actor and vehicle types (`e_actor_type`, `e_vehicle_type`) are `const` structs written in C

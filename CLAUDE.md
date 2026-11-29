@@ -30,13 +30,14 @@ header opens with a comment describing its module.
   configuration. No audio. Object attachments are not implemented.
 - **Verified 2026-11-29:** 28/28 tests (presets `desktop`, `desktop-debug`, `strict`,
   `numworks-host` with UBSan); `bench_city` hashes `cb48ac5a` (drive), `a33569fc` (random);
-  NumWorks `.text` 91 532, `.rodata` 187 582, `.data` 0, `.bss` 143 700, 5 380 B free of
+  NumWorks `.text` 91 532, `.rodata` 187 918, `.data` 0, `.bss` 143 700, 5 380 B free of
   149 080; N0120 emulator 49.9 fps on the scripted run (model roughly calibrated);
   `TinyEngine.g3a` 364 788 B; engine heap of the demo on the host: persistent 50 824 B, frame
   peak 73 216 B.
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
-  2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and Linux.
+  2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
+  Linux, and most of M7 and M8 by hand.
 - **Next:** [roadmap.md](roadmap.md).
 
 ## Targets and hard constraints
