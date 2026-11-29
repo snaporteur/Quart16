@@ -235,8 +235,10 @@ typedef struct e_actors_config {
  * per e_init, from g_init (the persistent arena is closed afterwards); the
  * other gameplay modules need it first. `cfg` and its type table must stay
  * valid as long as the engine runs. Returns 0, changing nothing, on a NULL or
- * invalid configuration, when the module already runs, or when the heap is
- * full. Without it every function below finds no actor.
+ * invalid configuration (no type, a capacity of 0 or above E_MAX_ACTORS, a type
+ * with half_w, height or anim_wrap <= 0 or max_health 0), when the module
+ * already runs, after e_init, or when the heap is full. Without the module the
+ * functions below find no actor.
  */
 int e_actors_init(e_engine *e, const e_actors_config *cfg);
 

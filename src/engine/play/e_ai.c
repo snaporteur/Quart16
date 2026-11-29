@@ -268,6 +268,7 @@ void e_ai_update(e_engine *e, e_fx dt)
 {
     struct e_ai *ai = e_ai__module(e);
     const e_ai_config *cfg;
+    const e_play *p;
     int i, n, slots, urgent = 0, thought = 0, checked;
 
     if (ai == NULL || !ai->enabled) {
@@ -282,9 +283,10 @@ void e_ai_update(e_engine *e, e_fx dt)
     }
 
     /* Reflex and urgent decisions. */
-    n = e_actor_capacity(e);
+    p = e_engine_play(e);
+    n = e_play__nactors(p);
     for (i = 0; i < n; i++) {
-        e_actor *a = e_actor_get(e, i);
+        e_actor *a = &p->actors->items[i];
         if (!e_ai_is_walker(a)) {
             continue;
         }
@@ -296,7 +298,7 @@ void e_ai_update(e_engine *e, e_fx dt)
     }
 
     /* Round robin. */
-    slots = n + (ai->traffic != NULL ? e_vehicle_capacity(e) : 0);
+    slots = n + (ai->traffic != NULL ? e_play__nvehicles(p) : 0);
     for (checked = 0; checked < slots && thought < cfg->thinks_per_frame; checked++) {
         int slot = ai->cursor;
         ai->cursor = (uint16_t)(slot + 1 >= slots ? 0 : slot + 1);

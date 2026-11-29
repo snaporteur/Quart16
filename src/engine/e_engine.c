@@ -24,7 +24,6 @@ struct e_engine {
     const e_game_data *data;
     e_stats    stats;
     e_input    input;       /* input of the last e_update */
-    e_fx       time;        /* seconds since e_init, wraps after 9 hours */
     e_camera   camera;
     e_world    world;
     e_renderer renderer;
@@ -111,7 +110,6 @@ void e_update(e_engine *e, const e_input *in, e_fx dt)
     t0 = e_platform_time_us();
 
     e->input = *in;
-    e->time += dt;
     g_update(e, in, dt);
 
     e->stats.stage_us[E_STAGE_UPDATE] = e_platform_time_us() - t0;

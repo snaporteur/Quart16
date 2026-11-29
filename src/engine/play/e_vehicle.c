@@ -370,12 +370,13 @@ int e_veh__crush(e_engine *e, const e_vehicle *v, const e_veh_pose *before, int 
  * them. */
 void e_veh__push_actors(e_engine *e, const e_vehicle *v, const e_veh_pose *before)
 {
+    const e_play *p = e_engine_play(e);
     const e_world *w = e_engine_world(e);
-    const e_vehicle_type *t = e_play__vehicle_type(e_veh_module(e), v);
+    const e_vehicle_type *t = e_play__vehicle_type(p->vehicles, v);
     e_veh_frame k = e_veh_frame_of(v->heading);
-    int i, n = e_actor_capacity(e);
+    int i, n = e_play__nactors(p);
     for (i = 0; i < n; i++) {
-        e_actor *a = e_actor_get(e, i);
+        e_actor *a = &p->actors->items[i];
         e_fx lr, lf, d, margin;
         if ((a->flags & (E_ACTOR_ACTIVE | E_ACTOR_IN_VEHICLE | E_ACTOR_DEAD)) != E_ACTOR_ACTIVE ||
             a->body.y >= v->body.y + t->height || a->body.y + a->body.height <= v->body.y) {
