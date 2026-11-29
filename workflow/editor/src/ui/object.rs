@@ -69,6 +69,10 @@ enum What {
     Marquee,
     /// Drawing a block, or a line of cut.
     Draw,
+    /// Moving the block that is drawn, and where it was.
+    Slide {
+        from: (DVec3, DVec3),
+    },
     /// An end of the line of cut.
     End(usize),
     Vertices {
@@ -111,8 +115,9 @@ impl ObjState {
         self.drag.take().is_some() | self.block.take().is_some() | self.line.take().is_some()
     }
 
-    pub fn drawing(&self) -> bool {
-        self.drag.as_ref().is_some_and(|d| d.what == What::Draw && d.moving)
+    /// A block is being drawn in the view `slot`.
+    pub fn drawing(&self, slot: usize) -> bool {
+        self.drag.as_ref().is_some_and(|d| d.slot == slot && d.what == What::Draw && d.moving)
     }
 
     /// Forgets what the object does not have any more.
@@ -540,12 +545,21 @@ impl Editor {
         {
             ui.set_mouse_cursor(Some(resize_cursor(s)));
         }
+        // As in Hammer: a handle stretches the block, its inside moves it, a drag anywhere else
+        // draws another one.
+        let inside = state.block.filter(|b| {
+            let (a, b) = rect(b.0.as_vec3(), b.1.as_vec3(), u, v);
+            at.cmpge(a).all() && at.cmple(b).all()
+        });
+        if p.hovered && handle.is_none() && inside.is_some() {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
+        }
         if p.pressed {
             let what = match (handle, state.block) {
                 (Some(side), Some(b)) => What::Resize { side, to: b },
-                _ => What::Draw,
+                _ => inside.map_or(What::Draw, |from| What::Slide { from }),
             };
-            let from = snap(at, self.grid);
+            let from = if what == What::Draw { snap(at, self.grid) } else { at };
             state.drag = Some(Drag { slot: p.slot, mouse: p.mouse, from, moving: false, what });
         }
         let Some(mut d) = state.drag.take() else { return };
@@ -559,6 +573,12 @@ impl Editor {
             match (&d.what, state.block) {
                 (What::Resize { side, .. }, Some(b)) => {
                     state.block = Some(dragged_box(b, *side, to, u, v, self.grid));
+                }
+                (What::Slide { from }, _) => {
+                    let low = rect(from.0.as_vec3(), from.1.as_vec3(), u, v).0;
+                    let to = snap(low + at - d.from, self.grid) - low;
+                    let by = d3(u * to.x + v * to.y);
+                    state.block = Some((from.0 + by, from.1 + by));
                 }
                 (What::Draw, _) => {
                     let (a, b) = (d.from.min(to), d.from.max(to));

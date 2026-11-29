@@ -1300,6 +1300,54 @@ mod tests {
         assert!(c.game.scenes[k].map.chunks.iter().any(|c| !c.slopes.is_empty()), "relief");
     }
 
+    /// From a point A to a point B, in any direction, whatever the other views show.
+    #[test]
+    fn a_block_goes_from_where_it_is_pressed_to_where_it_is_released() {
+        use super::map::Tool as T;
+        for map in [true, false] {
+            let mut d = if map { Driver::map() } else { Driver::modelling() };
+            d.editor.tool = T::Block;
+            let c = if map { Vec3::new(31.0, 2.0, 30.0) } else { Vec3::new(0.0, 2.0, 0.0) };
+            d.look(c);
+            let block = |d: &Driver| {
+                let id = d.editor.active.unwrap();
+                d.editor.objects[&id].block.map(|b| (b.0.as_vec3(), b.1.as_vec3()))
+            };
+            for slot in [1, 2, 3] {
+                // The other views are elsewhere.
+                let out = d.settle();
+                let other = out.views[slot % 3 + 1].clone();
+                let at = other.pos + other.size * 0.5;
+                d.drag(MouseButton::Right, at, Vec2::new(70.0, 40.0));
+                for (i, j) in [(1.0, 1.0), (-1.0, 1.0), (1.0, -1.0), (-1.0, -1.0)] {
+                    let out = d.settle();
+                    let (u, v) = out.views[slot].kind.axes();
+                    let depth = u.cross(v).abs();
+                    let a = out.views[slot].ortho.center.round() - u * i - v * j;
+                    let b = a + u * (3.0 * i) + v * (2.0 * j);
+                    d.drag_world(slot, a, b);
+                    let (lo, hi) = block(&d).expect("a block is drawn");
+                    let flat = Vec3::ONE - depth;
+                    assert_eq!(lo * flat, a.min(b) * flat, "map {map} view {slot} {a} {b}");
+                    assert_eq!(hi * flat, a.max(b) * flat, "map {map} view {slot} {a} {b}");
+                    assert!(((hi - lo) * depth).element_sum() > 0.0);
+                    d.key(Key::Escape);
+                    assert!(block(&d).is_none());
+                }
+            }
+            // Dragged by its inside it moves, in any view; outside, another one is drawn.
+            d.look(c);
+            d.drag_world(1, c, c + Vec3::new(3.0, 0.0, 3.0));
+            let (lo, hi) = block(&d).unwrap();
+            let m = (lo + hi) * 0.5;
+            d.drag_world(2, m, m + Vec3::new(0.0, 1.0, 1.0));
+            let by = Vec3::new(0.0, 1.0, 1.0);
+            assert_eq!(block(&d).unwrap(), (lo + by, hi + by));
+            d.drag_world(1, c - Vec3::X * 4.0, c - Vec3::X * 2.0 - Vec3::Z * 2.0);
+            assert_eq!(block(&d).unwrap().0.x, c.x - 4.0);
+        }
+    }
+
     /// Milestone M6: blocks in a map.
     #[test]
     fn blocks_are_drawn_edited_and_built_in_a_map() {

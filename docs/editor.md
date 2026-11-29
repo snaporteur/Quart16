@@ -194,9 +194,11 @@ The format has no map brushes, so **each block drawn in a map is an object** cre
 editor: a mesh, whose faces are textured one by one, with its collision; its origin at the bottom
 centre, and one entity.
 
-- **Block** tool: draw in a 2D view (in the top view it stands on the ground), adjust with the
-  handles, then Enter or "Create". Shapes: box, wedge, cylinder (8 sides). "It collides" is on at
-  first.
+- **Block** tool: drag from a corner to the opposite one in a 2D view. In the top view the block
+  stands on the ground; in a side view it has the depth of the selected blocks, else it is in the
+  middle of the view. A handle stretches it, dragging its inside moves it, dragging elsewhere
+  draws another one; then Enter or "Create". Shapes: box, wedge, cylinder (8 sides). "It collides"
+  is on at first.
 - **Selection** tool: handles on the sides and the corners stretch blocks and zones; their corners,
   not their origin, land on the grid.
 - **Clipping** and **vertex** work on the selected blocks and zones, in all of them at once. With

@@ -760,7 +760,7 @@ impl Editor {
             Tool::Camera => self.camera_tool(id, &mut state.camera_slot, p),
             Tool::Block if p.kind != Kind::Camera => {
                 self.block_tool(ui, tools, p);
-                self.stand_block(s, tools, p);
+                self.stand_block(id, s, tools, p);
             }
             Tool::Clip if p.kind != Kind::Camera => self.clip_tool(tools, p),
             Tool::Vertex if p.kind != Kind::Camera => {
@@ -791,11 +791,13 @@ impl Editor {
         }
     }
 
-    /// Puts a block that is being drawn on the ground, or at the depth the view shows.
-    fn stand_block(&mut self, s: &Scene, tools: &mut ObjState, p: &PaneInput) {
-        if !tools.drawing() {
+    /// Puts a block that is being drawn on the ground, or at the depth of the selected
+    /// blocks, else where the view is.
+    fn stand_block(&mut self, id: usize, s: &Scene, tools: &mut ObjState, p: &PaneInput) {
+        if !tools.drawing(p.slot) {
             return;
         }
+        let selected = self.shapes(id).and_then(|s| ops::bounds(&s.object, &tools.selection));
         let Some((a, b)) = &mut tools.block else { return };
         let size = *b - *a;
         if p.kind == Kind::Top {
@@ -803,11 +805,12 @@ impl Editor {
             b.y = a.y + size.y;
         } else {
             let k = depth(p.kind).as_dvec3();
-            let middle =
-                snap(Vec2::splat((p.ortho.center * depth(p.kind)).element_sum()), self.grid);
-            let low = f64::from(middle.x) - size.dot(k) * 0.5;
-            *a = *a * (DVec3::ONE - k) + k * low;
-            *b = *a + size;
+            let middle = (p.ortho.center * depth(p.kind)).element_sum();
+            let low = middle - size.dot(k) as f32 * 0.5;
+            let low = f64::from(snap(Vec2::splat(low), self.grid).x);
+            let range = selected.unwrap_or((DVec3::splat(low), DVec3::splat(low) + size));
+            *a = *a * (DVec3::ONE - k) + range.0 * k;
+            *b = *b * (DVec3::ONE - k) + range.1 * k;
         }
     }
 
