@@ -157,7 +157,7 @@ static void r_box(e_render_frame *f, const e_mesh *m, uint8_t mat, e_vec3 pos, e
 
 /* A character at the full level: its parts posed (e_anim.h) and drawn one by
  * one, with the character's fog level. */
-static void r_parts(e_render_frame *f, const e_render_inst *ri)
+static E_INLINE void r_parts(e_render_frame *f, const e_render_inst *ri)
 {
     const e_character *ch = ri->u.character;
     e_mat3 rot[E_CHARACTER_MAX_PARTS];

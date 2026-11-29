@@ -80,9 +80,10 @@ static E_INLINE e_fx r_mean_z(const r_pv *a, const r_pv *b, const r_pv *d)
 
 /* Top of the run [a, b) of row gz (chunk origin gx0), with a vertex at every
  * bit of mask_n on its north edge and of mask_s on its south edge: a strip of
- * triangles between the two edges. */
-static void r_grid_top(e_render_frame *f, int gx0, int gz, int a, int b, const e_cell *cell,
-                       uint32_t mask_n, uint32_t mask_s)
+ * triangles between the two edges. Forced inline: it is the main loop of the
+ * grid, and the compilers would otherwise keep it out of line. */
+static E_INLINE void r_grid_top(e_render_frame *f, int gx0, int gz, int a, int b,
+                                const e_cell *cell, uint32_t mask_n, uint32_t mask_s)
 {
     r_pv pn[E_CHUNK_CELLS + 1], ps[E_CHUNK_CELLS + 1];   /* north, south edge */
     int xn[E_CHUNK_CELLS + 1], xs[E_CHUNK_CELLS + 1];    /* their cell offsets */
