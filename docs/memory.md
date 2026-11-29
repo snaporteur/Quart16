@@ -122,7 +122,7 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 285 034 B (`.text` 91 532, `.rodata` 187 582) |
+| NumWorks `tinyengine.bin` | 285 370 B (`.text` 91 532, `.rodata` 187 918) |
 | Casio `TinyEngine.g3a` | 364 788 B (`.text` + `.rodata` 335 648) |
 
 The Casio links every engine object without removing unused sections, so modules a game does not
