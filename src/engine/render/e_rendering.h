@@ -1,9 +1,22 @@
 /*
- * e_rendering.h - the frame pipeline (task T7): culling, transform, near
- * clipping, binning, then the band loop and present.
+ * e_rendering.h - the frame pipeline: culling, transform, near clipping,
+ * binning, then the band loop and present.
  *
  * Internal to the engine: e_engine.c owns one e_renderer and calls it from
  * e_render. The game reaches it only through e_engine.h (e_draw_prefab*).
+ *
+ * Modules (in this directory)
+ *   e_rendering.c          the renderer object, the queue of dynamic objects,
+ *                          one frame as a sequence of stages
+ *   e_render_internal.h    the data of one frame, shared by the stages
+ *   e_render_cull.c        stage 1: visible chunks and instances, levels of detail
+ *   e_render_transform.c   stage 2, one translation unit written in parts:
+ *     e_render_emit.h        one triangle: near clipping, projection, rejection,
+ *                            guard band, limits; the horizontal planes
+ *     e_render_grid.h        the surfaces of the cell grid
+ *     e_render_mesh.h        meshes, boxes, characters, sprites
+ *   e_render_clip.c        the near-plane clipper (e_clip_near)
+ *   e_render_bands.c       binning, the setup cache and stage 3, the band loop
  *
  * ---------------------------------------------------------------------------
  * One frame (e_renderer_frame)
@@ -15,7 +28,8 @@
  *    camera's eye region has it (e_assets.h; r->use_pvs turns this off, and
  *    r->pvs_culled counts the chunks it skipped). Its instances, and the
  *    dynamic objects of e_draw_prefab*, are kept when their bounding sphere
- *    (half as large again for an animated or a sprite prefab) does; each gets a level of detail from its LOD depth (e_assets.h: the
+ *    (half as large again for an animated or a sprite prefab) touches the
+ *    frustum. Each gets a level of detail from its LOD depth (e_assets.h: the
  *    nearest depth of its bounding box, at least 9/11 of the camera's
  *    Chebyshev distance to its chunk): the full mesh (an animated character:
  *    its posed parts), the box mesh, the impostor (the prefab's sprite when it
@@ -30,70 +44,74 @@
  *    - Grid surfaces, generated from the cells of the kept chunks:
  *        tops: each row of a chunk is cut into runs of identical cells
  *          (height, ground, NO_FLOOR), one polygon per run, skipped for
- *          E_CELL_NO_FLOOR and when the camera is not above it. A sloped
- *          cell (E_CELL_SLOPED) is a run of its own, drawn as its two
- *          triangles, textured (R_TEX, one repeat per cell) and back-face
- *          culled, with the light of its e_slope and one fog level each. The long edges
+ *          E_CELL_NO_FLOOR and when the camera is not above it. The long edges
  *          of a run also get a vertex at every run boundary of the
  *          neighbouring row, so that no vertex of a neighbour lies inside an
  *          edge (no T-junction, hence no crack between rows);
+ *        sloped tops: a sloped cell (E_CELL_SLOPED) is a run of its own, drawn
+ *          as its two triangles, textured (one repeat per cell) and back-face
+ *          culled, each with the light of its e_slope and its own fog level;
  *        sides: a vertical quad where two neighbouring cells differ in
  *          height, facing the lower cell, in the higher cell's ground
  *          material, flat; skipped when the higher cell is NO_FLOOR (its
  *          instance mesh has its own walls) and when the camera is behind it.
  *          Next to a sloped cell the side follows both edges (one cell per
  *          piece, two triangles when the edges cross, in the higher cell's
- *          material). Nothing is drawn against the outside of the map. North and south
- *          sides are cut into 2-cell pieces (the top above them gets the
- *          matching vertices), so that each piece gets its own fog level.
+ *          material). Nothing is drawn against the outside of the map. North
+ *          and south sides are cut into 2-cell pieces (the top above them gets
+ *          the matching vertices), so that each piece gets its own fog level.
+ *    - Meshes: vertices are rotated camera-relative (view = Rview * (Rmodel p +
+ *      T - C), composed once per instance). The vertices of textured faces are
+ *      projected per face; the others lazily (only the ones a kept triangle
+ *      uses) and shared between the faces of the mesh.
  *    - Characters: the parts are posed down the skeleton (e_anim.h) and each
  *      drawn as a mesh with the character's fog level.
  *    - Sprites: an upright textured quad facing the camera.
- *    - Meshes: vertices are rotated camera-relative (view = Rview * (Ryaw p +
- *      T - C), composed once per instance), projected lazily (only the ones a
- *      kept triangle uses), shared between the faces of the mesh.
  *    - Every triangle is clipped against the near plane Z = E_NEAR in view
- *      space (e_clip_near) and backface-culled on the screen (both windings
- *      are kept for E_FACE_DOUBLE_SIDED faces and for the grid, whose
- *      visibility is decided analytically).
+ *      space (e_clip_near). Mesh faces and sloped tops are backface-culled on
+ *      the screen; both windings are kept for E_FACE_DOUBLE_SIDED faces, for
+ *      sprites and for the flat tops and sides of the grid, whose visibility
+ *      is decided analytically.
  *    - Light: e_face.light for yaw 0, recomputed from the rotated normal and
  *      sun_dir otherwise (ambient + (255 - ambient) * max(0, n.sun), the
- *      compiler's formula); E_MAT_UNLIT is full light. Fog: from the depth Z,
- *      fog start -> level 0 to fog end -> E_FOG_LEVELS - 1 (game data, the
- *      scene's fog; defaults E_FOG_START and E_DRAW_DISTANCE), rounded
- *      (E_MAT_NO_FOG: level 0). Mesh faces get the level of their
- *      instance's LOD depth; grid sides the mean depth of their corners, at
- *      least 9/11 of the camera's Chebyshev distance to the side (a bound of
- *      the depth of its on-screen points). Horizontal faces get it per screen
- *      row: a horizontal
- *      plane has a constant depth along a row, so the rows where its fog level
- *      changes are computed once per plane and the triangle is drawn once per
- *      fog slice into a sub-band limited to those rows (pixel-exact, since the
- *      rasterizer gives the same result whatever the band split).
+ *      compiler's formula); E_MAT_UNLIT is full light.
+ *    - Fog: from the depth Z, fog start -> level 0 to fog end ->
+ *      E_FOG_LEVELS - 1 (game data, the scene's fog; defaults E_FOG_START and
+ *      E_DRAW_DISTANCE), rounded (E_MAT_NO_FOG: level 0). Mesh faces get the
+ *      level of their instance's LOD depth; grid sides the mean depth of their
+ *      corners, at least 9/11 of the camera's Chebyshev distance to the side
+ *      (a bound of the depth of its on-screen points). Horizontal faces get it
+ *      per screen row: a horizontal plane has a constant depth along a row, so
+ *      the rows where its fog level changes are computed once per plane and
+ *      the triangle is drawn once per fog slice into a sub-band limited to
+ *      those rows (pixel-exact, since the rasterizer gives the same result
+ *      whatever the band split).
  *    - Horizontal faces (grid tops, E_FACE_HORIZONTAL faces) use the floor
  *      rasterizer when their material is textured (exact perspective, texture
  *      laid in world X/Z, one texture repeat per cell for a texture of any
  *      size), and flat triangles otherwise. One e_floor setup per distinct
  *      (plane height, texture width) per frame, cached (E_RENDER_MAX_PLANES).
- *    - Guard band (task T10): a triangle that reaches beyond E_RASTER_GUARD
- *      px is clipped once here (e_raster_clip_guard) and kept as the pieces
- *      of its fan, with the new vertices appended to the vertex buffer, so
- *      the bands never clip.
- *    - Binning: each triangle records the bands its rows cover.
+ *    - Guard band: a triangle that reaches beyond E_RASTER_GUARD pixels is
+ *      clipped once here (e_raster_clip_guard) and kept as the pieces of its
+ *      fan, with the new vertices appended to the vertex buffer, so the bands
+ *      never clip.
+ *    - Binning: each triangle records the bands its rows cover, and the
+ *      triangles are then sorted by band.
  *    Limits: E_MAX_VERTS screen vertices, E_MAX_TRIS triangles and
  *    E_MAX_BIN_ENTRIES bin entries per frame. Past a limit, triangles are
  *    dropped and counted in e_stats.tris_dropped; nothing overflows.
  *
  * 3. Bands (E_STAGE_RASTER, E_STAGE_PRESENT): for each band, top to bottom,
  *    ask the target callback for the band's colour memory when there is one
- *    (e_render_to; else the renderer's own band buffer), e_band_clear to the
- *    sky colour, draw its bin, call present. A triangle is set up
- *    (e_raster_prep*: sorted edges and planes) once, at the first band that
- *    draws it, and all its fog slices in that band share the setup; when it
- *    spans more bands the setup is kept in a slot of the frame arena until
- *    its last band, so each later band only clips the prepared edges to its
- *    rows, and the slot is then recycled (task T10). With the arena full the
- *    setup is simply redone per band: same pixels, never a drop.
+ *    (e_render_to; else the renderer's own band buffer), clear it to the sky
+ *    colour (in platform memory: clear the depth only, then write the sky
+ *    where nothing was drawn), draw its triangles, call present. A triangle
+ *    is set up (e_raster_prep*: sorted edges and planes) once, at the first
+ *    band that draws it, and all its fog slices in that band share the setup;
+ *    when it spans more bands the setup is kept in a slot of the frame arena
+ *    until its last band, so each later band only clips the prepared edges to
+ *    its rows, and the slot is then recycled. With the arena full the setup is
+ *    simply redone per band: same pixels, never a drop.
  *    The 2D layer (e_text.h: e_draw_text, e_draw_rect) is drawn into each
  *    band last, over the 3D and the sky, just before present.
  *
@@ -148,7 +166,7 @@ enum {
     E_RASTER_PATH_NOCACHE = 1,  /* clipping at bin time, setup redone in
                                    every band (what a full arena falls back
                                    to) */
-    E_RASTER_PATH_LEGACY = 2    /* the pre-T10 path: e_raster_tri_* in every
+    E_RASTER_PATH_LEGACY = 2    /* the reference path: e_raster_tri_* in every
                                    band, which clips and sets up each time */
 };
 
