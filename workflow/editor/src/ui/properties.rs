@@ -228,7 +228,7 @@ fn read_scene(path: &std::path::Path) -> Option<Scene> {
     Some(Scene { file, grids: Arc::default(), groups })
 }
 
-fn label(ui: &Ui, text: &str) {
+pub(super) fn label(ui: &Ui, text: &str) {
     ui.align_text_to_frame_padding();
     ui.text(text);
     ui.same_line_with_pos(VALUE_X);

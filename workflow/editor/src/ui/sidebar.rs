@@ -6,8 +6,8 @@ use imgui::{StyleColor, StyleVar, Ui};
 use super::dialogs::Dialog;
 use super::map::{INFO_SPAWN, ObjectUse, PROP_STATIC, Tool};
 use super::{Editor, Input};
-use crate::doc::map;
 use crate::doc::project::AssetKind;
+use crate::doc::{Kind, map};
 
 pub const TOOLS_W: f32 = 44.0;
 pub const SIDEBAR_W: f32 = 230.0;
@@ -51,6 +51,30 @@ fn icon(t: Tool) -> &'static [&'static [[f32; 2]]] {
             &[[3.0, 11.0], [11.0, 3.0]],
             &[[11.0, 19.0], [19.0, 11.0]],
         ],
+        Tool::Block => &[
+            &[
+                [3.0, 7.0],
+                [11.0, 3.0],
+                [19.0, 7.0],
+                [19.0, 15.0],
+                [11.0, 19.0],
+                [3.0, 15.0],
+                [3.0, 7.0],
+            ],
+            &[[3.0, 7.0], [11.0, 11.0], [19.0, 7.0]],
+            &[[11.0, 11.0], [11.0, 19.0]],
+        ],
+        Tool::Clip => &[
+            &[[3.0, 19.0], [19.0, 3.0]],
+            &[[4.0, 12.0], [4.0, 4.0], [12.0, 4.0]],
+            &[[10.0, 18.0], [18.0, 18.0], [18.0, 10.0]],
+        ],
+        Tool::Vertex => &[
+            &[[5.0, 6.0], [17.0, 4.0], [15.0, 17.0], [4.0, 14.0], [5.0, 6.0]],
+            &[[3.0, 4.0], [7.0, 4.0], [7.0, 8.0], [3.0, 8.0], [3.0, 4.0]],
+            &[[15.0, 2.0], [19.0, 2.0], [19.0, 6.0], [15.0, 6.0], [15.0, 2.0]],
+            &[[13.0, 15.0], [17.0, 15.0], [17.0, 19.0], [13.0, 19.0], [13.0, 15.0]],
+        ],
         Tool::Displacement => &[
             &[
                 [2.0, 18.0],
@@ -73,9 +97,9 @@ fn icon(t: Tool) -> &'static [&'static [[f32; 2]]] {
 }
 
 impl Editor {
-    pub(super) fn tool_bar(&mut self, ui: &Ui) {
+    pub(super) fn tool_bar(&mut self, ui: &Ui, kind: Kind) {
         let [x, y] = ui.cursor_screen_pos();
-        for (n, (tool, label, _)) in Tool::ALL.into_iter().enumerate() {
+        for (n, (tool, label, _)) in Tool::ALL.into_iter().filter(|t| t.0.fits(kind)).enumerate() {
             let p = [x + 5.0, y + 6.0 + n as f32 * (ICON + 3.0)];
             ui.set_cursor_screen_pos(p);
             if ui.invisible_button(label, [ICON, ICON]) {
@@ -118,6 +142,7 @@ impl Editor {
                         self.properties();
                     }
                 }
+                ui.checkbox("Show collisions", &mut self.show_collisions);
                 ui.separator();
                 ui.text("LoadGroups");
                 self.load_groups(ui, id);

@@ -57,7 +57,7 @@ fn each_file(
         file!(path, SceneFile::read, |c, f| refs::scene(c, &p.classes, f));
     }
     for (_, path) in files("objects", OBJECT_SUFFIX)? {
-        file!(path, Object::load, refs::object);
+        file!(path, Object::read, refs::object);
     }
     for (_, path) in files("cutscenes", CUTSCENE_SUFFIX)? {
         file!(path, Cutscene::read, refs::cutscene);

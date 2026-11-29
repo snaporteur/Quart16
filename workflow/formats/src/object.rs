@@ -102,6 +102,14 @@ fn default_lod() -> [f64; 3] {
 }
 
 impl Object {
+    /// Reads an object file without checking what it holds: an editor must open what it saved.
+    pub fn read(path: &Path) -> Result<Self> {
+        let o: Object = read_json(path)?;
+        check_header(&o.format, o.version, OBJECT_FORMAT)
+            .with_context(|| format!("invalid object {}", path.display()))?;
+        Ok(o)
+    }
+
     /// Loads and checks an object file.
     pub fn load(path: &Path) -> Result<Self> {
         let o: Object = read_json(path)?;

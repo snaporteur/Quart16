@@ -75,8 +75,17 @@ impl Views {
 
     /// Centres every view on a point.
     pub fn look_at(&mut self, p: Vec3) {
-        self.panes.iter_mut().for_each(|x| x.ortho.center = p);
+        self.panes.iter_mut().for_each(|x| x.ortho = Ortho { center: p, zoom: 32.0 });
         self.free.pos = p - self.free.forward() * 14.0;
+    }
+
+    /// Shows a whole box in every view of about `size` points.
+    pub fn fit(&mut self, lo: Vec3, hi: Vec3, size: Vec2) {
+        let r = ((hi - lo).max_element() * 0.5).max(0.25);
+        let zoom = size.min_element().max(64.0) * 0.35 / r;
+        let center = (lo + hi) * 0.5;
+        self.panes.iter_mut().for_each(|x| x.ortho = Ortho { center, zoom });
+        self.free.pos = center - self.free.forward() * r * 3.5;
     }
 
     /// Shows the views in the rectangle of size `area` at the cursor. Returns what the mouse

@@ -33,7 +33,7 @@ pub struct Model {
     pub materials: Vec<String>,
     pub edges: Vec<[Vec3; 2]>,
     /// The edges of the volumes that are not drawn: collisions, zones, occluders.
-    pub hidden: Vec<[Vec3; 2]>,
+    pub hidden: Vec<([Vec3; 2], Role)>,
     pub min: Vec3,
     pub max: Vec3,
     /// It has blocking volumes or zones: it cannot be tilted.
@@ -101,14 +101,13 @@ impl Model {
             let base: Vec<Vec2> = v.base.iter().map(|&b| v2(b)).collect();
             let h = |h: &[f64]| h.iter().map(|&y| y as f32).collect::<Vec<_>>();
             let edges = prism_edges(&base, &h(&v.bottom), &h(&v.top));
-            if v.role.drawn() {
-                m.edges.extend(edges)
-            } else {
-                m.hidden.extend(edges)
+            match v.role.drawn() {
+                true => m.edges.extend(edges),
+                false => m.hidden.extend(edges.into_iter().map(|e| (e, v.role))),
             }
             m.upright |= v.role.blocks() || v.role == Role::Zone;
         }
-        let all = || m.edges.iter().chain(&m.hidden).flatten().copied();
+        let all = || m.edges.iter().chain(m.hidden.iter().map(|h| &h.0)).flatten().copied();
         m.min = all().reduce(Vec3::min).unwrap_or_default();
         m.max = all().reduce(Vec3::max).unwrap_or_default();
         m

@@ -102,6 +102,7 @@ impl Editor {
         self.docs.list.clear();
         self.views.clear();
         self.maps.clear();
+        self.objects.clear();
         self.models.clear();
         self.problems.clear();
         self.active = None;
@@ -250,6 +251,12 @@ impl Editor {
     /// The properties of the selection; of the map without one.
     pub(super) fn properties(&mut self) {
         let Some(id) = self.active else { return };
+        if let Some(o) = self.object(id) {
+            let state = self.objects.remove(&id).unwrap_or_default();
+            self.part_properties(id, &o, &state);
+            self.objects.insert(id, state);
+            return;
+        }
         let Some(s) = self.scene(id) else { return };
         let state = self.maps.remove(&id).unwrap_or_default();
         self.open_properties(id, &s, &state);
@@ -339,6 +346,7 @@ impl Editor {
         self.report(r);
         self.views.retain(|v| v.0 != id);
         self.maps.remove(&id);
+        self.objects.remove(&id);
         if self.active == Some(id) {
             self.active = None;
         }

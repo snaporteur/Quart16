@@ -7,6 +7,7 @@ use tinyengine_formats::file::check_name;
 use tinyengine_formats::project::Material;
 
 use super::Editor;
+use super::object_forms::{ObjectForm, PartForm};
 use super::properties::{EntityForm, MapForm, SpawnForm};
 use crate::doc::content::Scene;
 use crate::doc::project::{Asset, AssetKind};
@@ -36,6 +37,8 @@ pub enum Dialog {
     Entity(Box<EntityForm>),
     Spawn(Box<SpawnForm>),
     Map(Box<MapForm>),
+    Part(Box<PartForm>),
+    Object(Box<ObjectForm>),
     /// Of a document.
     NewGroup(usize, String),
     /// A loadgroup of a document, and whether it starts loaded.
@@ -108,6 +111,8 @@ impl Dialog {
             Dialog::Entity(_) => "Object Properties".into(),
             Dialog::Spawn(_) => "Object Properties".into(),
             Dialog::Map(_) => "Map Properties".into(),
+            Dialog::Part(_) => "Part Properties".into(),
+            Dialog::Object(_) => "Object Properties".into(),
             Dialog::NewGroup(..) => "New LoadGroup".into(),
             Dialog::Group(_, n, _) => format!("LoadGroup {n}"),
         }
@@ -281,6 +286,8 @@ impl Editor {
             Dialog::Entity(form) => self.entity_form(ui, form),
             Dialog::Spawn(form) => self.spawn_form(ui, form),
             Dialog::Map(form) => self.map_form(ui, form),
+            Dialog::Part(form) => self.part_form(ui, form),
+            Dialog::Object(form) => self.object_form(ui, form),
             Dialog::NewGroup(id, name) => self.named(
                 ui,
                 name,

@@ -1,5 +1,4 @@
-//! The map editor: what the views show of a scene, the selection and the tools. The object
-//! editor only shows its object for now.
+//! The map editor: what the views show of a scene, the selection and the tools.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -11,9 +10,11 @@ use tinyengine_formats::project::{Material, Project as Merged, Sun};
 use tinyengine_formats::terrain::TerrainGrids;
 
 use super::dialogs::{Dialog, color_of, parse_color};
+use super::object::role_color;
 use super::terrain::Work;
 use super::views::PaneInput;
 use super::{Editor, Output};
+use crate::doc::Kind as DocKind;
 use crate::doc::content::{Content, Image, Scene};
 use crate::doc::map::{self, Clip, Key};
 use crate::geom::camera::Kind;
@@ -22,22 +23,22 @@ use crate::geom::mesh::{Ground, Model, Tri, chunks, prism_edges, same_chunk};
 use crate::geom::pick::{Ray, bounds};
 use crate::view::{Layer, Lines, Vertex, line};
 
-const WHITE: [f32; 3] = [0.91; 3];
+pub(super) const WHITE: [f32; 3] = [0.91; 3];
 const MAGENTA: [f32; 3] = [1.0, 0.48, 0.85];
-const YELLOW: [f32; 3] = [0.9, 0.75, 0.2];
+pub(super) const YELLOW: [f32; 3] = [0.9, 0.75, 0.2];
 const GREEN: [f32; 3] = [0.19, 0.82, 0.35];
-const RED: [f32; 3] = [1.0, 0.23, 0.19];
+pub(super) const RED: [f32; 3] = [1.0, 0.23, 0.19];
 const GROUND: [f32; 3] = [0.40; 3];
 const STEEP: [f32; 3] = [1.0, 0.35, 0.1];
 
 /// Pixels the mouse moves before a press becomes a drag.
-const DRAG_START: f32 = 4.0;
+pub(super) const DRAG_START: f32 = 4.0;
 /// Pixels around a thing that still select it in a 2D view.
-const GRAB: f32 = 4.0;
+pub(super) const GRAB: f32 = 4.0;
 /// Half the side of the cube that shows a point of logic.
 const POINT: f32 = 0.25;
 /// Steps of a rotation, degrees.
-const ANGLE_STEP: f32 = 15.0;
+pub(super) const ANGLE_STEP: f32 = 15.0;
 /// Half the width, and the height, of the box that shows a spawn.
 const SPAWN: (f32, f32) = (0.25, 1.75);
 /// The class of scenery, and the editor's own class for the spawns.
@@ -51,19 +52,34 @@ pub enum Tool {
     Magnify,
     Camera,
     Entity,
+    Block,
     Texture,
+    Clip,
+    Vertex,
     Displacement,
 }
 
 impl Tool {
-    pub const ALL: [(Tool, &str, K); 6] = [
+    pub const ALL: [(Tool, &str, K); 9] = [
         (Tool::Select, "Selection (Shift+S)", K::S),
         (Tool::Magnify, "Magnify (Shift+G)", K::G),
         (Tool::Camera, "Camera (Shift+C)", K::C),
         (Tool::Entity, "Entity (Shift+E)", K::E),
+        (Tool::Block, "Block (Shift+B)", K::B),
         (Tool::Texture, "Texture application (Shift+A)", K::A),
+        (Tool::Clip, "Clipping (Shift+X)", K::X),
+        (Tool::Vertex, "Vertex (Shift+V)", K::V),
         (Tool::Displacement, "Displacement (Shift+D)", K::D),
     ];
+
+    /// The tool exists in the editor of a type of document.
+    pub fn fits(self, kind: DocKind) -> bool {
+        match self {
+            Tool::Select | Tool::Magnify | Tool::Camera | Tool::Texture => true,
+            Tool::Entity | Tool::Displacement => kind == DocKind::Scene,
+            Tool::Block | Tool::Clip | Tool::Vertex => kind == DocKind::Object,
+        }
+    }
 }
 
 /// See [`Editor::object_use`].
@@ -109,7 +125,6 @@ enum What {
         angle: f32,
     },
     Marquee,
-    Camera,
 }
 
 /// The map editor of a document.
@@ -121,12 +136,14 @@ pub struct MapState {
     /// The loadgroup that receives what is placed.
     pub group: Option<String>,
     drag: Option<Drag>,
+    camera_slot: Option<usize>,
     /// The handles rotate the selection.
     rotating: bool,
     /// What the layers were built from. The content is kept, so that its address stays its own.
     stamp: Vec<usize>,
     shown: Option<Arc<Content>>,
     shown_hidden: Vec<Option<String>>,
+    shown_collisions: bool,
     items: Vec<Item>,
     /// The terrain, chunk by chunk, and what it was built from.
     ground: Vec<(Ground, Arc<Layer>)>,
@@ -144,7 +161,7 @@ pub struct MapState {
 pub type Models = HashMap<String, (usize, Option<Arc<Model>>)>;
 
 /// What drawing a triangle needs to know of the project.
-struct Look<'a> {
+pub(super) struct Look<'a> {
     materials: HashMap<String, Material>,
     images: HashMap<&'a str, &'a Image>,
     to_sun: Vec3,
@@ -153,7 +170,7 @@ struct Look<'a> {
 
 impl Look<'_> {
     /// Adds triangles to a layer, lit like the compiler does.
-    fn add(&self, layer: &mut Layer, tris: &[Tri], names: &[String], m: Mat4) {
+    pub(super) fn add(&self, layer: &mut Layer, tris: &[Tri], names: &[String], m: Mat4) {
         let q = Quat::from_mat4(&m);
         for t in tris {
             let material = names.get(t.material).and_then(|n| self.materials.get(n));
@@ -212,8 +229,14 @@ fn item(s: &Scene, key: Key, model: Option<Arc<Model>>) -> Item {
             let zone = i.and_then(|i| i.zone.as_ref().map(|z| (i, z)));
             match (&model, zone) {
                 (Some(model), _) => {
-                    let all = if model.edges.is_empty() { &model.hidden } else { &model.edges };
-                    all.iter().map(|e| e.map(|p| m.transform_point3(p))).collect()
+                    let hidden = model.hidden.iter().map(|h| &h.0);
+                    let hidden = hidden.filter(|_| model.edges.is_empty());
+                    model
+                        .edges
+                        .iter()
+                        .chain(hidden)
+                        .map(|e| e.map(|p| m.transform_point3(p)))
+                        .collect()
                 }
                 (None, Some((i, z))) => {
                     let base = map::zone_base(i);
@@ -320,13 +343,13 @@ impl MapState {
 }
 
 /// The projection of a box in a 2D view.
-fn rect(min: Vec3, max: Vec3, u: Vec3, v: Vec3) -> (Vec2, Vec2) {
+pub(super) fn rect(min: Vec3, max: Vec3, u: Vec3, v: Vec3) -> (Vec2, Vec2) {
     let (a, b) = (Vec2::new(min.dot(u), min.dot(v)), Vec2::new(max.dot(u), max.dot(v)));
     (a.min(b), a.max(b))
 }
 
 /// A rectangle of a 2D view, as lines.
-fn outline(out: &mut Lines, kind: Kind, a: Vec2, b: Vec2, color: [f32; 3]) {
+pub(super) fn outline(out: &mut Lines, kind: Kind, a: Vec2, b: Vec2, color: [f32; 3]) {
     let (u, v) = kind.axes();
     let p = |x: f32, y: f32| u * x + v * y;
     let c = [p(a.x, a.y), p(b.x, a.y), p(b.x, b.y), p(a.x, b.y)];
@@ -334,7 +357,7 @@ fn outline(out: &mut Lines, kind: Kind, a: Vec2, b: Vec2, color: [f32; 3]) {
 }
 
 /// The key axis of a 2D view's depth.
-fn depth(kind: Kind) -> Vec3 {
+pub(super) fn depth(kind: Kind) -> Vec3 {
     let (u, v) = kind.axes();
     u.cross(v).abs()
 }
@@ -362,7 +385,7 @@ impl Editor {
     }
 
     /// Reads the objects that changed. Returns a number that changes with them.
-    fn refresh_models(&mut self) -> Vec<usize> {
+    pub(super) fn refresh_models(&mut self) -> Vec<usize> {
         let Some(p) = &self.project else { return Vec::new() };
         let mut stamp = vec![p.revision as usize];
         let objects = self.docs.list.iter().filter_map(|d| match &*d.history.now {
@@ -392,7 +415,7 @@ impl Editor {
             }
             let model = match open.get(&a.name) {
                 Some((_, o)) => Some(Model::new(o)),
-                None => Object::load(&p.file(a)).ok().map(|o| Model::new(&o)),
+                None => Object::read(&p.file(a)).ok().map(|o| Model::new(&o)),
             };
             self.models.insert(a.name.clone(), (from, model.map(Arc::new)));
         }
@@ -411,17 +434,22 @@ impl Editor {
         let content = d.history.now.clone();
         let mut state = self.maps.remove(&id).unwrap_or_default();
         let same = state.shown.as_ref().is_some_and(|c| Arc::ptr_eq(c, &content));
-        if !same || state.stamp != stamp || state.shown_hidden != state.hidden {
+        if !same
+            || state.stamp != stamp
+            || state.shown_hidden != state.hidden
+            || state.shown_collisions != self.show_collisions
+        {
             state.stamp = stamp;
             state.shown = Some(content.clone());
             state.shown_hidden = state.hidden.clone();
+            state.shown_collisions = self.show_collisions;
             self.build_layers(&mut state, &content);
         }
         self.maps.insert(id, state);
     }
 
     /// What drawing needs to know of the project.
-    fn look(&self) -> Option<Look<'_>> {
+    pub(super) fn look(&self) -> Option<Look<'_>> {
         let p = self.project.as_ref()?;
         let sun = Merged::load(&p.path).map_or_else(|_| Sun::default(), |m| m.sun);
         Some(Look {
@@ -477,48 +505,43 @@ impl Editor {
     fn build_layers(&self, state: &mut MapState, content: &Content) {
         let Some(look) = self.look() else { return };
         let mut layer = Layer::new();
-        match content {
-            Content::Object(o) => {
-                let m = Model::new(o);
-                look.add(&mut layer, &m.tris, &m.materials, Mat4::IDENTITY);
-                m.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], WHITE));
-                for e in &m.hidden {
-                    line(&mut layer.edges, e[0], e[1], YELLOW);
-                    line(&mut layer.marks, e[0], e[1], YELLOW);
-                }
-            }
-            Content::Scene(s) => {
-                let shown = |k: &Key| !state.hidden.contains(&map::group_of(s, k));
-                let keys = map::keys(s).into_iter().filter(shown);
-                state.items = keys
-                    .map(|k| {
-                        let object = match &k {
-                            Key::Entity(id) => map::entity(s, id).map(|i| i.object.clone()),
-                            Key::Spawn(_) => None,
-                        };
-                        item(s, k, object.and_then(|o| self.model(&o)))
-                    })
-                    .collect();
-                for i in &state.items {
-                    let e = match &i.key {
-                        Key::Entity(id) => map::entity(s, id),
+        if let Content::Scene(s) = content {
+            let shown = |k: &Key| !state.hidden.contains(&map::group_of(s, k));
+            let keys = map::keys(s).into_iter().filter(shown);
+            state.items = keys
+                .map(|k| {
+                    let object = match &k {
+                        Key::Entity(id) => map::entity(s, id).map(|i| i.object.clone()),
                         Key::Spawn(_) => None,
                     };
-                    let color = match (&i.key, e) {
-                        (Key::Spawn(_), _) => GREEN,
-                        (_, Some(e)) if e.zone.is_some() => YELLOW,
-                        (_, Some(e)) if e.is_static() => WHITE,
-                        _ => MAGENTA,
-                    };
-                    i.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], color));
-                    if let Some(m) = &i.model {
-                        look.add(&mut layer, &m.tris, &m.materials, i.m);
-                    } else {
-                        i.edges.iter().for_each(|e| line(&mut layer.marks, e[0], e[1], color));
+                    item(s, k, object.and_then(|o| self.model(&o)))
+                })
+                .collect();
+            for i in &state.items {
+                let e = match &i.key {
+                    Key::Entity(id) => map::entity(s, id),
+                    Key::Spawn(_) => None,
+                };
+                let color = match (&i.key, e) {
+                    (Key::Spawn(_), _) => GREEN,
+                    (_, Some(e)) if e.zone.is_some() => YELLOW,
+                    (_, Some(e)) if e.is_static() => WHITE,
+                    _ => MAGENTA,
+                };
+                i.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], color));
+                if let Some(m) = i.model.as_ref().filter(|_| self.show_collisions) {
+                    for (e, role) in &m.hidden {
+                        let [a, b] = e.map(|p| i.m.transform_point3(p));
+                        line(&mut layer.edges, a, b, role_color(*role));
+                        line(&mut layer.marks, a, b, role_color(*role));
                     }
                 }
+                if let Some(m) = &i.model {
+                    look.add(&mut layer, &m.tris, &m.materials, i.m);
+                } else {
+                    i.edges.iter().for_each(|e| line(&mut layer.marks, e[0], e[1], color));
+                }
             }
-            _ => {}
         }
         state.layer = Arc::new(layer);
     }
@@ -531,15 +554,8 @@ impl Editor {
         panes: &[PaneInput],
         out: &mut Output,
     ) -> String {
+        let Some(scene) = self.scene(id) else { return String::new() };
         self.refresh_layers(id);
-        let Some(scene) = self.scene(id) else {
-            if let Some(state) = self.maps.get(&id) {
-                for r in &mut out.views {
-                    r.layers = vec![state.layer.clone()];
-                }
-            }
-            return self.status(panes, None);
-        };
         self.refresh_ground(id, &scene);
         let mut state = self.maps.remove(&id).unwrap_or_default();
         state.selection.retain(|k| map::exists(&scene, k));
@@ -604,15 +620,9 @@ impl Editor {
         }
         match self.tool {
             Tool::Select => self.select_tool(ui, id, s, state, p),
-            Tool::Magnify => {
-                if p.pressed && p.kind != Kind::Camera {
-                    let factor = if ui.io().key_alt { 0.5 } else { 2.0 };
-                    if let Some(v) = self.views.iter_mut().find(|v| v.0 == id) {
-                        v.1.ortho_mut(p.slot).zoom_at(p.kind, p.size, p.mouse, factor);
-                    }
-                }
-            }
-            Tool::Camera => self.camera_tool(id, state, p),
+            Tool::Magnify => self.magnify(ui, id, p),
+            Tool::Camera => self.camera_tool(id, &mut state.camera_slot, p),
+            Tool::Block | Tool::Clip | Tool::Vertex => {}
             Tool::Displacement | Tool::Texture => self.brush_tool(ui, id, s, state, p),
             Tool::Entity => {
                 if p.pressed {
@@ -623,8 +633,17 @@ impl Editor {
         }
     }
 
-    /// Pressing puts the free camera there; dragging turns it.
-    fn camera_tool(&mut self, id: usize, state: &mut MapState, p: &PaneInput) {
+    pub(super) fn magnify(&mut self, ui: &Ui, id: usize, p: &PaneInput) {
+        if p.pressed && p.kind != Kind::Camera {
+            let factor = if ui.io().key_alt { 0.5 } else { 2.0 };
+            if let Some(v) = self.views.iter_mut().find(|v| v.0 == id) {
+                v.1.ortho_mut(p.slot).zoom_at(p.kind, p.size, p.mouse, factor);
+            }
+        }
+    }
+
+    /// Pressing puts the free camera there; dragging turns it. `slot` is the view it started in.
+    pub(super) fn camera_tool(&mut self, id: usize, slot: &mut Option<usize>, p: &PaneInput) {
         if p.kind == Kind::Camera {
             return;
         }
@@ -635,16 +654,9 @@ impl Editor {
         if p.pressed {
             let keep = free.pos * depth(p.kind);
             free.pos = u * at.x + v * at.y + keep;
-            state.drag = Some(Drag {
-                slot: p.slot,
-                mouse: p.mouse,
-                from: at,
-                moving: true,
-                what: What::Camera,
-            });
+            *slot = Some(p.slot);
         }
-        let dragging = state.drag.as_ref().is_some_and(|d| d.slot == p.slot);
-        if dragging && p.held {
+        if *slot == Some(p.slot) && p.held {
             let d = u * (at.x - free.pos.dot(u)) + v * (at.y - free.pos.dot(v));
             if d.length() * p.ortho.zoom > DRAG_START {
                 if p.kind == Kind::Top {
@@ -655,8 +667,8 @@ impl Editor {
                 }
             }
         }
-        if dragging && p.released {
-            state.drag = None;
+        if *slot == Some(p.slot) && p.released {
+            *slot = None;
         }
     }
 
@@ -949,6 +961,7 @@ impl Editor {
     }
 
     pub(super) fn copy(&mut self, id: usize) {
+        self.object_copy(id);
         if let (Some(s), Some(m)) = (self.scene(id), self.maps.get(&id)) {
             let clip = map::copy(&s, &m.selection);
             if !clip.is_empty() {
@@ -959,6 +972,9 @@ impl Editor {
 
     /// Pastes one grid step aside, in any open scene.
     pub(super) fn paste(&mut self, id: usize) {
+        if self.object(id).is_some() {
+            return self.object_paste(id);
+        }
         let clip: Clip = self.clip.clone();
         if clip.is_empty() || self.scene(id).is_none() {
             return;
@@ -971,6 +987,13 @@ impl Editor {
 
     pub(super) fn cut(&mut self, id: usize) {
         self.copy(id);
+        let parts = self.objects.get_mut(&id).map(|s| std::mem::take(&mut s.selection));
+        if let Some(list) = parts.filter(|l| !l.is_empty()) {
+            self.edit_object(id, |o| {
+                crate::doc::object::remove(o, &list);
+                Ok(())
+            });
+        }
         let list = self.maps.get(&id).map(|m| m.selection.clone()).unwrap_or_default();
         if !list.is_empty() {
             self.edit_scene(id, |s| map::remove(s, &list));
@@ -978,7 +1001,7 @@ impl Editor {
     }
 }
 
-fn corners(a: Vec2, b: Vec2) -> [Vec2; 4] {
+pub(super) fn corners(a: Vec2, b: Vec2) -> [Vec2; 4] {
     [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)]
 }
 

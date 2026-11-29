@@ -117,7 +117,7 @@ impl Content {
     pub fn load(kind: Kind, path: &Path) -> Result<Self> {
         Ok(match kind {
             Kind::Project => Self::Project(ProjectFile::read(path)?),
-            Kind::Object => Self::Object(Object::load(path)?),
+            Kind::Object => Self::Object(Object::read(path)?),
             Kind::Gamestate => Self::Gamestate(Gamestate::read(path)?),
             Kind::Texture => Self::Texture(Image::load(path)?),
             Kind::Scene => {

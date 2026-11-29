@@ -3,7 +3,8 @@
 Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
 with document tabs and the four views), M1 (the source formats, read and written), M2 (the
 shell: project, content browser, undo, saving, problems, textures), M3 (the map: views, selection,
-placement, properties, LoadGroups, Run) and M4 (the terrain: displacement, painting). Objects are shown but not edited; gamestates and the project
+placement, properties, LoadGroups, Run) and M4 (the terrain: displacement, painting)
+and M5 (the objects: modelling, collisions). Gamestates and the project
 settings have no editor yet.
 
 ```bash
@@ -171,7 +172,7 @@ editor-only grouping of this kind.
 ### 4.4 Blocks in a map
 
 The format has no map brushes, so **each block drawn in a map is an object** created by the
-editor, with a `solid` volume by default, its origin at the bottom centre, and one instance.
+editor: a mesh, whose faces are textured one by one, with its collision box; its origin at the bottom centre, and one instance.
 
 - Block shapes: box, wedge, cylinder (at most 8 sides).
 - **Copying a block copies it entirely:** the copy has its own object file. Blocks never share an
@@ -208,27 +209,31 @@ toolchain (CMake, a C compiler, raylib). Starting at the free camera needs a C c
 
 ## 5. Object editor
 
-Four views and the tools of §3.
+Four views and the tools of §3. An object is made of **meshes** (drawn, never blocking) and of
+**volumes** with a role: `collision` (orange), `zone` (yellow), `solid` (white), `detail` (grey),
+`occluder` (purple). The sidebar shows or hides each kind; what is hidden cannot be picked. Alt+click
+selects the next part under the mouse.
 
-- The **block** tool creates either a mesh (drawn, never blocking) or a volume with a role:
-  `solid`, `detail`, `collision`, `zone`, `occluder`.
-- **Volumes** stay upright prisms: a convex base of 3 to 8 points, and a flat top and bottom.
-  Vertex and clipping tools only allow results of that form.
-- **Meshes** are free polygon meshes. The editor keeps every face convex, planar and counter-
-  clockwise seen from outside, splitting a face into triangles when an edit would break this. The
-  compiler does not check convexity, so the editor must.
-- Besides block, clipping and vertex, menu commands with shortcuts, without new tool buttons:
-  extrude face, delete face, create face from vertices, weld vertices, flip face, mirror.
-- A mesh does not block: the editor offers to generate `collision` volumes around it.
-- **Texture application** (floating window, as Hammer's face sheet): material, shift, scale,
-  rotation, fit, **face by face**. On meshes it writes the `uv` of each face. Volumes only have a
-  material for top, sides and bottom and one `uv_scale` today: the format and the compiler are
-  extended (R3). Textures of horizontal faces still cannot be shifted or rotated (C3).
-- **Object properties:** levels of detail, far mesh, impostor, character (parts and joints),
-  volume tag.
-- **Animation** dock tab, for characters: the time line of §4.5 with one track per part
-  (pitch, yaw, roll), loop and playback.
-- The status bar shows triangles and vertices against the project's budgets, and the size.
+- **Selection:** move (Shift copies), resize with the handles, turn after a second click, mirror. A
+  volume only turns around Y: it stays upright.
+- **Block:** draw a box in a 2D view, adjust it in the others, Enter (or Create). It becomes a mesh or a
+  volume: box, wedge or cylinder.
+- **Clipping:** draw a line in a 2D view, choose what is kept, Enter (or Cut). Meshes stay closed. Any
+  plane cuts a volume: what is left is made of one or two prisms.
+- **Vertex:** vertices one behind the other go together. A face that is bent is cut in triangles: the
+  faces of a mesh stay convex and flat, which the compiler does not check. What would not be a prism
+  any more is refused for a volume. Weld, create face.
+- **Texture application**, in the camera view: click selects a face, Shift+click paints it with the
+  current material, Alt+click takes its material. Scale, shift, angle and fit write the `uv` of the faces
+  of a mesh; a volume has a material for its top, sides and bottom and one scale. Extrude, flip, delete,
+  double sided. The textures of horizontal faces cannot be shifted or turned (C3).
+- **Collisions:** one box, a box per mesh, or the outline seen from above (8 sides), of the selected
+  meshes or of all of them. Custom ones are cut and shaped with the clipping and vertex tools, and an
+  object may have as many as it needs. The engine's collisions are upright prisms (C2 would lift this).
+  The map shows them too ("Show collisions"). An object with collisions cannot be tilted.
+- **Properties:** of a part (name, role, tag, place and size), or of the object (levels of detail, sprite,
+  the parts of a character with their joints). The authored far mesh is kept, not edited.
+- The **Animation** dock tab, for characters, comes with the time line (M8).
 
 ## 6. Gamestate editor
 
@@ -319,7 +324,6 @@ Everything that changes data goes through `doc/`, so it can be tested without a 
 |---|---|---|---|
 | R1 | `formats` crate with writing | saving any file | M1 |
 | R2 | object files in subfolders | map blocks | M6 |
-| R3 | material and texture mapping per face of a volume | texturing blocks | M5 |
 | R4 | all errors, each with file and position | Problems tab | M9 |
 | R5 | cache of textures and font | only if validation proves slow | M9 |
 
@@ -364,8 +368,8 @@ Each milestone leaves a usable program, builds, passes the tests, and updates th
 | M2 Shell | open a project, content browser with materials, tabs, undo, save, Problems, Console, texture viewer and Replace | files open, save and validate | doc, ui |
 | M3 Map | terrain and objects in the four views, selection, move and rotate, placement, properties dialog, LoadGroups, map properties, Run at a spawn | the test map's content can be edited and played | view, tools, dialogs, run |
 | M4 Terrain | displacement, texture painting, new scene | a new map with relief and roads plays | geom, tools |
-| M5 Objects | block, clipping, vertex, mesh commands, volumes, texture application, object properties, R3 | `car` and a building can be rebuilt from nothing | geom, tools, ui |
-| M6 Map blocks | blocks in a map, grouping, R2 | a building drawn in the map blocks the player | doc, tools |
+| M5 Objects | block, clipping, vertex, mesh commands, volumes, texture application, object properties, collisions | `car` and a building can be rebuilt from nothing | geom, tools, ui |
+| M6 Map blocks | blocks in a map, grouping, the base of zones, R2 | a building drawn in the map blocks the player | doc, tools |
 | M7 Gamestates | the editor of §6 | `story` and its missions can be rebuilt | doc, ui |
 | M8 Timelines | cinematics, character animations | `intro` and the `walk` animation can be rebuilt | timeline, views |
 | M9 Finish | Project Settings, R4, R5, Run from the camera if C1 exists, check by hand on Windows and Linux | a small game can be made without editing a JSON file | settings, diagnostics, platforms |

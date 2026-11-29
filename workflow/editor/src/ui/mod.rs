@@ -5,6 +5,9 @@ mod actions;
 mod dialogs;
 mod dock;
 mod map;
+mod object;
+mod object_forms;
+mod object_panel;
 mod properties;
 mod shell;
 mod sidebar;
@@ -23,6 +26,7 @@ use crate::check::{Checker, Problem, Wake};
 use crate::doc::Documents;
 use crate::doc::content::Image;
 use crate::doc::map::Clip;
+use crate::doc::object::{Clip as PartClip, Keep, Mapping, Shape};
 use crate::doc::project::Project;
 use crate::doc::terrain::{Brush, Mode};
 use crate::settings::Settings;
@@ -100,6 +104,19 @@ pub struct Editor {
     views: Vec<(usize, Views)>,
     /// The map editors, by document.
     maps: HashMap<usize, map::MapState>,
+    /// The object editors, by document.
+    objects: HashMap<usize, object::ObjState>,
+    show_meshes: bool,
+    /// Collisions and the other volumes, in objects and on the map.
+    show_collisions: bool,
+    /// The block tool: its shape, what a block becomes, and the box of the last one by axis.
+    shape: Shape,
+    role: String,
+    block_depth: [(f64, f64); 3],
+    keep: Keep,
+    mapping: Mapping,
+    extrude: f64,
+    part_clip: PartClip,
     models: map::Models,
     models_stamp: Vec<usize>,
     tool: map::Tool,
@@ -143,6 +160,16 @@ impl Editor {
             select: None,
             views: Vec::new(),
             maps: HashMap::new(),
+            objects: HashMap::new(),
+            show_meshes: true,
+            show_collisions: true,
+            shape: Shape::Box,
+            role: object::MESH.into(),
+            block_depth: [(-1.0, 1.0), (0.0, 2.0), (-1.0, 1.0)],
+            keep: Keep::Front,
+            mapping: Mapping::default(),
+            extrude: 1.0,
+            part_clip: PartClip::default(),
             models: HashMap::new(),
             models_stamp: Vec::new(),
             tool: map::Tool::default(),
@@ -213,6 +240,7 @@ mod tests {
     use super::*;
     use crate::doc::content::Content;
     use crate::doc::map::{self as mapdoc, Key as DocKey};
+    use crate::doc::object as ops;
     use crate::doc::project::{Asset, AssetKind};
     use crate::doc::tests::assets;
     use crate::geom::camera::Kind;
@@ -284,6 +312,7 @@ mod tests {
                 Dialog::Material(_) => vec!["OK", "Cancel"],
                 Dialog::Delete(..) => vec!["Delete", "Cancel"],
                 Dialog::Entity(_) => vec!["OK", "Apply", "Cancel"],
+                Dialog::Part(_) | Dialog::Object(_) => vec!["OK", "Cancel"],
                 Dialog::Group(..) => vec!["OK", "Delete", "Cancel"],
                 _ => vec!["do", "Cancel"],
             };
@@ -1039,5 +1068,285 @@ mod tests {
         let k = c.game.scenes.iter().position(|s| s.name == "valley").unwrap();
         assert!(!c.game.scenes[k].roads.lanes.is_empty(), "roads");
         assert!(c.game.scenes[k].map.chunks.iter().any(|c| !c.slopes.is_empty()), "relief");
+    }
+
+    impl Driver {
+        /// The object editor on a new object, without its first block.
+        fn modelling() -> Self {
+            let mut d = Self::new(&["project.json"]);
+            d.editor.dialog = Some(Dialog::New(AssetKind::Object, "made".into()));
+            d.settle();
+            d.press("do");
+            d.editor.dock.height = 120.0;
+            d.settle();
+            let id = d.editor.active.unwrap();
+            d.editor.edit_object(id, |o| {
+                o.volumes.clear();
+                Ok(())
+            });
+            d.look(Vec3::new(0.0, 1.0, 0.0));
+            d
+        }
+
+        fn object(&self) -> tinyengine_formats::object::Object {
+            self.editor.object(self.editor.active.unwrap()).unwrap()
+        }
+
+        fn obj(&mut self) -> &mut super::object::ObjState {
+            let id = self.editor.active.unwrap();
+            self.editor.objects.get_mut(&id).unwrap()
+        }
+
+        fn tool(&mut self, t: super::map::Tool) {
+            self.editor.tool = t;
+            self.settle();
+        }
+
+        /// Draws a block in the top view and creates it.
+        fn block(&mut self, role: &str, a: Vec3, b: Vec3) {
+            self.tool(super::map::Tool::Block);
+            self.editor.role = role.into();
+            self.editor.block_depth[1] = (f64::from(a.y), f64::from(b.y));
+            self.drag_world(1, a, b);
+            self.key(Key::Enter);
+        }
+
+        fn size(&self, part: ops::Part) -> [f64; 3] {
+            let (a, b) = ops::bounds(&self.object(), &[part]).unwrap();
+            (b - a).to_array()
+        }
+
+        fn saved_and_valid(&mut self) {
+            self.shortcut('s', false);
+            self.wait_check();
+            assert!(self.editor.problems.iter().all(|p| !p.error), "{:?}", self.editor.problems);
+        }
+    }
+
+    const M0: ops::Part = ops::Part::Mesh(0);
+
+    #[test]
+    fn blocks_are_drawn_moved_resized_and_turned() {
+        let mut d = Driver::modelling();
+        d.block("mesh", Vec3::new(-2.0, 0.0, -1.0), Vec3::new(2.0, 3.0, 1.0));
+        assert_eq!(d.object().meshes.len(), 1);
+        assert_eq!(d.size(M0), [4.0, 3.0, 2.0]);
+        assert_eq!(d.obj().selection, [M0]);
+
+        d.tool(super::map::Tool::Select);
+        // The middle of the right side makes it wider, in the top view.
+        d.drag_world(1, Vec3::new(2.0, 0.0, 0.0), Vec3::new(4.2, 0.0, 0.0));
+        assert_eq!(d.size(M0), [6.0, 3.0, 2.0]);
+        // A corner in the left view: along Z and Y.
+        d.drag_world(2, Vec3::new(0.0, 3.0, 1.0), Vec3::new(0.0, 4.0, 2.0));
+        assert_eq!(d.size(M0), [6.0, 4.0, 3.0]);
+        // Z goes the other way in the right view.
+        d.drag_world(3, Vec3::new(0.0, 2.0, 2.0), Vec3::new(0.0, 2.0, 1.0));
+        assert_eq!(d.size(M0), [6.0, 4.0, 2.0]);
+
+        let at = |d: &Driver| ops::bounds(&d.object(), &[M0]).unwrap().0;
+        let a = at(&d);
+        d.drag_world(1, Vec3::new(0.0, 0.0, 0.4), Vec3::new(1.1, 0.0, 2.3));
+        assert_eq!(at(&d) - a, glam::DVec3::new(1.0, 0.0, 2.0));
+        d.shortcut('z', false);
+
+        // A second click turns the handles into rotation ones.
+        d.click(1, Vec3::new(0.0, 0.0, 0.3));
+        d.drag_world(1, Vec3::new(4.0, 0.0, 1.0), Vec3::new(2.0, 0.0, -3.0));
+        let s = d.size(M0);
+        assert!((s[0] - 2.0).abs() < 1e-3 && (s[2] - 6.0).abs() < 1e-3, "{s:?}");
+        d.shortcut('z', false);
+
+        d.shortcut('c', false);
+        d.shortcut('v', false);
+        assert_eq!(d.object().meshes.len(), 2);
+        d.key(Key::Delete);
+        assert_eq!(d.object().meshes.len(), 1);
+        d.saved_and_valid();
+    }
+
+    #[test]
+    fn a_line_cuts_meshes_and_collisions() {
+        let mut d = Driver::modelling();
+        let (a, b) = (Vec3::new(-2.0, 0.0, -2.0), Vec3::new(2.0, 2.0, 2.0));
+        d.block("mesh", a, b);
+        d.block("collision", a, b);
+        assert_eq!(d.object().volumes.len(), 1);
+        d.tool(super::map::Tool::Clip);
+        d.obj().selection.clear();
+        // Seen from the west, a slanted roof: what is on the left of the line stays.
+        d.drag_world(2, Vec3::new(0.0, 0.0, 2.0), Vec3::new(0.0, 2.0, -2.0));
+        assert!(d.obj().line.is_some());
+        d.key(Key::Enter);
+        let o = d.object();
+        assert!(d.obj().line.is_none() && o.meshes.len() == 1);
+        assert!(o.meshes[0].faces.len() == 5, "a wedge: {:?}", o.meshes[0].faces.len());
+        let v = o.volumes[0].check().unwrap();
+        assert_eq!(v.role, tinyengine_formats::volume::Role::Collision);
+        assert!(v.top.iter().any(|t| *t < 0.1) || v.bottom.iter().any(|t| *t > 1.9));
+        d.saved_and_valid();
+        d.shortcut('z', false);
+        d.editor.keep = Keep::Both;
+        d.drag_world(1, Vec3::new(0.0, 0.0, -3.0), Vec3::new(0.0, 0.0, 3.0));
+        d.key(Key::Enter);
+        let o = d.object();
+        assert_eq!((o.meshes.len(), o.volumes.len()), (2, 2));
+        d.saved_and_valid();
+    }
+
+    #[test]
+    fn vertices_shape_meshes_and_custom_collisions() {
+        let mut d = Driver::modelling();
+        let (a, b) = (Vec3::new(-2.0, 0.0, -2.0), Vec3::new(2.0, 2.0, 2.0));
+        d.block("mesh", a, b);
+        d.tool(super::map::Tool::Vertex);
+        // In the left view the two vertices at the corner go together.
+        d.drag_world(2, Vec3::new(0.0, 2.0, 2.0), Vec3::new(0.0, 1.0, 2.0));
+        assert_eq!(d.obj().verts.len(), 2);
+        let low = |d: &Driver| d.object().meshes[0].vertices.iter().filter(|v| v[1] == 1.0).count();
+        assert_eq!((low(&d), d.object().meshes[0].faces.len()), (2, 6));
+        d.shortcut('z', false);
+
+        // A custom collision: the same on a volume.
+        d.editor.show_meshes = false;
+        d.block("collision", a, b);
+        d.tool(super::map::Tool::Vertex);
+        d.drag_world(2, Vec3::new(0.0, 2.0, 2.0), Vec3::new(0.0, 1.0, 2.0));
+        let top = d.object().volumes[0].check().unwrap().top;
+        assert_eq!(top.iter().filter(|t| **t == 1.0).count(), 2, "{top:?}");
+        // What would not be a prism is refused, with a reason.
+        d.obj().verts.clear();
+        d.drag_world(1, Vec3::new(2.0, 0.0, 2.0), Vec3::new(-3.0, 0.0, -3.0));
+        assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))));
+        d.key(Key::Escape);
+        assert_eq!(d.object().volumes[0].check().unwrap().top, top);
+        d.saved_and_valid();
+    }
+
+    #[test]
+    fn faces_take_materials_mappings_and_are_extruded() {
+        let mut d = Driver::modelling();
+        d.editor.material = "grass".into();
+        d.block("mesh", Vec3::new(-2.0, 0.0, -2.0), Vec3::new(2.0, 2.0, 2.0));
+        d.tool(super::map::Tool::Texture);
+        let top = Vec3::new(0.0, 2.0, 0.0);
+        d.click(0, top);
+        let face = d.obj().faces.clone();
+        assert_eq!(face.len(), 1);
+        let id = d.editor.active.unwrap();
+        d.editor.on_faces(id, |o, l| l.iter().for_each(|&f| ops::set_material(o, f, "road")));
+        let o = d.object();
+        assert_eq!(ops::material(&o, face[0]).as_deref(), Some("road"));
+        let ops::Face::Mesh(_, k) = face[0] else { panic!() };
+        assert!(o.meshes[0].faces[k].uv.is_some(), "a textured face is given coordinates");
+        // Shift paints, Alt takes.
+        d.ctx.io_mut().add_key_event(Key::ModAlt, true);
+        d.click(0, top);
+        d.ctx.io_mut().add_key_event(Key::ModAlt, false);
+        assert_eq!(d.editor.material, "road");
+        d.editor.on_faces(id, |o, l| l.iter().for_each(|&f| ops::extrude(o, f, 1.0)));
+        assert_eq!(d.size(M0), [4.0, 3.0, 4.0]);
+        d.editor.material = "concrete".into();
+        d.ctx.io_mut().add_key_event(Key::ModShift, true);
+        d.click(0, top + Vec3::Y);
+        d.ctx.io_mut().add_key_event(Key::ModShift, false);
+        assert_eq!(ops::material(&d.object(), face[0]).as_deref(), Some("concrete"));
+        d.saved_and_valid();
+    }
+
+    #[test]
+    fn collisions_are_made_shown_and_described() {
+        let mut d = Driver::new(&["project.json", "objects/streetlamp.object.json"]);
+        d.settle();
+        let id = d.editor.active.unwrap();
+        assert!(d.object().volumes.is_empty());
+        d.editor.make_collisions(id, |o, l| Ok(ops::collision_boxes(o, l, false)));
+        assert_eq!(d.object().volumes[0].role, "collision");
+        d.shortcut('\n', false);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Part(_))));
+        let before = format!("{:?}", d.object());
+        d.press("OK");
+        assert!(d.editor.dialog.is_none());
+        assert_eq!(format!("{:?}", d.object()), before, "OK without a change");
+        d.obj().selection.clear();
+        d.shortcut('\n', false);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Object(_))));
+        d.press("OK");
+        assert_eq!(format!("{:?}", d.object()), before);
+        d.saved_and_valid();
+
+        // The map shows it, and it blocks: it is in the model's hidden edges.
+        d.editor.open_path(&d.dir.join("scenes/city.scene.json")).unwrap();
+        d.settle();
+        let m = d.editor.model("streetlamp").unwrap();
+        assert!(m.upright && m.hidden.len() == 12);
+        let lines = |d: &mut Driver| {
+            d.settle().views[1].layers.iter().map(|l| l.edges.len()).sum::<usize>()
+        };
+        let with = lines(&mut d);
+        d.editor.show_collisions = false;
+        assert!(lines(&mut d) < with);
+    }
+
+    /// Every object of the demo opens, and OK in its properties changes nothing.
+    #[test]
+    fn the_properties_of_every_object_keep_it() {
+        let mut d = Driver::new(&["project.json"]);
+        for name in ["player", "car", "door", "building_a", "ramp", "corpse"] {
+            d.open(AssetKind::Object, name);
+            let before = format!("{:?}", d.object());
+            let id = d.editor.active.unwrap();
+            d.editor.object_properties(id);
+            d.settle();
+            d.press("OK");
+            assert_eq!(format!("{:?}", d.object()), before, "{name}");
+            for p in ops::parts(&d.object()) {
+                d.obj().selection = vec![p];
+                d.shortcut('\n', false);
+                d.press("OK");
+                assert_eq!(format!("{:?}", d.object()), before, "{name} {p:?}");
+            }
+            assert!(!d.active().history.dirty(), "{name}");
+        }
+    }
+
+    /// Milestone M5: a building and a car are modelled from nothing, with the tools.
+    #[test]
+    fn a_building_and_a_car_are_modelled_from_nothing() {
+        let mut d = Driver::modelling();
+        d.editor.material = "building_a_wall".into();
+        d.block("mesh", Vec3::new(-4.0, 0.0, -4.0), Vec3::new(4.0, 9.0, 4.0));
+        d.editor.material = "building_a_rooftop".into();
+        d.block("mesh", Vec3::new(-1.0, 9.0, -1.0), Vec3::new(1.0, 10.0, 1.0));
+        let id = d.editor.active.unwrap();
+        d.obj().selection.clear();
+        d.editor.make_collisions(id, |o, l| Ok(ops::collision_boxes(o, l, true)));
+        assert_eq!((d.object().meshes.len(), d.object().volumes.len()), (2, 2));
+        d.saved_and_valid();
+
+        let mut d = {
+            drop(d);
+            Driver::modelling()
+        };
+        d.editor.grid = 0.5;
+        d.editor.material = "car_body".into();
+        d.block("mesh", Vec3::new(-1.0, 0.0, -2.0), Vec3::new(1.0, 1.0, 2.0));
+        d.block("mesh", Vec3::new(-1.0, 1.0, -1.0), Vec3::new(1.0, 1.5, 1.5));
+        // The windscreen is slanted with the vertex tool, then gets its material.
+        d.tool(super::map::Tool::Vertex);
+        d.drag_world(2, Vec3::new(0.0, 1.5, -1.0), Vec3::new(0.0, 1.5, 0.0));
+        let o = d.object();
+        let front = o.meshes[1].faces.iter().position(|f| {
+            let z = |i: &usize| o.meshes[1].vertices[*i][2];
+            f.v.iter().all(|i| z(i) <= 0.0) && f.v.len() == 4
+        });
+        let id = d.editor.active.unwrap();
+        d.editor.edit_object(id, |o| {
+            ops::set_material(o, ops::Face::Mesh(1, front.unwrap()), "car_windscreen");
+            Ok(())
+        });
+        d.saved_and_valid();
+        let m = crate::geom::mesh::Model::new(&d.object());
+        assert!(m.materials.contains(&"car_windscreen".to_string()) && m.tris.len() == 24);
     }
 }
