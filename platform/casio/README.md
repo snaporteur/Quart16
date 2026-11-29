@@ -1,14 +1,16 @@
 # Casio Graph 90+E / fx-CG50 port
 
-The add-in is `main_casio.c` (at the repository root) plus the engine, built with the
-[fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk) and the
-[gint](https://git.planet-casio.com/Lephenixnoir/gint) kernel. This folder holds the fxSDK
-CMake project and the add-in icons.
+The add-in is `main_casio.c` (at the repository root) plus the engine and the game, built with
+the [fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk) and the
+[gint](https://git.planet-casio.com/Lephenixnoir/gint) kernel, as part of the repository's CMake
+project (`cmake/TinyEngineCasio.cmake`, `cmake/toolchains/casio.cmake`).
 
 | File | Role |
 |---|---|
-| `CMakeLists.txt` | fxSDK project: every `src/*.c`, `game.c`, `data.c`, `main_casio.c` → `TinyEngine.g3a` |
-| `assets-cg/icon-uns.png`, `icon-sel.png` | Menu icons, 92×64 (placeholders: redraw them when you like) |
+| `casio_platform.c`, `.h` | microsecond clock, CPU speed, bands drawn into the VRAM, error messages, the platform hooks |
+| `tinybench.c`, `.h` | TinyBench, the benchmark add-in |
+| `assets-cg/icon-uns.png`, `icon-sel.png` | menu icons, 92×64 (placeholders: redraw them when you like) |
+| `../common/` | code shared with the NumWorks front-end |
 
 ## Install the SDK (once)
 
@@ -16,7 +18,7 @@ The fxSDK is installed with GiteaPC, Planet Casio's package tool. It builds a GC
 compiler, so the first install takes a while. On macOS:
 
 ```bash
-brew install cmake libpng libusb pkg-config gmp mpfr libmpc python3
+brew install cmake ninja libpng libusb pkg-config gmp mpfr libmpc python3
 pip3 install --user pillow          # fxconv (asset converter) needs Pillow
 
 curl "https://git.planet-casio.com/Lephenixnoir/GiteaPC/raw/branch/master/install.sh" -o /tmp/giteapc-install.sh
@@ -27,7 +29,8 @@ giteapc install Lephenixnoir/OpenLibm Lephenixnoir/fxlibc Lephenixnoir/gint
 ```
 
 These are the steps of the fxSDK README at the time of writing; if one fails, check the
-current [GiteaPC](https://git.planet-casio.com/Lephenixnoir/GiteaPC) and fxSDK READMEs.
+current [GiteaPC](https://git.planet-casio.com/Lephenixnoir/GiteaPC) and fxSDK READMEs. The
+asset compiler also needs a Rust toolchain ([build requirements](../../docs/build.md#requirements)).
 
 ### macOS notes (measured on the dev Mac, Apple Silicon, November 2026)
 
@@ -54,11 +57,10 @@ The commands above do not work as-is on a recent macOS. What it took:
   build race); rerunning the same `giteapc build -i --skip-configure` finishes it.
 - **fxlibc** moved to `Vhex-Kernel-Core/fxlibc`: `giteapc install Lephenixnoir/fxlibc` fails
   with `KeyError: 'full_name'`, but `giteapc install Lephenixnoir/gint` pulls the right one.
-- The gint installed this way has no `<gint/prof.h>`, so the add-in uses the 1 kHz
-  timer fallback (see below).
+- The gint installed this way (2.11) has no `<gint/prof.h>`, so the add-in uses the 1 kHz
+  timer fallback (see below); TinyBench uses libprof.
 
-Result: `sh-elf-gcc` 14.1.0 and fxSDK 2.11; `fxsdk build-cg` builds the add-in with no
-warning (`.text` 205 KB, `.bss` 203 KB including the 200 KB engine heap).
+Result: `sh-elf-gcc` 14.1.0 and fxSDK 2.11.
 
 ### Microsecond timing
 
@@ -66,64 +68,59 @@ The front-end times frames with the TMU of gint's profiler, `<gint/prof.h>`. Tha
 is in gint since February 2025, after the 2.11.0 release. With an older gint, pick one:
 
 - nothing: the add-in falls back to a 1 kHz gint timer (all times have a 1 ms resolution);
-- `giteapc install Lephenixnoir/libprof`, then build with
-  `fxsdk build-cg -DTINYENGINE_LIBPROF=ON`;
+- `giteapc install Lephenixnoir/libprof`, then configure with `-DTINYENGINE_LIBPROF=ON`;
 - a gint from its `dev` branch (`giteapc install Lephenixnoir/gint@dev`).
 
 ## Build
 
+From the repository root:
+
 ```bash
-cd platform/casio
-fxsdk build-cg
+cmake --preset casio && cmake --build --preset casio                 # TinyEngine.g3a
+cmake --preset casio-bench && cmake --build --preset casio-bench     # TinyBench.g3a
 ```
 
-The result is `platform/casio/TinyEngine.g3a` (build files go to `platform/casio/build-cg/`,
-both ignored by git). `fxsdk build-cg` must run in this folder: the root `CMakeLists.txt`
-is the desktop build.
+or with the fxSDK helper:
 
-## Overclock and benchmark (T10)
+```bash
+fxsdk build-cg                                            # build-cg/, TinyEngine.g3a
+fxsdk build-cg -c -B build-bench -DTINYENGINE_BENCH=ON    # configure TinyBench
+cmake --build build-bench -j                              # build it
+```
 
-- **Overclock** (`TINYENGINE_OVERCLOCK`, ON by default): the add-in runs the CPU at gint's
-  `CLOCK_SPEED_F5` (191 MHz instead of 117) while it is in front, and gives the OS its speed
-  back on EXIT and in the OS menu. The microsecond clock is recalibrated after every speed
-  change (`clock_resync`), otherwise every time and the game's dt would be off by the clock
-  ratio. Build without it: `fxsdk build-cg -c -DTINYENGINE_OVERCLOCK=OFF`.
-- **TinyBench** (`fxsdk build-cg -c -DTINYENGINE_BENCH=ON`, then `fxsdk build-cg`; switch
-  back with `-DTINYENGINE_BENCH=OFF`): builds `TinyBench.g3a`. Launched from MENU, it
-  - runs memory and ALU micro-benchmarks at both clocks;
-  - plays a fixed input script (stand, walk, turn, run, orbit) at a fixed 1/24 s step, once at
-    117 MHz and once at 191 MHz;
-  - writes `TEBENCH.txt` at the root of the storage memory: fps, every engine stage, the
-    raster detail (clear, setup, clip, flat, tex, floor; `E_PROFILE_RASTER`), pixels and fps
-    per script segment.
-  Plug the calculator in over USB and read the file. Results so far are kept in
-  `docs/bench/`. The report is written with one `BFile_Write` in the OS world: writing it
-  through `fopen` crashed the calculator on the second 1 KB flush.
-- **Measured (2026-11-28, Graph 90+E):** 11.7 fps at 117 MHz, **20.0 fps at 191 MHz**
-  (`docs/bench/casio-2026-11-28-overclock.txt`). At 191 MHz a frame is 50 ms: raster 32.6
-  (floors 12.9, setup 5.5, clear 4.3, flat 3.5, clip 3.5), dupdate 6.7, transform 4.6,
-  present 4.0, update 1.3. The frame scales with the CPU clock, so it is CPU-bound.
-- **After T10 (2026-11-28): 15.3 fps at 117 MHz, 25.5 fps at 191 MHz**
-  (`docs/bench/casio-2026-11-28-t10b-deferred-sky.txt`). At 191 MHz a frame is 39.1 ms:
-  raster 24.8 (floors 13.0, clear 4.4, flat 3.4, setup 1.1, clip 0.5), dupdate 6.8,
-  transform 5.5, update 1.3, present 0.1. Steps: setup/clip once per frame and drawing
-  into the VRAM gave 22.8 fps, but painting the sky into the slow VRAM first doubled the
-  clear (9.1 ms); `e_band_fill_sky` (sky only where nothing was drawn) brought it back.
-- **With the new formats and limbed characters (2026-11-28, develop c4403ca): 14.4 fps at
-  117 MHz, 24.0 fps at 191 MHz** (`docs/bench/casio-2026-11-28-limbed-characters.txt`,
-  same script). At 191 MHz a frame is 41.6 ms (+6.3%): raster 25.2 (floors 13.0), dupdate
-  6.8, transform 6.4 (+0.9), update 2.2 (+0.9), cull 0.8 (+0.2); 143 triangle setups per
-  frame (120 before), at most 257 triangles. Slowest segment: walking, 22.4 fps. The delta
-  covers every change since T10 (formats, slopes, volumes, scenes, tilt, limbed characters);
-  the likely costs, not isolated: the parts drawn one by one (transform, cull), the poses
-  computed in g_update and the volume collisions (update).
-- **How T10 works:** the bands are drawn
-  straight into the VRAM (`band_target()` hands the engine `gint_vram` at (38, 1) with a
-  396-pixel row stride, through `e_render_to`), so `present` should drop to ~0; triangles
-  beyond the guard band are clipped once per frame instead of once per band, and each
-  triangle is set up once per frame. In TinyBench, look at `pres`/`present`, `setup`,
-  `clip`, `tri setups` (the old `tri x band setups`: now one per triangle, or one per band
-  when the frame arena is full) and `guard clips` (guard-band clipper calls per frame).
+Both add-ins are written at the repository root (ignored by git). `fxsdk` passes options to
+CMake only after `-c`, so `-c` comes first.
+
+| Option (`-D`) | Default | Meaning |
+|---|---|---|
+| `TINYENGINE_OVERCLOCK` | ON | run at gint's `CLOCK_SPEED_F5` (191 MHz instead of 117) while in front; the OS gets its speed back on EXIT and in its menu. The clock is recalibrated after every speed change, or all times and the game's dt would be off by the clock ratio |
+| `TINYENGINE_BENCH` | OFF | build TinyBench instead (turns on the raster profile and libprof) |
+| `TINYENGINE_LIBPROF` | OFF | use libprof for the clock |
+
+An option stays in its build directory's cache until set again.
+
+## TinyBench
+
+TinyBench (`TinyBench.g3a`) is the benchmark of the Casio port. Launched from MENU, it
+
+- runs memory and ALU micro-benchmarks at both clocks;
+- plays a fixed input script (stand, walk, turn, run, orbit; 336 frames of 1/24 s, the intro
+  off) once at 117 MHz and once at 191 MHz, showing the frames;
+- writes `TEBENCH.txt` at the root of the storage memory: fps, every engine stage, the raster
+  detail (clear, setup, clip, flat, tex, floor), pixels, triangle setups, and fps per script
+  segment. The report is written with one `BFile_Write` in the OS world: writing it through
+  `fopen` crashed the calculator on the second 1 KB flush.
+
+Plug the calculator in over USB to read the file, and keep it in
+[docs/bench](../../docs/bench/README.md). The script and the report format stay fixed so that
+measurements compare over time. TinyBench plays the demo game (it turns the intro off with
+`g_cutscene_set_intro`).
+
+**Last measurement** (2026-11-28, Graph 90+E, a build older than the current one):
+**24.0 fps at 191 MHz, 14.4 fps at 117 MHz**; at 191 MHz a frame was 41.6 ms: rasterizing 25.2
+(floors 13.0), `dupdate` 6.8, transform 6.4, update 2.2, cull 0.8
+([report](../../docs/bench/casio-2026-11-28-limbed-characters.txt)). The current build has not
+been measured.
 
 ## Install on the calculator
 
@@ -146,13 +143,16 @@ is the desktop build.
 | EXIT | quit the add-in |
 | MENU | OS main menu; open the add-in again to resume |
 
-The 320×222 image is centred in the 396×224 screen. The side margins show the overlay,
-averaged over half a second:
+What the demo game does with each button is in the
+[controls table](../../docs/gameplay.md#the-demo-game).
 
-- left: `fps`, `ms` (wall time per frame), `eng` (engine time per frame, ms),
-  `Mcy` (engine megacycles per frame = µs × CPU MHz), `heap` (peak KB, then `/capacity`);
-- right: engine time per stage in ms (`upd`, `cull`, `xfrm`, `rast`, `pres`).
+The 320×222 image is centred in the 396×224 screen. The engine draws each band straight into
+the VRAM (`casio_band_target`, 396-pixel row stride), and `dupdate()` sends the VRAM to the
+display once per frame. The side margins show the overlay, averaged over half a second:
 
-`eng` and the stages come from `e_get_stats()`. They are 0 until the engine measures them.
+- left: `fps`, `ms` (wall time per frame), `eng` (engine time per frame, ms), `Mcy` (engine
+  megacycles per frame = µs × CPU MHz), `heap` (peak KB, then `/capacity`);
+- right: engine time per stage in ms (`upd`, `cull`, `xfrm`, `rast`, `pres`), from
+  `e_get_stats()`.
 
-See [docs/devices.md](../../docs/devices.md) for what is untested on hardware.
+What is untested on hardware: [docs/devices.md](../../docs/devices.md).

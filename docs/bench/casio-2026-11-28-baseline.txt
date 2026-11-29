@@ -1,4 +1,4 @@
-tinyengine TinyBench (T10), fixed 1/24 s step, 336 script frames
+tinyengine TinyBench, fixed 1/24 s step, 336 script frames
 clock 117 MHz, 336 frames
   fps 11.7  frame 85132 us (max 107314)  dupdate 11156 us
   update      1938 us
