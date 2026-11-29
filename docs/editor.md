@@ -1,6 +1,14 @@
 # Editor
 
-Specification and development plan of the tinyengine editor. **Nothing is implemented yet.**
+Specification and development plan of the tinyengine editor. **State:** milestone M0, a prototype
+with document tabs and the four views (it does not read the content of the files yet).
+
+```bash
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/scenes/city.scene.json
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- <files> --screenshot out.png
+```
+
+The second form draws one frame without a window.
 
 - Interface mockup (private, drawn in French with illustrative content):
   <https://claude.ai/artifact/MkYnJpJjn8nti6w8ZVZiST>. Where it differs from this page, this
@@ -71,7 +79,7 @@ click to go to the source. **Console**: output of the build and of the running g
 
 - **Views:** `camera` (free), `top`, `left`, `right`; a menu in each view also offers `front`.
   `left` and `right` show the same plane mirrored. `Space` on a view maximizes it.
-- **Navigation:** 2D views: wheel zooms, middle drag pans. Camera view: right drag looks,
+- **Navigation:** 2D views: wheel zooms, middle or right drag pans. Camera view: right drag looks,
   movement keys fly. Keys are read by physical position, so AZERTY gets ZQSD.
 - **Grid:** 1/16 m to 16 m, `[` and `]`. Snapping on by default.
 - **Properties:** double click or `Ctrl+Enter` (`Cmd+Enter` on macOS) opens the dialog of the
@@ -272,10 +280,10 @@ Everything that changes data goes through `doc/`, so it can be tested without a 
 
 | Topic | Choice |
 |---|---|
-| Versions | `imgui` 0.12, `imgui-wgpu` 0.28, `wgpu` 29, `imgui-winit-support` 0.13, `winit` 0.30: their declared requirements agree, nothing has been compiled yet. Exact versions pinned |
+| Versions | `imgui` 0.12, `imgui-wgpu` 0.28, `wgpu` 29, `imgui-winit-support` 0.13, `winit` 0.30: they work together on macOS. Exact versions pinned in `workflow/editor/Cargo.toml` |
 | Rust | 1.92 is installed and above the minimum `wgpu` 29 declares (1.87) |
 | Trade-off | `imgui-rs` is the long-established binding, but its last release (May 2024) carries an old Dear ImGui. Its API is kept inside `ui/` and `app`, to limit the cost of a change |
-| Native file dialogs | `rfd`, to confirm in M0 |
+| Native file dialogs | `rfd`, to confirm in M2 (nothing opens a file from the menus before) |
 | Rendering | each view draws into a texture shown by ImGui; textured faces with nearest filtering and the project's sun; fog optional |
 | Geometry | the same rules as the compiler (terrain diagonal, side faces, volume faces and texture mapping), shared code rather than a copy |
 | Redraw | only on input or change, to leave the CPU idle |

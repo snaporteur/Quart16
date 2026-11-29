@@ -1,0 +1,19 @@
+[package]
+name = "tinyengine-editor"
+version = "0.1.0"
+edition = "2024"
+description = "The Hammer-like editor of tinyengine games (docs/editor.md)"
+
+# The UI and rendering crates must agree with one another: they are pinned and change together.
+[dependencies]
+anyhow = "1.0.105"
+bytemuck = { version = "1.25", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
+glam = "0.30"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+imgui = "=0.12.0"
+imgui-wgpu = "=0.28.0"
+imgui-winit-support = "=0.13.0"
+pollster = "0.4"
+wgpu = "=29.0.4"
+winit = "=0.30.13"

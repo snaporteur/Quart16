@@ -182,6 +182,20 @@ The asset compiler (`workflow/compiler/`):
 | `report.rs` | the `--report` table and budget checks |
 | `../tests/sample_assets.rs` | integration tests on the committed assets and the error paths |
 
+The editor (`workflow/editor/src/`, [editor.md](editor.md)):
+
+| File | Role |
+|---|---|
+| `main.rs` | command line |
+| `app.rs` | the window, its events, the keys read by their place |
+| `gfx.rs` | the GPU device, one frame of the interface, `--screenshot`, the font |
+| `doc/mod.rs` | the open documents and the type of each file |
+| `geom/camera.rs`, `geom/grid.rs` | view cameras (axes of each view, zoom, pan, look), grid steps and lines |
+| `view/` | the `wgpu` renderer of the views |
+| `ui/mod.rs` | `Editor`, the state of the program; the tests that simulate the mouse and the keys |
+| `ui/shell.rs`, `ui/views.rs`, `ui/style.rs` | menus, tabs and status bar; the four views; colours and spacing |
+| `.github/workflows/editor.yml` | builds and tests it on macOS, Windows and Linux |
+
 The test asset generator: [workflow/test_assets_gen](../workflow/test_assets_gen/README.md).
 A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.toml`.
 

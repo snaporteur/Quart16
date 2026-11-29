@@ -1,0 +1,211 @@
+//! The four views of a scene or an object: layout, navigation, the menu of each view.
+
+use glam::{Vec2, Vec3};
+use imgui::{ButtonFlags, MouseButton, MouseCursor, StyleVar, TextureId, Ui};
+
+use super::{Keys, Output};
+use crate::geom::camera::{Free, Kind, Ortho};
+use crate::geom::grid;
+use crate::view::{Request, SLOTS};
+
+/// Space between the views, which also resizes them.
+const GAP: f32 = 4.0;
+/// Metres per second of the free camera.
+const FLY_SPEED: f32 = 12.0;
+/// Zoom factor of one notch of the wheel.
+const ZOOM_STEP: f32 = 1.15;
+
+struct Pane {
+    kind: Kind,
+    ortho: Ortho,
+}
+
+pub struct Views {
+    panes: [Pane; SLOTS],
+    /// Shared by every pane that shows the camera.
+    free: Free,
+    /// Share of the area the left column and the top row take.
+    split: [f32; 2],
+    /// The only pane shown, if any.
+    maximized: Option<usize>,
+}
+
+impl Views {
+    pub fn new() -> Self {
+        let pane = |kind| Pane { kind, ortho: Ortho { center: Vec3::Y, zoom: 32.0 } };
+        Self {
+            panes: [Kind::Camera, Kind::Top, Kind::Left, Kind::Right].map(pane),
+            free: Free { pos: Vec3::new(8.0, 7.0, 12.0), yaw: 0.6, pitch: -0.42 },
+            split: [0.5, 0.5],
+            maximized: None,
+        }
+    }
+
+    /// Shows the views in the rectangle of size `area` at the cursor. Returns the position of
+    /// the mouse on the grid, in the plane of the 2D view it is over.
+    pub fn show(
+        &mut self,
+        ui: &Ui,
+        area: [f32; 2],
+        textures: [TextureId; SLOTS],
+        keys: Keys,
+        grid: f32,
+        out: &mut Output,
+    ) -> Option<Vec2> {
+        let origin = Vec2::from(ui.cursor_screen_pos());
+        let area = Vec2::from(area).max(Vec2::splat(64.0));
+        let mut over = None;
+        let mut at = None;
+        for (i, texture) in textures.into_iter().enumerate() {
+            if self.maximized.is_some_and(|m| m != i) {
+                continue;
+            }
+            let (pos, size) = match self.maximized {
+                Some(_) => (Vec2::ZERO, area),
+                None => self.cell(i, area),
+            };
+            let (hovered, p) = self.pane(ui, i, origin + pos, size, texture, keys, grid, out);
+            at = at.or(p);
+            if hovered {
+                over = Some(i);
+            }
+        }
+        if self.maximized.is_none() {
+            self.splitters(ui, origin, area);
+        }
+        if keys.maximize && !ui.io().want_text_input && !keys.modifier && over.is_some() {
+            self.maximized = if self.maximized.is_some() { None } else { over };
+        }
+        at
+    }
+
+    /// Position and size of a pane.
+    fn cell(&self, i: usize, area: Vec2) -> (Vec2, Vec2) {
+        let first = ((area - GAP) * Vec2::from(self.split)).floor();
+        let axis = |second: bool, a: f32, total: f32| {
+            if second { (a + GAP, total - a - GAP) } else { (0.0, a) }
+        };
+        let (x, w) = axis(i % 2 == 1, first.x, area.x);
+        let (y, h) = axis(i >= 2, first.y, area.y);
+        (Vec2::new(x, y), Vec2::new(w, h))
+    }
+
+    fn splitters(&mut self, ui: &Ui, origin: Vec2, area: Vec2) {
+        let first = ((area - GAP) * Vec2::from(self.split)).floor();
+        for (axis, id, cursor) in
+            [(0, "##split_x", MouseCursor::ResizeEW), (1, "##split_y", MouseCursor::ResizeNS)]
+        {
+            let (mut pos, mut size) = (origin, area);
+            pos[axis] += first[axis];
+            size[axis] = GAP;
+            ui.set_cursor_screen_pos(pos.to_array());
+            ui.invisible_button(id, size.to_array());
+            if ui.is_item_hovered() || ui.is_item_active() {
+                ui.set_mouse_cursor(Some(cursor));
+            }
+            if ui.is_item_active() {
+                let mouse = ui.io().mouse_pos[axis] - origin[axis];
+                self.split[axis] = (mouse / area[axis]).clamp(0.1, 0.9);
+            }
+        }
+    }
+
+    /// One view. Returns whether the mouse is over it, and where on the grid.
+    #[allow(clippy::too_many_arguments)]
+    fn pane(
+        &mut self,
+        ui: &Ui,
+        slot: usize,
+        pos: Vec2,
+        size: Vec2,
+        texture: TextureId,
+        keys: Keys,
+        grid: f32,
+        out: &mut Output,
+    ) -> (bool, Option<Vec2>) {
+        let _id = ui.push_id_usize(slot);
+        let (a, b) = (pos.to_array(), (pos + size).to_array());
+
+        // The name of the view opens its menu. It is laid over the view but comes first, since
+        // ImGui gives the mouse to the first of two widgets that overlap.
+        let label = self.panes[slot].kind.label();
+        let label_size = Vec2::from(ui.calc_text_size(label)) + Vec2::new(12.0, 6.0);
+        ui.set_cursor_screen_pos(a);
+        if ui.invisible_button("label", label_size.to_array()) {
+            ui.open_popup("kind");
+        }
+        let label_hovered = ui.is_item_hovered();
+
+        ui.set_cursor_screen_pos(a);
+        let buttons = ButtonFlags::MOUSE_BUTTON_LEFT
+            | ButtonFlags::MOUSE_BUTTON_RIGHT
+            | ButtonFlags::MOUSE_BUTTON_MIDDLE;
+        ui.invisible_button_flags("view", size.to_array(), buttons);
+        let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
+        let io = ui.io();
+        let mouse = Vec2::from(io.mouse_pos) - pos;
+        let delta = Vec2::from(io.mouse_delta);
+        let dragging = |b| active && ui.is_mouse_down(b);
+        let looking = dragging(MouseButton::Right);
+        let panning = looking || dragging(MouseButton::Middle);
+
+        let pane = &mut self.panes[slot];
+        let mut at = None;
+        if pane.kind == Kind::Camera {
+            if looking {
+                self.free.look(delta);
+            }
+            if hovered && io.mouse_wheel != 0.0 {
+                self.free.fly(Vec3::Z * io.mouse_wheel);
+            }
+            if (hovered || active) && !io.want_text_input && !keys.modifier {
+                let axis = |plus: bool, minus: bool| f32::from(plus) - f32::from(minus);
+                let d = Vec3::new(
+                    axis(keys.right, keys.left),
+                    axis(keys.up, keys.down),
+                    axis(keys.forward, keys.back),
+                );
+                if d != Vec3::ZERO {
+                    self.free.fly(d.normalize() * FLY_SPEED * io.delta_time.min(0.1));
+                    out.animating = true;
+                }
+            }
+        } else {
+            if panning {
+                pane.ortho.pan(pane.kind, delta);
+            }
+            if hovered && io.mouse_wheel != 0.0 {
+                let factor = ZOOM_STEP.powf(io.mouse_wheel);
+                pane.ortho.zoom_at(pane.kind, size, mouse, factor);
+            }
+            if hovered {
+                at = Some(grid::snap(pane.ortho.plane_at(pane.kind, size, mouse), grid));
+            }
+        }
+
+        let draw = ui.get_window_draw_list();
+        draw.add_image(texture, a, b).build();
+        if hovered || active {
+            draw.add_rect(a, b, [0.24, 0.435, 0.706, 1.0]).build();
+        }
+        let back = if label_hovered { [0.24, 0.435, 0.706, 1.0] } else { [0.0, 0.0, 0.0, 0.8] };
+        draw.add_rect(a, (pos + label_size).to_array(), back).filled(true).build();
+        draw.add_text((pos + Vec2::new(6.0, 3.0)).to_array(), [1.0; 4], label);
+        drop(draw);
+
+        // The main window has no padding nor spacing: a menu needs some.
+        let _padding = ui.push_style_var(StyleVar::WindowPadding([8.0, 8.0]));
+        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
+        ui.popup("kind", || {
+            for kind in Kind::ALL {
+                if ui.menu_item_config(kind.label()).selected(kind == pane.kind).build() {
+                    pane.kind = kind;
+                }
+            }
+        });
+        let scale = io.display_framebuffer_scale[0];
+        let (kind, ortho) = (pane.kind, pane.ortho);
+        out.views.push(Request { slot, kind, size, scale, free: self.free, ortho, grid });
+        (hovered || label_hovered, at)
+    }
+}

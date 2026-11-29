@@ -87,7 +87,7 @@ cmake --preset numworks-host && cmake --build --preset numworks-host && ctest --
 - The test presets of the `strict` and `numworks-host` builds run the same tests with the
   conversion warnings or UBSan.
 
-The compiler and the asset generator have their own Rust tests:
+The compiler, the asset generator and the editor have their own Rust tests:
 
 ```bash
 cargo test --manifest-path workflow/Cargo.toml --workspace
@@ -96,7 +96,7 @@ cargo fmt --manifest-path workflow/Cargo.toml --all --check
 ```
 
 A plain `cargo test` in the workspace covers the compiler only (`default-members`); `--workspace`
-adds the generator.
+adds the generator and the editor. The editor needs a C++ compiler (Dear ImGui).
 
 ## Benchmarks
 

@@ -17,7 +17,7 @@ Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)
 ## Editor
 
 A Hammer-like editor of a whole game's content, as `workflow/editor`: specification and
-milestones in [docs/editor.md](docs/editor.md). Not started. The compiler first needs writable
+milestones in [docs/editor.md](docs/editor.md). The prototype (M0) is done. The compiler next needs writable
 source types, then all errors with their positions; today it can only read, and stops at the
 first error.
 

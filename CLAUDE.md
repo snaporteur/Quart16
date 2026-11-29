@@ -18,7 +18,7 @@ header opens with a comment describing its module.
 | [docs/build.md](docs/build.md) | every build command, assets, VS Code, compiling efficiently |
 | [docs/formats.md](docs/formats.md) | asset source formats (code comments cite its section numbers) |
 | [docs/devices.md](docs/devices.md) | calculators, hardware checklist, measured figures |
-| [docs/editor.md](docs/editor.md) | the editor's specification and plan (not implemented) |
+| [docs/editor.md](docs/editor.md) | the editor's specification, plan and state |
 | [roadmap.md](roadmap.md) | what is ahead, known issues |
 
 ## Status (keep this section current)
@@ -26,7 +26,7 @@ header opens with a comment describing its module.
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
   compiler and its source formats (version 1, scenes 2; assets version 14), entities with
   messages, loadgroups and gamestates, the demo game on the engine's
-  modules, one CMake build for every target, the NumWorks emulator, the VS Code
+  modules, the editor's prototype (milestone M0), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
 - **Verified 2026-11-29:** 28/28 tests (presets `desktop`, `desktop-debug`, `strict`,
   `numworks-host` with UBSan); `bench_city` hashes `cb48ac5a` (drive), `a33569fc` (random);
@@ -36,7 +36,7 @@ header opens with a comment describing its module.
   peak 73 216 B.
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
-  2026-11-28); the VS Code files in the editor.
+  2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and Linux.
 - **Next:** [roadmap.md](roadmap.md).
 
 ## Targets and hard constraints
@@ -69,8 +69,8 @@ main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
 assets/         Sources: project.json, test.project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
                 textures/, fonts/
-workflow/       Host tools, one Cargo workspace: compiler/, test_assets_gen/ (a future
-                editor goes in workflow/editor)
+workflow/       Host tools, one Cargo workspace: compiler/, test_assets_gen/,
+                editor/ (never part of the game build)
 cmake/          Build modules and toolchain files
 tests/          Host unit tests (e_test.h, test_*.c, game_unity.h) and benchmarks
 docs/           Documentation; docs/bench/ Casio reports
@@ -164,6 +164,7 @@ cmake --build --preset asset-report             # data budgets
 cargo test --manifest-path workflow/Cargo.toml --workspace
 cargo clippy --manifest-path workflow/Cargo.toml --workspace --all-targets -- -D warnings
 cargo fmt --manifest-path workflow/Cargo.toml --all --check
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/scenes/city.scene.json
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check assets
 cmake --preset numworks && cmake --build --preset numworks      # tinyengine.nwa + .bin
 cmake --build --preset numworks-size                            # RAM = .data + .bss
