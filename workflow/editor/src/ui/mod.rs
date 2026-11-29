@@ -1043,6 +1043,21 @@ mod tests {
     }
 
     #[test]
+    fn a_saved_layout_is_found_again() {
+        let mut d = Driver::new(&["scenes/test.scene.json"]);
+        let wide = d.settle().views[0].size;
+        let mut ini = String::new();
+        d.ctx.save_ini_settings(&mut ini);
+        drop(d);
+        let width = |l: &str| l.split("SizeRef=").nth(1)?.split(',').next()?.parse::<f32>().ok();
+        let right = ini.lines().find(|l| l.contains("ID=0x00000002")).and_then(width).unwrap();
+        let moved = ini.replace(&format!("SizeRef={right},"), &format!("SizeRef={},", right * 2.0));
+        let mut d = Driver::new(&["scenes/test.scene.json"]);
+        d.ctx.load_ini_settings(&moved);
+        assert!(d.settle().views[0].size.x < wide.x - 50.0, "the right column is wider");
+    }
+
+    #[test]
     fn a_problem_leads_to_its_cell() {
         let mut d = Driver::map();
         d.editor.go_to(&Problem {
