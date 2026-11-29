@@ -20,6 +20,13 @@ int e_character_anim(const e_game_data *d, uint16_t prefab, const char *name)
     return -1;
 }
 
+/* Seconds (16.16) as whole milliseconds, the unit of the key and frame times;
+ * 0 for a negative time. */
+static E_INLINE uint32_t e_anim_ms(e_fx seconds)
+{
+    return (uint32_t)(((int64_t)(seconds < 0 ? 0 : seconds) * 1000) >> E_FX_SHIFT);
+}
+
 /* Angle a0 + (a1 - a0) * f the short way round, f in [0, 1] (16.16). */
 static e_angle e_lerp_angle(e_angle a0, e_angle a1, e_fx f)
 {
@@ -40,9 +47,8 @@ static void e_sample(const e_character *ch, int anim, e_fx time, e_angle *out)
         return;
     }
     a = &ch->anims[anim];
-    dur = (uint32_t)(((int64_t)a->duration * 1000) >> E_FX_SHIFT);
-    if (time < 0) time = 0;
-    t = (uint32_t)(((int64_t)time * 1000) >> E_FX_SHIFT);
+    dur = e_anim_ms(a->duration);
+    t = e_anim_ms(time);
     if (a->loop && dur > 0) t %= dur;
     else if (t > dur) t = dur;
     for (k = 0; k + 1 < a->nkeys && a->times[k + 1] <= t; k++) {
@@ -105,8 +111,8 @@ uint16_t e_anim_sprite_cell(const e_impostor *im, const e_character *ch, int ani
     }
     if (ch != NULL && anim >= 0 && anim < ch->nanims) {
         const e_animation *a = &ch->anims[anim];
-        uint32_t dur = (uint32_t)(((int64_t)a->duration * 1000) >> E_FX_SHIFT);
-        t_ms = (uint32_t)(((int64_t)(time < 0 ? 0 : time) * 1000) >> E_FX_SHIFT);
+        uint32_t dur = e_anim_ms(a->duration);
+        t_ms = e_anim_ms(time);
         if (a->loop && dur > 0) t_ms %= dur;
         for (k = 0; k < im->nframes; k++) {
             if (im->frames[k].anim == anim && im->frames[k].t <= t_ms) frame = k;
