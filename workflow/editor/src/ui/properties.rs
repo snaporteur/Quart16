@@ -10,7 +10,7 @@ use tinyengine_formats::cutscene::{CUTSCENE_SUFFIX, Cutscene};
 use tinyengine_formats::file::{check_name, scan};
 use tinyengine_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
 use tinyengine_formats::project::Project as Merged;
-use tinyengine_formats::scene::{Camera, Instance, Output, SCENE_SUFFIX, SceneFile, Spawn, Zone};
+use tinyengine_formats::scene::{Camera, Instance, Output, SCENE_SUFFIX, SceneFile, Spawn};
 
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button, format_color, parse_color};
@@ -21,8 +21,6 @@ use crate::doc::project::AssetKind;
 /// Column of the values in the forms.
 const VALUE_X: f32 = 150.0;
 const VALUE_W: f32 = 330.0;
-/// Size of the zone given to an entity whose class needs one.
-const NEW_ZONE: f64 = 1.0;
 
 /// The names the lists of a form propose.
 #[derive(Default)]
@@ -361,12 +359,7 @@ impl EntityForm {
             });
             self.i.outputs.retain(|o| c.outputs.get(&o.on).is_some());
             if c.zone && self.i.zone.is_none() && self.i.object.is_empty() && !zone_of_object {
-                let r = NEW_ZONE;
-                self.i.zone = Some(Zone {
-                    base: vec![[-r, -r], [r, -r], [r, r], [-r, r]],
-                    bottom: 0.0,
-                    top: 2.0 * r,
-                });
+                self.i.zone = Some(map::new_zone());
                 if !map::placed(&self.i) {
                     self.i.pos = [0.0; 3];
                 }

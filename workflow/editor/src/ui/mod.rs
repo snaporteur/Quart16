@@ -101,8 +101,9 @@ pub struct Editor {
     models: map::Models,
     models_stamp: Vec<usize>,
     tool: map::Tool,
-    /// What the entity tool places.
+    /// The class the entity tool places, and its object, empty for none.
     placing: String,
+    placing_object: String,
     /// The object dragged from the content browser.
     dragged: Option<String>,
     clip: Clip,
@@ -138,7 +139,8 @@ impl Editor {
             models: HashMap::new(),
             models_stamp: Vec::new(),
             tool: map::Tool::default(),
-            placing: map::PLACE_SPAWN.into(),
+            placing: map::PROP_STATIC.into(),
+            placing_object: String::new(),
             dragged: None,
             clip: Clip::default(),
             runner: Runner::default(),
@@ -768,7 +770,11 @@ mod tests {
         let at = Vec3::new(31.0, 0.0, 30.0);
         d.look(at);
         d.editor.tool = super::map::Tool::Entity;
-        d.editor.placing = "streetlamp".into();
+        // Scenery needs an object before it is placed.
+        d.click(1, at);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))));
+        d.press("OK");
+        d.editor.placing_object = "streetlamp".into();
         d.click(1, at);
         assert_eq!(d.state().selection, [e("streetlamp_001")]);
         let p = d.pos("streetlamp_001");
@@ -781,16 +787,37 @@ mod tests {
         let p = d.pos("streetlamp_002");
         assert!((p - Vec3::new(28.0, p.y, 30.0)).length() < 1.01, "{p}");
 
-        d.editor.placing = super::map::PLACE_SPAWN.into();
+        d.editor.placing = super::map::INFO_SPAWN.into();
         d.click(1, at + Vec3::Z * 3.0);
         assert_eq!(d.scene().file.spawns["spawn_001"].pos, [31.0, 33.0]);
 
         d.state().group = Some("mission_01".into());
-        d.editor.placing = super::map::PLACE_POINT.into();
+        d.editor.placing_object.clear();
+        d.editor.placing = "logic_relay".into();
         d.click(1, at + Vec3::X * 3.0);
-        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))), "a point needs a class");
-        let k = e("relay_001");
+        assert!(d.editor.dialog.is_none(), "nothing to ask");
+        let k = e("logic_relay_001");
         assert_eq!(mapdoc::group_of(&d.scene(), &k).as_deref(), Some("mission_01"));
+
+        // A class brings what it needs: a zone, the first value of an enum, or its properties.
+        d.state().group = None;
+        d.editor.placing = "trigger_once".into();
+        d.click(1, at - Vec3::X * 4.0);
+        assert!(mapdoc::entity(&d.scene(), "trigger_once_001").unwrap().zone.is_some());
+        d.editor.placing = "npc_spawner".into();
+        d.click(1, at - Vec3::X * 7.0);
+        let s = d.scene();
+        assert_eq!(mapdoc::entity(&s, "npc_spawner_001").unwrap().keys["type"], "player");
+        d.editor.placing = "trigger_changescene".into();
+        d.click(1, at - Vec3::Z * 3.0);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))), "it needs a scene");
+        d.key(Key::Escape);
+        d.key(Key::Delete);
+
+        // The button opens the properties of the selection.
+        d.select(&["streetlamp_001"]);
+        d.drag(MouseButton::Left, Vec2::new(1325.0, 159.0), Vec2::ZERO);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))));
         d.key(Key::Escape);
 
         // What was placed compiles.

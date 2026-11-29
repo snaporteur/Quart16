@@ -38,9 +38,9 @@ const POINT: f32 = 0.25;
 const ANGLE_STEP: f32 = 15.0;
 /// Half the width, and the height, of the box that shows a spawn.
 const SPAWN: (f32, f32) = (0.25, 1.75);
-/// Ids that the sidebar places besides the objects.
-pub const PLACE_POINT: &str = "(no object)";
-pub const PLACE_SPAWN: &str = "info_spawn";
+/// The class of scenery, and the editor's own class for the spawns.
+pub const PROP_STATIC: &str = "prop_static";
+pub const INFO_SPAWN: &str = "info_spawn";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Tool {
@@ -58,6 +58,14 @@ impl Tool {
         (Tool::Camera, "Camera (Shift+C)", K::C),
         (Tool::Entity, "Entity (Shift+E)", K::E),
     ];
+}
+
+/// See [`Editor::object_use`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ObjectUse {
+    Always,
+    Maybe,
+    Never,
 }
 
 /// Something shown in the views.
@@ -535,7 +543,7 @@ impl Editor {
     fn pane_tool(&mut self, ui: &Ui, id: usize, s: &Scene, state: &mut MapState, p: &PaneInput) {
         if p.hovered && self.dragged.is_some() && ui.is_mouse_released(imgui::MouseButton::Left) {
             if let Some(object) = self.dragged.take() {
-                self.place_at(id, s, state, p, &object);
+                self.place_at(id, s, state, p, PROP_STATIC, &object);
             }
             return;
         }
@@ -552,8 +560,8 @@ impl Editor {
             Tool::Camera => self.camera_tool(id, state, p),
             Tool::Entity => {
                 if p.pressed {
-                    let object = self.placing.clone();
-                    self.place_at(id, s, state, p, &object);
+                    let (class, object) = (self.placing.clone(), self.placing_object.clone());
+                    self.place_at(id, s, state, p, &class, &object);
                 }
             }
         }
@@ -757,8 +765,35 @@ impl Editor {
         corners(a, b).into_iter().any(|c| (p.plane() - c).length() < r)
     }
 
-    /// Adds what the sidebar or the content browser says where the mouse is.
-    fn place_at(&mut self, id: usize, s: &Scene, state: &mut MapState, p: &PaneInput, what: &str) {
+    /// Whether what is placed with a class has an object: it must, it cannot, or it may.
+    pub(super) fn object_use(&self, class: &str) -> ObjectUse {
+        if class == INFO_SPAWN {
+            return ObjectUse::Never;
+        }
+        let found = self.project.as_ref().and_then(|p| p.classes.find(class).ok());
+        if class == PROP_STATIC || found.is_some_and(|c| c.1.object) {
+            ObjectUse::Always
+        } else {
+            ObjectUse::Maybe
+        }
+    }
+
+    /// Adds something of the class `class` where the mouse is. `object` is empty for none.
+    #[allow(clippy::too_many_arguments)]
+    fn place_at(
+        &mut self,
+        id: usize,
+        s: &Scene,
+        state: &mut MapState,
+        p: &PaneInput,
+        class: &str,
+        object: &str,
+    ) {
+        let need = self.object_use(class);
+        if need == ObjectUse::Always && object.is_empty() {
+            self.dialog = Some(Dialog::Error(format!("Choose the object of this {class} first")));
+            return;
+        }
         let at = if p.kind == Kind::Camera {
             let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
             let Some((_, at)) = state.hit(&ray) else { return };
@@ -774,32 +809,41 @@ impl Editor {
             at
         };
         let group = state.group.clone().filter(|g| s.groups.iter().any(|x| x.0 == *g));
-        let what = what.to_string();
-        let key = self.edit_scene(id, |s| match what.as_str() {
-            PLACE_SPAWN => {
+        let found = self.project.as_ref().and_then(|p| p.classes.find(class).ok());
+        let def = found.map(|c| c.1.clone()).unwrap_or_default();
+        // A key without a default cannot be left out: the first value of an enum, else the
+        // properties ask for it.
+        let required: Vec<_> = def.keys.0.iter().filter(|k| k.1.default.is_none()).collect();
+        let first = |ty: &str| {
+            let list = self.project.as_ref()?.classes.enums.get(ty.strip_prefix("enum:")?)?;
+            list.first().cloned()
+        };
+        let values: Vec<_> =
+            required.iter().filter_map(|(n, k)| Some((n.clone(), first(&k.ty)?.into()))).collect();
+        let ask = values.len() < required.len();
+        let key = self.edit_scene(id, |s| {
+            if class == INFO_SPAWN {
                 let name = map::new_spawn_name(s);
                 map::add_spawn(s, name.clone(), at);
-                Key::Spawn(name)
+                return Key::Spawn(name);
             }
-            PLACE_POINT => {
-                let mut i = map::new_instance(map::new_id(s, "relay"), "", at);
-                i.class = Some("logic_relay".into());
-                let key = Key::Entity(i.id.clone());
-                map::add(s, group.as_deref(), i);
-                key
+            let object = if need == ObjectUse::Never { "" } else { object };
+            let base = if class == PROP_STATIC { object } else { class };
+            let mut i = map::new_instance(map::new_id(s, base), object, at);
+            if class != PROP_STATIC {
+                i.class = Some(class.into());
             }
-            object => {
-                let i = map::new_instance(map::new_id(s, object), object, at);
-                let key = Key::Entity(i.id.clone());
-                map::add(s, group.as_deref(), i);
-                key
+            i.keys.extend(values);
+            if def.zone && object.is_empty() {
+                i.zone = Some(map::new_zone());
             }
+            let key = Key::Entity(i.id.clone());
+            map::add(s, group.as_deref(), i);
+            key
         });
         state.selection = key.into_iter().collect();
         state.rotating = false;
-        if what == PLACE_POINT
-            && let Some(s) = self.scene(id)
-        {
+        if ask && let Some(s) = self.scene(id) {
             self.open_properties(id, &s, state);
         }
     }

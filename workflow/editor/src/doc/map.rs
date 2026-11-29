@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
-use tinyengine_formats::scene::{GroupFile, Instance, Spawn};
+use tinyengine_formats::scene::{GroupFile, Instance, Spawn, Zone};
 use tinyengine_formats::terrain::{CELL_M, TerrainGrids, surface_at};
 
 use super::content::Scene;
@@ -219,6 +219,11 @@ pub fn new_instance(id: String, object: &str, pos: Vec3) -> Instance {
     i.object = object.into();
     i.pos = array(pos);
     i
+}
+
+/// The zone given to an entity whose class needs one: 2 x 2 x 2 m on its position.
+pub fn new_zone() -> Zone {
+    Zone { base: vec![[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]], bottom: 0.0, top: 2.0 }
 }
 
 /// Adds an entity to a loadgroup, or to the scene itself.

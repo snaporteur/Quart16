@@ -216,7 +216,7 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `ui/mod.rs` | `Editor`, the state of the program; the tests that simulate the mouse and the keys |
 | `ui/actions.rs`, `ui/dialogs.rs` | what menus, shortcuts and dialogs do; the dialogs |
 | `ui/shell.rs`, `ui/views.rs`, `ui/style.rs` | menus, tabs and status bar; the four views; colours and spacing |
-| `ui/map.rs`, `ui/sidebar.rs` | what the views show of a scene, the selection, **the tools**; tool bar, object to place, LoadGroups |
+| `ui/map.rs`, `ui/sidebar.rs` | what the views show of a scene, the selection, **the tools**; tool bar, class to place, LoadGroups |
 | `ui/properties.rs` | the properties of entities, spawns and maps: **a new type of key goes in `typed`** |
 | `ui/dock.rs`, `ui/texture.rs` | content browser, problems, console; the texture viewer |
 | `.github/workflows/editor.yml` | builds and tests it on macOS, Windows and Linux |

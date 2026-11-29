@@ -1,10 +1,10 @@
 //! The columns around the views: the tools on the left, and on the right what the scene editor
-//! needs at hand: the object to place and the loadgroups.
+//! needs at hand: what to place, the properties and the loadgroups.
 
 use imgui::{StyleColor, StyleVar, Ui};
 
 use super::dialogs::Dialog;
-use super::map::{PLACE_POINT, PLACE_SPAWN, Tool};
+use super::map::{INFO_SPAWN, ObjectUse, PROP_STATIC, Tool};
 use super::{Editor, Input};
 use crate::doc::map;
 use crate::doc::project::AssetKind;
@@ -85,21 +85,12 @@ impl Editor {
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 5.0]));
         ui.child_window("sidebar").size([SIDEBAR_W, h]).always_use_window_padding(true).build(
             || {
-                ui.text_disabled("Object to place");
-                ui.set_next_item_width(-1.0);
-                if let Some(_c) = ui.begin_combo("##place", &self.placing) {
-                    let objects = self.project.iter().flat_map(|p| &p.assets);
-                    let objects = objects.filter(|a| a.kind == AssetKind::Object);
-                    let mut pick = None;
-                    let special = [PLACE_SPAWN, PLACE_POINT].into_iter();
-                    for n in special.chain(objects.map(|a| a.name.as_str())) {
-                        if ui.selectable_config(n).selected(n == self.placing).build() {
-                            pick = Some(n.to_string());
-                        }
-                    }
-                    if let Some(p) = pick {
-                        self.placing = p;
-                        self.tool = Tool::Entity;
+                self.placing_form(ui);
+                let selected = self.maps.get(&id).is_some_and(|m| !m.selection.is_empty());
+                {
+                    let _d = ui.begin_disabled(!selected);
+                    if ui.button_with_size("Edit Properties", [-1.0, 0.0]) {
+                        self.properties();
                     }
                 }
                 ui.separator();
@@ -107,6 +98,52 @@ impl Editor {
                 self.load_groups(ui, id);
             },
         );
+    }
+
+    /// What the entity tool places: a class, and its object when it has one.
+    fn placing_form(&mut self, ui: &Ui) {
+        let Some(p) = &self.project else { return };
+        let mut tool = self.tool;
+        ui.text_disabled("Class to place");
+        ui.set_next_item_width(-1.0);
+        if let Some(_c) = ui.begin_combo("##class", &self.placing) {
+            let classes = p.classes.classes.iter().map(|c| c.name.as_str());
+            let classes = classes.filter(|c| *c != PROP_STATIC && *c != "player");
+            for n in [PROP_STATIC, INFO_SPAWN].into_iter().chain(classes) {
+                if ui.selectable_config(n).selected(n == self.placing).build() {
+                    self.placing = n.to_string();
+                    tool = Tool::Entity;
+                }
+            }
+        }
+        let need = self.object_use(&self.placing);
+        ui.text_disabled("Object");
+        ui.set_next_item_width(-1.0);
+        let _d = ui.begin_disabled(need == ObjectUse::Never);
+        let shown = match (need, self.placing_object.as_str()) {
+            (ObjectUse::Never, _) | (ObjectUse::Maybe, "") => "(none)",
+            (ObjectUse::Always, "") => "(choose)",
+            (_, o) => o,
+        };
+        if let Some(_c) = ui.begin_combo("##object", shown) {
+            let mut pick = None;
+            if need == ObjectUse::Maybe
+                && ui.selectable_config("(none)").selected(self.placing_object.is_empty()).build()
+            {
+                pick = Some(String::new());
+            }
+            for a in p.assets.iter().filter(|a| a.kind == AssetKind::Object) {
+                let chosen = a.name == self.placing_object;
+                if ui.selectable_config(&a.name).selected(chosen).build() {
+                    pick = Some(a.name.clone());
+                }
+            }
+            if let Some(o) = pick {
+                self.placing_object = o;
+                tool = Tool::Entity;
+            }
+        }
+        self.tool = tool;
     }
 
     fn load_groups(&mut self, ui: &Ui, id: usize) {

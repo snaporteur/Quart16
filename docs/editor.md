@@ -60,7 +60,7 @@ graphs, texture painting, a C code editor.
 
 | Tab | Tool bar | Document area | Sidebar | Extra dock tab |
 |---|---|---|---|---|
-| Scene | map tools | four views | current texture, object to place, LoadGroups | Cinematic |
+| Scene | map tools | four views | current texture, class to place, Edit Properties, LoadGroups | Cinematic |
 | Object | object tools | four views | current texture, block options, display | Animation |
 | Gamestate | none | tree, states, rules | none | none |
 | Texture | none | enlarged image | information, Replace | none |
@@ -85,7 +85,7 @@ click to go to the source. **Console**: output of the build and of the running g
 - **Navigation:** 2D views: wheel zooms, middle or right drag pans. Camera view: right drag looks,
   movement keys fly. Keys are read by physical position, so AZERTY gets ZQSD.
 - **Grid:** 1/16 m to 16 m, `[` and `]`. Snapping on by default.
-- **Properties:** double click or `Ctrl+Enter` (`Cmd+Enter` on macOS) opens the dialog of the
+- **Properties:** the "Edit Properties" button of the sidebar, double click or `Ctrl+Enter` (`Cmd+Enter` on macOS) opens the dialog of the
   selection. With nothing selected it opens the document's properties.
 - **Undo and redo:** one history per tab. Material edits belong to the history of the project
   file, the one of the Project Settings tab. Creating, duplicating, renaming and deleting files
@@ -119,9 +119,11 @@ out. Camera: click in a 2D view moves the free camera there, a drag turns it.
 
 ### 4.1 Entities
 
-- There is **one placement tool**. It places the object chosen in the sidebar, as scenery. Giving
-  it a class in its properties makes it an entity; removing the class makes it scenery again.
-- Choosing "(no object)" places a point of logic (`logic_relay`, `logic_timer`…), shown as a small
+- There is **one placement tool**. It places the class chosen in the sidebar ("Class to place"), with
+  the object chosen under it for the classes that have one. `prop_static` is scenery; changing the
+  class in the properties makes an entity of it, and back. A class gets what it needs: a default
+  zone, the first value of an enum; its properties open when another key has no default.
+- A class without an object places a point of logic (`logic_relay`, `logic_timer`…), shown as a small
   cube; it needs a class before the scene can be saved. The editor keeps its `pos` in the file
   (accepted by the compiler's checks; to be covered by a test).
 - A **spawn** is shown as an entity of the editor class `info_spawn` and saved in `spawns` (name,
