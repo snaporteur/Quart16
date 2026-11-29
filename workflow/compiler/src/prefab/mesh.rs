@@ -2,39 +2,20 @@
 //! horizontal flag, bounding sphere and box. Also builds the generated box LOD meshes.
 //!
 //! Positions are shared after quantization; texture coordinates are stored per face corner.
-//! The triangles come from the object files (`object.rs`).
+//! The triangles come from the object files (`triangles.rs`).
 
-use anyhow::{Context, Result, bail};
 use std::collections::HashMap;
 
+use anyhow::{Context, Result, bail};
+
+use crate::geometry::{cross, dot, norm, sub};
 use crate::ir::{
     FACE_HORIZONTAL, IrFace, IrMesh, MESH_MAX_FACES, MESH_MAX_VERTS, UV_SHIFT, m_to_8_8,
 };
+use crate::light::Lighting;
 
 /// |normal.y| at or above this marks a face as horizontal (≈ 2.6°).
 pub const HORIZONTAL_COS: f64 = 0.999;
-
-#[derive(Debug, Clone, Copy)]
-pub struct Lighting {
-    /// Unit vector pointing toward the sun (the opposite of the light direction).
-    pub to_sun: [f64; 3],
-    /// Ambient light in `0.0..=1.0`.
-    pub ambient: f64,
-}
-
-impl Lighting {
-    /// `direction` is the direction the light travels; it does not need to be normalised.
-    pub fn new(direction: [f64; 3], ambient: f64) -> Self {
-        let n = norm(direction);
-        Self { to_sun: [-direction[0] / n, -direction[1] / n, -direction[2] / n], ambient }
-    }
-
-    /// Light of a face with unit normal `n`, 0–255: `ambient + (1 - ambient) * max(0, n·sun)`.
-    pub fn face_light(&self, n: [f64; 3]) -> u8 {
-        let d = dot(n, self.to_sun).max(0.0);
-        (255.0 * (self.ambient + (1.0 - self.ambient) * d)).round().clamp(0.0, 255.0) as u8
-    }
-}
 
 /// Texture coordinates of a triangle's corners (texture repeats, `v` downward) and the
 /// texture size.
@@ -251,19 +232,6 @@ pub fn texel_uvs(uv: [[f64; 2]; 3], w: u32, h: u32) -> Result<[[i16; 2]; 3]> {
     Ok(out)
 }
 
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-fn norm(a: [f64; 3]) -> f64 {
-    dot(a, a).sqrt()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -284,16 +252,6 @@ mod tests {
         assert_eq!(quantize_position([127.99, 0.0, -128.0]).unwrap(), [32765, 0, -32768]);
         let err = quantize_position([128.0, 0.0, 0.0]).unwrap_err().to_string();
         assert!(err.contains("out of the 8.8 range"), "{err}");
-    }
-
-    #[test]
-    fn light_follows_sun() {
-        let l = light();
-        assert_eq!(l.face_light([0.0, 1.0, 0.0]), 255); // facing the sun
-        assert_eq!(l.face_light([0.0, -1.0, 0.0]), 64); // away: ambient only
-        assert_eq!(l.face_light([1.0, 0.0, 0.0]), 64); // grazing
-        let s = std::f64::consts::FRAC_1_SQRT_2;
-        assert_eq!(l.face_light([s, s, 0.0]), (255.0 * (0.25 + 0.75 * s)).round() as u8);
     }
 
     #[test]

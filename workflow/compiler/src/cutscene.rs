@@ -10,9 +10,9 @@ use crate::ir::{
     ACTOR_PLAYER, EASE_CUT, EASE_LINEAR, EASE_SMOOTH, IrActor, IrCameraKey, IrCutscene, IrFont,
     IrMap, IrPoseKey, IrPrefab, IrSubtitle, SCREEN_W, degrees_to_angle, to_fx,
 };
-use crate::scene;
+use crate::map;
 use crate::source::CutsceneSource;
-use crate::source::cutscene::Cutscene;
+use crate::source::cutscene::{Actor, Cutscene};
 use crate::source::file::check_name;
 
 /// The actor that stands for the player's character.
@@ -98,12 +98,24 @@ fn build(
         bail!("duration must be in 0..={MAX_DURATION_S} s, got {d}");
     }
     let map = ctx.scenes[scene].1;
+    Ok(IrCutscene {
+        name: name.to_string(),
+        scene: scene as u16,
+        duration: to_fx(d),
+        // The tracks are checked in this order: the first error is the one reported.
+        camera: camera_track(cut)?,
+        actors: actor_tracks(cut, map, ctx)?,
+        events: event_track(cut, events)?,
+        subtitles: subtitle_track(cut, ctx.font)?,
+    })
+}
 
+fn camera_track(cut: &Cutscene) -> Result<Vec<IrCameraKey>> {
     let mut camera = Vec::new();
     let mut before = None;
     for (i, k) in cut.camera.iter().enumerate() {
         let err = || format!("camera key {i}");
-        let t = time(k.t, d, &mut before, false).with_context(err)?;
+        let t = time(k.t, cut.duration, &mut before, false).with_context(err)?;
         let ease = match k.ease.as_deref() {
             None | Some("linear") => EASE_LINEAR,
             Some("smooth") => EASE_SMOOTH,
@@ -123,72 +135,85 @@ fn build(
         }
         camera.push(IrCameraKey { t, pos, target, ease });
     }
+    Ok(camera)
+}
 
+/// The actors, whose 2D positions stand on the terrain of `map`.
+fn actor_tracks(cut: &Cutscene, map: &IrMap, ctx: &Known) -> Result<Vec<IrActor>> {
     if cut.actors.len() > MAX_ACTORS {
         bail!("{} actors (at most {MAX_ACTORS})", cut.actors.len());
     }
-    let mut actors = Vec::new();
-    for (actor_name, a) in &cut.actors {
-        let err = || format!("actor {actor_name:?}");
-        check_name(actor_name).with_context(err)?;
-        let (prefab, flags) = if actor_name == PLAYER_ACTOR {
-            if a.object.is_some() {
-                bail!("{}: it is the player's character and takes no `object`", err());
-            }
-            (ctx.player_prefab, ACTOR_PLAYER)
-        } else {
-            let object = a.object.as_deref().with_context(|| format!("{}: no `object`", err()))?;
-            let i =
-                ctx.prefabs.iter().position(|p| p.name == object).with_context(|| {
-                    format!("{}: {object:?} is not an object of objects/", err())
-                })?;
-            (i as u16, 0)
-        };
-        if a.keys.is_empty() {
-            bail!("{}: it needs at least one key", err());
-        }
-        let character = ctx.prefabs[usize::from(prefab)].character.as_ref();
-        let mut keys = Vec::new();
-        let mut before = None;
-        let mut anim = -1i16;
-        for (i, k) in a.keys.iter().enumerate() {
-            let err = || format!("actor {actor_name:?}, key {i}");
-            let t = time(k.t, d, &mut before, false).with_context(err)?;
-            let p = match k.pos[..] {
-                [x, y, z] => [x, y, z],
-                [x, z] => {
-                    let y = scene::ground_height(map, x, z)
-                        .with_context(|| format!("{}: ({x}, {z}) m is outside the scene", err()))?;
-                    [x, y, z]
-                }
-                _ => bail!("{}: pos must be [x, z] or [x, y, z]", err()),
-            };
-            if let Some(n) = &k.animation {
-                let ch = character.with_context(|| {
-                    format!("{}: the object has no `character`, so no animation", err())
-                })?;
-                let found = ch.anims.iter().position(|x| x.name == *n).with_context(|| {
-                    let known: Vec<&str> = ch.anims.iter().map(|x| x.name.as_str()).collect();
-                    format!("{}: no animation {n:?} (it has: {})", err(), known.join(", "))
-                })?;
-                anim = found as i16;
-            }
-            let pos = coords(p).with_context(err)?;
-            keys.push(IrPoseKey { t, pos, yaw: degrees_to_angle(k.yaw), anim });
-        }
-        actors.push(IrActor { name: actor_name.clone(), prefab, flags, keys });
-    }
+    cut.actors.iter().map(|(name, a)| actor(name, a, cut.duration, map, ctx)).collect()
+}
 
-    let mut ir_events = Vec::new();
+fn actor(actor_name: &str, a: &Actor, d: f64, map: &IrMap, ctx: &Known) -> Result<IrActor> {
+    let err = || format!("actor {actor_name:?}");
+    check_name(actor_name).with_context(err)?;
+    let (prefab, flags) = if actor_name == PLAYER_ACTOR {
+        if a.object.is_some() {
+            bail!("{}: it is the player's character and takes no `object`", err());
+        }
+        (ctx.player_prefab, ACTOR_PLAYER)
+    } else {
+        let object = a.object.as_deref().with_context(|| format!("{}: no `object`", err()))?;
+        let i = ctx
+            .prefabs
+            .iter()
+            .position(|p| p.name == object)
+            .with_context(|| format!("{}: {object:?} is not an object of objects/", err()))?;
+        (i as u16, 0)
+    };
+    if a.keys.is_empty() {
+        bail!("{}: it needs at least one key", err());
+    }
+    let character = ctx.prefabs[usize::from(prefab)].character.as_ref();
+    let mut keys = Vec::new();
+    let mut before = None;
+    let mut anim = -1i16;
+    for (i, k) in a.keys.iter().enumerate() {
+        let err = || format!("actor {actor_name:?}, key {i}");
+        let t = time(k.t, d, &mut before, false).with_context(err)?;
+        let p = match k.pos[..] {
+            [x, y, z] => [x, y, z],
+            [x, z] => {
+                let y = map::ground_height(map, x, z)
+                    .with_context(|| format!("{}: ({x}, {z}) m is outside the scene", err()))?;
+                [x, y, z]
+            }
+            _ => bail!("{}: pos must be [x, z] or [x, y, z]", err()),
+        };
+        if let Some(n) = &k.animation {
+            let ch = character.with_context(|| {
+                format!("{}: the object has no `character`, so no animation", err())
+            })?;
+            let found = ch.anims.iter().position(|x| x.name == *n).with_context(|| {
+                let known: Vec<&str> = ch.anims.iter().map(|x| x.name.as_str()).collect();
+                format!("{}: no animation {n:?} (it has: {})", err(), known.join(", "))
+            })?;
+            anim = found as i16;
+        }
+        let pos = coords(p).with_context(err)?;
+        keys.push(IrPoseKey { t, pos, yaw: degrees_to_angle(k.yaw), anim });
+    }
+    Ok(IrActor { name: actor_name.to_string(), prefab, flags, keys })
+}
+
+/// The events as `(t, event id)`, the ids being positions in `names`.
+fn event_track(cut: &Cutscene, names: &[String]) -> Result<Vec<(i32, u16)>> {
+    let mut events = Vec::new();
     let mut before = None;
     for (i, e) in cut.events.iter().enumerate() {
         let err = || format!("event {i} ({:?})", e.name);
         check_name(&e.name).with_context(err)?;
-        let t = time(e.t, d, &mut before, true).with_context(err)?;
-        let id = events.binary_search(&e.name).ok().with_context(err)?;
-        ir_events.push((t, id as u16));
+        let t = time(e.t, cut.duration, &mut before, true).with_context(err)?;
+        let id = names.binary_search(&e.name).ok().with_context(err)?;
+        events.push((t, id as u16));
     }
+    Ok(events)
+}
 
+fn subtitle_track(cut: &Cutscene, font: Option<&IrFont>) -> Result<Vec<IrSubtitle>> {
+    let d = cut.duration;
     let mut subtitles: Vec<IrSubtitle> = Vec::new();
     let mut before = None;
     for (i, s) in cut.subtitles.iter().enumerate() {
@@ -209,7 +234,7 @@ fn build(
         {
             bail!("{}: it starts before the one before it has left the screen", err());
         }
-        let font = ctx.font.with_context(|| format!("{}: the project has no `font`", err()))?;
+        let font = font.with_context(|| format!("{}: the project has no `font`", err()))?;
         let cols = SUBTITLE_W / usize::from(font.w);
         if let Some(sp) = &s.speaker {
             if sp.is_empty() || sp.contains('\n') || sp.chars().count() > cols {
@@ -221,16 +246,7 @@ fn build(
         font::check_text(font, &text).with_context(err)?;
         subtitles.push(IrSubtitle { t, duration, speaker: s.speaker.clone(), text });
     }
-
-    Ok(IrCutscene {
-        name: name.to_string(),
-        scene: scene as u16,
-        duration: to_fx(d),
-        camera,
-        actors,
-        events: ir_events,
-        subtitles,
-    })
+    Ok(subtitles)
 }
 
 /// Wraps `text` into at most [`SUBTITLE_LINES`] lines of `cols` characters, breaking at

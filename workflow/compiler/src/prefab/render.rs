@@ -1,35 +1,28 @@
-//! Sprite impostors of limbed characters (`docs/formats.md` §5.5, `e_impostor`).
+//! The software renderer of the sprite impostors: posed triangles → an atlas texture.
 //!
-//! The character is posed for each frame (an animation at a time, or the rest pose) with the
-//! engine's rules (R = Ry(yaw) Rx(pitch) Rz(roll) per part, down the skeleton) and drawn
-//! from `directions` horizontal directions around it with an orthographic camera: direction
-//! `d` puts the camera `d * 360 / directions` degrees counter-clockwise from the character's
-//! front, seen from above. Each sprite is rasterized at 4 x 4 samples per texel with a depth
-//! buffer and the faces' light (the sun of the project, the character facing north), rounded
-//! to the engine's 8 light levels; a texel is opaque when at least half of its samples are
-//! covered, with their most frequent colour (no blends: the sprites add few colours to the
-//! shared palette).
+//! Each frame is drawn from `directions` horizontal directions around the object with an
+//! orthographic camera: direction `d` puts the camera `d * 360 / directions` degrees
+//! counter-clockwise from the object's front, seen from above. Each sprite is rasterized at
+//! 4 x 4 samples per texel with a depth buffer and the faces' light (the sun of the project,
+//! the object facing north), rounded to the engine's 8 light levels; a texel is opaque when at
+//! least half of its samples are covered, with their most frequent colour (no blends: the
+//! sprites add few colours to the shared palette).
 //! The sprites go into one atlas texture, row by row, frame after frame.
 
 use anyhow::{Result, bail};
 
+use super::mesh::RawTri;
 use crate::color::Rgb;
+use crate::geometry::{cross, dot, sub};
 use crate::ir::{IrTexture, MAT_UNLIT};
 use crate::library::Library;
-use crate::mesh::{Lighting, RawTri};
+use crate::light::Lighting;
+use crate::texture;
 
 /// Samples per texel along each axis.
 const SS: usize = 4;
 /// Largest atlas side (`E_TEXTURE_MAX_LOG2`).
 const ATLAS_MAX: usize = 128;
-
-/// A part ready to be posed: its triangles around its joint, its joint (from the parent's
-/// joint) and its parent (255 for a root).
-pub struct PosePart {
-    pub tris: Vec<RawTri>,
-    pub joint: [f64; 3],
-    pub parent: u8,
-}
 
 /// The sprites and their placement.
 pub struct Sprites {
@@ -41,58 +34,6 @@ pub struct Sprites {
     pub width: f64,
     pub height: f64,
     pub bottom: f64,
-}
-
-type M3 = [[f64; 3]; 3];
-
-fn mul(a: &M3, b: &M3) -> M3 {
-    std::array::from_fn(|i| std::array::from_fn(|j| (0..3).map(|k| a[i][k] * b[k][j]).sum()))
-}
-
-fn apply(m: &M3, v: [f64; 3]) -> [f64; 3] {
-    std::array::from_fn(|i| (0..3).map(|k| m[i][k] * v[k]).sum())
-}
-
-/// R = Ry(yaw) Rx(pitch) Rz(roll), angles in degrees, right-handed about each axis.
-pub fn ypr(yaw: f64, pitch: f64, roll: f64) -> M3 {
-    let (sy, cy) = yaw.to_radians().sin_cos();
-    let (sp, cp) = pitch.to_radians().sin_cos();
-    let (sr, cr) = roll.to_radians().sin_cos();
-    let ry = [[cy, 0.0, sy], [0.0, 1.0, 0.0], [-sy, 0.0, cy]];
-    let rx = [[1.0, 0.0, 0.0], [0.0, cp, -sp], [0.0, sp, cp]];
-    let rz = [[cr, -sr, 0.0], [sr, cr, 0.0], [0.0, 0.0, 1.0]];
-    mul(&mul(&ry, &rx), &rz)
-}
-
-/// The triangles of every part in the pose `angles` (`[pitch, yaw, roll]` degrees per part),
-/// in character space, each with its source material.
-pub fn posed(parts: &[PosePart], angles: &[[f64; 3]]) -> Vec<RawTri> {
-    let mut rot: Vec<M3> = Vec::new();
-    let mut joint: Vec<[f64; 3]> = Vec::new();
-    let ident = ypr(0.0, 0.0, 0.0);
-    let mut out = Vec::new();
-    for (i, p) in parts.iter().enumerate() {
-        let (pr, pj) = if p.parent == 255 {
-            (ident, [0.0; 3])
-        } else {
-            (rot[usize::from(p.parent)], joint[usize::from(p.parent)])
-        };
-        let [pitch, yaw, roll] = angles[i];
-        let r = mul(&pr, &ypr(yaw, pitch, roll));
-        let j0 = apply(&pr, p.joint);
-        let j = [pj[0] + j0[0], pj[1] + j0[1], pj[2] + j0[2]];
-        for t in &p.tris {
-            let mut q = *t;
-            for v in &mut q.p {
-                let w = apply(&r, *v);
-                *v = [j[0] + w[0], j[1] + w[1], j[2] + w[2]];
-            }
-            out.push(q);
-        }
-        rot.push(r);
-        joint.push(j);
-    }
-    out
 }
 
 /// Renders the poses (one triangle list per frame) from `dirs` directions (the first
@@ -196,7 +137,7 @@ pub fn render(
             }
         }
     }
-    let atlas = crate::texture::from_rgba(&format!("{name} impostor"), aw as u32, ah as u32, rgba)?;
+    let atlas = texture::from_rgba(&format!("{name} impostor"), aw as u32, ah as u32, rgba)?;
     Ok(Sprites { atlas, sprite: size, cols, width, height, bottom: ymin })
 }
 
@@ -237,33 +178,5 @@ fn raster(
                 color[i] = rgb;
             }
         }
-    }
-}
-
-fn sub(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[0] - b[0], a[1] - b[1], a[2] - b[2]]
-}
-fn cross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
-}
-fn dot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn ypr_matches_the_engine_conventions() {
-        // Pitch > 0 raises the -Z front: (0, 0, -1) goes up.
-        let p = apply(&ypr(0.0, 30.0, 0.0), [0.0, 0.0, -1.0]);
-        assert!(p[1] > 0.4 && p[2] < 0.0);
-        // Yaw 90 (counter-clockwise from above) takes +X to -Z.
-        let p = apply(&ypr(90.0, 0.0, 0.0), [1.0, 0.0, 0.0]);
-        assert!(p[0].abs() < 1e-12 && (p[2] + 1.0).abs() < 1e-12);
-        // Roll > 0 raises the +X side.
-        let p = apply(&ypr(0.0, 0.0, 30.0), [1.0, 0.0, 0.0]);
-        assert!(p[1] > 0.4);
     }
 }

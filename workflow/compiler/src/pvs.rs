@@ -295,6 +295,18 @@ pub fn occlude_cells(map: &mut IrMap) {
     map.occluders = occluders;
 }
 
+/// The PVS of a map: [`compute`] on a copy of `map` whose cells under a hiding volume are
+/// opaque ([`occlude_cells`]), the masks stored in `map`'s chunks.
+pub fn compute_visibility(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
+    let mut opaque = map.clone();
+    occlude_cells(&mut opaque);
+    let stats = compute(&mut opaque, boxes);
+    for (c, o) in map.chunks.iter_mut().zip(opaque.chunks) {
+        c.pvs = o.pvs;
+    }
+    stats
+}
+
 /// Computes the PVS masks of every chunk of `map` into `IrChunk::pvs` (`PVS_MASKS` each,
 /// see the module documentation). `boxes[p]` is the bounding box of prefab p's full mesh.
 pub fn compute(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
