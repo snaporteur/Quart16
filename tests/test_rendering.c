@@ -1,6 +1,6 @@
 /*
- * test_rendering.c - the frame pipeline (task T7): near clipping, and e_init /
- * e_render on the sample city of data.c.
+ * test_rendering.c - the frame pipeline: near clipping, and e_init / e_render
+ * on the small test map (generated small/data.c) and hand-built variants of it.
  *
  * Set E_TEST_PPM_DIR to a directory to also save the rendered views as PPM
  * images (city_default.ppm, ...), for looking at them:
@@ -386,7 +386,7 @@ E_TEST(render_default_view)
     }
 }
 
-/* e_render_to (T10): a target that gives some bands a strided image and
+/* e_render_to: a target that gives some bands a strided image and
  * returns NULL for the others. The image gets exactly e_render's pixels, the
  * NULL bands reach present as usual, and the engine never writes outside the
  * frame's rectangle of the image. */
@@ -488,7 +488,7 @@ E_TEST(render_other_views)
     for (k = 0; k < E_ARRAY_COUNT(views); k++) {
         present_log log;
         const e_stats *s;
-        /* With the player box at the spawn point, as the game will draw it. */
+        /* With the player box at the spawn point, as the game draws it. */
         s = render_view(&g_game_data, views[k].pos, views[k].target, 1, &log);
         E_REQUIRE(s != NULL);
         write_ppm(views[k].name);
@@ -611,7 +611,7 @@ E_TEST(tilted_objects)
     }
 }
 
-/* Sloped cells (version 5) on a copy of the small map: a grass hill whose
+/* Sloped cells on a copy of the small map: a grass hill whose
  * corners are welded to the flat grass around it (cells x 8-11, z 8-11, up to
  * 2.25 m), and on the textured sidewalk (x 4-7, z 12-13) cells whose shared
  * edges differ, crossing once, so that the sides between them are drawn. The

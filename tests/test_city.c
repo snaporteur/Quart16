@@ -1,5 +1,5 @@
 /*
- * test_city.c - the open world (task T9) on the 256 m city of data.c: the PVS
+ * test_city.c - the open world on the 256 m city of data.c: the PVS
  * never hides a visible pixel, the active chunks follow the camera across the
  * map, and the engine RAM does not depend on the map.
  *
@@ -20,7 +20,7 @@
 #include "e_engine.h"
 #include "e_rendering.h"
 
-#include "../data.c"
+#include "city/data.c"
 #include "game_unity.h"
 
 #include <math.h>
@@ -105,7 +105,7 @@ static long render_refs(e_engine *e, int player)
         t.next_y = 0;
         t.bad = 0;
         if (player) {
-            const g_character *pl = g_player();
+            const e_actor *pl = g_player();
             e_renderer_submit(&g_r[k], DATA_PLAYER_PREFAB, e_v3(pl->body.x, pl->body.y, pl->body.z),
                               pl->heading);
         }
@@ -254,7 +254,7 @@ E_TEST(frames_of_the_city)
         g_cutscene_set_intro(0);
         e_engine *e = e_init(&g_game_data);
         g_state *s = g_get_state();
-        g_character *pl = g_player();
+        e_actor *pl = g_player();
         e_input in;
         const e_stats *st;
         target t;
@@ -264,7 +264,7 @@ E_TEST(frames_of_the_city)
         pl->body.z = FX(spots[k].z);
         pl->body.y = e_world_floor_under(e_engine_world(e), pl->body.x, pl->body.z, pl->body.half_w);
         pl->heading = deg_to_angle(-spots[k].yaw);
-        s->cam_snap = 1;
+        s->cam.snap = 1;
         memset(&in, 0, sizeof(in));
         for (i = 0; i < 30; i++) {
             e_update(e, &in, DT);
@@ -317,7 +317,7 @@ E_TEST(drive_across_the_city)
     g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     g_state *s = g_get_state();
-    g_character *pl = g_player();
+    e_actor *pl = g_player();
     const e_world *w;
     e_input in;
     int seg, prev_x0 = -1, prev_z0 = -1;
@@ -326,7 +326,7 @@ E_TEST(drive_across_the_city)
     refs_init();
     w = e_engine_world(e);
     memset(&in, 0, sizeof(in));
-    s->cam_snap = 1;
+    s->cam.snap = 1;
 
     for (seg = 0; seg + 1 < (int)E_ARRAY_COUNT(route); seg++) {
         double ax = route[seg][0], az = route[seg][1];
@@ -423,17 +423,17 @@ E_TEST(drive_across_the_city)
     E_CHECK(t_cross / (double)n_cross < 2.0 * t_other / (double)n_other + 200.0);
 }
 
-/* The camera never ends up on a roof. The owner saw it on top of the 20 m
- * building north of the street at z = 44..48 (cell (66, 22)): a player put at
- * (132, 44) facing south straddles the building's south wall, so the floor
- * under its footprint is the roof (20.25 m) and the camera sat at ~23 m looking
- * at the sky. g_place keeps that footprint in the street, and the follow camera
- * stays within its orbit of the head everywhere in the city. */
+/* The camera never ends up on a roof. The risky case is the 20 m building north
+ * of the street at z = 44..48 (cell (66, 22)): a player at (132, 44) facing
+ * south straddles its south wall, so the floor under that footprint is the roof
+ * (20.25 m), which would put the camera at ~23 m looking at the sky. g_place
+ * keeps the footprint in the street, and the follow camera stays within its
+ * orbit of the head everywhere in the city. */
 E_TEST(camera_never_climbs_onto_a_roof)
 {
     g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
-    g_character *pl = g_player();
+    e_actor *pl = g_player();
     const e_world *w;
     const e_camera *cam;
     e_input in;
@@ -445,7 +445,7 @@ E_TEST(camera_never_climbs_onto_a_roof)
     cam = e_engine_camera(e);
     memset(&in, 0, sizeof(in));
 
-    /* The reported spot: the player stands in the street, against the wall. */
+    /* That spot: the player stands in the street, against the wall. */
     g_place(e, FX(132), FX(44), deg_to_angle(180));
     for (i = 0; i < 30; i++) e_update(e, &in, DT);
     E_CHECK(pl->body.y < E_FX(1));

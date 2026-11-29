@@ -1,15 +1,12 @@
 /*
- * bench_city.c - host benchmark of whole city frames (task T10): e_render time per frame and
+ * bench_city.c - host benchmark of whole city frames: e_render time per frame and
  * the per-frame counters of the band rasterizer and the pipeline.
  *
- * Not a test (the name does not match tests/test_*.c, so CMake does not build it). Build it
- * from the repository root with the release flags, twice: without E_PROFILE_RASTER for the
- * times, with it for the raster counters (the profile's own clock reads cost time):
+ * Not a test: CMake targets of tests/CMakeLists.txt. Build them in a Release build directory,
+ * both: bench_city (without E_PROFILE_RASTER) for the times, bench_city_prof (with it, built
+ * on request only) for the raster counters (the profile's own clock reads cost time):
  *
- *     cc -O2 -std=c99 -DNDEBUG -Isrc -I. -Itests tests/bench_city.c src/e_*.c \
- *        -o build/bench_city -lm
- *     cc -O2 -std=c99 -DNDEBUG -DE_PROFILE_RASTER -Isrc -I. -Itests tests/bench_city.c \
- *        src/e_*.c -o build/bench_city_prof -lm
+ *     cmake --build build --target bench_city bench_city_prof
  *     ./build/bench_city && ./build/bench_city_prof
  *
  * Two scenarios, both on the city of data.c with the real game (tests/game_unity.h):
@@ -24,7 +21,7 @@
 #include "e_engine.h"
 #include "e_raster.h"
 
-#include "../data.c"
+#include "city/data.c"
 #include "game_unity.h"
 
 #include <math.h>
@@ -104,12 +101,12 @@ static void drive(totals *t)
     g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     g_state *s = g_get_state();
-    g_character *pl = g_player();
+    e_actor *pl = g_player();
     const e_world *w = e_engine_world(e);
     e_input in;
     int seg;
     memset(&in, 0, sizeof(in));
-    s->cam_snap = 1;
+    s->cam.snap = 1;
     for (seg = 0; seg + 1 < (int)E_ARRAY_COUNT(route); seg++) {
         double ax = route[seg][0], az = route[seg][1];
         double bx = route[seg + 1][0], bz = route[seg + 1][1];
@@ -144,7 +141,7 @@ static void random_views(totals *t)
     e_camera *cam = e_engine_camera(e);
     int n;
     g_rng = 4242u;
-    g_ai_set_enabled(0);
+    e_ai_set_enabled(e, 0);
     for (n = 0; n < 3000; n++) {
         double x = 2 + rnd() * 252, z = 2 + rnd() * 252;
         double floor_y = (double)e_world_floor_under(w, FX(x), FX(z), FX(0.3)) / 65536.0;
@@ -155,7 +152,7 @@ static void random_views(totals *t)
         us = timed_render(e);
         account(t, us, e_get_stats(e));
     }
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
 }
 
 static void report(const char *name, void (*fn)(totals *))

@@ -1,9 +1,9 @@
 /*
- * test_roads.c - the road graph queries of e_roads.h (task T12) on the small
- * test map (tests/small/data.c): a crossing of two 8 m roads, one junction in
+ * test_roads.c - the road graph queries of e_roads.h on the small
+ * test map (generated small/data.c): a crossing of two 8 m roads, one junction in
  * the middle and four dead ends at the map edges.
  *
- * It also renders the new prefabs (car, pedestrian) next to the player. Set
+ * It also renders the car and pedestrian prefabs next to the player. Set
  * E_TEST_PPM_DIR to a directory to save the frame as prefabs.ppm:
  *     E_TEST_PPM_DIR=/tmp ./build/test_roads
  */
@@ -241,7 +241,7 @@ E_TEST(random_drive_stays_on_the_road)
 }
 
 /* ------------------------------------------------------------------------- */
-/* The new prefabs                                                           */
+/* The car and pedestrian prefabs                                            */
 /* ------------------------------------------------------------------------- */
 
 static e_color g_frame[E_SCREEN_W * E_SCREEN_H];

@@ -1,7 +1,7 @@
 /*
- * test_limbs.c - limbed characters (docs/formats.md 5.5, assets version 9)
- * on the small map: the player object has 6 parts (torso, head, arms, legs)
- * and the animations idle, walk and run.
+ * test_limbs.c - limbed characters (docs/formats.md 5.5) on the small map: the
+ * player object has 6 parts (torso, head, arms, legs) and the animations idle,
+ * walk and run.
  *
  * Set E_TEST_PPM_DIR to save the poses as PPM (limbs_*.ppm).
  */

@@ -1,0 +1,27 @@
+{
+  // Every configuration reads the compile commands CMake exports in the build
+  // folder of a preset: configure that preset once first. "CMake" follows the
+  // preset selected in CMake Tools; pick "NumWorks" or "Casio" (status bar, or
+  // "C/C++: Select a Configuration") to browse a calculator front-end while
+  // the desktop preset stays active.
+  "version": 4,
+  "configurations": [
+    {
+      "name": "CMake",
+      "configurationProvider": "ms-vscode.cmake-tools",
+      "compileCommands": "${workspaceFolder}/build/desktop/compile_commands.json",
+      "cStandard": "c99"
+    },
+    {
+      "name": "NumWorks",
+      "compileCommands": "${workspaceFolder}/build/numworks/compile_commands.json",
+      "cStandard": "c99",
+      "intelliSenseMode": "gcc-arm"
+    },
+    {
+      "name": "Casio",
+      "compileCommands": "${workspaceFolder}/build/casio/compile_commands.json",
+      "cStandard": "gnu99"
+    }
+  ]
+}

@@ -1,8 +1,17 @@
+# Build directories: build/<preset> (CMake presets), build/ (plain CMake) and
+# build-cg/, build-bench/... (fxsdk build-cg).
 build/
-compiler/target/
+build-*/
+# cargo's target directory (workflow/Cargo.toml); CMake shares it between builds.
+workflow/target/
+# The add-ins and apps (the Casio build writes its .g3a at the root).
 *.g3a
 *.nwa
+# Personal CMake presets; the shared ones are CMakePresets.json.
+CMakeUserPresets.json
+# Written by the asset compiler: the build generates it in <build>/generated/.
+/data.c
+/data.h
+/tests/small/
 .DS_Store
 .claude/worktrees/
-platform/numworks/build-sim/
-platform/numworks/build-emu/
