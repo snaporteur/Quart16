@@ -72,5 +72,5 @@ pub(super) fn graph(o: &mut String, p: &str, r: &IrRoads) {
         ("nnodes", r.nodes.len().to_string()),
         ("nlanes", r.lanes.len().to_string()),
     ]);
-    let _ = writeln!(o, "static const e_road_graph s_roads = {graph};");
+    let _ = writeln!(o, "static const e_road_graph s_{p}roads = {graph};");
 }
