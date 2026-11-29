@@ -2,8 +2,8 @@
 //!
 //! This is the **only** module that knows the C layout of `src/engine/e_assets.h`
 //! (`E_ASSETS_VERSION` [`ASSETS_VERSION`]). Every struct the generated code fills is described
-//! once in the field tables of [`layout`] (C field name and type, in declaration order). The
-//! tables drive:
+//! once in the field tables of `emit_c/layout.rs` (C field name and type, in declaration
+//! order). The tables drive:
 //! * the emitted designated initializers (`.field = value`), so a renamed or missing field
 //!   fails to compile instead of silently shifting data;
 //! * the `sizeof` model used by the budget report (32-bit targets: 4-byte pointers);
@@ -33,8 +33,9 @@
 //! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
 //! | object/ground/player names | `DATA_*` macros in `data.h`                               |
 //!
-//! One file per part: [`layout`], [`literals`] (C text), [`sizes`], then the emitted sections
-//! [`assets`], [`prefabs`], [`cutscenes`], [`scene`], [`roads`] and [`header`] (`data.h`).
+//! The files of `emit_c/`: `layout` (the struct tables), `literals` (C text), `sizes` (the
+//! budget model), then the emitted sections `assets`, `prefabs`, `cutscenes`, `scene`, `roads`
+//! and `header` (`data.h`).
 
 mod assets;
 mod cutscenes;

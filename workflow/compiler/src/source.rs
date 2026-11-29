@@ -10,7 +10,7 @@
 //! editor) can use it to open a project, and the format types to read single files.
 //!
 //! One file per format: [`project`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
-//! images), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`file`]
+//! images), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`mod@file`]
 //! holds the rules they share.
 
 pub mod character;

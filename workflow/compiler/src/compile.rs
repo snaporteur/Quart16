@@ -79,10 +79,8 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let mut ir_scenes = Vec::new();
     let mut pvs = Vec::new();
     for (si, scene) in scenes.iter().enumerate() {
-        // The spawn `e_game_data` starts on: the project's in the start scene.
-        let is_start = si == start;
-        let spawn = if is_start { project.start.spawn.as_str() } else { "start" };
-        let (ir, stats) = inputs.build(si, scene, &grounds.scenes[si], spawn, is_start)?;
+        let start_spawn = (si == start).then_some(project.start.spawn.as_str());
+        let (ir, stats) = inputs.build(si, scene, &grounds.scenes[si], start_spawn)?;
         ir_scenes.push(ir);
         pvs.push(stats);
     }

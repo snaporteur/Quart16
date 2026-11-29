@@ -13,9 +13,13 @@ use crate::prefab::{Prefabs, Resources};
 use crate::pvs::{self, PrefabBox, PvsStats};
 use crate::roads;
 use crate::source::scene::Scene;
+use crate::source::volume::Volume;
 
 /// Name of the terrain material whose cells make the road graph.
 const ROAD_GROUND: &str = "road";
+
+/// The default spawn of a scene other than the start one, when it has it.
+const DEFAULT_SPAWN: &str = "start";
 
 /// The terrain materials of the game.
 pub struct Grounds {
@@ -58,7 +62,7 @@ pub struct Inputs<'a> {
     prefab_index: HashMap<String, u16>,
     spheres: Vec<Sphere>,
     boxes: Vec<PrefabBox>,
-    prefabs: &'a Prefabs,
+    prefab_volumes: &'a [Vec<Volume>],
     prop_keys: &'a [String],
     text_names: Vec<String>,
     light: Lighting,
@@ -79,23 +83,23 @@ impl<'a> Inputs<'a> {
             prefab_index: prefabs.index(),
             spheres: prefabs.spheres(),
             boxes: prefabs.boxes(),
-            prefabs,
+            prefab_volumes: &prefabs.volumes,
             prop_keys,
             text_names: texts.iter().map(|(n, _)| n.clone()).collect(),
             light: *light,
         }
     }
 
-    /// Builds scene `si`, whose terrain materials are `grounds`. Its default spawn is
-    /// `default_spawn`, else its first one; the start scene (`is_start`) must have it.
-    /// The shade table (`IrScene::lut`) is left for the palette pass.
+    /// Builds scene `si`, whose terrain materials are `grounds`. Its default spawn
+    /// (`e_game_data.spawn_pos`) is the project's `start.spawn` in the start scene
+    /// (`start_spawn`), which must have it; in another scene it is `start`, else the first
+    /// one. The shade table (`IrScene::lut`) is left for the palette pass.
     pub fn build(
         &self,
         si: usize,
         scene: &Scene,
         grounds: &[IrGround],
-        default_spawn: &str,
-        is_start: bool,
+        start_spawn: Option<&str>,
     ) -> Result<(IrScene, PvsStats)> {
         let name = &self.names[si];
         let ctx = || format!("scene {name}");
@@ -105,7 +109,7 @@ impl<'a> Inputs<'a> {
             prefab_spheres: &self.spheres,
             ground_materials: &ground_materials,
             light: &self.light,
-            prefab_volumes: &self.prefabs.volumes,
+            prefab_volumes: self.prefab_volumes,
             prop_keys: self.prop_keys,
             scene_names: self.names,
             spawn_names: &self.spawn_names,
@@ -133,10 +137,11 @@ impl<'a> Inputs<'a> {
             let (pos, yaw) = map::spawn(scene, &map, spawn).with_context(ctx)?;
             spawns.push((spawn.clone(), IrSpawn { pos, yaw }));
         }
-        let spawn = match spawns.iter().find(|(n, _)| n == default_spawn) {
+        let default = start_spawn.unwrap_or(DEFAULT_SPAWN);
+        let spawn = match spawns.iter().find(|(n, _)| n == default) {
             Some((_, s)) => *s,
-            None if is_start => bail!(
-                "project start: spawn {default_spawn:?} is not in scene {name} (spawns: {})",
+            None if start_spawn.is_some() => bail!(
+                "project start: spawn {default:?} is not in scene {name} (spawns: {})",
                 self.spawn_names[si].join(", ")
             ),
             None => spawns[0].1,

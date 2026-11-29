@@ -66,8 +66,8 @@ impl Prefabs {
                 FarMesh::Auto
                     if full.faces.len() > BOX_LOD_MIN_TRIS && object.lod[1] > object.lod[0] =>
                 {
-                    let (name, bounds) = (format!("{name} box"), (full.bmin, full.bmax));
-                    mesh::box_mesh(&name, bounds.0, bounds.1, impostor_material, &res.light)?
+                    let label = format!("{name} box");
+                    mesh::box_mesh(&label, full.bmin, full.bmax, impostor_material, &res.light)?
                 }
                 FarMesh::Auto => None,
                 FarMesh::Mesh(def) => {
