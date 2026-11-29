@@ -1,18 +1,18 @@
 /*
- * test_weapon.c - weapons (g_weapon.c, task T17): give and next, the fire
+ * test_weapon.c - weapons (g_weapon.c): give and next, the fire
  * rates at several frame rates, ammo, the auto-aim (nearest in the cone, not
  * outside it, beyond the range, behind a wall, dead or in a car), the pistol
- * killing in 4 hits through g_character_damage, the impact markers, the
+ * killing in 4 hits through e_actor_damage, the impact markers, the
  * weapon in the right hand for the four headings, the X button in real
  * frames, and the cost of a shot (host timing, printed).
  *
  * Runs on the small test map (generated small/data.c) with the whole game built
- * in (game_unity.h) and the AI off (g_ai_set_enabled(0)). The map (2 m
+ * in (game_unity.h) and the AI off (e_ai_set_enabled(e, 0)). The map (2 m
  * cells): roads at height 0 along x 28..36 (north-south) and z 28..36
  * (east-west), sidewalks at 0.25 m elsewhere, a 9.25 m building at x 8..16,
  * z 8..16.
  *
- * Until T15 adds the `pistol`, `rifle` and `impact` prefabs to the data, this
+ * With data lacking the `pistol`, `rifle` and `impact` prefabs, this
  * file appends three boxes of the same sizes to a copy of the small map's
  * prefab table and defines DATA_PREFAB_PISTOL / _RIFLE / _IMPACT before the
  * game is included, so the drawing path of g_weapon.c is the one tested.
@@ -110,7 +110,7 @@ static const e_game_data *wt_game_data(void)
         int i;
         E_ASSERT(g_game_data.nprefabs == 9);
         for (i = 0; i < 9; i++) wt_prefabs[i] = s_prefabs[i];
-        /* The T15 conventions: pivot at the grip, barrel towards -Z. */
+        /* As the real ones: pivot at the grip, barrel towards -Z. */
         wt_box(0, -0.04, -0.10, -0.25, 0.04, 0.05, 0.0, 15);   /* pistol, dark grey */
         wt_box(1, -0.04, -0.10, -0.75, 0.04, 0.06, 0.15, 15);  /* rifle */
         wt_box(2, -0.075, -0.075, -0.075, 0.075, 0.075, 0.075, 13); /* impact, centred */
@@ -178,31 +178,33 @@ static void frame(e_engine *e, uint32_t held, e_fx dt)
 
 static e_engine *start(void)
 {
+    e_engine *e;
     g_prev_held = 0;
-    g_ai_set_enabled(0);
-    return e_init(wt_game_data());
+    e = e_init(wt_game_data());
+    e_ai_set_enabled(e, 0);
+    return e;
 }
 
 /* The player at (x, z) facing yaw, with weapon w in hand and its rounds. */
-static g_character *shooter_at(e_engine *e, double x, double z, e_angle yaw, int w)
+static e_actor *shooter_at(e_engine *e, double x, double z, e_angle yaw, int w)
 {
-    g_character *pl = g_player();
+    e_actor *pl = g_player();
     g_place(e, FX(x), FX(z), yaw);
-    pl->weapon = (uint8_t)w;
-    pl->fire_cd = 0;
+    arms_of(pl)->weapon = (uint8_t)w;
+    arms_of(pl)->fire_cd = 0;
     return pl;
 }
 
 static int target_at(e_engine *e, double x, double z)
 {
-    int i = g_character_spawn(e, FX(x), FX(z), YAW_SOUTH, G_CTRL_SCRIPT, 0);
+    int i = e_actor_spawn(e, G_ACTOR_PLAYER, FX(x), FX(z), YAW_SOUTH, E_CTRL_SCRIPT, 0);
     E_ASSERT(i >= 0);
     return i;
 }
 
 static int player_index(void)
 {
-    return g_get_state()->player;
+    return g_player_index();
 }
 
 static int impacts_shown(void)
@@ -239,71 +241,71 @@ E_TEST(protagonist_starts_with_hands_and_ammo)
 {
     e_engine *e = start();
     E_REQUIRE(e != NULL);
-    E_CHECK_EQ_INT(g_player()->weapon, G_WPN_NONE);
-    E_CHECK_EQ_INT(g_player()->ammo[G_WPN_PISTOL - 1], G_WPN_START_PISTOL_AMMO);
-    E_CHECK_EQ_INT(g_player()->ammo[G_WPN_RIFLE - 1], G_WPN_START_RIFLE_AMMO);
+    E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_NONE);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[G_WPN_PISTOL - 1], G_WPN_START_PISTOL_AMMO);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[G_WPN_RIFLE - 1], G_WPN_START_RIFLE_AMMO);
     E_CHECK_EQ_INT(impacts_shown(), 0);
 }
 
 E_TEST(give_and_next)
 {
     e_engine *e = start();
-    g_character *ch;
+    e_actor *ch;
     E_REQUIRE(e != NULL);
-    ch = g_character_get(target_at(e, 40, 40));
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_NONE);
-    E_CHECK_EQ_INT(ch->ammo[0], 0);
-    E_CHECK_EQ_INT(ch->ammo[1], 0);
+    ch = e_actor_get(e, target_at(e, 40, 40));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_NONE);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[0], 0);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[1], 0);
 
     /* Nothing held: next stays on hands. */
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_NONE);
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_NONE);
 
     /* Invalid gifts do nothing. */
-    g_weapon_give(ch, G_WPN_NONE, 10);
-    g_weapon_give(ch, G_WPN_COUNT, 10);
-    g_weapon_give(ch, G_WPN_PISTOL, 0);
-    g_weapon_give(ch, G_WPN_PISTOL, -5);
-    g_weapon_give(NULL, G_WPN_PISTOL, 5);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_NONE);
-    E_CHECK_EQ_INT(ch->ammo[0], 0);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_NONE, 10);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_COUNT, 10);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_PISTOL, 0);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_PISTOL, -5);
+    g_weapon_give(-1, G_WPN_PISTOL, 5);
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_NONE);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[0], 0);
 
     /* The first weapon goes in hand, the second does not; clamped. */
-    g_weapon_give(ch, G_WPN_PISTOL, 10);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_PISTOL);
-    E_CHECK_EQ_INT(ch->ammo[0], 10);
-    g_weapon_give(ch, G_WPN_RIFLE, 1000);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_PISTOL);
-    E_CHECK_EQ_INT(ch->ammo[1], g_weapon_get_def(G_WPN_RIFLE)->max_ammo);
-    g_weapon_give(ch, G_WPN_PISTOL, 200);
-    E_CHECK_EQ_INT(ch->ammo[0], g_weapon_get_def(G_WPN_PISTOL)->max_ammo);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_PISTOL, 10);
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_PISTOL);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[0], 10);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_RIFLE, 1000);
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_PISTOL);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[1], g_weapon_get_def(G_WPN_RIFLE)->max_ammo);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_PISTOL, 200);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[0], g_weapon_get_def(G_WPN_PISTOL)->max_ammo);
 
     /* Cycle: pistol -> rifle -> hands -> pistol. */
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_RIFLE);
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_NONE);
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_PISTOL);
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_RIFLE);
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_NONE);
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_PISTOL);
 
     /* An empty pistol is skipped both ways. */
-    ch->ammo[0] = 0;
-    ch->weapon = G_WPN_NONE;
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_RIFLE);
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_NONE);
+    arms_of(ch)->ammo[0] = 0;
+    arms_of(ch)->weapon = G_WPN_NONE;
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_RIFLE);
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_NONE);
     /* An empty rifle too. */
-    ch->ammo[0] = 3;
-    ch->ammo[1] = 0;
-    ch->weapon = G_WPN_PISTOL;
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_NONE);
+    arms_of(ch)->ammo[0] = 3;
+    arms_of(ch)->ammo[1] = 0;
+    arms_of(ch)->weapon = G_WPN_PISTOL;
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_NONE);
     /* Everything empty: hands, whatever is in hand. */
-    ch->ammo[0] = 0;
-    ch->weapon = G_WPN_PISTOL;
-    g_weapon_next(ch);
-    E_CHECK_EQ_INT(ch->weapon, G_WPN_NONE);
+    arms_of(ch)->ammo[0] = 0;
+    arms_of(ch)->weapon = G_WPN_PISTOL;
+    g_weapon_next(e_actor_index(e, ch));
+    E_CHECK_EQ_INT(arms_of(ch)->weapon, G_WPN_NONE);
 }
 
 E_TEST(select_cycles_in_frames)
@@ -312,15 +314,15 @@ E_TEST(select_cycles_in_frames)
     E_REQUIRE(e != NULL);
     frame(e, 0, E_FX_FRAC(1, 30));
     frame(e, E_BTN_SELECT, E_FX_FRAC(1, 30));
-    E_CHECK_EQ_INT(g_player()->weapon, G_WPN_PISTOL);
+    E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_PISTOL);
     frame(e, E_BTN_SELECT, E_FX_FRAC(1, 30));     /* held: one switch only */
-    E_CHECK_EQ_INT(g_player()->weapon, G_WPN_PISTOL);
+    E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_PISTOL);
     frame(e, 0, E_FX_FRAC(1, 30));
     frame(e, E_BTN_SELECT, E_FX_FRAC(1, 30));
-    E_CHECK_EQ_INT(g_player()->weapon, G_WPN_RIFLE);
+    E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_RIFLE);
     frame(e, 0, E_FX_FRAC(1, 30));
     frame(e, E_BTN_SELECT, E_FX_FRAC(1, 30));
-    E_CHECK_EQ_INT(g_player()->weapon, G_WPN_NONE);
+    E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_NONE);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -332,14 +334,14 @@ E_TEST(select_cycles_in_frames)
 static int shots_in(int w, int fps, int seconds)
 {
     e_engine *e = start();
-    g_character *pl;
+    e_actor *pl;
     int i, before, n = fps * seconds;
     e_fx dt = E_FX(1) / fps;
     pl = shooter_at(e, 32, 40, YAW_NORTH, w);
-    before = pl->ammo[w - 1];
+    before = arms_of(pl)->ammo[w - 1];
     pl->intent.buttons = G_INTENT_FIRE;
     for (i = 0; i < n; i++) g_weapon_update(e, dt);
-    return before - pl->ammo[w - 1];
+    return before - arms_of(pl)->ammo[w - 1];
 }
 
 E_TEST(fire_rate_over_one_second)
@@ -371,27 +373,27 @@ E_TEST(fire_rate_holds_over_time)
 E_TEST(no_shot_without_ammo_or_weapon)
 {
     e_engine *e = start();
-    g_character *pl;
+    e_actor *pl;
     int i, p;
     E_REQUIRE(e != NULL);
     p = player_index();
     pl = shooter_at(e, 32, 40, YAW_NORTH, G_WPN_PISTOL);
 
     /* Bare hands. */
-    pl->weapon = G_WPN_NONE;
+    arms_of(pl)->weapon = G_WPN_NONE;
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -2);
     /* Empty pistol: no shot, no impact, the rifle untouched. */
-    pl->weapon = G_WPN_PISTOL;
-    pl->ammo[0] = 0;
+    arms_of(pl)->weapon = G_WPN_PISTOL;
+    arms_of(pl)->ammo[0] = 0;
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -2);
     pl->intent.buttons = G_INTENT_FIRE;
     for (i = 0; i < 64; i++) g_weapon_update(e, E_FX_FRAC(1, 32));
-    E_CHECK_EQ_INT(pl->ammo[0], 0);
-    E_CHECK_EQ_INT(pl->ammo[1], G_WPN_START_RIFLE_AMMO);
+    E_CHECK_EQ_INT(arms_of(pl)->ammo[0], 0);
+    E_CHECK_EQ_INT(arms_of(pl)->ammo[1], G_WPN_START_RIFLE_AMMO);
     /* The last round goes, then nothing. */
-    pl->ammo[0] = 1;
+    arms_of(pl)->ammo[0] = 1;
     E_CHECK(g_weapon_fire(e, p) != -2);
-    E_CHECK_EQ_INT(pl->ammo[0], 0);
+    E_CHECK_EQ_INT(arms_of(pl)->ammo[0], 0);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -2);
     /* Invalid shooters. */
     E_CHECK_EQ_INT(g_weapon_fire(e, -1), -2);
@@ -403,32 +405,32 @@ E_TEST(dead_or_driving_characters_do_not_shoot)
 {
     e_engine *e = start();
     int s, v;
-    g_character *ch;
+    e_actor *ch;
     E_REQUIRE(e != NULL);
     s = target_at(e, 31, 40);
-    ch = g_character_get(s);
-    g_weapon_give(ch, G_WPN_RIFLE, 50);
+    ch = e_actor_get(e, s);
+    g_weapon_give(e_actor_index(e, ch), G_WPN_RIFLE, 50);
 
     /* In a car: neither g_weapon_fire nor FIRE in g_weapon_update. */
-    v = g_vehicle_spawn(e, FX(33), FX(40), YAW_NORTH, 0);
+    v = e_vehicle_spawn(e, G_VEHICLE_CAR, FX(33), FX(40), YAW_NORTH, 0);
     E_REQUIRE(v >= 0);
-    E_REQUIRE(g_vehicle_try_enter(e, s) == v);
+    E_REQUIRE(e_vehicle_try_enter(e, s) == v);
     E_CHECK_EQ_INT(g_weapon_fire(e, s), -2);
     ch->intent.buttons = G_INTENT_FIRE;
     g_weapon_update(e, E_FX_FRAC(1, 4));
-    E_CHECK_EQ_INT(ch->ammo[1], 50);
-    g_vehicle_exit(e, v);
-    E_CHECK(!(ch->flags & G_CHAR_IN_VEHICLE));
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[1], 50);
+    e_vehicle_exit(e, v);
+    E_CHECK(!(ch->flags & E_ACTOR_IN_VEHICLE));
     ch->heading = YAW_SOUTH;
     E_CHECK(g_weapon_fire(e, s) != -2);
-    E_CHECK_EQ_INT(ch->ammo[1], 49);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[1], 49);
 
     /* Dead. */
-    g_character_kill(e, s, -1);
+    e_actor_kill(e, s, -1);
     E_CHECK_EQ_INT(g_weapon_fire(e, s), -2);
     ch->intent.buttons = G_INTENT_FIRE;
     g_weapon_update(e, E_FX_FRAC(1, 4));
-    E_CHECK_EQ_INT(ch->ammo[1], 49);
+    E_CHECK_EQ_INT(arms_of(ch)->ammo[1], 49);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -445,11 +447,11 @@ E_TEST(aim_picks_the_nearest_in_the_cone)
     far = target_at(e, 32, 28);       /* 12 m ahead */
     near = target_at(e, 33.5, 32);    /* 8.1 m, 10.6 deg off the heading */
     E_CHECK_EQ_INT(g_weapon_fire(e, p), near);
-    E_CHECK_EQ_INT(g_character_get(near)->health, G_CHAR_MAX_HEALTH - 25);
-    E_CHECK_EQ_INT(g_character_get(far)->health, G_CHAR_MAX_HEALTH);
-    E_CHECK_EQ_INT(g_character_get(near)->last_attacker, p);
+    E_CHECK_EQ_INT(e_actor_get(e, near)->health, G_CHAR_MAX_HEALTH - 25);
+    E_CHECK_EQ_INT(e_actor_get(e, far)->health, G_CHAR_MAX_HEALTH);
+    E_CHECK_EQ_INT(e_actor_get(e, near)->last_attacker, p);
     /* Once it is gone, the far one. */
-    g_character_remove(near);
+    e_actor_remove(e, near);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), far);
 }
 
@@ -462,19 +464,19 @@ E_TEST(aim_ignores_targets_outside_the_cone)
     shooter_at(e, 32, 40, YAW_NORTH, G_WPN_PISTOL);
     t = target_at(e, 36, 32);         /* 26.6 deg: outside +-20 */
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
-    E_CHECK_EQ_INT(g_character_get(t)->health, G_CHAR_MAX_HEALTH);
+    E_CHECK_EQ_INT(e_actor_get(e, t)->health, G_CHAR_MAX_HEALTH);
     /* Behind the shooter. */
-    g_character_place(e, g_character_get(t), FX(32), FX(46), YAW_NORTH);
+    e_actor_place(e, e_actor_get(e, t), FX(32), FX(46), YAW_NORTH);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
     /* 14 deg: inside the pistol's 20 deg, outside the rifle's 12 deg. */
-    g_character_place(e, g_character_get(t), FX(34), FX(32), YAW_NORTH);
+    e_actor_place(e, e_actor_get(e, t), FX(34), FX(32), YAW_NORTH);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
-    g_player()->weapon = G_WPN_RIFLE;
+    arms_of(g_player())->weapon = G_WPN_RIFLE;
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
-    g_character_place(e, g_character_get(t), FX(33.5), FX(32), YAW_NORTH);  /* 10.6 deg */
+    e_actor_place(e, e_actor_get(e, t), FX(33.5), FX(32), YAW_NORTH);  /* 10.6 deg */
     E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
     /* Turning towards it brings it in. */
-    g_character_place(e, g_character_get(t), FX(36), FX(32), YAW_NORTH);
+    e_actor_place(e, e_actor_get(e, t), FX(36), FX(32), YAW_NORTH);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
     g_player()->heading = (e_angle)(0x10000 - E_ANGLE_DEG(20));   /* 20 deg right */
     E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
@@ -489,13 +491,13 @@ E_TEST(aim_respects_the_range)
     shooter_at(e, 32, 46, YAW_NORTH, G_WPN_PISTOL);
     t = target_at(e, 32, 25);         /* 21 m: beyond the pistol, within the rifle */
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
-    E_CHECK_EQ_INT(g_character_get(t)->health, G_CHAR_MAX_HEALTH);
-    g_player()->weapon = G_WPN_RIFLE;
+    E_CHECK_EQ_INT(e_actor_get(e, t)->health, G_CHAR_MAX_HEALTH);
+    arms_of(g_player())->weapon = G_WPN_RIFLE;
     E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
-    g_character_place(e, g_character_get(t), FX(32), FX(19), YAW_NORTH);   /* 27 m */
+    e_actor_place(e, e_actor_get(e, t), FX(32), FX(19), YAW_NORTH);   /* 27 m */
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
-    g_character_place(e, g_character_get(t), FX(32), FX(27), YAW_NORTH);   /* 19 m */
-    g_player()->weapon = G_WPN_PISTOL;
+    e_actor_place(e, e_actor_get(e, t), FX(32), FX(27), YAW_NORTH);   /* 19 m */
+    arms_of(g_player())->weapon = G_WPN_PISTOL;
     E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
 }
 
@@ -509,20 +511,20 @@ E_TEST(aim_ignores_targets_behind_a_wall)
     shooter_at(e, 20, 12, YAW_WEST, G_WPN_PISTOL);
     hidden = target_at(e, 5, 12);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
-    E_CHECK_EQ_INT(g_character_get(hidden)->health, G_CHAR_MAX_HEALTH);
+    E_CHECK_EQ_INT(e_actor_get(e, hidden)->health, G_CHAR_MAX_HEALTH);
     /* One in front of the wall is hit. */
     seen = target_at(e, 18, 12.5);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), seen);
-    g_character_remove(seen);
+    e_actor_remove(e, seen);
 
     /* The nearest candidate is hidden, the next one is visible: the next. */
     shooter_at(e, 18, 17, YAW_WEST, G_WPN_PISTOL);
-    g_character_place(e, g_character_get(hidden), FX(6), FX(14), YAW_NORTH); /* 12.4 m, hidden */
+    e_actor_place(e, e_actor_get(e, hidden), FX(6), FX(14), YAW_NORTH); /* 12.4 m, hidden */
     seen = target_at(e, 4, 19);                                            /* 14.1 m */
     E_CHECK(e_world_raycast(e_engine_world(e), g_wpn_chest(g_player()),
-                            g_wpn_chest(g_character_get(hidden)), NULL));
+                            g_wpn_chest(e_actor_get(e, hidden)), NULL));
     E_CHECK_EQ_INT(g_weapon_fire(e, p), seen);
-    E_CHECK_EQ_INT(g_character_get(hidden)->health, G_CHAR_MAX_HEALTH);
+    E_CHECK_EQ_INT(e_actor_get(e, hidden)->health, G_CHAR_MAX_HEALTH);
 }
 
 E_TEST(aim_ignores_dead_and_driving_targets)
@@ -533,19 +535,19 @@ E_TEST(aim_ignores_dead_and_driving_targets)
     p = player_index();
     shooter_at(e, 32, 46, YAW_NORTH, G_WPN_PISTOL);
     dead = target_at(e, 32, 42);
-    g_character_kill(e, dead, -1);
+    e_actor_kill(e, dead, -1);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
 
-    v = g_vehicle_spawn(e, FX(32), FX(36), YAW_NORTH, 0);
+    v = e_vehicle_spawn(e, G_VEHICLE_CAR, FX(32), FX(36), YAW_NORTH, 0);
     E_REQUIRE(v >= 0);
     driver = target_at(e, 30.5, 36);
-    E_REQUIRE(g_vehicle_try_enter(e, driver) == v);
+    E_REQUIRE(e_vehicle_try_enter(e, driver) == v);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
-    E_CHECK_EQ_INT(g_character_get(driver)->health, G_CHAR_MAX_HEALTH);
+    E_CHECK_EQ_INT(e_actor_get(e, driver)->health, G_CHAR_MAX_HEALTH);
     /* Out of the car, it can be shot again. */
-    g_vehicle_exit(e, v);
-    g_player()->heading = (e_angle)e_atan2(g_character_get(driver)->body.x - g_player()->body.x,
-                                           g_player()->body.z - g_character_get(driver)->body.z);
+    e_vehicle_exit(e, v);
+    g_player()->heading = (e_angle)e_atan2(e_actor_get(e, driver)->body.x - g_player()->body.x,
+                                           g_player()->body.z - e_actor_get(e, driver)->body.z);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), driver);
 }
 
@@ -570,16 +572,16 @@ E_TEST(pistol_kills_in_four_hits)
     t = target_at(e, 32, 34);
     for (i = 1; i <= 3; i++) {
         E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
-        E_CHECK_EQ_INT(g_character_get(t)->health, G_CHAR_MAX_HEALTH - 25 * i);
-        E_CHECK(g_character_alive(g_character_get(t)));
+        E_CHECK_EQ_INT(e_actor_get(e, t)->health, G_CHAR_MAX_HEALTH - 25 * i);
+        E_CHECK(e_actor_alive(e_actor_get(e, t)));
     }
     E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
-    E_CHECK(!g_character_alive(g_character_get(t)));
-    E_CHECK_EQ_INT(g_character_get(t)->health, 0);
-    E_CHECK_EQ_INT(g_character_get(t)->last_attacker, p);
+    E_CHECK(!e_actor_alive(e_actor_get(e, t)));
+    E_CHECK_EQ_INT(e_actor_get(e, t)->health, 0);
+    E_CHECK_EQ_INT(e_actor_get(e, t)->last_attacker, p);
     /* A corpse is not a target any more. */
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
-    E_CHECK_EQ_INT(g_player()->ammo[0], G_WPN_START_PISTOL_AMMO - 5);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[0], G_WPN_START_PISTOL_AMMO - 5);
 }
 
 E_TEST(rifle_kills_in_five_hits)
@@ -591,9 +593,9 @@ E_TEST(rifle_kills_in_five_hits)
     shooter_at(e, 32, 40, YAW_NORTH, G_WPN_RIFLE);
     t = target_at(e, 32, 34);
     for (i = 0; i < 4; i++) E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
-    E_CHECK(g_character_alive(g_character_get(t)));
+    E_CHECK(e_actor_alive(e_actor_get(e, t)));
     E_CHECK_EQ_INT(g_weapon_fire(e, p), t);
-    E_CHECK(!g_character_alive(g_character_get(t)));
+    E_CHECK(!e_actor_alive(e_actor_get(e, t)));
 }
 
 /* ------------------------------------------------------------------------- */
@@ -648,7 +650,7 @@ E_TEST(hit_leaves_an_impact_on_the_chest)
     E_REQUIRE(g_weapon_impact(0, &m));
     E_CHECK_NEAR(TO_D(m.x), 32.0, 0.01);
     E_CHECK_NEAR(TO_D(m.z), 34.0 + TO_D(G_CHAR_HALF_W), 0.01);  /* the side facing the shooter */
-    E_CHECK_NEAR(TO_D(m.y), TO_D(g_character_get(t)->body.y + G_WPN_MUZZLE_Y), 0.001);
+    E_CHECK_NEAR(TO_D(m.y), TO_D(e_actor_get(e, t)->body.y + G_WPN_MUZZLE_Y), 0.001);
 }
 
 E_TEST(impact_ring_replaces_the_oldest)
@@ -684,7 +686,7 @@ E_TEST(weapon_in_the_right_hand_for_four_headings)
     int k;
     E_REQUIRE(e != NULL);
     for (k = 0; k < 4; k++) {
-        g_character *pl = shooter_at(e, 32, 40, yaws[k], G_WPN_PISTOL);
+        e_actor *pl = shooter_at(e, 32, 40, yaws[k], G_WPN_PISTOL);
         e_vec3 h = g_weapon_hand_pos(pl);
         double dx = TO_D(h.x - pl->body.x), dz = TO_D(h.z - pl->body.z);
         double a = (double)yaws[k] * 2.0 * PI / 65536.0;
@@ -713,14 +715,14 @@ E_TEST(weapons_and_impacts_are_drawn)
     frame(e, 0, E_FX_FRAC(1, 30));
     st = e_get_stats(e);
     base = st->instances_drawn;
-    g_player()->weapon = G_WPN_PISTOL;
+    arms_of(g_player())->weapon = G_WPN_PISTOL;
     frame(e, 0, E_FX_FRAC(1, 30));
     E_CHECK(e_get_stats(e)->instances_drawn >= base + 1);
     E_CHECK_EQ_INT(g_weapon_fire(e, p), -1);
     frame(e, 0, E_FX_FRAC(1, 64));
     E_CHECK(e_get_stats(e)->instances_drawn >= base + 2);
     /* A dead player draws no weapon. */
-    g_character_kill(e, p, -1);
+    e_actor_kill(e, p, -1);
     g_weapons_reset();
     frame(e, 0, E_FX_FRAC(1, 30));
     E_CHECK(e_get_stats(e)->instances_drawn <= base + 1);   /* corpse only */
@@ -740,18 +742,18 @@ E_TEST(holding_x_shoots_in_frames)
     frame(e, 0, E_FX_FRAC(1, 30));
     /* Hands: X does nothing. */
     for (i = 0; i < 10; i++) frame(e, E_BTN_X, E_FX_FRAC(1, 30));
-    E_CHECK_EQ_INT(g_player()->ammo[0], G_WPN_START_PISTOL_AMMO);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[0], G_WPN_START_PISTOL_AMMO);
     frame(e, 0, E_FX_FRAC(1, 30));
     frame(e, E_BTN_SELECT, E_FX_FRAC(1, 30));
-    E_CHECK_EQ_INT(g_player()->weapon, G_WPN_PISTOL);
+    E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_PISTOL);
     frame(e, 0, E_FX_FRAC(1, 30));
     for (i = 0; i < 30; i++) frame(e, E_BTN_X, E_FX_FRAC(1, 30));   /* 1 s */
-    E_CHECK_EQ_INT(g_player()->ammo[0], G_WPN_START_PISTOL_AMMO - 3);
-    E_CHECK_EQ_INT(g_character_get(t)->health, G_CHAR_MAX_HEALTH - 75);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[0], G_WPN_START_PISTOL_AMMO - 3);
+    E_CHECK_EQ_INT(e_actor_get(e, t)->health, G_CHAR_MAX_HEALTH - 75);
     for (i = 0; i < 30; i++) frame(e, 0, E_FX_FRAC(1, 30));
-    E_CHECK_EQ_INT(g_player()->ammo[0], G_WPN_START_PISTOL_AMMO - 3);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[0], G_WPN_START_PISTOL_AMMO - 3);
     for (i = 0; i < 12; i++) frame(e, E_BTN_X, E_FX_FRAC(1, 30));
-    E_CHECK(!g_character_alive(g_character_get(t)));
+    E_CHECK(!e_actor_alive(e_actor_get(e, t)));
 }
 
 /* Frames for the visual check (E_TEST_PPM_DIR). */
@@ -763,7 +765,7 @@ E_TEST(frames_for_the_visual_check)
 
     /* Pistol, facing the building with an impact on its wall. */
     g_place(e, FX(21), FX(13), (e_angle)(YAW_WEST + E_ANGLE_DEG(10)));
-    g_player()->weapon = G_WPN_PISTOL;
+    arms_of(g_player())->weapon = G_WPN_PISTOL;
     for (i = 0; i < 20; i++) frame(e, 0, E_FX_FRAC(1, 30));
     E_CHECK_EQ_INT(g_weapon_fire(e, player_index()), -1);
     frame(e, 0, E_FX_FRAC(1, 64));
@@ -771,7 +773,7 @@ E_TEST(frames_for_the_visual_check)
 
     /* Rifle, a target on the road hit in the chest. */
     g_place(e, FX(30), FX(42), YAW_NORTH);
-    g_player()->weapon = G_WPN_RIFLE;
+    arms_of(g_player())->weapon = G_WPN_RIFLE;
     g_weapons_reset();
     t = target_at(e, 31, 36);
     for (i = 0; i < 20; i++) frame(e, 0, E_FX_FRAC(1, 30));
@@ -780,7 +782,7 @@ E_TEST(frames_for_the_visual_check)
     write_ppm("weapon_rifle_target.ppm");
 
     /* Rifle seen from the side (orbit), firing at the wall. */
-    g_character_remove(t);
+    e_actor_remove(e, t);
     g_weapons_reset();
     g_place(e, FX(20), FX(12), YAW_WEST);
     for (i = 0; i < 20; i++) frame(e, E_BTN_R, E_FX_FRAC(1, 30));
@@ -811,17 +813,17 @@ E_TEST(cost_of_a_shot_host)
     shooter_at(e, 32, 46, YAW_NORTH, G_WPN_RIFLE);
     for (i = 0; i < G_MAX_CHARACTERS - 1; i++) {
         int t = target_at(e, 30 + (i % 4), 36 - 2 * (i / 4));
-        g_character_get(t)->health = 255;   /* outlive the bench (no T16 logic) */
+        e_actor_get(e, t)->health = 255;   /* outlive the bench */
     }
-    E_REQUIRE(g_character_count() == G_MAX_CHARACTERS);
+    E_REQUIRE(e_actor_count(e) == G_MAX_CHARACTERS);
 
     t0 = now_us();
     for (i = 0; i < n; i++) {
         int r;
-        g_player()->ammo[1] = 300;
+        arms_of(g_player())->ammo[1] = 300;
         r = g_weapon_fire(e, p);
         if (r < 0) break;
-        g_character_get(r)->health = 255;
+        e_actor_get(e, r)->health = 255;
     }
     hit_us = (now_us() - t0) / n;
     E_CHECK_EQ_INT(i, n);
@@ -830,7 +832,7 @@ E_TEST(cost_of_a_shot_host)
     shooter_at(e, 20, 12, YAW_WEST, G_WPN_RIFLE);
     t0 = now_us();
     for (i = 0; i < n; i++) {
-        g_player()->ammo[1] = 300;
+        arms_of(g_player())->ammo[1] = 300;
         (void)g_weapon_fire(e, p);
     }
     wall_us = (now_us() - t0) / n;
@@ -843,7 +845,7 @@ E_TEST(cost_of_a_shot_host)
     g_player()->intent.buttons = G_INTENT_FIRE;
     t0 = now_us();
     for (i = 0; i < n; i++) {
-        g_player()->ammo[1] = 300;
+        arms_of(g_player())->ammo[1] = 300;
         g_weapon_update(e, E_FX_FRAC(1, 24));
     }
     upd_fire_us = (now_us() - t0) / n;

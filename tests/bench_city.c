@@ -1,5 +1,5 @@
 /*
- * bench_city.c - host benchmark of whole city frames (task T10): e_render time per frame and
+ * bench_city.c - host benchmark of whole city frames: e_render time per frame and
  * the per-frame counters of the band rasterizer and the pipeline.
  *
  * Not a test: CMake targets of tests/CMakeLists.txt. Build them in a Release build directory,
@@ -101,12 +101,12 @@ static void drive(totals *t)
     g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     g_state *s = g_get_state();
-    g_character *pl = g_player();
+    e_actor *pl = g_player();
     const e_world *w = e_engine_world(e);
     e_input in;
     int seg;
     memset(&in, 0, sizeof(in));
-    s->cam_snap = 1;
+    s->cam.snap = 1;
     for (seg = 0; seg + 1 < (int)E_ARRAY_COUNT(route); seg++) {
         double ax = route[seg][0], az = route[seg][1];
         double bx = route[seg + 1][0], bz = route[seg + 1][1];
@@ -141,7 +141,7 @@ static void random_views(totals *t)
     e_camera *cam = e_engine_camera(e);
     int n;
     g_rng = 4242u;
-    g_ai_set_enabled(0);
+    e_ai_set_enabled(e, 0);
     for (n = 0; n < 3000; n++) {
         double x = 2 + rnd() * 252, z = 2 + rnd() * 252;
         double floor_y = (double)e_world_floor_under(w, FX(x), FX(z), FX(0.3)) / 65536.0;
@@ -152,7 +152,7 @@ static void random_views(totals *t)
         us = timed_render(e);
         account(t, us, e_get_stats(e));
     }
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
 }
 
 static void report(const char *name, void (*fn)(totals *))

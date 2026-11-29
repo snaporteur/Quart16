@@ -1,5 +1,5 @@
 /*
- * test_text.c - the 2D layer (e_text.h, assets version 12) and the game's HUD
+ * test_text.c - the 2D layer (e_text.h) and the game's HUD
  * (g_hud.c), on the small test map and its font.
  *
  * Every drawing is compared pixel by pixel with a reference painted here from
@@ -405,23 +405,23 @@ E_TEST(hud_shows_the_player_and_the_debug_values)
     e_engine *e = e_init(&g_game_data);
     int i;
     E_REQUIRE(e != NULL);
-    g_ai_set_enabled(0);
+    e_ai_set_enabled(e, 0);
 
     frame(e, 0);
     check_box(hands, 2, 0);
 
     g_player()->health = 35;
     frame(e, G_BTN_NEXT_WEAPON);
-    E_CHECK_EQ_INT(g_player()->weapon, G_WPN_PISTOL);
+    E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_PISTOL);
     check_box(pistol, 2, 0);
 
     /* In a car, no weapon line. */
-    g_player()->flags |= G_CHAR_IN_VEHICLE;
+    g_player()->flags |= E_ACTOR_IN_VEHICLE;
     g_player()->vehicle = 0;
     g_hud_draw(e);
     e_render(e, present_band, NULL);
     check_box(driving, 1, 0);
-    g_player()->flags &= (uint8_t)~G_CHAR_IN_VEHICLE;
+    g_player()->flags &= (uint8_t)~E_ACTOR_IN_VEHICLE;
 
     /* The debug camera adds the frame rate and the position, top right. */
     for (i = 0; i < 12; i++) frame(e, 0);

@@ -1,5 +1,5 @@
 /*
- * test_vehicle_city.c - cars in the real city (data.c, task T13): a scripted
+ * test_vehicle_city.c - cars in the real city (data.c): a scripted
  * drive of the player from the spawn point, and the host cost of stepping
  * G_MAX_VEHICLES cars. tests/test_vehicle.c covers the physics in detail on
  * the small map.
@@ -69,10 +69,9 @@ static void frame(e_engine *e, uint32_t held)
     e_render(e, present_band, NULL);
 }
 
-static unsigned in_wall(e_engine *e, const g_vehicle *v)
+static unsigned in_wall(e_engine *e, const e_vehicle *v)
 {
-    e_fx floor;
-    return g_veh_probe(e_engine_world(e), v->body.x, v->body.z, v->heading, v->body.y, &floor);
+    return e_vehicle_blocked(e, v);
 }
 
 /* 1 when the cell under (x, z) is a road cell. */
@@ -98,8 +97,8 @@ E_TEST(scripted_drive_in_the_city)
         { 0, 15, "drive_out.ppm" },
     };
     e_engine *e;
-    g_character *p;
-    g_vehicle *v;
+    e_actor *p;
+    e_vehicle *v;
     int iv, k, wall = 0, off_road = 0, frames = 0;
     double frame_us = 0;
     g_prev_held = 0;
@@ -109,9 +108,9 @@ E_TEST(scripted_drive_in_the_city)
     p = g_player();
     E_CHECK_EQ_INT(p->body.x, FX(131));
     E_CHECK_EQ_INT(p->body.z, FX(108));
-    iv = g_vehicle_spawn(e, FX(131), FX(110), YAW_EAST, 0);
+    iv = e_vehicle_spawn(e, G_VEHICLE_CAR, FX(131), FX(110), YAW_EAST, 0);
     E_REQUIRE(iv >= 0);
-    v = g_vehicle_get(iv);
+    v = e_vehicle_get(e, iv);
 
     for (k = 0; k < (int)E_ARRAY_COUNT(script); k++) {
         int i;
@@ -127,7 +126,7 @@ E_TEST(scripted_drive_in_the_city)
                        TO_D(v->body.z), v->heading * 360.0 / 65536.0, TO_D(v->speed));
         }
         if (script[k].shot != NULL) write_ppm(script[k].shot);
-        if (k == 1) E_CHECK(p->flags & G_CHAR_IN_VEHICLE);
+        if (k == 1) E_CHECK(p->flags & E_ACTOR_IN_VEHICLE);
         if (k == 3) E_CHECK(v->body.x > FX(145));
     }
     printf("  drove to (%.1f, %.1f), heading %.0f deg, %d frames, %d off the road\n",
@@ -136,19 +135,19 @@ E_TEST(scripted_drive_in_the_city)
            frame_us / frames);
     E_CHECK_EQ_INT(wall, 0);
     E_CHECK(v->body.z > FX(116));             /* turned south */
-    E_CHECK(!(p->flags & G_CHAR_IN_VEHICLE));
+    E_CHECK(!(p->flags & E_ACTOR_IN_VEHICLE));
     E_CHECK_EQ_INT(v->driver, -1);
 }
 
-/* Host cost of g_vehicle_step for G_MAX_VEHICLES cars driving around the
+/* Host cost of e_vehicle_step for G_MAX_VEHICLES cars driving around the
  * spawn crossing (throttle and steering changing), against walls, kerbs and
  * each other. */
 E_TEST(cost_of_stepping_eight_cars)
 {
     enum { STEPS = 3000 };
-    static const g_intent zero = { 0, 0, 0, { 0, 0, 0 } };
+    static const e_intent zero = { 0, 0, 0, 0 };
     e_engine *e;
-    g_intent it[G_MAX_VEHICLES];
+    e_intent it[G_MAX_VEHICLES];
     uint32_t rng = 99u;
     clock_t t0;
     double us;
@@ -158,7 +157,7 @@ E_TEST(cost_of_stepping_eight_cars)
     e = e_init(&g_game_data);
     E_REQUIRE(e != NULL);
     for (k = 0; k < G_MAX_VEHICLES; k++) {
-        E_REQUIRE(g_vehicle_spawn(e, FX(112 + 6 * k), FX(106 + 4 * (k % 2)), YAW_EAST, 0) == k);
+        E_REQUIRE(e_vehicle_spawn(e, G_VEHICLE_CAR, FX(112 + 6 * k), FX(106 + 4 * (k % 2)), YAW_EAST, 0) == k);
         it[k] = zero;
     }
     t0 = clock();
@@ -169,7 +168,7 @@ E_TEST(cost_of_stepping_eight_cars)
                 it[k].move = (e_fx)((rng >> 8) % 0x18000) - E_FX_FRAC(1, 4);
                 it[k].turn = (e_fx)((rng >> 12) % 0x20000) - E_FX_ONE;
             }
-            g_vehicle_step(e, g_vehicle_get(k), &it[k], DT);
+            e_vehicle_step(e, e_vehicle_get(e, k), &it[k], DT);
         }
     }
     us = (double)(clock() - t0) * 1e6 / CLOCKS_PER_SEC / STEPS;
@@ -177,13 +176,13 @@ E_TEST(cost_of_stepping_eight_cars)
      * length measures the distance and the share of moving car steps. */
     for (i = 0; i < STEPS; i++) {
         for (k = 0; k < G_MAX_VEHICLES; k++) {
-            g_vehicle *v = g_vehicle_get(k);
+            e_vehicle *v = e_vehicle_get(e, k);
             if ((i + 13 * k) % 45 == 0) {
                 rng = rng * 1103515245u + 12345u;
                 it[k].move = (e_fx)((rng >> 8) % 0x18000) - E_FX_FRAC(1, 4);
                 it[k].turn = (e_fx)((rng >> 12) % 0x20000) - E_FX_ONE;
             }
-            g_vehicle_step(e, v, &it[k], DT);
+            e_vehicle_step(e, v, &it[k], DT);
             dist += fabs(TO_D(v->speed)) / FPS;
             moving += v->speed != 0;
         }
@@ -197,11 +196,11 @@ E_TEST(cost_of_stepping_eight_cars)
      * x = 76 m to the map edge at z 104..112), wrapped back to x = 90 m
      * before its end. */
     {
-        const g_intent gas = { E_FX_ONE, 0, 0, { 0, 0, 0 } };
+        const e_intent gas = { E_FX_ONE, 0, 0, 0 };
         clock_t t1;
         double us_fast, mean = 0;
         for (k = 0; k < G_MAX_VEHICLES; k++) {
-            g_vehicle *v = g_vehicle_get(k);
+            e_vehicle *v = e_vehicle_get(e, k);
             v->body.x = FX(80 + 20 * k);
             v->body.z = FX(k % 2 ? 110 : 106);
             v->body.y = 0;
@@ -214,15 +213,15 @@ E_TEST(cost_of_stepping_eight_cars)
         t1 = clock();
         for (i = 0; i < STEPS; i++) {
             for (k = 0; k < G_MAX_VEHICLES; k++) {
-                g_vehicle *v = g_vehicle_get(k);
-                g_vehicle_step(e, v, &gas, G_VEH_DT_MAX);
+                e_vehicle *v = e_vehicle_get(e, k);
+                e_vehicle_step(e, v, &gas, E_VEHICLE_DT_MAX);
                 if (v->body.x > FX(240)) v->body.x -= FX(150);
             }
         }
         us_fast = (double)(clock() - t1) * 1e6 / CLOCKS_PER_SEC / STEPS;
         for (k = 0; k < G_MAX_VEHICLES; k++) {
-            mean += TO_D(g_vehicle_get(k)->speed);
-            wall += in_wall(e, g_vehicle_get(k)) != 0;
+            mean += TO_D(e_vehicle_get(e, k)->speed);
+            wall += in_wall(e, e_vehicle_get(e, k)) != 0;
         }
         mean /= G_MAX_VEHICLES;
         printf("  host, worst case (top speed, dt 0.1 s): %.2f us per frame for %d cars "
@@ -232,9 +231,9 @@ E_TEST(cost_of_stepping_eight_cars)
     }
     printf("  host: %.2f us per frame for %d cars (%.2f us per car), %.2f%% of a 24 fps frame\n",
            us, G_MAX_VEHICLES, us / G_MAX_VEHICLES, us / (1e6 / 24) * 100);
-    printf("  RAM: g_vehicle %u B x %d = %u B (static pool), unchanged from T11\n",
-           (unsigned)sizeof(g_vehicle), G_MAX_VEHICLES,
-           (unsigned)(sizeof(g_vehicle) * G_MAX_VEHICLES));
+    printf("  RAM: e_vehicle %u B x %d = %u B (engine heap pool)\n",
+           (unsigned)sizeof(e_vehicle), G_MAX_VEHICLES,
+           (unsigned)(sizeof(e_vehicle) * G_MAX_VEHICLES));
     E_CHECK_EQ_INT(wall, 0);
-    E_CHECK_EQ_INT((int)sizeof(g_vehicle), 56);
+    E_CHECK_EQ_INT((int)sizeof(e_vehicle), 56);
 }

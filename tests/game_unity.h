@@ -16,11 +16,16 @@
 #define GAME_UNITY_H
 
 #include "../src/game/game.c"
-#include "../src/game/g_character.c"
-#include "../src/game/g_vehicle.c"
-#include "../src/game/g_ai.c"
+#include "../src/game/g_defs.c"
 #include "../src/game/g_weapon.c"
 #include "../src/game/g_hud.c"
 #include "../src/game/g_cutscene.c"
+
+/* What a character carries, from the pointer (the game's g_weapon_arms takes
+ * its slot). */
+static E_INLINE g_arms *arms_of(const e_actor *a)
+{
+    return g_weapon_arms(e_actor_index(g_engine, a));
+}
 
 #endif /* GAME_UNITY_H */

@@ -1,9 +1,10 @@
 /*
  * e_camera.h - the camera: position, yaw and pitch (no roll), the view basis,
- * the projection and the frustum tests (task T7).
+ * the projection and the frustum tests.
  *
- * The game owns an e_camera (e_engine_camera() in e_engine.h) and moves it;
- * every frame the renderer turns it into an e_view with e_view_setup.
+ * The game owns an e_camera (e_engine_camera() in e_engine.h) and moves it,
+ * directly or with the follow and free cameras of e_game_camera.h; every frame
+ * the renderer turns it into an e_view with e_view_setup.
  *
  * ---------------------------------------------------------------------------
  * Conventions

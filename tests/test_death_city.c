@@ -1,6 +1,6 @@
 /*
- * test_death_city.c - death and crushing in the real city (data.c, M6 task
- * T16): a 2-minute scripted drive through pedestrians with the whole AI on,
+ * test_death_city.c - death and crushing in the real city (data.c): a
+ * 2-minute scripted drive through pedestrians with the whole AI on,
  * the host cost of the crush checks, and pictures. tests/test_death.c covers
  * the rules in detail on the small map.
  *
@@ -12,6 +12,7 @@
 
 #include "city/data.c"
 #include "game_unity.h"
+#include "e_vehicle_internal.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -75,10 +76,10 @@ static e_engine *start(uint32_t seed, int ai)
 {
     e_engine *e;
     g_prev_held = 0;
-    g_ai_seed(seed);
-    g_ai_set_enabled(ai);
     g_cutscene_set_intro(0);
     e = e_init(&g_game_data);
+    e_ai_seed(e, seed);
+    e_ai_set_enabled(e, ai);
     if (e != NULL) e_render(e, present_copy, NULL);
     return e;
 }
@@ -98,9 +99,9 @@ static void find_sidewalk(e_engine *e, double x, double z, e_fx *ox, e_fx *oz)
         for (i = -r; i <= r; i++) {
             for (j = -r; j <= r; j++) {
                 if ((abs(i) == r || abs(j) == r) &&
-                    g_ai_sidewalk(e_engine_world(e), cx + i, cz + j)) {
-                    *ox = g_ai_centre(cx + i);
-                    *oz = g_ai_centre(cz + j);
+                    e_ai_walkable(e, cx + i, cz + j)) {
+                    *ox = e_ai_cell_centre(cx + i);
+                    *oz = e_ai_cell_centre(cz + j);
                     return;
                 }
             }
@@ -111,43 +112,43 @@ static void find_sidewalk(e_engine *e, double x, double z, e_fx *ox, e_fx *oz)
 }
 
 /* Pool invariants (as tests/test_death.c). */
-static int pool_errors(void)
+static int pool_errors(e_engine *e)
 {
     int i, bad = 0;
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
-        const g_character *ch = g_character_get(i);
-        if (!(ch->flags & G_CHAR_ACTIVE)) continue;
-        if (ch->flags & G_CHAR_IN_VEHICLE) {
-            const g_vehicle *v = g_vehicle_get(ch->vehicle);
-            if (v == NULL || !(v->flags & G_VEH_ACTIVE) || v->driver != i) bad++;
-            if (ch->flags & G_CHAR_DEAD) bad++;
+        const e_actor *ch = e_actor_get(e, i);
+        if (!(ch->flags & E_ACTOR_ACTIVE)) continue;
+        if (ch->flags & E_ACTOR_IN_VEHICLE) {
+            const e_vehicle *v = e_vehicle_get(e, ch->vehicle);
+            if (v == NULL || !(v->flags & E_VEHICLE_ACTIVE) || v->driver != i) bad++;
+            if (ch->flags & E_ACTOR_DEAD) bad++;
         } else if (ch->vehicle != -1) {
             bad++;
         }
-        if (((ch->flags & G_CHAR_DEAD) != 0) != (ch->health == 0)) bad++;
+        if (((ch->flags & E_ACTOR_DEAD) != 0) != (ch->health == 0)) bad++;
     }
     for (i = 0; i < G_MAX_VEHICLES; i++) {
-        const g_vehicle *v = g_vehicle_get(i);
-        const g_character *d;
-        if (!(v->flags & G_VEH_ACTIVE)) continue;
-        d = g_character_get(v->driver);
+        const e_vehicle *v = e_vehicle_get(e, i);
+        const e_actor *d;
+        if (!(v->flags & E_VEHICLE_ACTIVE)) continue;
+        d = e_actor_get(e, v->driver);
         if (v->driver != -1 &&
-            (d == NULL || !(d->flags & G_CHAR_IN_VEHICLE) || d->vehicle != i)) bad++;
+            (d == NULL || !(d->flags & E_ACTOR_IN_VEHICLE) || d->vehicle != i)) bad++;
     }
     return bad;
 }
 
 /* A pedestrian standing on the road `ahead` metres in front of car v, or
  * -1 when the pool has no slot to spare. */
-static int victim_ahead(e_engine *e, const g_vehicle *v, double ahead)
+static int victim_ahead(e_engine *e, const e_vehicle *v, double ahead)
 {
     e_vec3 f = e_yaw_forward(v->heading);
     int i;
-    if (g_character_count() >= G_MAX_CHARACTERS - G_AI_FREE_CHARS) return -1;
-    i = g_character_spawn(e, v->body.x + e_fxmul(f.x, FX(ahead)),
+    if (e_actor_count(e) >= G_MAX_CHARACTERS - G_AI_FREE_CHARS) return -1;
+    i = e_actor_spawn(e, G_ACTOR_PLAYER, v->body.x + e_fxmul(f.x, FX(ahead)),
                           v->body.z + e_fxmul(f.z, FX(ahead)), (e_angle)(v->heading + 0x2000),
-                          G_CTRL_PEDESTRIAN, 0);
-    if (i >= 0) g_character_get(i)->prefab = DATA_PREFAB_PEDESTRIAN;
+                          E_CTRL_AI, 0);
+    if (i >= 0) e_actor_get(e, i)->prefab = DATA_PREFAB_PEDESTRIAN;
     return i;
 }
 
@@ -160,8 +161,8 @@ static int victim_ahead(e_engine *e, const g_vehicle *v, double ahead)
 E_TEST(two_minutes_running_people_over)
 {
     e_engine *e = start(4242, 1);
-    g_character *p;
-    g_vehicle *v;
+    e_actor *p;
+    e_vehicle *v;
     int vi, f, kills = 0, hurt = 0, bad = 0, worst_corpse = 0, corpses_seen = 0;
     int unstick = 0, car_stuck = 0, worst_car_stuck = 0, respawned = 0;
     int ai_stuck[G_MAX_VEHICLES];
@@ -171,11 +172,11 @@ E_TEST(two_minutes_running_people_over)
     memset(ai_stuck, 0, sizeof(ai_stuck));
     memset(was_dead, 0, sizeof(was_dead));
     p = g_player();
-    vi = g_vehicle_spawn(e, FX(131), FX(110), YAW_EAST, 0);
+    vi = e_vehicle_spawn(e, G_VEHICLE_CAR, FX(131), FX(110), YAW_EAST, 0);
     E_REQUIRE(vi >= 0);
-    v = g_vehicle_get(vi);
+    v = e_vehicle_get(e, vi);
     run(e, G_BTN_USE, 1);
-    E_REQUIRE(p->flags & G_CHAR_IN_VEHICLE);
+    E_REQUIRE(p->flags & E_ACTOR_IN_VEHICLE);
 
     for (f = 0; f < 120 * FPS; f++) {
         uint32_t held = E_BTN_UP;
@@ -186,22 +187,22 @@ E_TEST(two_minutes_running_people_over)
         } else if ((f / (6 * FPS)) % 3 == 2 && (f % (6 * FPS)) < FPS * 3 / 4) {
             held |= E_BTN_RIGHT;
         }
-        if (!(p->flags & G_CHAR_IN_VEHICLE)) held = 0;
-        if (f == 70 * FPS && (p->flags & G_CHAR_IN_VEHICLE)) {
-            g_character_kill(e, g_get_state()->player, -1);   /* shot at the wheel */
+        if (!(p->flags & E_ACTOR_IN_VEHICLE)) held = 0;
+        if (f == 70 * FPS && (p->flags & E_ACTOR_IN_VEHICLE)) {
+            e_actor_kill(e, g_player_index(), -1);   /* shot at the wheel */
         }
-        if (f % (3 * FPS) == FPS && (p->flags & G_CHAR_IN_VEHICLE)) {
+        if (f % (3 * FPS) == FPS && (p->flags & E_ACTOR_IN_VEHICLE)) {
             victim_ahead(e, v, 9 + 0.5 * TO_D(v->speed));
         }
         frame(e, held);
 
         /* The player respawns on foot; walk back to its car and get in. */
-        if (f > 70 * FPS && !respawned && g_character_alive(p)) {
+        if (f > 70 * FPS && !respawned && e_actor_alive(p)) {
             respawned = f;
             g_place(e, v->body.x - FX(2.6), v->body.z, v->heading);
             run(e, G_BTN_USE, 1);
         }
-        if ((p->flags & G_CHAR_IN_VEHICLE) && unstick == 0 && f % FPS == 0) {
+        if ((p->flags & E_ACTOR_IN_VEHICLE) && unstick == 0 && f % FPS == 0) {
             double dx = TO_D(v->body.x - lx), dz = TO_D(v->body.z - lz);
             if (dx * dx + dz * dz < 1.0) {
                 unstick = FPS;
@@ -211,31 +212,31 @@ E_TEST(two_minutes_running_people_over)
             lz = v->body.z;
         }
         for (i = 0; i < G_MAX_CHARACTERS; i++) {
-            const g_character *ch = g_character_get(i);
-            int dead = (ch->flags & (G_CHAR_ACTIVE | G_CHAR_DEAD)) ==
-                       (G_CHAR_ACTIVE | G_CHAR_DEAD);
+            const e_actor *ch = e_actor_get(e, i);
+            int dead = (ch->flags & (E_ACTOR_ACTIVE | E_ACTOR_DEAD)) ==
+                       (E_ACTOR_ACTIVE | E_ACTOR_DEAD);
             if (dead && !was_dead[i]) {
                 corpses_seen++;
-                if (ch->last_attacker == g_get_state()->player) kills++;
+                if (ch->last_attacker == g_player_index()) kills++;
             }
-            if (!dead && (ch->flags & G_CHAR_ACTIVE) && ch->health < G_CHAR_MAX_HEALTH) hurt++;
-            if (dead && i != g_get_state()->player && ch->dead_time > worst_corpse) {
+            if (!dead && (ch->flags & E_ACTOR_ACTIVE) && ch->health < G_CHAR_MAX_HEALTH) hurt++;
+            if (dead && i != g_player_index() && ch->dead_time > worst_corpse) {
                 worst_corpse = ch->dead_time;
             }
             was_dead[i] = (uint8_t)dead;
         }
         /* AI cars: a stop behind a corpse lasts until the corpse goes. */
         for (i = 0; i < G_MAX_VEHICLES; i++) {
-            const g_vehicle *o = g_vehicle_get(i);
-            if (g_ai_ai_driver(o) != NULL && e_fxabs(o->speed) < E_FX_HALF) {
+            const e_vehicle *o = e_vehicle_get(e, i);
+            if (e_ai_driver_of(e, o) != NULL && e_fxabs(o->speed) < E_FX_HALF) {
                 if (++ai_stuck[i] > worst_car_stuck) worst_car_stuck = ai_stuck[i];
             } else {
                 ai_stuck[i] = 0;
             }
         }
-        bad += pool_errors();
-        E_REQUIRE(g_character_count() <= G_MAX_CHARACTERS);
-        E_REQUIRE(g_vehicle_count() <= G_MAX_VEHICLES);
+        bad += pool_errors(e);
+        E_REQUIRE(e_actor_count(e) <= G_MAX_CHARACTERS);
+        E_REQUIRE(e_vehicle_count(e) <= G_MAX_VEHICLES);
         if (f == 70 * FPS + 4) write_ppm("death_city_player_dead.ppm");
     }
     printf("  %d deaths (%d by the player), %d hurt-frames, oldest corpse %.1f s, "
@@ -244,64 +245,64 @@ E_TEST(two_minutes_running_people_over)
            worst_car_stuck / (double)FPS, respawned / (double)FPS);
     E_CHECK_EQ_INT(bad, 0);
     E_CHECK(kills >= 3);
-    E_CHECK(worst_corpse <= (int)G_CHAR_DEAD_TICKS(G_AI_CORPSE_TIME) + 16);
+    E_CHECK(worst_corpse <= (int)E_ACTOR_DEAD_TICKS(G_AI_CORPSE_TIME) + 16);
     E_CHECK(respawned > 70 * FPS && respawned <= 70 * FPS + 4 * FPS);
-    E_CHECK(g_character_alive(p));
+    E_CHECK(e_actor_alive(p));
     E_CHECK(worst_car_stuck < 40 * FPS);
 }
 
-/* Host cost of the crush test: g_veh_crush on a character that the front
+/* Host cost of the crush test: e_veh__crush on a character that the front
  * reaches (the whole computation, under the damage threshold so that
- * nothing changes), and g_veh_push_characters with the full pool around
- * but nobody touching the car (the usual case, as before T16). */
+ * nothing changes), and e_veh__push_actors with the full pool around
+ * but nobody touching the car (the usual case). */
 E_TEST(cost_of_the_crush_checks)
 {
     e_engine *e = start(5, 0);
-    g_vehicle *v;
-    g_veh_pose before;
+    e_vehicle *v;
+    e_veh_pose before;
     int vi, i, n = 0, reps = 2000000, hits = 0;
     double t0, t_crush, t_push, t_step;
     E_REQUIRE(e != NULL);
-    vi = g_vehicle_spawn(e, FX(131), FX(110), YAW_EAST, 0);
+    vi = e_vehicle_spawn(e, G_VEHICLE_CAR, FX(131), FX(110), YAW_EAST, 0);
     E_REQUIRE(vi >= 0);
-    v = g_vehicle_get(vi);
+    v = e_vehicle_get(e, vi);
     v->speed = FX(2.9);
     before.x = v->body.x - FX(1);
     before.z = v->body.z;
     before.heading = v->heading;
-    while (g_character_count() < G_MAX_CHARACTERS) {
-        if (g_character_spawn(e, v->body.x + FX(2.2), v->body.z + FX(0.1 * n), 0,
-                              G_CTRL_SCRIPT, 0) < 0) break;
+    while (e_actor_count(e) < G_MAX_CHARACTERS) {
+        if (e_actor_spawn(e, G_ACTOR_PLAYER, v->body.x + FX(2.2), v->body.z + FX(0.1 * n), 0,
+                              E_CTRL_SCRIPT, 0) < 0) break;
         n++;
     }
     t0 = now_s();
-    for (i = 0; i < reps; i++) hits += g_veh_crush(e, v, &before, 1, g_character_get(1));
+    for (i = 0; i < reps; i++) hits += e_veh__crush(e, v, &before, 1, e_actor_get(e, 1));
     t_crush = (now_s() - t0) / reps;
     E_CHECK_EQ_INT(hits, 0);
-    E_CHECK_EQ_INT(g_character_get(1)->health, G_CHAR_MAX_HEALTH);
+    E_CHECK_EQ_INT(e_actor_get(e, 1)->health, G_CHAR_MAX_HEALTH);
 
     /* Everyone 10 m away. */
     for (i = 1; i < G_MAX_CHARACTERS; i++) {
-        g_character_get(i)->body.z = v->body.z + FX(10);
+        e_actor_get(e, i)->body.z = v->body.z + FX(10);
     }
     reps = 200000;
     t0 = now_s();
-    for (i = 0; i < reps; i++) g_veh_push_characters(e, v, &before);
+    for (i = 0; i < reps; i++) e_veh__push_actors(e, v, &before);
     t_push = (now_s() - t0) / reps;
     reps = 20000;
     t0 = now_s();
     {
-        g_intent gas;
+        e_intent gas;
         memset(&gas, 0, sizeof(gas));
         for (i = 0; i < reps; i++) {
             v->body.x = FX(131);
             v->speed = FX(8);
-            g_vehicle_step(e, v, &gas, DT);
+            e_vehicle_step(e, v, &gas, DT);
         }
     }
     t_step = (now_s() - t0) / reps;
-    printf("  host: g_veh_crush %.1f ns per character hit; g_veh_push_characters "
-           "(12 characters, none touching) %.1f ns; whole g_vehicle_step %.2f us\n",
+    printf("  host: e_veh__crush %.1f ns per character hit; e_veh__push_actors "
+           "(12 characters, none touching) %.1f ns; whole e_vehicle_step %.2f us\n",
            t_crush * 1e9, t_push * 1e9, t_step * 1e6);
 }
 
@@ -310,8 +311,8 @@ E_TEST(cost_of_the_crush_checks)
 E_TEST(pictures)
 {
     e_engine *e = start(9, 0);
-    g_character *p, *ped;
-    g_vehicle *v;
+    e_actor *p, *ped;
+    e_vehicle *v;
     e_camera *cam;
     e_fx x, z;
     int ip, vi, f;
@@ -321,11 +322,11 @@ E_TEST(pictures)
     /* 1. A pedestrian killed on the sidewalk north of the road, seen from
      * the follow camera of the player standing on the road. */
     find_sidewalk(e, TO_D(p->body.x) + 4, TO_D(p->body.z) - 5, &x, &z);
-    ip = g_character_spawn(e, x, z, E_ANGLE_QUARTER, G_CTRL_PEDESTRIAN, 0);
+    ip = e_actor_spawn(e, G_ACTOR_PLAYER, x, z, E_ANGLE_QUARTER, E_CTRL_AI, 0);
     E_REQUIRE(ip >= 0);
-    ped = g_character_get(ip);
+    ped = e_actor_get(e, ip);
     ped->prefab = DATA_PREFAB_PEDESTRIAN;
-    g_character_kill(e, ip, g_get_state()->player);
+    e_actor_kill(e, ip, g_player_index());
     g_get_state()->debug = 1;
     cam = e_engine_camera(e);
     cam->pos = e_v3(x - FX(1), ped->body.y + FX(3), z + FX(5));
@@ -333,25 +334,25 @@ E_TEST(pictures)
     frame(e, 0);
     write_ppm("death_corpse_sidewalk.ppm");
     g_get_state()->debug = 0;
-    g_character_remove(ip);
+    e_actor_remove(e, ip);
 
     /* 2. The player drives east at ~12 m/s into a pedestrian on the road;
      * the frames right after the hit and half a second later, the body behind. */
-    vi = g_vehicle_spawn(e, FX(131), FX(110), YAW_EAST, 0);
+    vi = e_vehicle_spawn(e, G_VEHICLE_CAR, FX(131), FX(110), YAW_EAST, 0);
     E_REQUIRE(vi >= 0);
-    v = g_vehicle_get(vi);
-    g_get_state()->cam_snap = 1;
+    v = e_vehicle_get(e, vi);
+    g_get_state()->cam.snap = 1;
     run(e, G_BTN_USE, 1);
-    E_REQUIRE(p->flags & G_CHAR_IN_VEHICLE);
+    E_REQUIRE(p->flags & E_ACTOR_IN_VEHICLE);
     run(e, E_BTN_UP, 2 * FPS);
     ip = victim_ahead(e, v, 16);
     E_REQUIRE(ip >= 0);
-    ped = g_character_get(ip);
-    ped->ctrl = G_CTRL_SCRIPT;   /* stands there, does not flee */
-    for (f = 0; f < 3 * FPS && g_character_alive(ped); f++) frame(e, E_BTN_UP);
+    ped = e_actor_get(e, ip);
+    ped->ctrl = E_CTRL_SCRIPT;   /* stands there, does not flee */
+    for (f = 0; f < 3 * FPS && e_actor_alive(ped); f++) frame(e, E_BTN_UP);
     printf("  run over at %.1f m/s after %d frames: %s\n", TO_D(v->speed), f,
-           g_character_alive(ped) ? "alive" : "dead");
-    E_CHECK(!g_character_alive(ped));
+           e_actor_alive(ped) ? "alive" : "dead");
+    E_CHECK(!e_actor_alive(ped));
     run(e, 0, 2);
     write_ppm("death_runover_hit.ppm");
     run(e, E_BTN_UP, FPS / 2);   /* drives on, over the body */

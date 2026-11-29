@@ -1,8 +1,9 @@
 /*
  * e_engine.h - public API of tinyengine.
  *
- * Contract header (task T0). This is the only header that the front-ends
- * (main*.c) and the game (game.c) need.
+ * Contract header. This is the only header that the front-ends (main*.c) need;
+ * a game also includes the headers of the gameplay modules it uses, whose entry
+ * point is e_play.h (actors, vehicles, AI, cameras).
  *
  * The platform owns the main loop, the input and the timing. Each frame it:
  *     e_update(e, &input, dt);          // runs the game logic (g_update)
@@ -82,7 +83,7 @@ typedef struct e_input {
 typedef void (*e_present_fn)(void *user, int y, int h, const e_color *pixels);
 
 /*
- * Optional (task T10): gives the engine the memory to draw the colour of the
+ * Optional: gives the engine the memory to draw the colour of the
  * band at rows [y, y + h) into, e.g. the matching part of the platform's
  * VRAM. Called once per band, top to bottom, just before the band is drawn.
  * Return a pointer to the band's top-left pixel and set *stride to the
@@ -164,8 +165,8 @@ e_engine *e_init(const e_game_data *data);
  * Switches to another scene of the same game (an entry of data->scenes, see
  * e_assets.h): the world and the renderer read `scene` from now on, the
  * active chunks move to its default spawn, and pending dynamic objects are
- * dropped. Nothing is allocated or loaded. The game moves its characters and
- * the camera itself (g_scene_switch in game.c). Returns 0 and changes nothing
+ * dropped. Nothing is allocated or loaded. The game moves its actors and the
+ * camera itself (e_play_reset, e_follow_cam_set_scene). Returns 0 and changes nothing
  * when scene is NULL, has another version, or does not share this game's
  * textures, materials, meshes and prefabs.
  */
@@ -192,8 +193,8 @@ const e_stats *e_get_stats(const e_engine *e);
 
 /*
  * The camera e_render draws from (e_camera.h: position, yaw, pitch, no roll).
- * The game moves it, typically in g_update; e_camera_look_at and
- * e_camera_follow help. After e_init it is 6 m behind the spawn point (along
+ * The game moves it, typically in g_update: with the cameras of
+ * e_game_camera.h, or e_camera_look_at and e_camera_follow. After e_init it is 6 m behind the spawn point (along
  * spawn_yaw) and 3 m above it, looking at 1 m above the spawn point.
  */
 e_camera *e_engine_camera(e_engine *e);
@@ -281,14 +282,14 @@ int e_character_anim(const e_game_data *d, uint16_t prefab, const char *name);
  *     e_cutscene_play(e, DATA_CUTSCENE_INTRO);      once, to start it
  *     ...
  *     if (e_cutscene_step(e, in, dt)) {             every frame while it runs
- *         draw what stays visible (not the player, if the cutscene has one),
- *         and move nothing;
+ *         draw what stays visible (e_play_draw leaves out the player when the
+ *         cutscene has a `player` actor), and move nothing;
  *     }
  *     while ((ev = e_cutscene_event(e)) >= 0) react to DATA_EVENT_*;
  *     once it has ended: put the player at e_cutscene_player's pose and take
  *     the camera back.
  *
- * g_cutscene.c does all of this for the demo game.
+ * The demo game does all of this in its cutscene module.
  */
 
 /*
@@ -342,8 +343,9 @@ int e_cutscene_player(const e_engine *e, e_vec3 *pos, e_angle *yaw);
 /* ------------------------------------------------------------------------- */
 
 /*
- * Implemented by the game (game.c), called by the engine:
- *   g_init   once, at the end of e_init;
+ * Implemented by the game, called by the engine:
+ *   g_init   once, at the end of e_init, while the persistent arena of the heap
+ *            is open: where the gameplay modules are started;
  *   g_update at every e_update, with the same arguments.
  * They have no default: a program that links e_engine.c must provide them
  * (unit tests can use E_TEST_GAME_STUBS from tests/e_test.h).
