@@ -744,7 +744,7 @@ E_TEST(set_player_while_driving)
         e_fx z0 = v->body.z;
         run(e, E_BTN_UP, FPS);
         E_CHECK(v->body.z > z0 + FX(3));
-        E_CHECK(abs(s->cam_focus.y - (v->body.y + G_VEH_CAM_HEIGHT)) < E_FX_FRAC(1, 10));
+        E_CHECK(abs(s->cam.focus.y - (v->body.y + G_VEH_CAM_HEIGHT)) < E_FX_FRAC(1, 10));
     }
     run(e, E_BTN_DOWN, FPS);
     run(e, 0, FPS);

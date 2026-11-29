@@ -331,14 +331,14 @@ E_TEST(camera_rises_with_a_wall_behind)
     run(e, 0, FPS);
     E_CHECK(cam->pos.x < E_FX(44));
     E_CHECK(cam->pos.y > p->body.y + G_PLAYER_HEAD + E_FX(1));
-    E_CHECK((int16_t)s->cam_elev > (int16_t)G_CAM_ELEV);
+    E_CHECK((int16_t)s->cam.elev > (int16_t)G_CAM_ELEV);
     write_ppm("game_wall.ppm");
 
     /* Walk away: the camera comes back down behind. */
     run(e, E_BTN_UP, 2 * FPS);
     run(e, 0, 3 * FPS);
-    E_CHECK(abs((int16_t)(e_angle)(s->cam_elev - G_CAM_ELEV)) < E_ANGLE_DEG(1));
-    E_CHECK_NEAR(TO_D(s->cam_dist), TO_D(G_CAM_DIST), 0.05);
+    E_CHECK(abs((int16_t)(e_angle)(s->cam.elev - G_CAM_ELEV)) < E_ANGLE_DEG(1));
+    E_CHECK_NEAR(TO_D(s->cam.dist), TO_D(G_CAM_DIST), 0.05);
 
     /* Along the wall, the camera turned towards it (orbit 90 deg). */
     place(e, 43.5, 15, YAW_NORTH);
@@ -437,7 +437,7 @@ E_TEST(orbit_with_l_and_r)
 
     run(e, E_BTN_R, FPS * 3 / 4); /* -90 deg orbit offset */
     run(e, 0, 2 * FPS);
-    E_CHECK(abs((int16_t)(e_angle)(s->cam_orbit + E_ANGLE_QUARTER)) < E_ANGLE_DEG(3));
+    E_CHECK(abs((int16_t)(e_angle)(s->cam.orbit + E_ANGLE_QUARTER)) < E_ANGLE_DEG(3));
     E_CHECK(abs((int16_t)(e_angle)(cam->yaw - (e_angle)(p->heading - E_ANGLE_QUARTER))) <
             E_ANGLE_DEG(3));
     /* Heading south with -90 deg: the camera looks west, from the east. */

@@ -110,7 +110,7 @@ E_TEST(doors_take_only_the_player_along)
     printf("  %d other characters left behind\n", others);
     /* The room's camera: 3 m from the head. */
     for (i = 0; i < 30; i++) step(e, 0);
-    E_CHECK(g_get_state()->cam_dist <= E_FX(3));
+    E_CHECK(g_get_state()->cam.dist <= E_FX(3));
     e_render(e, present_band, NULL);
     E_CHECK_EQ_INT(e_get_stats(e)->tris_dropped, 0);
     E_CHECK(g_frame[0] == g_scene_test_room.sky_color);
@@ -125,7 +125,7 @@ E_TEST(doors_take_only_the_player_along)
     E_CHECK_EQ_INT(p->body.z, g_game_data.spawns[DATA_SPAWN_TEST_FROM_ROOM].pos[2]);
     E_CHECK_EQ_INT(p->heading, E_ANGLE_HALF);
     E_CHECK_EQ_INT(p->health, 40);
-    E_CHECK_EQ_INT(g_get_state()->cam_foot_dist, G_CAM_DIST);
+    E_CHECK_EQ_INT(g_get_state()->cam.full_dist, G_CAM_DIST);
     /* An invalid scene or spawn changes nothing. */
     E_CHECK(!g_scene_switch(e, DATA_SCENE_COUNT, 0));
     E_CHECK(!g_scene_switch(e, DATA_SCENE_TEST_ROOM, 5));

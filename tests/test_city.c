@@ -264,7 +264,7 @@ E_TEST(frames_of_the_city)
         pl->body.z = FX(spots[k].z);
         pl->body.y = e_world_floor_under(e_engine_world(e), pl->body.x, pl->body.z, pl->body.half_w);
         pl->heading = deg_to_angle(-spots[k].yaw);
-        s->cam_snap = 1;
+        s->cam.snap = 1;
         memset(&in, 0, sizeof(in));
         for (i = 0; i < 30; i++) {
             e_update(e, &in, DT);
@@ -326,7 +326,7 @@ E_TEST(drive_across_the_city)
     refs_init();
     w = e_engine_world(e);
     memset(&in, 0, sizeof(in));
-    s->cam_snap = 1;
+    s->cam.snap = 1;
 
     for (seg = 0; seg + 1 < (int)E_ARRAY_COUNT(route); seg++) {
         double ax = route[seg][0], az = route[seg][1];

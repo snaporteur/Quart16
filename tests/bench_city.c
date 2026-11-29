@@ -106,7 +106,7 @@ static void drive(totals *t)
     e_input in;
     int seg;
     memset(&in, 0, sizeof(in));
-    s->cam_snap = 1;
+    s->cam.snap = 1;
     for (seg = 0; seg + 1 < (int)E_ARRAY_COUNT(route); seg++) {
         double ax = route[seg][0], az = route[seg][1];
         double bx = route[seg + 1][0], bz = route[seg + 1][1];

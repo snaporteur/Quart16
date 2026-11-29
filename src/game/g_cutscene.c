@@ -103,8 +103,7 @@ int g_cutscene_update(e_engine *e, e_input *in, e_fx dt)
     }
 
     s->cutscene = 0;
-    s->cam_snap = 1;
-    s->cam_orbit = 0;
+    e_follow_cam_cut(&s->cam);
     in->held &= ~(uint32_t)(E_CUTSCENE_BTN_NEXT | E_CUTSCENE_BTN_SKIP);
     in->pressed &= ~(uint32_t)(E_CUTSCENE_BTN_NEXT | E_CUTSCENE_BTN_SKIP);
     g_cut_on_end(e, g_cut_id);

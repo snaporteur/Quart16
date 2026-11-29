@@ -1,9 +1,9 @@
 /*
  * e_config.h - per-target configuration: screen, bands, heap, limits, world.
  *
- * Contract header (task T0; T10 tunes the values). Every size limit of the
- * engine is a constant here, and the budgets that can be checked at compile
- * time are checked with E_STATIC_ASSERT at the end of this file.
+ * Contract header. Every size limit of the engine is a constant here, and the
+ * budgets that can be checked at compile time are checked with E_STATIC_ASSERT
+ * at the end of this file.
  *
  * The target is chosen by defining exactly one of E_TARGET_DESKTOP,
  * E_TARGET_NUMWORKS or E_TARGET_CASIO on the compiler command line
@@ -63,7 +63,7 @@
 /* ------------------------------------------------------------------------- */
 
 /*
- * Size of the single static engine heap (e_memory.h, task T2): persistent
+ * Size of the single static engine heap (e_memory.h): persistent
  * arena + per-frame arena + pools. Estimated use (plan.md section 3.3):
  *   band colour + depth          47 360 B  persistent
  *   transformed vertices         16-32 KB  per frame (E_MAX_VERTS * 8-16 B)
@@ -95,15 +95,13 @@
 
 /* Screen vertices per frame (all visible instances together, plus the ones
  * guard-band clipping adds). RAM: E_MAX_VERTS * sizeof(e_rvert) = 2048 * 20 B
- * = 40 KB of frame arena. Measured worst case on the city (T10,
- * tests/bench_city.c, 3000 random cameras up to 25 m): 662, so 2048 keeps a
- * x3 margin. */
+ * = 40 KB of frame arena. Measured worst case on the city (tests/bench_city.c,
+ * 3000 random cameras up to 25 m): 662, so 2048 keeps a x3 margin. */
 #define E_MAX_VERTS 2048
 
 /* Triangles kept per frame after culling and clipping (guard-band fan pieces
  * included). RAM: E_MAX_TRIS * 12 B = 12 KB of frame arena. Measured worst
- * case on the city (T10, tests/bench_city.c): 181, so 1024 keeps a x5
- * margin (it was 2048 before T10). */
+ * case on the city (tests/bench_city.c): 181, so 1024 keeps a x5 margin. */
 #define E_MAX_TRIS 1024
 
 /* Entries of the band bins (one per triangle per band it touches; most
@@ -196,12 +194,50 @@
 #define E_PVS_REGIONS_SIDE  (E_CHUNK_CELLS / E_PVS_REGION_CELLS)
 #define E_PVS_MASKS         (E_PVS_LEVELS * E_PVS_REGIONS_SIDE * E_PVS_REGIONS_SIDE)
 
-/* Dynamic objects (e_draw_prefab*) per frame: the game's characters and cars
- * (G_MAX_CHARACTERS 12 + G_MAX_VEHICLES 8 in g_character.h / g_vehicle.h),
- * the impact markers (G_WPN_MAX_IMPACTS 4) and a few weapons in hand, checked
- * by game.c. RAM: sizeof(e_dynamic) = 28 B each in the renderer, in the
- * persistent arena of the engine heap: 784 B. */
+/* Dynamic objects (e_draw_prefab*) per frame: every actor and vehicle a game
+ * puts in its pools (e_actor.h, e_vehicle.h) plus whatever else it draws. A
+ * game checks its own budget with E_STATIC_ASSERT (the demo game: 12 actors, 8
+ * vehicles, 4 impact markers and 4 weapons in hand). RAM: sizeof(e_dynamic) =
+ * 28 B each in the renderer, in the persistent arena of the engine heap:
+ * 784 B. */
 #define E_MAX_DYNAMIC 28
+
+/* ------------------------------------------------------------------------- */
+/* Gameplay modules (src/engine/play)                                        */
+/* ------------------------------------------------------------------------- */
+
+/*
+ * The pools are allocated from the persistent arena of the engine heap with the
+ * capacities the game asks for, only for the modules it starts: nothing here
+ * costs RAM by itself. RAM per entry on the 32-bit targets: an actor 76 B, a
+ * vehicle 56 B, one byte per actor and per vehicle for the spawner.
+ */
+#define E_MAX_ACTORS         127  /* capacity of the actor pool: indices are int8_t */
+#define E_MAX_VEHICLES       127  /* capacity of the vehicle pool, likewise */
+#define E_MAX_ACTOR_TYPES    255  /* entries of a game's actor type table */
+#define E_MAX_VEHICLE_TYPES  255  /* entries of a game's vehicle type table */
+
+/* Vehicle physics (e_vehicle.h). A step longer than E_VEHICLE_DT_MAX seconds is
+ * cut to it, and the motion of one step is split into up to
+ * E_VEHICLE_MAX_SUBSTEPS parts of at most E_VEHICLE_SUBSTEP metres, so that no
+ * wall is skipped: together they bound the speed of a vehicle type
+ * (e_vehicles_init refuses faster ones). */
+#define E_VEHICLE_DT_MAX       E_FX_FRAC(1, 10)
+#define E_VEHICLE_SUBSTEP      E_FX_FRAC(1, 2)
+#define E_VEHICLE_MAX_SUBSTEPS 8            /* a power of two */
+/* Halvings of a move blocked by a wall: flush to 1/8 of the sub-step. */
+#define E_VEHICLE_BISECT       3
+/* Half-width of the small probes at the four corners of a vehicle. */
+#define E_VEHICLE_CORNER_HALF  E_FX_FRAC(1, 16)
+
+/* AI (e_ai.h). A side branch worth taking is walkable ground that runs at least
+ * this many cells (a 2-cell wide pavement's other row is not a branch). */
+#define E_AI_BRANCH_RUN        3
+/* Decisions without progress before a stuck driver looks for its lane again. */
+#define E_AI_STUCK_THINKS      40
+
+/* Elevations the follow camera can try (e_follow_cam_config). */
+#define E_FOLLOW_CAM_MAX_ELEVATIONS 8
 
 /* The 2D layer of one frame (e_draw_text, e_draw_rect; e_text.h): how many
  * elements (a rectangle, or one line of text) and how many characters. A full

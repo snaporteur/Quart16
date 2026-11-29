@@ -340,7 +340,7 @@ E_TEST(pictures)
     vi = g_vehicle_spawn(e, FX(131), FX(110), YAW_EAST, 0);
     E_REQUIRE(vi >= 0);
     v = g_vehicle_get(vi);
-    g_get_state()->cam_snap = 1;
+    g_get_state()->cam.snap = 1;
     run(e, G_BTN_USE, 1);
     E_REQUIRE(p->flags & G_CHAR_IN_VEHICLE);
     run(e, E_BTN_UP, 2 * FPS);

@@ -682,7 +682,7 @@ E_TEST(player_dies_and_respawns)
                TO_D(cam->pos.y - p->body.y));
         E_CHECK(d < TO_D(G_CAM_DIST) + 0.5);
         E_CHECK(cam->pos.y > p->body.y + FX(1));          /* above the body */
-        E_CHECK_EQ_INT(g_get_state()->cam_focus.y, p->body.y + G_CAM_DEAD_FOCUS);
+        E_CHECK_EQ_INT(g_get_state()->cam.focus.y, p->body.y + G_CAM_DEAD_FOCUS);
     }
     E_CHECK(g_set_player(pi) == 0);             /* a corpse cannot be played */
     other = spawn(e, 20, 22, 0, G_CTRL_SCRIPT);

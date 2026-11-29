@@ -113,6 +113,7 @@
 #define GAME_H
 
 #include "e_engine.h"
+#include "e_game_camera.h"
 #include "g_character.h"
 #include "g_vehicle.h"
 #include "g_ai.h"
@@ -125,7 +126,7 @@
 #define G_PLAYER_HEIGHT   G_CHAR_HEIGHT
 #define G_PLAYER_HEAD     G_CHAR_HEAD
 
-/* Follow camera (on foot; G_VEH_CAM_* while driving). */
+/* Follow camera (on foot; G_VEH_CAM_* while driving), e_game_camera.h. */
 #define G_CAM_DIST        E_FX_FRAC(9, 2)      /* 4.5 m from the head */
 #define G_CAM_ELEV        E_ANGLE_DEG(15)      /* above the head, seen from it */
 #define G_CAM_MIN_DIST    E_FX(1)              /* never closer to the head */
@@ -133,8 +134,8 @@
 #define G_CAM_FLOOR_GAP   E_FX_FRAC(3, 10)     /* above the floor under it */
 #define G_CAM_ORBIT_RATE  0x5555               /* L/R orbit: 120 deg/s */
 #define G_CAM_LOOK_UP     E_FX_FRAC(1, 4)      /* look this far above the head */
-/* Focus height above the floor while the player is dead (T16): the body
- * lies flat, so the camera looks down at it instead of at a head. */
+/* Focus height above the floor while the player is dead: the body lies flat,
+ * so the camera looks down at it instead of at a head. */
 #define G_CAM_DEAD_FOCUS  E_FX_FRAC(3, 5)
 
 /* Debug free camera. */
@@ -155,15 +156,9 @@ typedef struct g_state {
     /* Player: an index into the character pool (g_character_get). */
     int8_t   player;
 
-    /* Follow camera (smoothed values). */
-    uint8_t  cam_snap;      /* 1: next update places the camera without lag */
-    e_angle  cam_yaw;       /* lagged heading + orbit offset */
-    e_angle  cam_orbit;     /* L/R offset added to the heading */
-    e_angle  cam_elev;      /* current elevation of the orbit (signed) */
-    e_vec3   cam_focus;     /* lagged head position, the orbit centre */
-    e_fx     cam_dist;      /* current distance from the focus */
-    e_fx     cam_foot_dist; /* on-foot target distance in this scene: its
-                               camera_dist, or G_CAM_DIST */
+    /* The follow camera; cam.full_dist is the distance on foot in this
+     * scene: its camera_dist, or G_CAM_DIST. */
+    e_follow_cam cam;
 
     /* Scene change asked for during the frame (a door), done at its end. */
     int16_t  next_scene;    /* index into e_game_data.scenes, -1: none */
