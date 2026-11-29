@@ -1,0 +1,125 @@
+{
+  "version": 2,
+  "cmakeMinimumRequired": { "major": 3, "minor": 20, "patch": 0 },
+  "configurePresets": [
+    {
+      "name": "base",
+      "hidden": true,
+      "generator": "Ninja",
+      "binaryDir": "${sourceDir}/build/${presetName}",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Release" }
+    },
+    {
+      "name": "desktop",
+      "inherits": "base",
+      "displayName": "Desktop (release)",
+      "description": "raylib application, unit tests and benchmarks, -O2, warnings are errors",
+      "cacheVariables": { "E_TARGET": "desktop", "E_WERROR": "ON" }
+    },
+    {
+      "name": "desktop-debug",
+      "inherits": "desktop",
+      "displayName": "Desktop (debug)",
+      "description": "The desktop build with -g and the engine assertions (E_DEBUG)",
+      "cacheVariables": { "CMAKE_BUILD_TYPE": "Debug" }
+    },
+    {
+      "name": "strict",
+      "inherits": "desktop",
+      "displayName": "Strict checks",
+      "description": "The desktop build with -Wconversion -Wsign-conversion on device code",
+      "cacheVariables": { "E_STRICT_CONVERSION": "ON" }
+    },
+    {
+      "name": "numworks",
+      "inherits": "base",
+      "displayName": "NumWorks N0120",
+      "description": "The external app: tinyengine.nwa, checked against the calculator's RAM",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/numworks.cmake",
+        "E_TARGET": "numworks"
+      }
+    },
+    {
+      "name": "numworks-emu",
+      "inherits": "numworks",
+      "displayName": "NumWorks N0120 emulator",
+      "description": "The device code on QEMU's Cortex-M7, timed at 550 MHz",
+      "cacheVariables": { "E_NUMWORKS_EMULATOR": "ON" }
+    },
+    {
+      "name": "numworks-host",
+      "inherits": "base",
+      "displayName": "NumWorks host build (UBSan)",
+      "description": "main_numworks.c and the tests on this computer, with UBSan",
+      "cacheVariables": { "E_TARGET": "numworks" }
+    },
+    {
+      "name": "casio",
+      "inherits": "base",
+      "displayName": "Casio Graph 90+E",
+      "description": "TinyEngine.g3a (fxSDK in the PATH or in ~/.local/bin)",
+      "cacheVariables": {
+        "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/casio.cmake",
+        "E_TARGET": "casio",
+        "TINYENGINE_BENCH": "OFF"
+      },
+      "environment": { "PATH": "$penv{PATH}:$env{HOME}/.local/bin" }
+    },
+    {
+      "name": "casio-bench",
+      "inherits": "casio",
+      "displayName": "Casio TinyBench",
+      "description": "TinyBench.g3a, the benchmark add-in",
+      "cacheVariables": { "TINYENGINE_BENCH": "ON" }
+    }
+  ],
+  "buildPresets": [
+    { "name": "desktop", "configurePreset": "desktop" },
+    { "name": "desktop-debug", "configurePreset": "desktop-debug" },
+    { "name": "strict", "configurePreset": "strict" },
+    { "name": "asset-report", "configurePreset": "desktop", "targets": ["asset_report"] },
+    { "name": "numworks", "configurePreset": "numworks" },
+    { "name": "numworks-size", "configurePreset": "numworks", "targets": ["numworks_size"] },
+    {
+      "name": "numworks-install",
+      "configurePreset": "numworks",
+      "targets": ["numworks_install"]
+    },
+    { "name": "numworks-emu", "configurePreset": "numworks-emu" },
+    {
+      "name": "numworks-emu-run",
+      "configurePreset": "numworks-emu",
+      "targets": ["numworks_emu_run"]
+    },
+    {
+      "name": "numworks-emu-shots",
+      "configurePreset": "numworks-emu",
+      "targets": ["numworks_emu_shots"]
+    },
+    { "name": "numworks-host", "configurePreset": "numworks-host" },
+    {
+      "name": "numworks-host-run",
+      "configurePreset": "numworks-host",
+      "targets": ["numworks_host_run"]
+    },
+    {
+      "name": "numworks-host-shots",
+      "configurePreset": "numworks-host",
+      "targets": ["numworks_host_shots"]
+    },
+    { "name": "casio", "configurePreset": "casio" },
+    { "name": "casio-bench", "configurePreset": "casio-bench" }
+  ],
+  "testPresets": [
+    {
+      "name": "desktop",
+      "configurePreset": "desktop",
+      "output": { "outputOnFailure": true },
+      "execution": { "jobs": 8 }
+    },
+    { "name": "desktop-debug", "inherits": "desktop", "configurePreset": "desktop-debug" },
+    { "name": "strict", "inherits": "desktop", "configurePreset": "strict" },
+    { "name": "numworks-host", "inherits": "desktop", "configurePreset": "numworks-host" }
+  ]
+}

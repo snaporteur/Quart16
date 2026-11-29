@@ -46,10 +46,39 @@ set(built "${target_dir}/release/tinyengine-compiler${exe_suffix}")
 set(compiler "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler${exe_suffix}")
 set(E_ASSET_COMPILER "${compiler}" CACHE INTERNAL "The asset compiler executable")
 
-# The compiler's sources. A new crate it depends on is added here.
+# The inputs of cargo: the manifest, sources (every file below src/, subfolders
+# included) and build script of the compiler's crate, and of the local crates it
+# depends on by `path = "..."`, so a new file or such a crate needs no change
+# here. The other members of the workspace are not part of the game build:
+# editing them rebuilds nothing.
+set(crates "${CMAKE_CURRENT_SOURCE_DIR}/compiler")
+set(unread ${crates})
+set(crate_inputs)
+set(source_globs)
+while(unread)
+    list(GET unread 0 crate)
+    list(REMOVE_AT unread 0)
+    list(APPEND crate_inputs "${crate}/Cargo.toml")
+    if(EXISTS "${crate}/build.rs")
+        list(APPEND crate_inputs "${crate}/build.rs")
+    endif()
+    list(APPEND source_globs "${crate}/src/*")
+    # A new dependency in the manifest re-runs this search.
+    set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${crate}/Cargo.toml")
+    file(STRINGS "${crate}/Cargo.toml" path_lines REGEX "path *= *\"")
+    foreach(line IN LISTS path_lines)
+        if(line MATCHES "path *= *\"([^\"]+)\"")
+            get_filename_component(dependency "${CMAKE_MATCH_1}" ABSOLUTE BASE_DIR "${crate}")
+            if(EXISTS "${dependency}/Cargo.toml" AND NOT dependency IN_LIST crates)
+                list(APPEND crates "${dependency}")
+                list(APPEND unread "${dependency}")
+            endif()
+        endif()
+    endforeach()
+endwhile()
 set(manifest "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler.manifest")
 e_tracked_files(sources "${manifest}" "target dir: ${target_dir}\nflags: ${E_CARGO_FLAGS}"
-    "${CMAKE_CURRENT_SOURCE_DIR}/compiler/src/*.rs")
+    ${source_globs})
 
 # The cross build's environment stays out of cargo, and so does make's job
 # server, which cargo cannot join from here. The copy is removed first because
@@ -68,7 +97,7 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E touch "${compiler}"
     DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
             "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.lock"
-            "${CMAKE_CURRENT_SOURCE_DIR}/compiler/Cargo.toml"
+            ${crate_inputs}
             "${manifest}" ${sources}
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building the asset compiler (cargo)"

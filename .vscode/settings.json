@@ -1,0 +1,51 @@
+{
+  // CMake Tools drives the build through CMakePresets.json: pick the configure,
+  // build and test presets in the CMake side bar or the status bar.
+  "cmake.useCMakePresets": "always",
+  // C/C++ IntelliSense follows the active preset (see c_cpp_properties.json).
+  "C_Cpp.default.configurationProvider": "ms-vscode.cmake-tools",
+  // The asset compiler's Cargo workspace is not at the root.
+  "rust-analyzer.linkedProjects": ["workflow/Cargo.toml"],
+  "files.associations": {
+    "*.h": "c"
+  },
+  // Per language: some assets are binary files (PGM images).
+  "[c]": {
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.detectIndentation": false,
+    "editor.rulers": [100],
+    "editor.formatOnSave": false,
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true
+  },
+  "[cmake]": {
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.detectIndentation": false,
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true
+  },
+  "[rust]": {
+    // rustfmt reads workflow/rustfmt.toml.
+    "editor.tabSize": 4,
+    "editor.insertSpaces": true,
+    "editor.rulers": [100],
+    "files.insertFinalNewline": true,
+    "files.trimTrailingWhitespace": true
+  },
+  "[json]": {
+    "editor.tabSize": 2,
+    "editor.insertSpaces": true
+  },
+  "search.exclude": {
+    "build": true,
+    "build-*": true,
+    "workflow/target": true
+  },
+  "files.watcherExclude": {
+    "**/build/**": true,
+    "**/build-*/**": true,
+    "**/workflow/target/**": true
+  }
+}
