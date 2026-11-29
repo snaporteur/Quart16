@@ -101,7 +101,7 @@ static void r_slot_put(r_cache *c, e_rtri *q, int tex)
 }
 
 /* Fills a triangle into band b with one colour row: from its prepared setup
- * p, or with e_raster_tri_* when p is NULL (E_RASTER_PATH_LEGACY). */
+ * p, or with e_raster_tri_* when p is NULL (E_RASTER_PATH_IMMEDIATE). */
 static void r_fill(const e_band *b, const e_rtri *p, int fill, const e_rvert *v0,
                    const e_rvert *v1, const e_rvert *v2, const e_floor *floor,
                    const e_texture *tex, const e_color *lut, e_color col)
@@ -168,7 +168,7 @@ static void r_draw(const e_render_frame *f, r_cache *cache, const e_band *b, int
         break;
     }
 
-    if (f->r->raster_path != E_RASTER_PATH_LEGACY) {
+    if (f->r->raster_path != E_RASTER_PATH_IMMEDIATE) {
         e_rtri *q = cache->setups != NULL ? cache->setups[ti] : NULL;
         if (q == NULL) {
             if (cache->setups != NULL && band < (t->bands >> 4)) {
