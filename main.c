@@ -1,6 +1,8 @@
 /*
  * main.c - desktop front-end (raylib). Development and tests only.
  *
+ * Built by the desktop presets or a plain CMake build (see CMakeLists.txt).
+ *
  * Rebuilds each frame from the bands that e_render presents, shows it scaled
  * x3, maps the keyboard to E_BTN_*, and feeds the frame time to the engine.
  * Floats are allowed here (and only here among the C files).
@@ -97,6 +99,19 @@ static uint32_t read_buttons(void)
 /* Main                                                                      */
 /* ------------------------------------------------------------------------- */
 
+/* frame_rgba as a raylib image; it does not own the pixels. */
+static Image frame_image(void)
+{
+    Image image;
+
+    image.data = frame_rgba;
+    image.width = E_SCREEN_W;
+    image.height = E_SCREEN_H;
+    image.mipmaps = 1;
+    image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
+    return image;
+}
+
 static void usage(const char *argv0)
 {
     fprintf(stderr, "usage: %s [--frames N] [--screenshot out.png]\n", argv0);
@@ -143,16 +158,8 @@ int main(int argc, char **argv)
     SetExitKey(KEY_ESCAPE);
     SetTargetFPS(60);
 
-    {
-        Image image;
-        image.data = frame_rgba;
-        image.width = E_SCREEN_W;
-        image.height = E_SCREEN_H;
-        image.mipmaps = 1;
-        image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-        texture = LoadTextureFromImage(image);
-        SetTextureFilter(texture, TEXTURE_FILTER_POINT);
-    }
+    texture = LoadTextureFromImage(frame_image());
+    SetTextureFilter(texture, TEXTURE_FILTER_POINT);
 
     while (!WindowShouldClose()) {
         e_input input;
@@ -189,13 +196,7 @@ int main(int argc, char **argv)
     }
 
     if (screenshot != NULL) {
-        Image image;
-        image.data = frame_rgba;
-        image.width = E_SCREEN_W;
-        image.height = E_SCREEN_H;
-        image.mipmaps = 1;
-        image.format = PIXELFORMAT_UNCOMPRESSED_R8G8B8A8;
-        if (ExportImage(image, screenshot)) {
+        if (ExportImage(frame_image(), screenshot)) {
             printf("tinyengine: saved frame %ld to %s\n", frame, screenshot);
         } else {
             fprintf(stderr, "tinyengine: could not write %s\n", screenshot);
