@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde::de::{DeserializeOwned, MapAccess, Visitor};
+use serde::ser::{Serialize, SerializeMap, Serializer};
 use serde::{Deserialize, Deserializer};
 
 /// Version 1 of every source format.
@@ -48,6 +49,9 @@ impl<T> Ordered<T> {
     pub fn get(&self, name: &str) -> Option<&T> {
         self.0.iter().find(|(n, _)| n == name).map(|(_, v)| v)
     }
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
     pub fn position(&self, name: &str) -> Option<usize> {
         self.0.iter().position(|(n, _)| n == name)
     }
@@ -74,6 +78,26 @@ impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
         }
         d.deserialize_map(V(PhantomData))
     }
+}
+
+impl<T: Serialize> Serialize for Ordered<T> {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        let mut m = s.serialize_map(Some(self.0.len()))?;
+        for (k, v) in &self.0 {
+            m.serialize_entry(k, v)?;
+        }
+        m.end()
+    }
+}
+
+/// The default of an optional flag, left out of the written files.
+pub(crate) fn is_false(b: &bool) -> bool {
+    !*b
+}
+
+/// The default of an optional number, left out of the written files.
+pub(crate) fn is_zero(x: &f64) -> bool {
+    *x == 0.0
 }
 
 /// Resource names (file names, materials, spawns, instance ids): `[a-z0-9_]+`.

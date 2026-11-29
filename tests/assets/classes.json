@@ -1,0 +1,28 @@
+{
+  "format": "tinyengine.classes", "version": 1,
+  "enums": {
+    "actor_type": ["player", "pedestrian"],
+    "vehicle_type": ["car"]
+  },
+  "state_data": {
+    "objective": "text",
+    "marker": "entity"
+  },
+  "classes": [
+    { "name": "player", "inputs": { "GiveAmmo": "int" } },
+    { "name": "trigger_changescene", "zone": true,
+      "keys": { "scene": { "type": "scene" }, "spawn": { "type": "spawn" },
+                "use": { "type": "bool", "default": true } } },
+    { "name": "trigger_teleport", "zone": true,
+      "keys": { "target": { "type": "entity" } } },
+    { "name": "info_target" },
+    { "name": "point_cutscene",
+      "keys": { "cutscene": { "type": "cutscene" } },
+      "inputs": { "Play": "none" }, "outputs": { "OnEnd": "none" } },
+    { "name": "cutscene_event",
+      "keys": { "event": { "type": "event" } }, "outputs": { "OnEvent": "none" } },
+    { "name": "game_text", "value": true,
+      "keys": { "text": { "type": "text" }, "seconds": { "type": "fixed", "default": 4 } },
+      "inputs": { "Show": "none", "Hide": "none" } }
+  ]
+}

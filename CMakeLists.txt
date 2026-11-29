@@ -55,9 +55,9 @@
 #   E_NUMWORKS_*, E_SIM_*, E_UBSAN, TINYENGINE_*  see cmake/TinyEngine<platform>.cmake
 #
 # Generated data (data.c, data.h), in ${build}/generated/:
-#   city/    assets/project.json: the game by default, and the city tests
-#   game/    E_GAME_PROJECT, when it is not assets/project.json
-#   small/   assets/test.project.json, the small test map (tests only)
+#   game/    E_GAME_PROJECT: the game
+#   city/    tests/assets/project.json, the city (tests only)
+#   small/   tests/assets/test.project.json, the small test map (tests only)
 cmake_minimum_required(VERSION 3.20)
 project(tinyengine LANGUAGES C)
 
@@ -142,19 +142,14 @@ set(E_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
 
 get_filename_component(game_project "${E_GAME_PROJECT}" ABSOLUTE
     BASE_DIR "${PROJECT_SOURCE_DIR}")
-if(game_project STREQUAL "${PROJECT_SOURCE_DIR}/assets/project.json")
-    set(E_GAME_DATASET city)
-else()
-    set(E_GAME_DATASET game)
-endif()
+set(E_GAME_DATASET game)
 set(E_GAME_DATA_DIR "${E_GENERATED_DIR}/${E_GAME_DATASET}")
 
 e_add_assets(${E_GAME_DATASET} "${game_project}")
 if(E_BUILD_TESTS)
-    if(NOT E_GAME_DATASET STREQUAL "city")
-        e_add_assets(city assets/project.json)
-    endif()
-    e_add_assets(small assets/test.project.json)
+    # A frozen copy of the demo's assets: editing assets/ breaks no test.
+    e_add_assets(city tests/assets/project.json)
+    e_add_assets(small tests/assets/test.project.json)
 endif()
 e_add_asset_report(asset_report "${game_project}")
 

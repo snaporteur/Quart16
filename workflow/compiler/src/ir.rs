@@ -48,12 +48,10 @@ pub use units::*;
 pub const CELL_SIZE_M: f64 = 2.0;
 /// One height step, in metres (`E_HEIGHT_STEP`).
 pub const HEIGHT_STEP_M: f64 = 0.25;
-/// Cells per chunk side (`E_CHUNK_CELLS`).
-pub const CHUNK_CELLS: usize = 16;
+pub use crate::source::CHUNK_CELLS;
 /// Chunk side in metres.
 pub const CHUNK_SIZE_M: f64 = CELL_SIZE_M * CHUNK_CELLS as f64;
-/// Far plane and full-fog depth (`E_DRAW_DISTANCE`): the last LOD distance may not exceed it.
-pub const DRAW_DISTANCE_M: f64 = 26.0;
+pub use crate::source::DRAW_DISTANCE_M;
 /// Largest distance / depth ratio of an on-screen point (`E_FRUSTUM_CORNER_NUM / _DEN`).
 pub const FRUSTUM_CORNER_RATIO: f64 = 11.0 / 9.0;
 /// Side of the active chunk window around the camera's chunk (`E_ACTIVE_CHUNKS_SIDE`).
@@ -108,8 +106,7 @@ pub const MAT_UNLIT: u8 = 0x01;
 pub const MAT_NO_FOG: u8 = 0x02;
 /// `E_NO_TEXTURE`.
 pub const NO_TEXTURE: u8 = 0xFF;
-/// `E_PART_ROOT`: the parent index of a character part that follows no other.
-pub const PART_ROOT: u8 = 255;
+pub use crate::source::PART_ROOT;
 /// The animation of an impostor frame that shows the rest pose.
 pub const REST_ANIM: u8 = 255;
 /// `E_CELL_SOLID`: an impassable column up to the cell top.

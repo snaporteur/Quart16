@@ -84,7 +84,7 @@ recompiles changed assets.
 | Change pedestrian or driver behaviour | `play/e_ai_walk.c`, `play/e_ai_traffic.c`; spawner and alerts `play/e_ai.c` | `test_ai`, `test_play` |
 | Add an engine setting a game tunes | the module's config struct (`e_actor_type`, `e_ai_config`…), then the demo's values in `g_defs.h` / `g_defs.c` | `test_play` |
 | Add an event | the `E_PLAY_*` enum in `play/e_play.h`, the `e_play__emit` call, the listeners | `test_play` |
-| Add a field to the data format | `engine/e_assets.h` **and** the field tables in `compiler/emit_c/layout.rs`, the emitter (`compiler/emit_c/`), the IR (`compiler/ir/`), the source schema (`compiler/source/`); bump `E_ASSETS_VERSION` and `ASSETS_VERSION` (`compiler/emit_c.rs`) | rebuild; compiler tests; update [formats](formats.md) |
+| Add a field to the data format | `engine/e_assets.h` **and** the field tables in `compiler/emit_c/layout.rs`, the emitter (`compiler/emit_c/`), the IR (`compiler/ir/`), the source schema (`workflow/formats/src/`); bump `E_ASSETS_VERSION` and `ASSETS_VERSION` (`compiler/emit_c.rs`) | rebuild; compiler tests; update [formats](formats.md) |
 | Add an engine module | `src/engine/<dir>/e_<name>.c/.h` (globbed; header names are unique); expose it through `e_engine.h` or `e_play.h` only if a game needs it | add `tests/test_<name>.c`; update this guide |
 | Add a game module | `src/game/g_<name>.c/.h`; include its header from `game.h`; list the `.c` in `tests/game_unity.h`; prefix file-local names `g_<abbr>_` | rebuild |
 | Make the NumWorks emulator match the calculator | `nw_timing_defaults` in `platform/numworks/emu/timing.c`; try values first with the `NW_*` variables | `numworks-emu-shots` |
@@ -99,9 +99,9 @@ To change the distance itself (`D`, in metres):
 | Where | What |
 |---|---|
 | `E_DRAW_DISTANCE` in `engine/core/e_config.h` | the far plane; `E_FOG_START` (12 m) must stay below it |
-| `DRAW_DISTANCE_M` in `compiler/ir.rs` | the same value (PVS and file checks; the default fog end and `lod` use it) |
-| `assets/scenes/*.scene.json`, `assets/objects/*.object.json` | `environment.fog.end` and the third `lod` value ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects it) |
-| `compiler/source/object.rs` | `default_lod` is `[16, 24, D]`: below 24 m, lower the first two for objects without `lod` |
+| `DRAW_DISTANCE_M` in `workflow/formats/src/lib.rs` | the same value (PVS and file checks; the default fog end and `lod` use it) |
+| `scenes/*.scene.json`, `objects/*.object.json`, in `assets/` and `tests/assets/` | `environment.fog.end` and the third `lod` value ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects it) |
+| `workflow/formats/src/object.rs` | `default_lod` is `[16, 24, D]`: below 24 m, lower the first two for objects without `lod` |
 | `G_AI_SPAWN_MIN_DIST` in `g_defs.h` | 18 m; must stay below `G_AI_SPAWN_MAX_DIST` (`D` − 2 m) |
 | `g_wpn_defs` in `g_weapon.c` | ranges are literals (rifle 26 m, pistol 20 m): keep them ≤ `D` |
 | Tests that write 26 | `tests/test_weapon.c` (range check, test prefab LODs), `tests/test_rendering.c` (`fog_range_comes_from_the_game_data`), `workflow/compiler/tests/sample_assets.rs` (fog and lamp distances) |
@@ -167,8 +167,7 @@ The asset compiler (`workflow/compiler/`):
 | File | Role |
 |---|---|
 | `main.rs` | command line |
-| `lib.rs` | the three stages: load (`source`), compile (`compile`), emit (`emit_c`); `write_outputs` |
-| `source.rs`, `source/` | readers and per-file checks: `project.rs` (`extends`), `scene.rs`, `terrain.rs` and `pgm.rs` (grids), `object.rs`, `volume.rs`, `character.rs` (and impostors), `cutscene.rs`, `file.rs` (JSON, names, folder scanning) |
+| `lib.rs` | the three stages: load (`source`, the crate `formats`), compile (`compile`), emit (`emit_c`); `write_outputs` |
 | `compile.rs`, `compile/scenes.rs` | the pipeline and its order; warnings |
 | `map.rs`, `map/` | cells and slopes (`terrain.rs`, steep limit), instances, props, volumes |
 | `prefab.rs`, `prefab/` | objects: triangles, meshes and boxes, characters, impostors and their software renderer |
@@ -176,11 +175,25 @@ The asset compiler (`workflow/compiler/`):
 | `roads.rs`, `roads/` | road graph |
 | `pvs.rs`, `pvs/` | visibility sets |
 | `palette.rs` | shared palette and shade tables |
-| `logic.rs`, `classes.json`, `source/logic.rs`, `emit_c/logic.rs` | entities and gamestates: names to indices, checks |
+| `logic.rs`, `classes.json`, `emit_c/logic.rs` | entities and gamestates: names to indices, checks |
 | `ir.rs`, `ir/` | intermediate representation and the constants shared with the engine |
 | `emit_c.rs`, `emit_c/` | `data.c` and `data.h`; C struct layouts (`layout.rs`), `ASSETS_VERSION` |
 | `report.rs` | the `--report` table and budget checks |
-| `../tests/sample_assets.rs` | integration tests on the committed assets and the error paths |
+| `../tests/sample_assets.rs` | integration tests on `tests/assets/` and the error paths |
+| `../tests/round_trip.rs` | every file read and written back compiles to the same C |
+
+The source formats (`workflow/formats/src/`), shared by the compiler and the editor:
+
+| File | Role |
+|---|---|
+| `lib.rs` | `Sources` (a whole project, for the compiler), the limits shared with the engine |
+| `project.rs`, `scene.rs`, `object.rs`, `volume.rs`, `character.rs`, `cutscene.rs`, `logic.rs` | the types, readers and per-file checks. `ProjectFile`, `SceneFile`, `GroupFile` are the files as written; `Project` (`extends` followed) and `Scene` (with its groups and grids) are what the compiler uses |
+| `terrain.rs`, `pgm.rs` | the terrain grids, read and written |
+| `write.rs` | the canonical layout of the written files; saving in one step |
+| `file.rs` | JSON, names, folder scanning |
+
+To add a key to a file: the type (with `skip_serializing_if` for a default), the checks next to
+it, the compiler pass, [formats](formats.md).
 
 The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 
@@ -239,4 +252,4 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 
 Helpers: `e_test.h` (framework, `E_TEST_GAME_STUBS`), `game_unity.h` (the whole game in one
 test), `e_ai_set_enabled(e, 0)` (keeps the spawner out of tests that check pool indices),
-`city/data.c` and `small/data.c` (one executable cannot include both).
+`city/data.c` and `small/data.c`, from `tests/assets/` (one executable cannot include both).

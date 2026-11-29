@@ -1,0 +1,18 @@
+{
+  "format": "tinyengine.scene", "version": 2,
+  "size": [16, 16],
+  "pvs": false,
+  "roads": false,
+  "environment": {
+    "sky": "#303030",
+    "fog": { "enabled": false }
+  },
+  "camera": { "distance": 3 },
+  "terrain": { "materials": ["concrete"] },
+  "spawns": { "start": { "pos": [16, 18], "yaw": 0 } },
+  "entities": [
+    { "id": "door_out", "object": "door", "pos": [16, 0.25, 14], "yaw": 0,
+      "class": "trigger_changescene",
+      "keys": { "scene": "test", "spawn": "from_room" } }
+  ]
+}

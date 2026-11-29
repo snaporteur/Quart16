@@ -91,7 +91,7 @@ mod tests {
         fn new(files: &[&str]) -> Self {
             let mut docs = Documents::default();
             for f in files {
-                let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+                let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/assets");
                 docs.open(&assets.join(f)).unwrap();
             }
             let mut ctx = Context::create();

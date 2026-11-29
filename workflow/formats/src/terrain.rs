@@ -2,7 +2,7 @@
 //! file: `<name>.scene.ground.pgm` (one pixel per cell), `<name>.scene.heights.pgm` (a 2 x 2
 //! block of corners `nw ne / sw se` per cell) and the optional `<name>.scene.flags.pgm`.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 
@@ -10,6 +10,13 @@ use super::pgm::Pgm;
 
 /// Scene `flags` bit: do not draw the cell top (an object covers it).
 pub const SCENE_FLAG_NO_DRAW: u8 = 1;
+
+/// The file of a grid: `<prefix>.<kind>.pgm`, where `prefix` ends with `<name>.scene`.
+fn grid_path(prefix: &Path, kind: &str) -> PathBuf {
+    let mut name = prefix.file_name().unwrap_or_default().to_os_string();
+    name.push(format!(".{kind}.pgm"));
+    prefix.with_file_name(name)
+}
 
 /// The terrain of a scene, one entry per cell, row-major from the north-west corner.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -26,11 +33,7 @@ impl TerrainGrids {
     /// Reads the grids of `<prefix>.ground.pgm`, `<prefix>.heights.pgm` and the optional
     /// `<prefix>.flags.pgm`, for a scene of `w` x `h` cells.
     pub fn load(prefix: &Path, w: usize, h: usize) -> Result<Self> {
-        let file = |kind: &str| {
-            let mut name = prefix.file_name().unwrap_or_default().to_os_string();
-            name.push(format!(".{kind}.pgm"));
-            prefix.with_file_name(name)
-        };
+        let file = |kind: &str| grid_path(prefix, kind);
         let sized = |p: Pgm, kind: &str, k: usize| -> Result<Vec<u8>> {
             if (p.width, p.height) != (k * w, k * h) {
                 bail!(
@@ -61,9 +64,23 @@ impl TerrainGrids {
         Ok(Self { ground, corners, flags })
     }
 
-    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells,
-    /// for the tests that write scene files.
-    #[cfg(test)]
+    /// Writes the grids of a scene of `w` x `h` cells. The flags file is left out when every
+    /// flag is 0, unless there is one already.
+    pub fn save(&self, prefix: &Path, w: usize, h: usize) -> Result<()> {
+        if [self.ground.len(), self.corners.len(), self.flags.len()] != [w * h; 3] {
+            bail!("the terrain grids do not have {w}x{h} cells");
+        }
+        let [ground, heights, flags] = self.to_images(w, h);
+        ground.save(&grid_path(prefix, "ground"))?;
+        heights.save(&grid_path(prefix, "heights"))?;
+        let path = grid_path(prefix, "flags");
+        if path.exists() || self.flags.iter().any(|&f| f != 0) {
+            flags.save(&path)?;
+        }
+        Ok(())
+    }
+
+    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells.
     pub fn to_images(&self, w: usize, h: usize) -> [Pgm; 3] {
         let mut heights = vec![0u8; 4 * w * h];
         for (i, c) in self.corners.iter().enumerate() {

@@ -2,7 +2,7 @@
 # A new tool is a new folder here, added to `members`.
 
 [workspace]
-members = ["compiler", "editor", "test_assets_gen"]
+members = ["compiler", "editor", "formats", "test_assets_gen"]
 # What a plain `cargo build`, `run` or `test` covers here. The generator of the test assets is
 # run by hand, never by the game build: `-p tinyengine-test-assets-gen` or `--workspace`.
 default-members = ["compiler"]

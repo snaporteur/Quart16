@@ -12,12 +12,12 @@ use std::collections::HashSet;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::character::{CharacterDef, ImpostorDef};
 use super::file::{check_header, read_json};
 use super::volume::{Volume, VolumeDef};
-use crate::ir::DRAW_DISTANCE_M;
+use crate::DRAW_DISTANCE_M;
 
 /// `format` value of an object file.
 pub const OBJECT_FORMAT: &str = "tinyengine.object";
@@ -29,7 +29,7 @@ pub const OBJECT_SUFFIX: &str = ".object.json";
 pub const BOX_LOD_MIN_TRIS: usize = 12;
 
 /// The content of an object file.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Object {
     pub format: String,
@@ -40,24 +40,26 @@ pub struct Object {
     pub lod: [f64; 3],
     /// The far LOD mesh, drawn from `lod[0]` to `lod[1]`, as written: read it with
     /// [`Object::far`].
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub far_mesh: Option<serde_json::Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub meshes: Vec<MeshDef>,
     /// The volumes as written: read them with [`Object::checked_volumes`].
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub volumes: Vec<VolumeDef>,
     /// Not implemented: must be empty.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub attachments: Vec<serde_json::Value>,
     /// A limbed character: its meshes are grouped in rigid parts (docs/formats.md §5.5).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub character: Option<CharacterDef>,
     /// Sprites drawn at the impostor level instead of a box (docs/formats.md §5.3).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub impostor: Option<ImpostorDef>,
 }
 
 /// A named polygon mesh.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct MeshDef {
     /// Unique in the object.
@@ -68,7 +70,7 @@ pub struct MeshDef {
 }
 
 /// A face of a mesh.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FaceDef {
     /// Vertex numbers of a convex polygon, counter-clockwise seen from outside.
@@ -76,9 +78,10 @@ pub struct FaceDef {
     /// A material of the project file.
     pub material: String,
     /// One `[u, v]` per vertex, in texture repeats; needed by textured materials only.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub uv: Option<Vec<[f64; 2]>>,
     /// Also draw the back of the face.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub double_sided: bool,
 }
 

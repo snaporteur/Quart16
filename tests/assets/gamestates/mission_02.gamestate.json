@@ -1,0 +1,11 @@
+{
+  "format": "tinyengine.gamestate", "version": 1,
+  "results": ["done"],
+  "loadgroups": ["test/mission_02"],
+  "start": "go",
+  "states": {
+    "go": {
+      "data": { "objective": "obj_goal", "marker": "test/goal" },
+      "on": [ { "output": "test/goal.OnTrigger", "do": [ { "finish": "done" } ] } ] }
+  }
+}

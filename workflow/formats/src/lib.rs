@@ -3,15 +3,24 @@
 //! [`Sources::load`] reads a project file and everything it compiles: its scenes with their
 //! terrain grids, the objects and the cutscenes. Each file is checked on its own here (JSON
 //! keys, `format` and `version`, names, ranges). The references between files (objects,
-//! materials, textures, texts, spawns) are checked when [`crate::compile`] turns the sources
+//! materials, textures, texts, spawns) are checked when the compiler turns the sources
 //! into the IR, which also reads the images (textures and font).
 //!
-//! Nothing here depends on the compile passes or on the generated C, so another tool (an
-//! editor) can use it to open a project, and the format types to read single files.
+//! Nothing here depends on the compile passes or on the generated C. The editor reads single
+//! files with the types as written ([`scene::SceneFile`], [`scene::GroupFile`],
+//! [`project::ProjectFile`], [`object::Object`], [`cutscene::Cutscene`], [`logic::Gamestate`])
+//! and writes them back with [`mod@write`]; the compiler uses [`Sources`].
 //!
 //! One file per format: [`project`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
 //! images), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`mod@file`]
 //! holds the rules they share.
+
+/// Cells per chunk side (`E_CHUNK_CELLS`).
+pub const CHUNK_CELLS: usize = 16;
+/// Far plane and full-fog depth (`E_DRAW_DISTANCE`): the last LOD distance may not exceed it.
+pub const DRAW_DISTANCE_M: f64 = 26.0;
+/// `E_PART_ROOT`: the parent index of a character part that follows no other.
+pub const PART_ROOT: u8 = 255;
 
 pub mod character;
 pub mod cutscene;
@@ -23,6 +32,7 @@ pub mod project;
 pub mod scene;
 pub mod terrain;
 pub mod volume;
+pub mod write;
 
 use std::path::{Path, PathBuf};
 

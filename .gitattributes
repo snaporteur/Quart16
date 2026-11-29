@@ -1,0 +1,3 @@
+# Never convert line ends in images: the terrain grids start with a text header.
+*.pgm binary
+*.png binary

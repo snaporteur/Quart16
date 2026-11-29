@@ -5,9 +5,9 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-use super::file::{check_header, check_name, read_json};
+use super::file::{Ordered, check_header, check_name, read_json};
 
 /// `format` value of the project file.
 pub const PROJECT_FORMAT: &str = "tinyengine.project";
@@ -21,7 +21,7 @@ pub const MAX_MATERIALS: usize = 256;
 /// Most files in a chain of `extends`.
 const MAX_EXTENDS_DEPTH: u32 = 8;
 
-/// The content of a project file.
+/// A checked project, with the keys of the files it extends.
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Project {
@@ -50,8 +50,49 @@ pub struct Project {
     pub texts: BTreeMap<String, String>,
 }
 
+/// A project file as written, before `extends` is followed: every key may be missing.
+#[derive(Debug, Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProjectFile {
+    pub format: String,
+    pub version: u32,
+    /// The project file this one starts from.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub extends: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scenes: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub start: Option<Start>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub gamestates: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub player: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sun: Option<Sun>,
+    /// In the order of the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub materials: Option<Ordered<Material>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub budget: Option<Budget>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font: Option<FontDef>,
+    /// In the order of the file.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub texts: Option<Ordered<String>>,
+}
+
+impl ProjectFile {
+    /// Reads a project file alone. [`Project::load`] follows `extends` and checks the result.
+    pub fn read(path: &Path) -> Result<Self> {
+        let p: Self = read_json(path)?;
+        check_header(&p.format, p.version, PROJECT_FORMAT)
+            .with_context(|| format!("invalid project {}", path.display()))?;
+        Ok(p)
+    }
+}
+
 /// The project's font: a sheet of glyph cells read left to right, top to bottom.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FontDef {
     /// Image name: `fonts/<image>.png`.
@@ -63,7 +104,7 @@ pub struct FontDef {
 }
 
 /// Where the game starts.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Start {
     /// Scene file name without `.scene.json`.
@@ -71,11 +112,12 @@ pub struct Start {
     /// Name of one of that scene's `spawns`.
     pub spawn: String,
     /// A cutscene of that scene the game plays when it starts (`DATA_INTRO_CUTSCENE`).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub cutscene: Option<String>,
 }
 
 /// The light of the whole game.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Sun {
     /// Direction the light travels (from the sun toward the ground); normalised by the compiler.
@@ -93,23 +135,25 @@ impl Default for Sun {
 }
 
 /// A material: exactly one of `color` or `texture`.
-#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Material {
     /// Flat colour `#rrggbb`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
     /// Texture name: `textures/<name>.png`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub texture: Option<String>,
     /// Always full light, ignoring the sun (`E_MAT_UNLIT`).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub unlit: bool,
     /// Never fogged (`E_MAT_NO_FOG`).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub no_fog: bool,
 }
 
 /// The limits the compiled game must respect.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Budget {
     /// Total flash budget for the generated data, in KiB.

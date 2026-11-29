@@ -79,7 +79,7 @@ cmake --preset numworks-host && cmake --build --preset numworks-host && ctest --
 
 - Every `tests/test_*.c` is its own executable, linked with the engine built with `E_DEBUG`.
 - The game and its data are not linked into tests: a test includes the data it runs on,
-  `city/data.c` (the demo city) or `small/data.c` (the small test map), both generated into
+  `city/data.c` (the demo city of `tests/assets/`) or `small/data.c` (the small test map), both generated into
   `build/<preset>/generated/`, and `tests/game_unity.h` when it runs the real game.
 - `E_TEST_PPM_DIR=<dir>` makes many tests save frames as PPM images; `test_raster` uses
   `E_RASTER_PPM_DIR`.
@@ -96,7 +96,7 @@ cargo fmt --manifest-path workflow/Cargo.toml --all --check
 ```
 
 A plain `cargo test` in the workspace covers the compiler only (`default-members`); `--workspace`
-adds the generator and the editor. The editor needs a C++ compiler (Dear ImGui).
+adds the generator, the editor and the source formats. The editor needs a C++ compiler (Dear ImGui).
 
 ## Benchmarks
 
@@ -203,9 +203,13 @@ The output is `data.c` and `data.h` in `build/<preset>/generated/`:
 
 | Directory | Project | Used by |
 |---|---|---|
-| `generated/city/` | `assets/project.json` | the game by default, and the city tests |
-| `generated/game/` | `E_GAME_PROJECT`, when it is another file | the game |
-| `generated/small/` | `assets/test.project.json` | tests |
+| `generated/game/` | `E_GAME_PROJECT` (default `assets/project.json`) | the game |
+| `generated/city/` | `tests/assets/project.json` | tests and benchmarks |
+| `generated/small/` | `tests/assets/test.project.json` | tests |
+
+The tests and the benchmarks use `tests/assets/`, a frozen copy of the demo's assets: editing
+`assets/` breaks none of them. A change of the formats or of the classes the game's code uses
+must be made in both.
 
 **Another game's project:** `cmake --preset desktop -DE_GAME_PROJECT=path/to/project.json`
 (relative to the repository root, or absolute). The files next to it are its inputs. See

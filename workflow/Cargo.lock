@@ -2038,6 +2038,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
+ "tinyengine-formats",
 ]
 
 [[package]]
@@ -2055,6 +2056,16 @@ dependencies = [
  "pollster",
  "wgpu",
  "winit",
+]
+
+[[package]]
+name = "tinyengine-formats"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

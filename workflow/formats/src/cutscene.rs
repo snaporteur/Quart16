@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::file::{check_header, check_name, read_json, scan};
 use super::scene::SCENE_SUFFIX;
@@ -18,7 +18,7 @@ pub const CUTSCENE_FORMAT: &str = "tinyengine.cutscene";
 pub const CUTSCENE_SUFFIX: &str = ".cutscene.json";
 
 /// The content of a cutscene file.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cutscene {
     pub format: String,
@@ -27,19 +27,29 @@ pub struct Cutscene {
     pub scene: String,
     /// Seconds, waits not counted.
     pub duration: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub camera: Vec<CameraKey>,
     /// The actors by name; `player` is the player's character.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub actors: BTreeMap<String, Actor>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub events: Vec<Event>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub subtitles: Vec<Subtitle>,
 }
 
+impl Cutscene {
+    /// Reads a cutscene file alone; its references are checked by the compiler.
+    pub fn read(path: &Path) -> Result<Self> {
+        let c: Self = read_json(path)?;
+        check_header(&c.format, c.version, CUTSCENE_FORMAT)
+            .with_context(|| format!("invalid cutscene {}", path.display()))?;
+        Ok(c)
+    }
+}
+
 /// A position of the camera.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CameraKey {
     pub t: f64,
@@ -47,33 +57,36 @@ pub struct CameraKey {
     /// The point looked at.
     pub target: [f64; 3],
     /// How to get here from the key before: `linear` (default), `smooth` or `cut`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub ease: Option<String>,
 }
 
 /// An object moved by the cutscene.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Actor {
     /// The object drawn; none for the reserved actor `player`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub object: Option<String>,
     pub keys: Vec<ActorKey>,
 }
 
 /// A pose of an actor.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ActorKey {
     pub t: f64,
     /// `[x, z]` (on the terrain) or `[x, y, z]`, metres.
     pub pos: Vec<f64>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_zero")]
     pub yaw: f64,
     /// An animation of the actor's character, from this key on; absent: as before.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub animation: Option<String>,
 }
 
 /// A named moment the game's code reacts to.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Event {
     pub t: f64,
@@ -81,14 +94,17 @@ pub struct Event {
 }
 
 /// A line of dialogue.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Subtitle {
     pub t: f64,
     /// Seconds on screen; give this or `wait`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub duration: Option<f64>,
     /// `true`: the cutscene waits for the player.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub wait: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub speaker: Option<String>,
     pub text: String,
 }
@@ -96,16 +112,15 @@ pub struct Subtitle {
 /// Every cutscene of `assets_dir/cutscenes` that plays in one of `scenes`, alphabetical. A
 /// cutscene of a scene that exists but is not compiled is left out; one of a scene that does
 /// not exist is an error. The folder is optional.
-pub(super) fn load_all(assets_dir: &Path, scenes: &[SceneSource]) -> Result<Vec<CutsceneSource>> {
+pub(crate) fn load_all(assets_dir: &Path, scenes: &[SceneSource]) -> Result<Vec<CutsceneSource>> {
     let dir = assets_dir.join("cutscenes");
     if !dir.is_dir() {
         return Ok(Vec::new());
     }
     let mut kept = Vec::new();
     for (name, path) in scan(&dir, CUTSCENE_SUFFIX)? {
-        let cutscene: Cutscene = read_json(&path)?;
+        let cutscene = Cutscene::read(&path)?;
         let err = || format!("cutscene {name:?} ({})", path.display());
-        check_header(&cutscene.format, cutscene.version, CUTSCENE_FORMAT).with_context(err)?;
         match scenes.iter().position(|s| s.name == cutscene.scene) {
             Some(scene) => kept.push(CutsceneSource { name, path, scene, cutscene }),
             None => {

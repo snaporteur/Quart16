@@ -4,13 +4,13 @@
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::file::{Ordered, check_header, check_name, read_json};
 
-/// The classes of the engine, in the order of `E_CLASS_*`.
-const ENGINE_CLASSES: &str = include_str!("../classes.json");
+/// The classes of the engine, in the order of `E_CLASS_*` (the file `e_assets.h` refers to).
+const ENGINE_CLASSES: &str = include_str!("../../compiler/src/classes.json");
 
 pub const CLASSES_FORMAT: &str = "tinyengine.classes";
 pub const GAMESTATE_FORMAT: &str = "tinyengine.gamestate";
@@ -179,73 +179,99 @@ impl Classes {
 }
 
 /// A state machine.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Gamestate {
     pub format: String,
     pub version: u32,
     /// Flags shared by every gamestate; only a root may declare them.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<String>,
     /// How it can end.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub results: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loadgroups: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Ordered::is_empty")]
     pub vars: Ordered<i32>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub data: Map<String, Value>,
     pub start: String,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on: Vec<Rule>,
     pub states: Ordered<State>,
 }
 
-#[derive(Debug, Clone, Deserialize)]
+impl Gamestate {
+    /// Reads a gamestate file alone; its references are checked by the compiler.
+    pub fn read(path: &Path) -> Result<Self> {
+        let g: Self = read_json(path)?;
+        check_header(&g.format, g.version, GAMESTATE_FORMAT)
+            .with_context(|| path.display().to_string())?;
+        Ok(g)
+    }
+}
+
+/// A state of a [`Gamestate`].
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct State {
     /// A gamestate run while in this state.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub run: Option<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub loadgroups: Vec<String>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Map::is_empty")]
     pub data: Map<String, Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub enter: Vec<Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub exit: Vec<Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub on: Vec<Rule>,
 }
 
 /// One of `output`, `var` (with `op` and `value`), `result` or `after`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Rule {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub output: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub var: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub op: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub result: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub after: Option<f64>,
-    #[serde(default, rename = "if")]
+    #[serde(default, rename = "if", skip_serializing_if = "Vec::is_empty")]
     pub conds: Vec<Cond>,
     #[serde(rename = "do")]
     pub actions: Vec<Value>,
 }
 
 /// One of `flag` (with `is`), `var` (with `op` and `value`), `once`, `never` or `scene`.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Cond {
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub flag: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub is: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub var: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub op: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub value: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub once: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub never: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub scene: Option<String>,
 }
 
@@ -253,7 +279,7 @@ pub struct Cond {
 pub const MAX_DEPTH: usize = 4;
 
 /// Loads the gamestates `roots` and the ones they run.
-pub(super) fn load_gamestates(
+pub(crate) fn load_gamestates(
     assets_dir: &Path,
     roots: &[String],
 ) -> Result<Vec<(String, Gamestate)>> {
@@ -294,9 +320,7 @@ fn load_one(
         Some(i) => out[i].1.clone(),
         None => {
             let path = dir.join("gamestates").join(format!("{name}{GAMESTATE_SUFFIX}"));
-            let g: Gamestate = read_json(&path)?;
-            check_header(&g.format, g.version, GAMESTATE_FORMAT)
-                .with_context(|| path.display().to_string())?;
+            let g = Gamestate::read(&path)?;
             if !above.is_empty() && !g.flags.is_empty() {
                 bail!("gamestate {name:?}: flags are declared by the gamestates of the project");
             }

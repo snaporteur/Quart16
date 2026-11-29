@@ -1,4 +1,4 @@
-//! Compiles the committed assets (`assets/`) and checks the result: the small test scene
+//! Compiles the test assets (`tests/assets/`) and checks the result: the small test scene
 //! (`test.project.json`) and the city (`project.json`).
 
 use std::path::{Path, PathBuf};
@@ -12,7 +12,7 @@ use tinyengine_compiler::ir::{
 use tinyengine_compiler::{emit_c, report};
 
 fn assets() -> PathBuf {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../assets")
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/assets")
 }
 
 /// The small test map.

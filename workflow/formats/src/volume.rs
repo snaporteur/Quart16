@@ -5,7 +5,7 @@
 //! (with the blocking ones) hide what is behind them for the PVS.
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::file::check_name;
@@ -14,12 +14,13 @@ use super::file::check_name;
 const VOLUME_EPS: f64 = 1e-6;
 
 /// A volume as written in the file.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct VolumeDef {
     /// `solid`, `detail`, `collision`, `zone` or `occluder`.
     pub role: String,
     /// Zones only: `DATA_TAG_<TAG>`.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
     /// 3 to 8 points `[x, z]` of a convex polygon, metres from the object's origin.
     pub base: Vec<[f64; 2]>,
@@ -27,8 +28,10 @@ pub struct VolumeDef {
     pub bottom: Value,
     pub top: Value,
     /// Drawn roles: one material name, or `{ "top", "sides", "bottom" }`; `"none"` hides.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub material: Option<Value>,
     /// Metres per texture repeat (default 2, one repeat per cell like the terrain).
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub uv_scale: Option<f64>,
 }
 

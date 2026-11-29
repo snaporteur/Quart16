@@ -3,9 +3,9 @@ name: editor
 
 on:
   push:
-    paths: ["workflow/**", "assets/**", ".github/workflows/editor.yml"]
+    paths: ["workflow/**", "tests/assets/**", ".github/workflows/editor.yml"]
   pull_request:
-    paths: ["workflow/**", "assets/**", ".github/workflows/editor.yml"]
+    paths: ["workflow/**", "tests/assets/**", ".github/workflows/editor.yml"]
   workflow_dispatch:
 
 permissions:
@@ -32,6 +32,6 @@ jobs:
       - name: Clippy
         run: cargo clippy --locked -p tinyengine-editor --all-targets -- -D warnings
       - name: Test
-        run: cargo test --locked -p tinyengine-editor
+        run: cargo test --locked -p tinyengine-editor -p tinyengine-formats -p tinyengine-compiler
       - name: Build
         run: cargo build --locked --release -p tinyengine-editor

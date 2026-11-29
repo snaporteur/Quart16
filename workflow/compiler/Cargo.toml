@@ -7,8 +7,9 @@ edition = "2024"
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-serde = { version = "1.0.229", features = ["derive"] }
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }
+tinyengine-formats = { path = "../formats" }
 
 [dev-dependencies]
+serde = "1.0.229"
 tempfile = "3.27.0"

@@ -4,11 +4,11 @@
 use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use super::file::check_name;
 use super::object::MeshDef;
-use crate::ir::PART_ROOT;
+use crate::PART_ROOT;
 
 /// Most parts of a character (`E_CHARACTER_MAX_PARTS`).
 pub const MAX_PARTS: usize = 16;
@@ -17,21 +17,22 @@ pub const MAX_PARTS: usize = 16;
 const MAX_ANIM_S: f64 = 65.0;
 
 /// A limbed character: the object's meshes as rigid parts around joints.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct CharacterDef {
     /// Parents before their children.
     pub parts: Vec<PartDef>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub animations: Vec<AnimDef>,
 }
 
 /// A rigid part of a character.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct PartDef {
     pub name: String,
     /// The part it follows, or none for a root.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     /// The point it turns around, metres from the character's origin.
     pub joint: [f64; 3],
@@ -40,25 +41,25 @@ pub struct PartDef {
 }
 
 /// An animation of a character.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct AnimDef {
     pub name: String,
     /// Seconds (at most 65).
     pub duration: f64,
-    #[serde(default, rename = "loop")]
+    #[serde(default, rename = "loop", skip_serializing_if = "crate::file::is_false")]
     pub looping: bool,
     pub keys: Vec<KeyDef>,
 }
 
 /// A pose of an animation.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct KeyDef {
     /// Seconds from the start, increasing.
     pub t: f64,
     /// `[pitch, yaw, roll]` in degrees per part name; a part left out is at rest (0, 0, 0).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub angles: BTreeMap<String, [f64; 3]>,
 }
 
@@ -70,7 +71,7 @@ impl KeyDef {
 }
 
 /// Sprites that replace an object at its impostor level.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct ImpostorDef {
     /// Sprite size in texels: powers of two, 8 to 64 wide, 8 to 128 high (default 16 x 32).
@@ -80,21 +81,22 @@ pub struct ImpostorDef {
     #[serde(default = "default_dirs")]
     pub directions: u32,
     /// Store half the directions and mirror the others (a symmetric character).
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub mirror: bool,
     /// The poses; default: the rest pose only.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub frames: Vec<FrameDef>,
 }
 
 /// A pose the sprites show.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct FrameDef {
     /// An animation of the object's character, or none for the rest pose.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub animation: Option<String>,
     /// Seconds into it.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_zero")]
     pub t: f64,
 }
 

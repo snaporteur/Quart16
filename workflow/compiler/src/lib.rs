@@ -18,7 +18,6 @@ pub mod compile;
 pub mod emit_c;
 pub mod ir;
 pub mod report;
-pub mod source;
 
 mod cutscene;
 mod font;
@@ -32,6 +31,9 @@ mod prefab;
 mod pvs;
 mod roads;
 mod texture;
+
+/// The source files, in their own crate.
+pub use tinyengine_formats as source;
 
 use std::path::Path;
 

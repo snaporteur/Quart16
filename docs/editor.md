@@ -1,7 +1,8 @@
 # Editor
 
-Specification and development plan of the tinyengine editor. **State:** milestone M0, a prototype
-with document tabs and the four views (it does not read the content of the files yet).
+Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
+with document tabs and the four views, which does not read the content of the files yet) and M1
+(the source formats, read and written).
 
 ```bash
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/scenes/city.scene.json
@@ -250,14 +251,14 @@ object, sun, font, budgets, scenes and root gamestates. Materials are in the con
 
 | Crate | Role |
 |---|---|
-| `workflow/formats` (new) | the source file types: reading, per-file checks, **writing**, PGM grids. No compile pass |
+| `workflow/formats` | the source file types: reading, per-file checks, **writing**, PGM grids. No compile pass |
 | `workflow/compiler` | depends on `formats`; also gives the editor its geometry and diagnostics |
-| `workflow/editor` (new) | the application |
+| `workflow/editor` | the application |
 
-The compiler's present types cannot be written back as they are: loading moves the entities
-without an object to another list, which loses the order of the file, and skipped and derived
-fields are mixed with the source ones. The CMake build already follows `path` dependencies of the
-compiler.
+The editor uses the files as written (`SceneFile`, `GroupFile`, `ProjectFile`, `Object`,
+`Cutscene`, `Gamestate`), which keep the order of the entities; the compiler's `Scene` and
+`Project` are derived from them and cannot be written. Named lists (spawns, actors) and free
+values (keys, props, gamestate actions) are written in alphabetical order of their keys.
 
 `editor` is added to the workspace `members`, not to `default-members`, so the game build does not
 compile it. `-DE_CARGO_FLAGS="--locked --offline"` must keep working.
@@ -318,12 +319,11 @@ terrain is displaced.
 
 ## 11. Tests and the demo content
 
-The compiler's tests and the C tests depend on the exact content of `assets/` (object names and
+The compiler's tests and the C tests depend on the exact content of their assets (object names and
 count, volume counts, the layout of the test map), and `workflow/test_assets_gen` owns the demo's
-terrain grids and textures. Editing the demo with the editor would break them. So the present
-assets are copied to `tests/assets/`, the tests and the generator point there, and `assets/` is
-free to edit. This changes test setup and CMake, and possibly paths in C tests; it is done in M1,
-as an approved exception for those test paths only.
+terrain grids and textures. They use a frozen copy, `tests/assets/`, so `assets/` is free to edit.
+No C file changed for it. A change of the formats, or of what the game's C code expects of the
+assets, must be made in both folders.
 
 Tests of the editor:
 

@@ -5,13 +5,13 @@ use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::file::{check_header, check_name, check_version, read_json};
 use super::terrain::TerrainGrids;
 use super::volume::{Volume, VolumeDef};
-use crate::ir::{CHUNK_CELLS, DRAW_DISTANCE_M};
+use crate::{CHUNK_CELLS, DRAW_DISTANCE_M};
 
 /// `format` value of a scene file.
 pub const SCENE_FORMAT: &str = "tinyengine.scene";
@@ -32,10 +32,10 @@ pub const MAX_CHUNKS: usize = 1023;
 /// Most entries of `terrain.materials` (the ground grid holds bytes).
 const MAX_TERRAIN_MATERIALS: usize = 256;
 
-/// The content of a scene file, with its terrain grids.
-#[derive(Debug, Clone, Deserialize)]
+/// A scene file as written: read, edited and written back without loss.
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Scene {
+pub struct SceneFile {
     pub format: String,
     pub version: u32,
     /// `[width, depth]` in cells, each a multiple of 16.
@@ -43,35 +43,56 @@ pub struct Scene {
     /// Compute the per-chunk potentially visible sets (default true).
     #[serde(default = "default_true")]
     pub pvs: bool,
-    /// Build the road graph from the cells of the material named `road` (default true; see
-    /// `roads.rs`). A scene without road cells gets an empty graph either way.
+    /// Build the road graph from the cells of the material named `road` (default true). A scene
+    /// without road cells gets an empty graph either way.
     #[serde(default = "default_true")]
     pub roads: bool,
     #[serde(default)]
     pub environment: Environment,
     /// The follow camera in this scene (a small interior wants it closer).
-    #[serde(default)]
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub camera: Option<Camera>,
     pub terrain: Terrain,
     /// Where the player can appear, by name; at least one.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub spawns: BTreeMap<String, Spawn>,
-    /// The entities that have an object. [`Scene::load`] moves the other ones to `points`.
-    #[serde(default, rename = "entities")]
+    /// In the order of the file, with or without an object.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub entities: Vec<Instance>,
+}
+
+impl SceneFile {
+    /// Reads a scene file alone. [`Scene::load`] also checks it.
+    pub fn read(path: &Path) -> Result<Self> {
+        let s: Self = read_json(path)?;
+        check_version(&s.format, s.version, SCENE_FORMAT, SCENE_VERSION)
+            .with_context(|| format!("invalid scene {}", path.display()))?;
+        Ok(s)
+    }
+}
+
+/// A scene as the compiler uses it: the scene file, its loadgroups and its terrain grids. The
+/// fields of the file have the same meaning as in [`SceneFile`].
+#[derive(Debug, Clone)]
+pub struct Scene {
+    pub size: [usize; 2],
+    pub pvs: bool,
+    pub roads: bool,
+    pub environment: Environment,
+    pub camera: Option<Camera>,
+    pub terrain: Terrain,
+    pub spawns: BTreeMap<String, Spawn>,
+    /// The entities that have an object, those of the loadgroups last.
     pub instances: Vec<Instance>,
     /// The entities without an object.
-    #[serde(skip)]
     pub points: Vec<Instance>,
     /// The loadgroups, alphabetical.
-    #[serde(skip)]
     pub groups: Vec<Group>,
-    /// The terrain grids, read from the PGM files by [`Scene::load`].
-    #[serde(skip)]
     pub grids: TerrainGrids,
 }
 
 /// The follow camera of a scene.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Camera {
     /// Distance behind the player, metres (the game's default is 4.5).
@@ -79,7 +100,7 @@ pub struct Camera {
 }
 
 /// The sky and the fog of a scene.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Environment {
     /// Sky colour `#rrggbb`: band clear colour and default fog colour.
@@ -97,7 +118,7 @@ impl Default for Environment {
 
 /// Distance fog. Faces blend from their own colour at view depth `start` to `color` at `end`,
 /// in `E_FOG_LEVELS` steps (the shade LUT). Depths are metres along the view direction.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Fog {
     /// `false` turns the fog off: no blending, geometry is cut at the draw distance.
@@ -110,7 +131,7 @@ pub struct Fog {
     #[serde(default = "default_fog_end")]
     pub end: f64,
     /// Fog colour `#rrggbb` (default: the sky colour). Another colour gives a haze.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub color: Option<String>,
 }
 
@@ -129,7 +150,7 @@ impl Fog {
 }
 
 /// The ground of a scene.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Terrain {
     /// Project material names; the ground grid indexes this list.
@@ -137,48 +158,63 @@ pub struct Terrain {
 }
 
 /// A place where the player can appear.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spawn {
     /// `[x, z]` (on the ground of the cell) or `[x, y, z]`, metres.
     pub pos: Vec<f64>,
     /// Degrees, counter-clockwise seen from above, 0 = north.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_zero")]
     pub yaw: f64,
 }
 
-/// A loadgroup of a scene, read from `<scene>.<name>.group.json`.
-#[derive(Debug, Clone, Deserialize)]
+/// A loadgroup file as written, `<scene>.<name>.group.json`.
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Group {
+pub struct GroupFile {
     pub format: String,
     pub version: u32,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub start_loaded: bool,
-    /// Moved to the scene when it is loaded.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub entities: Vec<Instance>,
-    #[serde(skip)]
+}
+
+impl GroupFile {
+    /// Reads a loadgroup file alone.
+    pub fn read(path: &Path) -> Result<Self> {
+        let g: Self = read_json(path)?;
+        check_header(&g.format, g.version, GROUP_FORMAT)
+            .with_context(|| format!("loadgroup {}", path.display()))?;
+        Ok(g)
+    }
+}
+
+/// A loadgroup of a loaded scene; its entities are in the scene.
+#[derive(Debug, Clone)]
+pub struct Group {
     pub name: String,
+    pub start_loaded: bool,
 }
 
 /// A message an entity sends when one of its outputs fires.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Output {
     pub on: String,
     pub target: String,
     pub input: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub param: Option<Value>,
     /// Seconds.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_zero")]
     pub delay: f64,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub once: bool,
 }
 
 /// The zone of an entity without an object: a prism around its position.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Zone {
     pub base: Vec<[f64; 2]>,
@@ -203,52 +239,55 @@ impl Zone {
 }
 
 /// An entity: an object placed in a scene, or a point of logic without one.
-#[derive(Debug, Clone, Deserialize)]
+#[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Instance {
     /// Unique in the scene and stable.
     pub id: String,
     /// What the messages are addressed to (default: the id); several entities may share it.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     /// Its class; none is `prop_static`, scenery without state.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub class: Option<String>,
+    /// Object file name without `.object.json`; empty without an object.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub object: String,
+    /// The object's origin, absolute metres.
+    #[serde(default = "no_pos", skip_serializing_if = "has_no_pos")]
+    pub pos: [f64; 3],
+    /// Degrees, counter-clockwise seen from above.
+    #[serde(default, skip_serializing_if = "crate::file::is_zero")]
+    pub yaw: f64,
+    /// Tilt in degrees: R = Ry(yaw) Rx(pitch) Rz(roll), right-handed (pitch > 0 raises the
+    /// object's -Z front, roll > 0 its +X side). An object with blocking volumes or zones
+    /// cannot be tilted (they are upright prisms).
+    #[serde(default, skip_serializing_if = "crate::file::is_zero")]
+    pub pitch: f64,
+    #[serde(default, skip_serializing_if = "crate::file::is_zero")]
+    pub roll: f64,
+    /// Without an object only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub zone: Option<Zone>,
     /// The values of its class's keys.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub keys: serde_json::Map<String, Value>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<Output>,
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub disabled: bool,
     /// Starts again whenever its scene is entered.
-    #[serde(default)]
+    #[serde(default, skip_serializing_if = "crate::file::is_false")]
     pub reset: bool,
-    /// Without an object only.
-    pub zone: Option<Zone>,
+    /// Values the game's code reads, by key: see [`PropValue`].
+    #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
+    pub props: serde_json::Map<String, Value>,
     /// Index into [`Scene::groups`].
     #[serde(skip)]
     pub group: Option<usize>,
     /// 1 + its entity index, 0 for scenery (see [`super::assign_entities`]).
     #[serde(skip)]
     pub entity: u16,
-    /// Object file name without `.object.json`; empty without an object.
-    #[serde(default)]
-    pub object: String,
-    /// The object's origin, absolute metres.
-    #[serde(default = "no_pos")]
-    pub pos: [f64; 3],
-    /// Degrees, counter-clockwise seen from above.
-    #[serde(default)]
-    pub yaw: f64,
-    /// Tilt in degrees: R = Ry(yaw) Rx(pitch) Rz(roll), right-handed (pitch > 0 raises the
-    /// object's -Z front, roll > 0 its +X side). An object with blocking volumes or zones
-    /// cannot be tilted (they are upright prisms).
-    #[serde(default)]
-    pub pitch: f64,
-    #[serde(default)]
-    pub roll: f64,
-    /// Values the game's code reads, by key: see [`PropValue`].
-    #[serde(default)]
-    pub props: serde_json::Map<String, Value>,
 }
 
 impl Instance {
@@ -312,10 +351,28 @@ fn default_fog_end() -> f64 {
     DRAW_DISTANCE_M
 }
 
+/// No `pos` in the file: an entity without an object nor a zone.
+fn has_no_pos(p: &[f64; 3]) -> bool {
+    p.iter().any(|v| v.is_nan())
+}
+
 impl Scene {
     /// Loads and checks `<name>.scene.json` and the terrain grids next to it.
     pub fn load(path: &Path) -> Result<Self> {
-        let mut s: Scene = read_json(path)?;
+        let f = SceneFile::read(path)?;
+        let mut s = Self {
+            size: f.size,
+            pvs: f.pvs,
+            roads: f.roads,
+            environment: f.environment,
+            camera: f.camera,
+            terrain: f.terrain,
+            spawns: f.spawns,
+            instances: f.entities,
+            points: Vec::new(),
+            groups: Vec::new(),
+            grids: TerrainGrids::default(),
+        };
         s.load_groups(path)?;
         s.validate().with_context(|| format!("invalid scene {}", path.display()))?;
         let (instances, points) =
@@ -347,21 +404,16 @@ impl Scene {
         for (name, p) in found {
             let err = || format!("loadgroup {}", p.display());
             check_name(&name).with_context(err)?;
-            let mut g: Group = read_json(&p)?;
-            check_header(&g.format, g.version, GROUP_FORMAT).with_context(err)?;
-            g.name = name;
+            let g = GroupFile::read(&p)?;
             let index = self.groups.len();
-            for mut i in std::mem::take(&mut g.entities) {
-                i.group = Some(index);
-                self.instances.push(i);
-            }
-            self.groups.push(g);
+            self.instances
+                .extend(g.entities.into_iter().map(|i| Instance { group: Some(index), ..i }));
+            self.groups.push(Group { name, start_loaded: g.start_loaded });
         }
         Ok(())
     }
 
     fn validate(&self) -> Result<()> {
-        check_version(&self.format, self.version, SCENE_FORMAT, SCENE_VERSION)?;
         let [w, h] = self.size;
         if w == 0 || h == 0 || w % CHUNK_CELLS != 0 || h % CHUNK_CELLS != 0 {
             bail!("size {w}x{h}: each side must be a positive multiple of {CHUNK_CELLS} cells");
@@ -442,5 +494,28 @@ impl Scene {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::write;
+
+    /// The editor gives a place to the points of logic, which need none.
+    #[test]
+    fn a_point_of_logic_keeps_its_place_or_its_absence_of_place() {
+        for pos in [None, Some([1.5, 0.0, 2.0])] {
+            let mut v = json!({ "id": "relay", "class": "logic_relay" });
+            if let Some(p) = pos {
+                v["pos"] = json!(p);
+            }
+            let i: Instance = serde_json::from_value(v).unwrap();
+            let back: Instance = serde_json::from_str(&write::to_text(&i).unwrap()).unwrap();
+            assert_eq!(format!("{back:?}"), format!("{i:?}"));
+            assert_eq!(has_no_pos(&back.pos), pos.is_none());
+        }
     }
 }

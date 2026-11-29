@@ -20,8 +20,8 @@ It does **not** generate the scene, object, project or cutscene JSON files, nor 
 From the repository root:
 
 ```bash
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check assets   # compare, write nothing
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- assets           # write what differs
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check tests/assets   # compare, write nothing
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- tests/assets           # write what differs
 ```
 
 - The argument is an assets directory, which must exist.
@@ -33,6 +33,9 @@ cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- a
 `--check` also tells which asset files were edited by other means, for instance with an image
 tool. That is allowed: either keep the hand edit and stop generating that file, or carry the
 change into the code.
+
+The tests use `tests/assets/`, which must match the code. `assets/` started as a copy of it and
+may be edited freely: running the generator on it would overwrite that work.
 
 ## Editing a map
 

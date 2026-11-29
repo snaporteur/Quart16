@@ -90,7 +90,7 @@ mod tests {
 
     #[test]
     fn a_file_has_one_tab_and_ids_are_not_reused() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets");
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/assets");
         let mut docs = Documents::default();
         docs.open(&root.join("scenes/city.scene.json")).unwrap();
         docs.open(&root.join("objects/../scenes/city.scene.json")).unwrap();

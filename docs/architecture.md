@@ -36,6 +36,7 @@ The screen is 320×222 RGB565 on every target, with a view depth limit of 26 m.
  data          data.c / data.h   generated into the build directory
                      ^
  host tools    workflow/compiler      assets/ -> data.c / data.h
+               workflow/formats       reading and writing the files of assets/
                workflow/test_assets_gen   code -> textures and terrain grids in assets/
                workflow/editor        the editor of assets/ (prototype)
 ```
@@ -85,9 +86,10 @@ frame. See [gameplay.md](gameplay.md#the-demo-game).
 ### Host tools (`workflow/`)
 
 A Cargo workspace. `compiler/` turns a project of `assets/` into `data.c` and `data.h`; the
-build runs it. `test_assets_gen/` writes the textures and terrain grids of the demo and test
+build runs it. `formats/` holds the source file types, which it shares with the editor.
+`test_assets_gen/` writes the textures and terrain grids of the demo and test
 assets and is run by hand. `editor/` is the future editor ([editor.md](editor.md)). None of them
-runs on a calculator, and the game build compiles only the compiler.
+runs on a calculator, and the game build compiles only the compiler and `formats/`.
 
 ## One frame, from input to pixels
 

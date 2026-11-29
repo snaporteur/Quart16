@@ -1,7 +1,7 @@
 # Source formats (projects, scenes, objects, cutscenes, logic)
 
-The contract between the asset compiler (`workflow/compiler/`), the engine and the future
-editor. Every source file is version 1, except the scenes (version 2); the compiled data format is `src/engine/e_assets.h`,
+The contract between the asset compiler (`workflow/compiler/`), the engine and the editor. The
+types are in `workflow/formats/`, which also writes the files in one canonical layout. Every source file is version 1, except the scenes (version 2); the compiled data format is `src/engine/e_assets.h`,
 version `E_ASSETS_VERSION` 14. Code comments cite the section numbers of this document: keep
 them. Object attachments (§5.4) are not implemented, and the compiler rejects them. There is no
 audio.

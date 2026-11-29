@@ -26,7 +26,7 @@ header opens with a comment describing its module.
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
   compiler and its source formats (version 1, scenes 2; assets version 14), entities with
   messages, loadgroups and gamestates, the demo game on the engine's
-  modules, the editor's prototype (milestone M0), one CMake build for every target, the NumWorks emulator, the VS Code
+  modules, the source formats read and written, the editor's prototype (milestones M0 and M1), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
 - **Verified 2026-11-29:** 28/28 tests (presets `desktop`, `desktop-debug`, `strict`,
   `numworks-host` with UBSan); `bench_city` hashes `cb48ac5a` (drive), `a33569fc` (random);
@@ -69,10 +69,10 @@ main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
 assets/         Sources: project.json, test.project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
                 textures/, fonts/
-workflow/       Host tools, one Cargo workspace: compiler/, test_assets_gen/,
+workflow/       Host tools, one Cargo workspace: compiler/, formats/ (source files), test_assets_gen/,
                 editor/ (never part of the game build)
 cmake/          Build modules and toolchain files
-tests/          Host unit tests (e_test.h, test_*.c, game_unity.h) and benchmarks
+tests/          assets/ (a frozen copy of the demo's, the only one tests use), host unit tests (e_test.h, test_*.c, game_unity.h) and benchmarks
 docs/           Documentation; docs/bench/ Casio reports
 ```
 
@@ -165,7 +165,7 @@ cargo test --manifest-path workflow/Cargo.toml --workspace
 cargo clippy --manifest-path workflow/Cargo.toml --workspace --all-targets -- -D warnings
 cargo fmt --manifest-path workflow/Cargo.toml --all --check
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/scenes/city.scene.json
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check assets
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check tests/assets
 cmake --preset numworks && cmake --build --preset numworks      # tinyengine.nwa + .bin
 cmake --build --preset numworks-size                            # RAM = .data + .bss
 cmake --build --preset numworks-install                         # owner only: USB install
@@ -184,7 +184,7 @@ Build notes:
 - Sources are globbed under `src/engine/`, `src/game/` and `tests/test_*.c`: adding a file needs
   no build change. A new `g_*.c` must also be added to `tests/game_unity.h`.
 - Tests link the engine built with `E_DEBUG` (`E_ASSERT` on). The game and the data are not
-  linked into them: a test includes `city/data.c` or `small/data.c`, then `game_unity.h` to run
+  linked into them: a test includes `city/data.c` or `small/data.c` (from `tests/assets/`), then `game_unity.h` to run
   the real game, or `E_TEST_GAME_STUBS()`. One executable cannot include both maps.
 - Tests that check exact pool indices call `e_ai_set_enabled(e, 0)`, so the spawner stays out.
 - `E_TEST_PPM_DIR=<dir>` before running a test writes its frames as PPM.
