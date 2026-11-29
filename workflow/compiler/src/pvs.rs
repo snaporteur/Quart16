@@ -371,6 +371,7 @@ mod tests {
             yaw: 0,
             pitch: 0,
             roll: 0,
+            entity: 0,
         });
         compute(&mut m, &[([-2.0, 0.0, -2.0], [2.0, 30.0, 2.0])]);
         assert!(masks(&m, 0, 1).iter().any(|&k| k & bit(1, 0) != 0));

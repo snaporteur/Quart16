@@ -32,6 +32,8 @@ pub struct Sizes {
     pub text: usize,
     /// The cutscenes' tracks and subtitles.
     pub cutscenes: usize,
+    /// The entities and the gamestates.
+    pub logic: usize,
 }
 
 impl Sizes {
@@ -46,6 +48,7 @@ impl Sizes {
             + self.volumes
             + self.text
             + self.cutscenes
+            + self.logic
     }
 }
 
@@ -129,6 +132,7 @@ pub fn sizes(g: &IrGame) -> Sizes {
                     .sum::<usize>()
         })
         .sum();
+    z.logic = super::logic::size(&g.logic);
     for sc in &g.scenes {
         let m = &sc.map;
         let ninst: usize = m.chunks.iter().map(|c| c.instances.len()).sum();

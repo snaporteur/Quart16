@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 13u
+#define E_ASSETS_VERSION 14u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -352,8 +352,8 @@ typedef struct e_instance {
                            the common, cheapest case */
     e_angle  pitch;     /* tilt: R = Ry(yaw) Rx(pitch) Rz(roll), as */
     e_angle  roll;      /* e_draw_prefab_rot; 0 and 0 for an upright object */
-    uint8_t  flags;     /* reserved, 0 */
-    uint8_t  pad;
+    uint16_t entity;    /* 0: scenery, always there; else 1 + the index of its
+                           entity (e_logic_data.ents), which may hide it */
 } e_instance;
 
 /* ------------------------------------------------------------------------- */
@@ -475,11 +475,13 @@ typedef struct e_vplane {
 typedef struct e_volume {
     const e_vxz *pts;      /* npts points (3 to E_VOLUME_MAX_POINTS) */
     e_vplane bottom, top;
-    uint16_t instance;     /* index into e_game_data.instances */
+    uint16_t instance;     /* index into e_game_data.instances, E_LOGIC_NONE
+                              for the zone of an entity without an object */
     uint8_t  npts;
     uint8_t  flags;        /* E_VOL_* */
     uint8_t  tag;          /* zones: DATA_TAG_<TAG> in data.h, else 0 */
-    uint8_t  pad[3];
+    uint8_t  pad;
+    uint16_t entity;       /* as e_instance.entity */
 } e_volume;
 
 /* A volume overlapping a chunk, with the cells of the chunk its base's
@@ -736,6 +738,220 @@ typedef struct e_cutscene {
 } e_cutscene;
 
 /* ------------------------------------------------------------------------- */
+/* Entities and gamestates (e_logic.h, docs/formats.md sections 9 and 10)    */
+/* ------------------------------------------------------------------------- */
+
+/* "None" of every 16-bit index below. */
+#define E_LOGIC_NONE 0xFFFFu
+/* e_ent.scene of an entity that belongs to no scene (the player). */
+#define E_ENT_NO_SCENE 0xFFu
+
+/* e_ent.cls: the engine's classes, in the order of
+ * workflow/compiler/src/classes.json (the generated data checks it). The game's
+ * own follow: DATA_CLASS_<NAME>. The play classes only do something when the
+ * game registers e_play_classes (e_play_classes.h). */
+enum {
+    E_CLASS_PROP_STATIC = 0,
+    E_CLASS_PLAYER = 1,            /* entity 0, always there */
+    E_CLASS_LOGIC_RELAY = 2,
+    E_CLASS_LOGIC_AUTO = 3,
+    E_CLASS_LOGIC_TIMER = 4,
+    E_CLASS_MATH_COUNTER = 5,
+    E_CLASS_LOGIC_BRANCH = 6,
+    E_CLASS_LOGIC_LOADGROUP = 7,
+    E_CLASS_TRIGGER_MULTIPLE = 8,
+    E_CLASS_TRIGGER_ONCE = 9,
+    E_CLASS_FUNC_BUTTON = 10,
+    E_CLASS_PROP_DYNAMIC = 11,
+    E_CLASS_NPC_SPAWNER = 12,      /* play */
+    E_CLASS_VEHICLE_SPAWNER = 13,  /* play */
+    E_CLASS_TRIGGER_HURT = 14,     /* play */
+    E_CLASS_GAME_EVENTS = 15,      /* play */
+    E_CLASS_GAME = 16              /* first class of the game */
+};
+
+/* Inputs of the engine's classes; the game's follow (DATA_IN_<NAME>). */
+enum {
+    E_IN_ENABLE = 0, E_IN_DISABLE, E_IN_TOGGLE, E_IN_KILL,
+    E_IN_FIRE_USER1, E_IN_FIRE_USER2, E_IN_FIRE_USER3, E_IN_FIRE_USER4,
+    E_IN_HURT, E_IN_HEAL, E_IN_DIE, E_IN_TRIGGER, E_IN_START, E_IN_STOP,
+    E_IN_ADD, E_IN_SUBTRACT, E_IN_SET_VALUE, E_IN_TEST, E_IN_LOAD, E_IN_UNLOAD,
+    E_IN_PRESS, E_IN_SHOW, E_IN_HIDE, E_IN_ENABLE_COLLISION,
+    E_IN_DISABLE_COLLISION, E_IN_SPAWN, E_IN_REMOVE,
+    E_IN_GAME
+};
+
+/* Outputs, likewise (DATA_OUT_<NAME>). */
+enum {
+    E_OUT_ON_USER1 = 0, E_OUT_ON_USER2, E_OUT_ON_USER3, E_OUT_ON_USER4,
+    E_OUT_ON_DEATH, E_OUT_ON_HURT, E_OUT_ON_REVIVED, E_OUT_ON_ENTER_VEHICLE,
+    E_OUT_ON_LEAVE_VEHICLE, E_OUT_ON_TRIGGER, E_OUT_ON_MAP_SPAWN, E_OUT_ON_TIMER,
+    E_OUT_OUT_VALUE, E_OUT_ON_HIT_MIN, E_OUT_ON_HIT_MAX, E_OUT_ON_TRUE,
+    E_OUT_ON_FALSE, E_OUT_ON_LOADED, E_OUT_ON_UNLOADED, E_OUT_ON_START_TOUCH,
+    E_OUT_ON_END_TOUCH, E_OUT_ON_PRESSED, E_OUT_ON_SPAWN, E_OUT_ON_ENTERED,
+    E_OUT_ON_ACTOR_DIED, E_OUT_ON_PLAYER_KILL, E_OUT_ON_VEHICLE_HIT,
+    E_OUT_GAME
+};
+
+/* Keys of the engine's classes: indices into the entity's keys. */
+enum { E_KEY_TIMER_SECONDS = 0, E_KEY_TIMER_REPEAT, E_KEY_TIMER_START_ON };
+enum { E_KEY_COUNTER_INITIAL = 0, E_KEY_COUNTER_MIN, E_KEY_COUNTER_MAX };
+enum { E_KEY_BRANCH_INITIAL = 0 };
+enum { E_KEY_LOADGROUP_GROUP = 0 };
+enum { E_KEY_TRIGGER_WAIT = 0 };
+enum { E_KEY_BUTTON_ONCE = 0 };
+enum { E_KEY_PROP_HIDDEN = 0, E_KEY_PROP_SOLID };
+enum { E_KEY_NPC_TYPE = 0, E_KEY_NPC_AUTO, E_KEY_NPC_AI };
+enum { E_KEY_VEHICLE_TYPE = 0, E_KEY_VEHICLE_AUTO };
+enum { E_KEY_HURT_DAMAGE = 0, E_KEY_HURT_INTERVAL };
+
+/* e_ent.flags */
+#define E_ENT_START_DISABLED 0x01u
+#define E_ENT_RESET          0x02u /* back to its initial state whenever its
+                                      scene is entered */
+
+/* An entity: something placed in a scene that sends and receives messages. Its
+ * state is in RAM (e_logic.h). 28 bytes. */
+typedef struct e_ent {
+    e_fx     pos[3];        /* world metres */
+    e_angle  yaw;
+    uint16_t instance;      /* index into its scene's instances, or E_LOGIC_NONE */
+    uint16_t first_key;     /* its keys, in its class's order */
+    uint16_t first_output;
+    uint16_t slot;          /* its value in RAM, or E_LOGIC_NONE */
+    uint16_t group;         /* loadgroup, or E_LOGIC_NONE: always loaded */
+    uint8_t  cls;           /* E_CLASS_* or DATA_CLASS_* */
+    uint8_t  scene;         /* its scene, or E_ENT_NO_SCENE */
+    uint8_t  noutputs;
+    uint8_t  flags;         /* E_ENT_* */
+} e_ent;
+
+/* Who receives a message (e_ent_output.to, e_gs_action.to). */
+enum {
+    E_TO_ENTITY = 0,        /* entity `target` */
+    E_TO_ACTIVATOR = 1,
+    E_TO_CALLER = 2,
+    E_TO_MACHINE = 3        /* gamestate `target`; `input` is its listen id */
+};
+
+#define E_OUTPUT_HAS_PARAM 0x01u /* `param` replaces the value of the output */
+
+/* One message sent when an output of an entity fires. A source line with several
+ * targets is several of them. 16 bytes. */
+typedef struct e_ent_output {
+    int32_t  param;
+    e_fx     delay;         /* seconds */
+    uint16_t target;
+    uint16_t once;          /* bit set when it has fired, or E_LOGIC_NONE */
+    uint8_t  output;        /* E_OUT_* */
+    uint8_t  input;         /* E_IN_* */
+    uint8_t  to;            /* E_TO_* */
+    uint8_t  flags;         /* E_OUTPUT_* */
+} e_ent_output;
+
+/* A loadgroup: entities that come and go together. 8 bytes. */
+typedef struct e_loadgroup {
+    uint16_t first_ent, nents;
+    uint8_t  scene;
+    uint8_t  start_loaded;
+    uint16_t pad;
+} e_loadgroup;
+
+/* e_gs_rule.kind */
+enum {
+    E_GS_ON_OUTPUT = 0,     /* listen id `arg` */
+    E_GS_ON_VAR = 1,        /* the machine's variable `arg` was written */
+    E_GS_ON_RESULT = 2,     /* its child ended with result `arg` (its own
+                               number), or any with E_LOGIC_NONE */
+    E_GS_AFTER = 3          /* `time` seconds in the state */
+};
+
+/* "When this happens, if these hold, do that". 16 bytes. */
+typedef struct e_gs_rule {
+    e_fx     time;
+    uint16_t arg;
+    uint16_t first_cond, first_action;
+    uint8_t  kind;
+    uint8_t  nconds, nactions;
+    uint8_t  pad[3];
+} e_gs_rule;
+
+/* e_gs_cond.op */
+enum { E_GS_IF_FLAG = 0, E_GS_IF_VAR = 1, E_GS_IF_RESULT = 2, E_GS_IF_SCENE = 3 };
+/* e_gs_cond.cmp */
+enum { E_GS_EQ = 0, E_GS_NE, E_GS_LT, E_GS_LE, E_GS_GT, E_GS_GE };
+
+/* index is a flag, a variable or a result bit, or unused: its value (0 or 1 for
+ * a flag or a result, the current scene) is compared with `value`. 8 bytes. */
+typedef struct e_gs_cond {
+    int32_t  value;
+    uint16_t index;
+    uint8_t  op, cmp;
+} e_gs_cond;
+
+/* e_gs_action.op */
+enum {
+    E_GS_SEND = 0, E_GS_SET, E_GS_ADD, E_GS_SET_FLAG, E_GS_CLEAR_FLAG,
+    E_GS_SNAPSHOT, E_GS_GOTO, E_GS_FINISH, E_GS_RESTORE
+};
+
+/* 16 bytes. */
+typedef struct e_gs_action {
+    int32_t  value;         /* param, or the value set or added */
+    e_fx     delay;         /* SEND */
+    uint16_t target;        /* entity, variable, flag, state or result bit */
+    uint8_t  op;            /* E_GS_* */
+    uint8_t  input;         /* SEND: E_IN_* */
+    uint8_t  to;            /* SEND: E_TO_* */
+    uint8_t  pad[3];
+} e_gs_action;
+
+/* A value the game reads from the current state (DATA_STATE_<NAME>). 8 bytes. */
+typedef struct e_gs_datum {
+    int32_t  value;
+    uint8_t  key;
+    uint8_t  pad[3];
+} e_gs_datum;
+
+/* A state. 20 bytes. */
+typedef struct e_gs_state {
+    uint16_t first_rule, first_enter, first_exit, first_group, first_datum;
+    uint16_t run;           /* machine run while in the state, or E_LOGIC_NONE */
+    uint8_t  nrules, nenter, nexit, ngroups, ndata;
+    uint8_t  pad[3];
+} e_gs_state;
+
+/* A gamestate machine. 20 bytes. */
+typedef struct e_gs_machine {
+    uint16_t first_state, first_rule, first_group, first_datum;
+    uint16_t first_var;
+    uint16_t start;         /* absolute index into states */
+    uint8_t  nstates, nrules, ngroups, ndata, nvars;
+    uint8_t  pad[3];
+} e_gs_machine;
+
+/* Everything above, shared by every scene. */
+typedef struct e_logic_data {
+    const e_ent        *ents;      /* [0] is the player */
+    const e_ent_output *outputs;
+    const int32_t      *keys;
+    const e_loadgroup  *groups;
+    const e_gs_machine *machines;
+    const e_gs_state   *states;
+    const e_gs_rule    *rules;
+    const e_gs_cond    *conds;
+    const e_gs_action  *actions;
+    const e_gs_datum   *data;
+    const uint16_t     *lists;     /* the groups of machines and states */
+    const int32_t      *vars;      /* initial values */
+    const uint16_t     *slots;     /* the entity of each value */
+    const uint16_t     *roots;     /* the machines started with the game */
+    uint16_t nents, ngroups, nmachines, nonce, nslots, nvars;
+    uint16_t nflags, nresults;
+    uint16_t nroots, pad;
+} e_logic_data;
+
+/* ------------------------------------------------------------------------- */
 /* The whole game                                                            */
 /* ------------------------------------------------------------------------- */
 
@@ -840,6 +1056,9 @@ typedef struct e_game_data {
                                       (DATA_CUTSCENE_*), or NULL */
     uint16_t ncutscenes;
     uint16_t pad7;
+
+    const e_logic_data *logic;     /* entities and gamestates, the same in every
+                                      scene, or NULL */
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
@@ -863,6 +1082,12 @@ E_STATIC_ASSERT(sizeof(e_cut_pose) == 20, e_cut_pose_is_20_bytes);
 E_STATIC_ASSERT(sizeof(e_cut_event) == 8, e_cut_event_is_8_bytes);
 E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_cut_actor) == 12, e_cut_actor_is_12_bytes);
 E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_cutscene) == 32, e_cutscene_is_32_bytes);
+E_STATIC_ASSERT(sizeof(e_ent) == 28, e_ent_is_28_bytes);
+E_STATIC_ASSERT(sizeof(e_ent_output) == 16, e_ent_output_is_16_bytes);
+E_STATIC_ASSERT(sizeof(e_gs_rule) == 16, e_gs_rule_is_16_bytes);
+E_STATIC_ASSERT(sizeof(e_gs_action) == 16, e_gs_action_is_16_bytes);
+E_STATIC_ASSERT(sizeof(e_gs_state) == 20, e_gs_state_is_20_bytes);
+E_STATIC_ASSERT(sizeof(e_gs_machine) == 20, e_gs_machine_is_20_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);

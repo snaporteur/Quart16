@@ -81,6 +81,10 @@ typedef struct e_world {
 
     /* Active chunk set: the chunks of [x0, x1) x [z0, z1), row-major. */
     int32_t active_x0, active_z0, active_x1, active_z1;
+    /* State of the entities (E_ENTS_* bits, e_logic.h), NULL: all are there.
+     * It hides instances and volumes; e_set_scene keeps it. */
+    const uint8_t *ents;
+
     uint32_t active_count;
     e_world_active active[E_MAX_ACTIVE_CHUNKS];
 } e_world;
@@ -138,6 +142,19 @@ const e_slope *e_world_slope_at(const e_world *w, int cx, int cz);
 e_fx e_slope_eval(const e_slope *s, e_fx u, e_fx v);
 
 /* ---- Volumes, zones, instances and props ----------------------------------- */
+
+/* Bits of e_world.ents[]: the rest is the logic module's (e_logic.h). */
+#define E_ENTS_ABSENT    0x01u /* its loadgroup is not loaded */
+#define E_ENTS_KILLED    0x02u
+#define E_ENTS_HIDDEN    0x04u /* not drawn */
+#define E_ENTS_NOT_SOLID 0x08u /* its blocking volumes do not block */
+
+/* Non-zero when one of `bits` is set for the instance or volume of `entity`
+ * (e_instance.entity): scenery never has any. */
+static E_INLINE unsigned e_world_ent_has(const e_world *w, uint16_t entity, unsigned bits)
+{
+    return entity != 0 && w->ents != NULL ? w->ents[entity - 1] & bits : 0u;
+}
 
 /* Height of plane p of volume v at (x, z), in metres. */
 e_fx e_vplane_eval(const e_volume *v, const e_vplane *p, e_fx x, e_fx z);

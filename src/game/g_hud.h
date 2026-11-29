@@ -23,6 +23,9 @@
  * text, in pixels. */
 #define G_HUD_EDGE        2
 #define G_HUD_PAD         3
+/* Tops of the objective's line and of the message's (g_logic.h). */
+#define G_HUD_OBJECTIVE_Y 202
+#define G_HUD_MESSAGE_Y   60
 #define G_HUD_FG          E_RGB(255, 255, 255)
 #define G_HUD_BG          E_RGB(0, 0, 0)
 

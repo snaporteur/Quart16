@@ -38,6 +38,11 @@
   },
   "texts": {
     "debug_fps": "FPS",
+    "mission_done": "Mission accomplie",
+    "mission_failed": "Mission échouée",
+    "obj_goal": "Rejoins le carrefour",
+    "obj_guards": "Élimine les gardes",
+    "obj_phone": "Retourne au téléphone",
     "hud_health": "Vie",
     "weapon_none": "Mains nues",
     "weapon_pistol": "Pistolet",

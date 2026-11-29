@@ -16,6 +16,7 @@
 pub mod character;
 pub mod cutscene;
 pub mod file;
+pub mod logic;
 pub mod object;
 pub mod pgm;
 pub mod project;
@@ -28,6 +29,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use self::cutscene::Cutscene;
+use self::logic::{Classes, Gamestate};
 use self::object::{OBJECT_SUFFIX, Object};
 use self::project::Project;
 use self::scene::{SCENE_SUFFIX, Scene};
@@ -78,6 +80,10 @@ pub struct Sources {
     pub objects: Vec<ObjectSource>,
     /// The cutscenes of the compiled scenes, in alphabetical order.
     pub cutscenes: Vec<CutsceneSource>,
+    /// The engine's entity classes with the project's (`classes.json`).
+    pub classes: Classes,
+    /// The gamestates the project starts and the ones they run, by name, in the order found.
+    pub gamestates: Vec<(String, Gamestate)>,
 }
 
 impl Sources {
@@ -85,9 +91,12 @@ impl Sources {
     /// compiles. The first invalid file is the error.
     pub fn load(assets_dir: &Path, project_name: &str) -> Result<Self> {
         let project = Project::load(&assets_dir.join(project_name))?;
-        let (scenes, start) = load_scenes(&assets_dir.join("scenes"), &project)?;
+        let (mut scenes, start) = load_scenes(&assets_dir.join("scenes"), &project)?;
         let objects = load_objects(&assets_dir.join("objects"))?;
         let cutscenes = cutscene::load_all(assets_dir, &scenes)?;
+        assign_entities(&mut scenes);
+        let classes = Classes::load(assets_dir)?;
+        let gamestates = logic::load_gamestates(assets_dir, &project.gamestates)?;
         Ok(Self {
             assets_dir: assets_dir.to_path_buf(),
             project,
@@ -95,7 +104,27 @@ impl Sources {
             start,
             objects,
             cutscenes,
+            classes,
+            gamestates,
         })
+    }
+}
+
+/// Numbers the entities that have a state: the player is 0, then scene after scene, in each
+/// one the entities outside of the loadgroups and then each loadgroup's.
+pub fn assign_entities(scenes: &mut [SceneSource]) {
+    let mut next = 1u16;
+    for s in scenes {
+        let groups = std::iter::once(None).chain((0..s.scene.groups.len()).map(Some));
+        for group in groups.collect::<Vec<_>>() {
+            let Scene { instances, points, .. } = &mut s.scene;
+            for i in instances.iter_mut().chain(points) {
+                if i.group == group && i.is_live() {
+                    next += 1;
+                    i.entity = next;
+                }
+            }
+        }
     }
 }
 

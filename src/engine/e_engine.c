@@ -16,6 +16,7 @@
 #include "e_rendering.h"
 #include "e_cutscene.h"
 #include "e_play_internal.h"
+#include "e_logic_internal.h"
 
 #include <string.h>
 
@@ -29,6 +30,7 @@ struct e_engine {
     e_renderer renderer;
     e_cutplayer cutscene;
     e_play     play;        /* the gameplay modules the game started */
+    struct e_logic *logic;  /* the logic module, NULL: not started */
 };
 
 /* Default camera: behind the spawn point, see e_engine_camera. */
@@ -87,6 +89,7 @@ e_engine *e_init(const e_game_data *data)
 int e_set_scene(e_engine *e, const e_game_data *scene)
 {
     const e_game_data *d;
+    const uint8_t *ents;
     E_ASSERT(e != NULL);
     d = e->data;
     if (scene == NULL || scene->version != E_ASSETS_VERSION || scene->materials != d->materials ||
@@ -97,7 +100,9 @@ int e_set_scene(e_engine *e, const e_game_data *scene)
     e->data = scene;
     e_cut_reset(&e->cutscene);
     e_renderer_set_data(&e->renderer, scene);
+    ents = e->world.ents;
     e_world_init(&e->world, scene);
+    e->world.ents = ents;
     e_world_update_active(&e->world, scene->spawn_pos[0], scene->spawn_pos[2]);
     return 1;
 }
@@ -160,6 +165,12 @@ e_play *e_engine_play(e_engine *e)
 {
     E_ASSERT(e != NULL);
     return &e->play;
+}
+
+struct e_logic **e_engine_logic(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return &e->logic;
 }
 
 int e_cutscene_play(e_engine *e, int id)

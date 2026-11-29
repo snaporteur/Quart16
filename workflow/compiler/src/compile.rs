@@ -18,10 +18,12 @@ use crate::font;
 use crate::ir::{IrCutscene, IrFont, IrGame, IrLut, IrMap, IrScene, to_fx};
 use crate::library::{Library, Materials};
 use crate::light::Lighting;
+use crate::logic;
 use crate::palette;
 use crate::prefab::{Prefabs, Resources};
 use crate::source::project::{DEFAULT_PROJECT, Project};
 use crate::source::scene::Scene;
+use crate::source::volume::Role;
 use crate::source::{SceneSource, Sources};
 
 pub use crate::pvs::PvsStats;
@@ -52,7 +54,8 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
 /// Checks the references between the sources, reads their images and quantizes everything
 /// into the IR.
 pub fn compile_sources(sources: Sources) -> Result<Compiled> {
-    let Sources { assets_dir, project, scenes, start, objects, cutscenes } = sources;
+    let Sources { assets_dir, project, scenes, start, objects, cutscenes, classes, gamestates } =
+        sources;
     let (names, scenes): (Vec<String>, Vec<Scene>) =
         scenes.into_iter().map(|SceneSource { name, scene }| (name, scene)).unzip();
     // The start scene first: it numbers its terrain materials and its shade table first.
@@ -94,6 +97,20 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         scenes: &maps,
     };
     let (cutscenes, events) = cutscene::build_all(&cutscenes, &known)?;
+    let has_zone = |p: u16| prefabs.volumes[usize::from(p)].iter().any(|v| v.role == Role::Zone);
+    let logic = logic::build(&logic::Inputs {
+        names: &names,
+        scenes: &scenes,
+        ir_scenes: &ir_scenes,
+        classes: &classes,
+        gamestates: &gamestates,
+        roots: &project.gamestates,
+        texts: &texts,
+        prefabs: &prefab_index,
+        cutscenes: &cutscenes,
+        events: &events,
+        has_zone: &has_zone,
+    })?;
     let intro = intro_cutscene(&project, &cutscenes, start)?;
 
     // Palette, texels, material colours and shade tables.
@@ -120,6 +137,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         cutscenes,
         events,
         intro,
+        logic,
         scenes: ir_scenes,
         start,
     };

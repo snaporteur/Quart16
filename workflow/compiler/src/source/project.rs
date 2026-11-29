@@ -31,6 +31,9 @@ pub struct Project {
     pub start: Start,
     /// The scenes to compile (default: every file of `scenes/`); the start one must be in it.
     pub scenes: Option<Vec<String>>,
+    /// The gamestates started with the game, side by side: files of `gamestates/`.
+    #[serde(default)]
+    pub gamestates: Vec<String>,
     /// Name of the object used for the player.
     pub player: String,
     #[serde(default)]

@@ -96,6 +96,7 @@ committed.
 | [docs/rendering.md](docs/rendering.md) | The rendering pipeline, its data, limits and performance rules |
 | [docs/world.md](docs/world.md) | Grid, chunks, terrain, volumes, collisions, raycast, zones, roads |
 | [docs/gameplay.md](docs/gameplay.md) | Actors, vehicles, AI, cameras, cutscenes, a minimal game, the demo game |
+| [docs/logic.md](docs/logic.md) | Entities, loadgroups, gamestates |
 | [docs/memory.md](docs/memory.md) | Heap, arenas, pools, static RAM, flash, budgets and how to check them |
 | [docs/build.md](docs/build.md) | Requirements, every build command, assets, VS Code, compiling efficiently |
 | [docs/formats.md](docs/formats.md) | The source formats: project, scene, object, cutscene, text |

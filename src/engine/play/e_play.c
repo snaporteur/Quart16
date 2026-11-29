@@ -34,6 +34,9 @@ void e_play__emit(e_engine *e, int kind, int actor, int other, int vehicle, int3
     if (p->ai != NULL) {
         p->ai_ops->react(e, &ev);
     }
+    if (p->logic_react != NULL) {
+        p->logic_react(e, &ev);
+    }
     if (p->listener != NULL) {
         p->listener(e, &ev, p->user);
     }

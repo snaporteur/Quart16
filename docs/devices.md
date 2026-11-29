@@ -46,10 +46,10 @@ Setup, key maps and overlays are described in
 
 | | Status |
 |---|---|
-| NumWorks build | builds; `.bss` 143 664 B of 149 080 B (2026-11-29) |
-| NumWorks host build with UBSan | 26 tests pass; scripted run renders (2026-11-29) |
-| N0120 emulator | 50.0 fps modelled on the scripted run (2026-11-29) |
-| Casio build | `TinyEngine.g3a` 346 432 B and `TinyBench.g3a` build with fxSDK 2.11 / sh-elf-gcc 14.1 (2026-11-29) |
+| NumWorks build | builds; `.bss` 143 700 B of 149 080 B (2026-11-29) |
+| NumWorks host build with UBSan | 28 tests pass; scripted run renders (2026-11-29) |
+| N0120 emulator | 49.9 fps modelled on the scripted run (2026-11-29) |
+| Casio build | `TinyEngine.g3a` 364 788 B and `TinyBench.g3a` build with fxSDK 2.11 / sh-elf-gcc 14.1 (2026-11-29) |
 | NumWorks calculator | an earlier build ran correctly on the owner's calculator; **the current build has not been run on a calculator** |
 | Casio calculator | an earlier build ran correctly on the owner's Graph 90+E, last measured 2026-11-28; **the current build has not been run on a calculator** |
 | Official Epsilon simulator | not installed, never used |

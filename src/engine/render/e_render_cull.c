@@ -147,6 +147,9 @@ static void r_cull_chunk_instances(e_render_frame *f, const e_chunk *ch, e_fx ox
     uint32_t k;
     for (k = 0; k < ch->ninstances; k++) {
         const e_instance *in = &ch->instances[k];
+        if (e_world_ent_has(f->w, in->entity, E_ENTS_ABSENT | E_ENTS_KILLED | E_ENTS_HIDDEN)) {
+            continue;
+        }
         r_cull_instance(f, in->prefab,
                         e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
                              oz + E_VTX_TO_FX(in->z)),

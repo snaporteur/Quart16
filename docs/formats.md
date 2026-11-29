@@ -1,8 +1,8 @@
-# Source formats for projects, scenes, objects and cutscenes (version 1)
+# Source formats (projects, scenes, objects, cutscenes, logic)
 
 The contract between the asset compiler (`workflow/compiler/`), the engine and the future
-editor. Every source file is version 1; the compiled data format is `src/engine/e_assets.h`,
-version `E_ASSETS_VERSION` 13. Code comments cite the section numbers of this document: keep
+editor. Every source file is version 1, except the scenes (version 2); the compiled data format is `src/engine/e_assets.h`,
+version `E_ASSETS_VERSION` 14. Code comments cite the section numbers of this document: keep
 them. Object attachments (§5.4) are not implemented, and the compiler rejects them. There is no
 audio.
 
@@ -16,8 +16,8 @@ audio.
 - A grid streams the world, indexes the collisions and carries the visibility sets.
 - Interiors are **other scenes**; the game switches from one to another.
 - The engine plays **cutscenes** by name, with **subtitles**.
-- Gameplay stays in C. The files carry content and tagged **zones**; the code decides what they
-  do.
+- The rules of a game stay in C. The files carry content, **entities** that send each other
+  messages and **gamestates** ([logic.md](logic.md)).
 - The compiler turns the sources into C arrays (`data.c`, `data.h`): C handles the pointers and
   the byte order of each target (big-endian Casio, little-endian NumWorks).
 - The compiler does one thing: read these files and write those arrays. A tool that generates
@@ -35,6 +35,9 @@ assets/
   scenes/<name>.scene.heights.pgm  terrain: four corner heights of each cell
   scenes/<name>.scene.flags.pgm    terrain: flags of each cell (optional)
   objects/<name>.object.json    one model: shapes, collisions, zones, levels of detail
+  scenes/<scene>.<name>.group.json  a loadgroup of a scene (§9.4)
+  classes.json                  the game's entity classes (§9.3, optional)
+  gamestates/<name>.gamestate.json  a state machine (§10)
   cutscenes/<name>.cutscene.json  camera, actors, events and subtitles over time
   textures/<name>.png
   fonts/<name>.png              glyph sheet for the text
@@ -68,6 +71,9 @@ Common rules:
 | `DATA_SPAWN_<SCENE>_<NAME>`, `DATA_INSTANCE_<SCENE>_<ID>`, `DATA_INSTANCE_COUNT` | spawns and instances |
 | `DATA_TAG_<TAG>`, `DATA_PROP_<KEY>` | zone tags (from 1) and instance prop keys |
 | `DATA_TEXT_<NAME>`, `DATA_CUTSCENE_<NAME>`, `DATA_EVENT_<NAME>`, with their `_COUNT` | texts, cutscenes, cutscene events |
+| `DATA_CLASS_*`, `DATA_IN_*`, `DATA_OUT_*`, `DATA_KEY_<CLASS>_<KEY>`, `DATA_<ENUM>_*`, `DATA_STATE_*` | `classes.json` |
+| `DATA_ENT_<SCENE>_<ID>`, `DATA_GROUP_<SCENE>_<NAME>` | entities with a state, loadgroups |
+| `DATA_GAMESTATE_*`, `DATA_GS_STATE_<G>_<STATE>`, `DATA_VAR_<G>_*`, `DATA_FLAG_*`, `DATA_RESULT_<G>_*` | gamestates |
 | `DATA_INTRO_CUTSCENE` | `start.cutscene`, when set |
 
 ## 3. Project file
@@ -93,6 +99,7 @@ Common rules:
 - `start.scene` and `start.spawn`: where the game begins. `start.cutscene` (optional): a
   cutscene of the start scene that the game plays when it starts (`DATA_INTRO_CUTSCENE`).
 - `player`: the object drawn for the player.
+- `gamestates` (optional, at most 4): the gamestates started with the game, side by side (§10).
 - `sun`: `direction` is the way the light travels (default `[-0.4, -1, -0.3]`), `ambient` the
   light of faces turned away, 0 to 1 (default 0.35). The same for every scene.
 - `scenes`: the list of scenes to compile (default: every file of `scenes/`); the start scene
@@ -119,7 +126,7 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
 
 ```json
 {
-  "format": "tinyengine.scene", "version": 1,
+  "format": "tinyengine.scene", "version": 2,
   "size": [128, 128],
   "pvs": true,
   "roads": true,
@@ -129,7 +136,7 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
   },
   "terrain": { "materials": ["road", "sidewalk", "grass"] },
   "spawns": { "start": { "pos": [131.0, 108.0], "yaw": 270 } },
-  "instances": [
+  "entities": [
     { "id": "shop_01", "object": "shop", "pos": [120.0, 2.0, 96.0], "yaw": 90,
       "props": { "price_level": 2 } }
   ]
@@ -188,7 +195,11 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 - A new terrain should leave room for digging: start it at a height such as 16 (4 m) when a
   scene needs tunnels.
 
-### 4.2 Instances
+### 4.2 Entities
+
+The entities with an object are the engine's instances. The keys below are for every one; `class`,
+`name`, `keys`, `outputs`, `disabled`, `reset` and `zone` are in §9. Without `class` an entity is
+scenery (`prop_static`): it has no state and costs no RAM.
 
 - `id`: unique in the scene and **stable** (an editor must never renumber). C code reaches a
   named instance through `DATA_INSTANCE_<SCENE>_<ID>`: its index in
@@ -497,9 +508,8 @@ The full rules are in [world.md](world.md#movement).
 
 The engine answers "which zones contain this point?" (`e_world_zones_at`: inside the base,
 between the bottom and the top), each result giving the tag and the instance, hence its
-`props` (`e_world_prop`) and its position (`e_world_instance`). The game reacts in C. A door of
-the demo, for instance, is a zone tagged `door` on an instance with
-`"to_scene": "scene:test_room"` and `"to_spawn": "spawn:start"`.
+`props` (`e_world_prop`) and its position (`e_world_instance`). The zones of an entity with a class
+also drive it (`e_volume.entity`, §9).
 
 ### 8.3 Scenes
 
@@ -512,18 +522,15 @@ the demo, for instance, is a zone tagged `door` on an instance with
   `g_scene_switch` (`game.c`) keeps **only the player's state** (health, weapons and
   ammunition; out of its car first), empties every pool (`e_play_reset`) and the impact
   markers, spawns the player at the target spawn and cuts the camera, at the scene's distance.
-- **Doors** are a rule of the demo: a `zone` tagged `door` on an instance with the props
-  `to_scene` and `to_spawn`. The player on foot inside it pressing USE goes there at the end of
-  the frame (a door wins over entering a car). The test project has one each way between `test`
-  and `test_room` (object `door`); the city has none. The code is compiled in only when the
-  data has `DATA_TAG_DOOR`, `DATA_PROP_TO_SCENE` and `DATA_PROP_TO_SPAWN`.
+- **Doors** are entities of the demo's class `trigger_changescene` (keys `scene`, `spawn`, `use`) on an
+  object with a zone: USE inside it goes there at the end of the frame (a door wins over a car).
+  The test project has one each way between `test` and `test_room`; the city has none.
 - Sun and ambient light are global (face light is precomputed by the compiler).
 - Fog and sky are per scene. The shade table includes the fog colour, so **each different fog
   colour costs one more table**, up to 64 KB of flash (about 17 KB with the demo city's 69
   colours). A scene without fog adds none: it shares the start scene's table.
 - Roads are derived per scene from the `road` cells: straight, at most 8 cells wide, with
-  rectangular junctions. A road graph in a scene other than the start scene does not compile yet
-  ([known issues](../roadmap.md#known-issues)).
+  rectangular junctions.
 
 ### 8.4 Cutscenes
 
@@ -547,7 +554,125 @@ The **game** decides the rest. In the demo (`g_cutscene.c`), the world stands st
 movement, weapons); the spawner's pedestrians and cars are removed to clear the stage
 (`e_ai_clear`), the player leaves its car, and what remains is drawn frozen; the HUD is
 hidden; at the end the player is put at its actor's last pose, the follow camera cuts back, and
-`g_cut_on_event` / `g_cut_on_end` hold the reactions. `g_init` plays the intro.
+`g_cut_on_event` / `g_cut_on_end` fire the outputs of the `cutscene_event` and
+`point_cutscene` entities. `g_init` plays the intro.
 
 Camera limits: no roll, no zoom (the field of view is fixed), pitch within ±80°, and the
 draw distance stays 26 m around the camera.
+
+## 9. Entities, classes and loadgroups
+
+How they behave is in [logic.md](logic.md).
+
+### 9.1 An entity
+
+```json
+{ "id": "phone_01", "name": "phone", "class": "func_button", "pos": [120, 0.25, 108],
+  "object": "phone", "keys": { "once": true }, "disabled": false, "reset": false,
+  "outputs": [
+    { "on": "OnPressed", "target": "briefing_relay", "input": "Trigger", "delay": 0.5,
+      "once": true } ] }
+```
+
+- `id`: unique in the scene, loadgroups included. `name` (default: the id): what messages are
+  addressed to; several entities may share it.
+- `class`: §9.3. Scenery (no class) has no `name`, `keys`, `outputs`, `disabled` or `reset`.
+- `object` is optional. Without one, `zone` gives the entity a zone around `pos`, turned by `yaw`:
+  `{ "base": [[x, z], …], "bottom": -1, "top": 3 }` (§5.1). `pos` is needed with either.
+- `disabled`: starts disabled. `reset`: back to its initial state whenever its scene is entered.
+
+### 9.2 Outputs
+
+- `target`: a name of the same scene, or `"<scene>/<name>"`; `*` stands for anything; also `!player`,
+  `!self`, `!activator` (who started it all: the player or nobody) and `!caller`. Several
+  targets are several messages. A name that nothing has is an error.
+- `input` and `param`: checked against the target's class. Without `param` the value of the
+  output goes along when the types agree.
+- `delay`: seconds. `once`: sent only the first time.
+
+### 9.3 Classes
+
+The engine's are in `workflow/compiler/src/classes.json`. Every class has the inputs `Enable`,
+`Disable`, `Toggle`, `Kill`, `FireUser1`…`4` and the outputs `OnUser1`…`4`.
+
+| Class | Keys | Inputs | Outputs |
+|---|---|---|---|
+| `logic_relay` | | `Trigger` | `OnTrigger` |
+| `logic_auto` | | | `OnMapSpawn` (scene entered, or group loaded) |
+| `logic_timer` | `seconds`, `repeat`, `start_on` | `Start` (seconds), `Stop` | `OnTimer` |
+| `math_counter` | `initial`, `min`, `max` (both 0: no limit) | `Add`, `Subtract`, `SetValue` | `OutValue`, `OnHitMin`, `OnHitMax` |
+| `logic_branch` | `initial` | `SetValue`, `Test` | `OnTrue`, `OnFalse` |
+| `logic_loadgroup` | `group` | `Load`, `Unload` | `OnLoaded`, `OnUnloaded` |
+| `trigger_multiple` | `wait` (0: only when entered) | | `OnTrigger`, `OnStartTouch`, `OnEndTouch` |
+| `trigger_once` | | | `OnTrigger`, `OnStartTouch` |
+| `func_button` | `once` | `Press` | `OnPressed` (USE in its zone) |
+| `prop_dynamic` | `hidden`, `solid` | `Show`, `Hide`, `EnableCollision`, `DisableCollision` | |
+| `npc_spawner` | `type`, `auto`, `ai` | `Spawn`, `Remove` | `OnSpawn`, `OnDeath` |
+| `vehicle_spawner` | `type`, `auto` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
+| `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
+| `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |
+| `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
+
+`classes.json` of the assets adds the game's:
+
+```json
+{ "format": "tinyengine.classes", "version": 1,
+  "enums": { "actor_type": ["player", "pedestrian"], "vehicle_type": ["car"] },
+  "state_data": { "objective": "text", "marker": "entity" },
+  "classes": [
+    { "name": "game_text", "value": true,
+      "keys": { "text": { "type": "text" }, "seconds": { "type": "fixed", "default": 4 } },
+      "inputs": { "Show": "none" }, "outputs": {} } ] }
+```
+
+- Types: `none`, `int`, `fixed` (seconds, metres), `bool`, `text`, `scene`, `spawn` (of the scene the
+  key `scene` names, else its own), `entity`, `group`, `cutscene`, `event`, `object`, `enum:<name>`.
+  An input type ending with `?` may have no parameter (0). A key without `default` is required.
+- `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
+- A class with an engine class's name adds to it. The enums name the game's C types, in order
+  (the demo asserts that they match).
+
+### 9.4 Loadgroups
+
+`scenes/<scene>.<name>.group.json` adds entities to a scene; they are absent until the group is
+loaded. Others name it `<scene>/<name>`.
+
+```json
+{ "format": "tinyengine.group", "version": 1, "start_loaded": false, "entities": [ … ] }
+```
+
+## 10. Gamestates
+
+```json
+{ "format": "tinyengine.gamestate", "version": 1,
+  "results": ["done", "failed"],
+  "loadgroups": ["test/mission_01"],
+  "vars": { "kills": 0 },
+  "start": "fight",
+  "on": [ { "output": "!player.OnDeath", "do": [ { "finish": "failed" } ] } ],
+  "states": {
+    "fight": {
+      "data": { "objective": "obj_guards" },
+      "enter": [ { "send": "test/alarm", "input": "Start", "param": 60 } ],
+      "on": [
+        { "output": "test/guard_*.OnDeath", "do": [ { "add": "kills", "value": 1 } ] },
+        { "var": "kills", "op": ">=", "value": 2, "do": [ "snapshot", { "goto": "leave" } ] } ] },
+    "leave": { "on": [ { "after": 5, "do": [ { "finish": "done" } ] } ] } } }
+```
+
+- **Machine:** `flags` (only in the ones the project starts: shared by all), `results`, `loadgroups`,
+  `vars`, `data`, `on` (rules of every state), `start`, `states`.
+- **State:** `run` (a gamestate run on top of this one while in the state), `loadgroups`, `data`
+  (keys of `state_data`), `enter`, `exit`, `on`. Only the top of a stack reacts.
+- **Rule:** one of `output` (`"<target>.<Output>"`, searched in every scene without one), `var`
+  (written; with `op` and `value` a condition), `result` (of `run`; `"*"`: any) or `after` (seconds in
+  the state); then `if` (all must hold) and `do`. The state's rules come before the machine's. All
+  the ones that answer run, until one changes the state.
+- **Conditions:** `{ "flag", "is" }`, `{ "var", "op", "value" }`, `{ "once": "<gamestate>.<result>" }`,
+  `{ "never": … }`, `{ "scene" }`. `op`: `==` (default), `!=`, `<`, `<=`, `>`, `>=`.
+- **Actions:** `{ "send", "input", "param", "delay" }`, `{ "set", "value" }`, `{ "add", "value" }`,
+  `{ "set_flag" }`, `{ "clear_flag" }`, `"snapshot"`, and as the last one, not in `enter` or
+  `exit`: `{ "goto" }`, `{ "finish" }`, `"restore"`.
+
+The compiler refuses unknown names, states nothing goes to, gamestates that run themselves or more
+than 4 deep, and one that two roots run. A gamestate may only name scenes that are compiled.

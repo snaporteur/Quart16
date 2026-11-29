@@ -20,6 +20,7 @@
  *                     debug mode
  *   g_cutscene.c/.h   cutscenes: the game's side of e_cutscene_*, the
  *                     reactions to their events
+ *   g_logic.c/.h      the game's entity classes, the objective (e_logic.h)
  * Every g_*.c may include game.h, which includes the module headers.
  *
  * File-local (static) names: the unit tests build game.c and every g_*.c as one
@@ -44,14 +45,15 @@
  *   3. e_play_update (e_play.h): the AI, the characters on foot, then the cars.
  *      The game's part, through its hooks: after each living character on foot
  *      has moved, G_INTENT_NEXT_WEAPON switches weapons (g_weapon_next), and
- *      the player's USE inside a door zone (tag `door`, props `to_scene` and
- *      `to_spawn`) asks for that scene (next_scene) instead of entering a car;
+ *      the player's USE goes to the entity it stands in (a door, a button)
+ *      instead of entering a car;
  *      once they all moved, g_weapon_update: cooldowns and shots.
- *   4. A scene asked for by a door: g_scene_switch.
- *   5. Camera: the debug free camera, or the follow camera on the player, or on
+ *   4. The entities and the gamestates: g_logic_update.
+ *   5. A scene asked for (next_scene): g_scene_switch.
+ *   6. Camera: the debug free camera, or the follow camera on the player, or on
  *      the player's car while it drives; on a dead player it keeps orbiting the
  *      body, its focus lowered to G_CAM_DEAD_FOCUS above the floor.
- *   6. Drawing: e_play_draw (characters on foot, corpses, cars), g_weapon_draw
+ *   7. Drawing: e_play_draw (characters on foot, corpses, cars), g_weapon_draw
  *      (weapons in hand, impact markers), then g_hud_draw (the 2D layer, over
  *      the 3D image).
  * In debug mode the player (and the car it drives) is frozen: not moved, still
@@ -105,6 +107,7 @@
 #include "g_weapon.h"
 #include "g_hud.h"
 #include "g_cutscene.h"
+#include "g_logic.h"
 
 /* "Use" (enter / leave a car, take a door): a button free in play mode. */
 #define G_BTN_USE         E_BTN_Y

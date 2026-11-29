@@ -39,7 +39,13 @@ const e_volume *e_world_vol_next(e_vol_iter *it)
             if (bx + r->x1 < it->cx0 || bx + r->x0 > it->cx1 || bz + r->z1 < it->cz0 ||
                 bz + r->z0 > it->cz1)
                 continue;
-            return &w->data->volumes[r->volume];
+            {
+                const e_volume *v = &w->data->volumes[r->volume];
+                unsigned gone = E_ENTS_ABSENT | E_ENTS_KILLED;
+                if (!(v->flags & E_VOL_ZONE)) gone |= E_ENTS_NOT_SOLID;
+                if (e_world_ent_has(w, v->entity, gone)) continue;
+                return v;
+            }
         }
         it->i = 0;
         if (++it->kx > it->kx1) {

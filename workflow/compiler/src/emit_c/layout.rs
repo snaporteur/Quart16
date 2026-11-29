@@ -226,8 +226,7 @@ pub(super) const E_INSTANCE: CStruct = CStruct {
         ("yaw", Angle),
         ("pitch", Angle),
         ("roll", Angle),
-        ("flags", U8),
-        ("pad", U8),
+        ("entity", U16),
     ],
 };
 pub(super) const E_CELL: CStruct = CStruct {
@@ -249,7 +248,8 @@ pub(super) const E_VOLUME: CStruct = CStruct {
         ("npts", U8),
         ("flags", U8),
         ("tag", U8),
-        ("pad", Array(&U8, 3)),
+        ("pad", U8),
+        ("entity", U16),
     ],
 };
 pub(super) const E_VOLREF: CStruct = CStruct {
@@ -367,6 +367,150 @@ pub(super) const E_GAME_DATA: CStruct = CStruct {
         ("cutscenes", Ptr),
         ("ncutscenes", U16),
         ("pad7", U16),
+        ("logic", Ptr),
+    ],
+};
+
+pub(super) const E_ENT: CStruct = CStruct {
+    name: "e_ent",
+    fields: &[
+        ("pos", Array(&Fx, 3)),
+        ("yaw", Angle),
+        ("instance", U16),
+        ("first_key", U16),
+        ("first_output", U16),
+        ("slot", U16),
+        ("group", U16),
+        ("cls", U8),
+        ("scene", U8),
+        ("noutputs", U8),
+        ("flags", U8),
+    ],
+};
+
+pub(super) const E_ENT_OUTPUT: CStruct = CStruct {
+    name: "e_ent_output",
+    fields: &[
+        ("param", Fx),
+        ("delay", Fx),
+        ("target", U16),
+        ("once", U16),
+        ("output", U8),
+        ("input", U8),
+        ("to", U8),
+        ("flags", U8),
+    ],
+};
+
+pub(super) const E_LOADGROUP: CStruct = CStruct {
+    name: "e_loadgroup",
+    fields: &[
+        ("first_ent", U16),
+        ("nents", U16),
+        ("scene", U8),
+        ("start_loaded", U8),
+        ("pad", U16),
+    ],
+};
+
+pub(super) const E_GS_RULE: CStruct = CStruct {
+    name: "e_gs_rule",
+    fields: &[
+        ("time", Fx),
+        ("arg", U16),
+        ("first_cond", U16),
+        ("first_action", U16),
+        ("kind", U8),
+        ("nconds", U8),
+        ("nactions", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+
+pub(super) const E_GS_COND: CStruct = CStruct {
+    name: "e_gs_cond",
+    fields: &[("value", Fx), ("index", U16), ("op", U8), ("cmp", U8)],
+};
+
+pub(super) const E_GS_ACTION: CStruct = CStruct {
+    name: "e_gs_action",
+    fields: &[
+        ("value", Fx),
+        ("delay", Fx),
+        ("target", U16),
+        ("op", U8),
+        ("input", U8),
+        ("to", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+
+pub(super) const E_GS_DATUM: CStruct =
+    CStruct { name: "e_gs_datum", fields: &[("value", Fx), ("key", U8), ("pad", Array(&U8, 3))] };
+
+pub(super) const E_GS_STATE: CStruct = CStruct {
+    name: "e_gs_state",
+    fields: &[
+        ("first_rule", U16),
+        ("first_enter", U16),
+        ("first_exit", U16),
+        ("first_group", U16),
+        ("first_datum", U16),
+        ("run", U16),
+        ("nrules", U8),
+        ("nenter", U8),
+        ("nexit", U8),
+        ("ngroups", U8),
+        ("ndata", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+
+pub(super) const E_GS_MACHINE: CStruct = CStruct {
+    name: "e_gs_machine",
+    fields: &[
+        ("first_state", U16),
+        ("first_rule", U16),
+        ("first_group", U16),
+        ("first_datum", U16),
+        ("first_var", U16),
+        ("start", U16),
+        ("nstates", U8),
+        ("nrules", U8),
+        ("ngroups", U8),
+        ("ndata", U8),
+        ("nvars", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+
+pub(super) const E_LOGIC_DATA: CStruct = CStruct {
+    name: "e_logic_data",
+    fields: &[
+        ("ents", Ptr),
+        ("outputs", Ptr),
+        ("keys", Ptr),
+        ("groups", Ptr),
+        ("machines", Ptr),
+        ("states", Ptr),
+        ("rules", Ptr),
+        ("conds", Ptr),
+        ("actions", Ptr),
+        ("data", Ptr),
+        ("lists", Ptr),
+        ("vars", Ptr),
+        ("slots", Ptr),
+        ("roots", Ptr),
+        ("nents", U16),
+        ("ngroups", U16),
+        ("nmachines", U16),
+        ("nonce", U16),
+        ("nslots", U16),
+        ("nvars", U16),
+        ("nflags", U16),
+        ("nresults", U16),
+        ("nroots", U16),
+        ("pad", U16),
     ],
 };
 
@@ -428,7 +572,7 @@ pub(super) const E_FONT: CStruct = CStruct {
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 34] = [
+const ALL_STRUCTS: [&CStruct; 44] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -462,6 +606,16 @@ const ALL_STRUCTS: [&CStruct; 34] = [
     &E_CUT_EVENT,
     &E_CUT_SUBTITLE,
     &E_CUTSCENE,
+    &E_ENT,
+    &E_ENT_OUTPUT,
+    &E_LOADGROUP,
+    &E_GS_RULE,
+    &E_GS_COND,
+    &E_GS_ACTION,
+    &E_GS_DATUM,
+    &E_GS_STATE,
+    &E_GS_MACHINE,
+    &E_LOGIC_DATA,
     &E_GAME_DATA,
 ];
 
@@ -518,7 +672,7 @@ mod tests {
         assert_eq!(E_VOLUME.size(), 36);
         assert_eq!(E_VOLREF.size(), 6);
         assert_eq!(E_PROP.size(), 8);
-        assert_eq!(E_GAME_DATA.size(), 152);
+        assert_eq!(E_GAME_DATA.size(), 156);
         assert_eq!(E_CUT_CAMERA.size(), 32);
         assert_eq!(E_CUT_POSE.size(), 20);
         assert_eq!(E_CUT_ACTOR.size(), 12);
@@ -533,7 +687,7 @@ mod tests {
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 80);
-        assert_eq!(E_GAME_DATA.layout(8).0, 232);
+        assert_eq!(E_GAME_DATA.layout(8).0, 240);
         assert_eq!(E_CUT_ACTOR.layout(8).0, 16);
         assert_eq!(E_CUT_SUBTITLE.layout(8).0, 24);
         assert_eq!(E_CUTSCENE.layout(8).0, 48);

@@ -27,6 +27,7 @@
 mod assets;
 mod cutscene;
 mod game;
+mod logic;
 mod map;
 mod roads;
 mod units;
@@ -34,6 +35,7 @@ mod units;
 pub use assets::*;
 pub use cutscene::*;
 pub use game::*;
+pub use logic::*;
 pub use map::*;
 pub use roads::*;
 pub use units::*;

@@ -40,7 +40,7 @@ recompiles changed assets.
 | I want to… | Edit | Then |
 |---|---|---|
 | Write or change a cutscene | `assets/cutscenes/<name>.cutscene.json` ([formats](formats.md#6-cutscene-file); `intro` and `talk` are the examples); start it with `g_cutscene_play(e, DATA_CUTSCENE_<NAME>)` | rebuild |
-| React to a cutscene event, chain cutscenes | `g_cut_on_event`, `g_cut_on_end` in `game/g_cutscene.c` (`DATA_EVENT_<NAME>`) | rebuild, `test_cutscene` |
+| React to a cutscene event, chain cutscenes | `cutscene_event` and `point_cutscene` entities in the scene file ([formats §9](formats.md#9-entities-classes-and-loadgroups)); in C, `g_cut_on_event`, `g_cut_on_end` | rebuild, `test_cutscene` |
 | Change or remove the intro | `start.cutscene` in `assets/project.json`, `assets/cutscenes/intro.cutscene.json` | rebuild; `test_city` (`the_city_starts_with_its_intro`) |
 | Change what the game does during a cutscene | `g_cutscene_play`, `g_cutscene_update` in `g_cutscene.c` | rebuild, `test_cutscene` |
 | Change the cutscene buttons or the subtitle look | `E_CUTSCENE_BTN_*` in `engine/e_engine.h`; `E_SUBTITLE_*` in `engine/core/e_config.h` (box width also in `SUBTITLE_W`, `compiler/cutscene.rs`); drawing in `e_cut_draw_line` (`engine/play/e_cutscene.c`) | rebuild |
@@ -55,7 +55,14 @@ recompiles changed assets.
 | Add a 3D model (object) | `assets/objects/<name>.object.json` ([formats §5](formats.md#5-object-file)); its materials in `materials` of `project.json`. A thin model whose box looks wrong from afar needs an authored `far_mesh` | rebuild; use `DATA_PREFAB_<NAME>` (alphabetical: never hard-code indices) |
 | Give an object walls, a floor, a bridge deck or an invisible collision | `volumes` in the object file (`solid` drawn and blocking, `collision` blocking only, `detail` drawn only; [formats §5.1](formats.md#51-volumes)) | rebuild |
 | Add a zone and react to it in C | a `zone` volume with a `tag`, `props` on the instance; `e_world_zones_at` (`DATA_TAG_*`), `e_world_prop` (`DATA_PROP_*`), `e_world_instance` | rebuild |
-| Add an interior or another scene, and a door | a new `assets/scenes/<name>.scene.json` (and grids, a `camera` distance for small rooms), in `scenes` of `project.json`; a door is an instance of an object with a `zone` tagged `door` and the props `to_scene`, `to_spawn` (see `objects/door.object.json`, `test.scene.json`). The switch: `g_scene_switch`, `g_door` in `game.c` | rebuild; `test_scenes` |
+| Add an interior or another scene, and a door | a new `assets/scenes/<name>.scene.json` (and grids, a `camera` distance for small rooms), in `scenes` of `project.json`; a door is an entity of class `trigger_changescene` on an object with a zone (`door_room` in `test.scene.json`). The switch: `g_scene_switch` in `game.c` | rebuild; `test_scenes` |
+| Make objects react to each other, add a trigger, a button, a timer, a spawner | `class`, `outputs` in the scene's `entities` ([formats §9](formats.md#9-entities-classes-and-loadgroups), [logic](logic.md)) | rebuild |
+| Make content come and go | a loadgroup, `assets/scenes/<scene>.<name>.group.json` | rebuild, `test_logic` |
+| Write a mission, a story, any sequence | `assets/gamestates/<name>.gamestate.json` ([formats §10](formats.md#10-gamestates); `story`, `mission_01`), started by `gamestates` of the project | rebuild, `test_logic` |
+| Add an entity class to the game | `assets/classes.json`, then `g_lg_input`, `g_lg_event` in `game/g_logic.c` | rebuild |
+| Add an entity class to the engine | `compiler/classes.json`, the `E_CLASS_*`, `E_IN_*`, `E_OUT_*`, `E_KEY_*` of `e_assets.h`, then `logic/e_logic.c` or `play/e_play_classes.c` | rebuild, `test_logic` |
+| Show something of the current gamestate | `state_data` in `classes.json`; `e_logic_state_data`; the demo: `g_logic_objective`, `g_hud_logic` | rebuild |
+| Change the limits of the logic | `E_MAX_ENTS`… in `e_config.h` and the same in `compiler/logic.rs` (asserted) | rebuild, `test_logic` |
 | Tilt an object | placed: `pitch`, `roll` on the instance; moving: `e_draw_prefab_rot` | rebuild; `test_rendering` (`tilted_objects`) |
 | Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player` and `pedestrian` are the examples); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
 | Give an object distant sprites, change its levels of detail | `impostor`, `lod`, `far_mesh` in the object file ([formats §5.3](formats.md#53-lod)) | rebuild; `test_limbs` |
@@ -136,6 +143,9 @@ version; then measure the frame buffers, the NumWorks RAM and the Casio frame ra
 | `play/e_ai.h`, `e_ai.c`, `e_ai_walk.c`, `e_ai_traffic.c` | spawner and alerts, walkers, drivers | `e_ai_init`, `e_ai_traffic_init`, `e_ai_update`, `e_ai_think`, `e_ai_drive`, `e_ai_alert` |
 | `play/e_game_camera.*` | follow and free cameras | `e_follow_cam_update`, `e_fly_cam_update` |
 | `play/e_cutscene.*` | cutscene player (public API in `e_engine.h`) | `e_cut_step`, `e_cut_camera_apply`, `e_cut_draw` |
+| `logic/e_logic.h`, `e_logic.c` | entities, messages, loadgroups, zones | `e_logic_init`, `e_logic_start`, `e_logic_update`, `e_logic_use`, `e_logic_fire`, `e_logic_send` |
+| `logic/e_gamestate.c` | state machines | `gs_do`, `gs_rules`, `e_logic_state_data` |
+| `play/e_play_classes.*` | the player's, spawners' and triggers' classes | `e_play_classes`, `e_play_spawned` |
 | `play/*_internal.h`, `e_play_math.h` | shared private layouts and helpers | `e_play__emit` |
 
 ## 3. Game (`src/game/`)
@@ -143,11 +153,12 @@ version; then measure the frame buffers, the NumWorks RAM and the Casio frame ra
 | File | Role | Key entry points |
 |---|---|---|
 | `game.h` | **frame order**, controls, `g_state`, button bindings | read its header comment first |
-| `game.c` | `g_init`, `g_update`, controls, respawn, doors and scenes, cameras | `g_intent_from_input`, `g_scene_switch`, `g_place`, `g_set_player` |
+| `game.c` | `g_init`, `g_update`, controls, respawn, scenes, cameras | `g_intent_from_input`, `g_scene_switch`, `g_place`, `g_set_player` |
 | `g_defs.*` | types, pools, AI, traffic and camera settings, intent bits | `g_actors_config`, `g_vehicles_config`, `g_ai_config`, `g_traffic_config`, `g_camera_config` |
 | `g_weapon.*` | pistol and rifle | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw` |
 | `g_hud.*` | health, weapon, debug information | `g_hud_update`, `g_hud_draw` |
 | `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update`, `g_cutscene_set_intro` |
+| `g_logic.*` | the game's entity classes, the objective | `g_logic_update`, `g_logic_use`, `g_logic_objective` |
 
 ## 4. Host tools (`workflow/`)
 
@@ -165,6 +176,7 @@ The asset compiler (`workflow/compiler/`):
 | `roads.rs`, `roads/` | road graph |
 | `pvs.rs`, `pvs/` | visibility sets |
 | `palette.rs` | shared palette and shade tables |
+| `logic.rs`, `classes.json`, `source/logic.rs`, `emit_c/logic.rs` | entities and gamestates: names to indices, checks |
 | `ir.rs`, `ir/` | intermediate representation and the constants shared with the engine |
 | `emit_c.rs`, `emit_c/` | `data.c` and `data.h`; C struct layouts (`layout.rs`), `ASSETS_VERSION` |
 | `report.rs` | the `--report` table and budget checks |
@@ -198,6 +210,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_city`, `test_roads_city` | the big map: PVS, streaming, drive, roof camera, intro, lanes |
 | `test_scenes` | scene table, `e_set_scene`, both doors |
 | `test_cutscene` | the cutscene player and the game's side |
+| `test_logic` | the logic module alone, then the demo's entities, loadgroups and gamestates |
 | `test_text` | 2D layer against a reference painted from the font, HUD |
 | `test_limbs` | characters, impostors, animations |
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |
@@ -207,6 +220,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_death`, `test_death_city` | deaths, crushing, alerts, respawn; a long run in the city |
 | `test_lamps_city` | street lamp placement, unlit light, props |
 | `check_no_float.cmake` | `no_float_in_src` |
+| `check_logic_layer.cmake` | `logic_knows_no_gameplay`: what `engine/logic/` may include |
 | `bench_city.c`, `bench_raster.c` | benchmarks, not tests |
 
 Helpers: `e_test.h` (framework, `E_TEST_GAME_STUBS`), `game_unity.h` (the whole game in one

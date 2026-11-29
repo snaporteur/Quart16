@@ -652,17 +652,17 @@ static const e_vxz vol_pts[] = {
 };
 #define FLAT(h) { (h), 0, 0 }
 static const e_volume map_d_volumes[4] = {
-    { &vol_pts[0], FLAT(E_FX(2)), FLAT(E_FX_FRAC(5, 2)), 0, 4, E_VOL_BLOCKS, 0, { 0, 0, 0 } },
+    { &vol_pts[0], FLAT(E_FX(2)), FLAT(E_FX_FRAC(5, 2)), 0, 4, E_VOL_BLOCKS, 0, 0, 0 },
     { &vol_pts[4], FLAT(0), { E_FX_FRAC(5, 2), 0, -E_FX_FRAC(5, 16) }, 0, 4, E_VOL_BLOCKS, 0,
-      { 0, 0, 0 } },
-    { &vol_pts[8], FLAT(0), FLAT(E_FX(3)), 0, 4, E_VOL_BLOCKS, 0, { 0, 0, 0 } },
-    { &vol_pts[12], FLAT(0), FLAT(E_FX(2)), 1, 4, E_VOL_ZONE, 3, { 0, 0, 0 } },
+      0, 0 },
+    { &vol_pts[8], FLAT(0), FLAT(E_FX(3)), 0, 4, E_VOL_BLOCKS, 0, 0, 0 },
+    { &vol_pts[12], FLAT(0), FLAT(E_FX(2)), 1, 4, E_VOL_ZONE, 3, 0, 0 },
 };
 static const e_volref map_d_refs[4] = {
     { 0, 5, 1, 6, 5 }, { 1, 5, 6, 6, 9 }, { 2, 11, 3, 12, 4 }, { 3, 1, 1, 1, 1 },
 };
 static const e_instance map_d_instances[2] = {
-    { 0, 3 * 256, 0, 5 * 256, 0, 0, 0, 0, 0 }, { 0, 3 * 256, 256, 3 * 256, 0, 0, 0, 0, 0 },
+    { 0, 3 * 256, 0, 5 * 256, 0, 0, 0, 0 }, { 0, 3 * 256, 256, 3 * 256, 0, 0, 0, 0 },
 };
 static const e_prop map_d_props[3] = {
     { 1, 1, 0, 42 }, { 1, 2, 0, -5 }, { 1, 4, 0, 7 },

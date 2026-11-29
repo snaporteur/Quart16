@@ -3,37 +3,16 @@
 What is ahead. How the current engine works is described in [docs/](docs/architecture.md).
 Anything marked "to settle" has not been decided.
 
-## Data-driven events
+## Logic
 
-The next project: describe what happens in a game (missions, doors, pickups, reactions) as
-data instead of C.
+Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)). Ahead:
 
-**Design direction** (discussed with the owner):
-
-- **Rules that react to triggers**: when something happens, and optionally under a condition,
-  do one or several actions.
-- **Indexed by trigger**, so that an event only looks at the rules it concerns.
-- **Compiled to `const` tables** by the asset compiler and read from flash.
-- **Fixed-size state** (flags, counters, timers), declared as limits in `e_config.h`.
-- **No scripting language.**
-- **An escape hatch to C** for what the rules cannot express.
-- It plugs into the **single play listener** (`e_play_set_listener`).
-
-**What exists to build on:** the play events (`E_PLAY_*`: spawns, damage, deaths, revival,
-player and vehicle changes, hits), cutscene events (`e_cutscene_event`), zones with tags and
-instance properties (`e_world_zones_at`, `e_world_prop`), scene switching, and names turned
-into `DATA_*` constants by the compiler.
-
-**To settle:**
-
-- The demo already uses the listener (`g_on_event` in `game.c`): either the event system owns it
-  and forwards to the game, or the engine allows more than one.
-- The listener runs inside the call that caused the event and must not spawn or remove actors
-  or vehicles: actions that do so have to be queued and run from the frame.
-- Zones only answer "which zones contain this point": triggers on entering or leaving need that
-  state to be tracked.
-- The file format, the set of triggers, conditions and actions, and where the state is saved
-  across scenes.
+- **Moving objects** (an animated `func_door`, a lift): an object of the scene cannot move, and
+  the 28 places of `E_MAX_DYNAMIC` are taken by the demo.
+- **Triggers touched by others than the player**: one zone query per tracked actor and frame.
+- **Orders for spawned actors** (go there, follow, attack): `npc_spawner` only has the AI or nothing.
+- **Content in the city**: it has no entity yet; the demo of the module is the small test project.
+- **Saving**: the state is one block without pointers but to flash; no platform code stores it.
 
 ## Editor
 
@@ -89,7 +68,6 @@ Open design questions:
 
 | Issue | Where |
 |---|---|
-| A road graph in a scene other than the start scene gives a `data.c` that does not compile: the graph is declared as `s_roads` but referenced by the scene's prefixed name | `workflow/compiler/src/emit_c/roads.rs` |
 | The collision profile of the ramps is 0.25 m above the ramp model at its three inner cell edges | `workflow/test_assets_gen/src/terrain.rs` (`RAMP_PROFILE`), `assets/objects/ramp.object.json` |
 | `drive_across_the_city` asserts on host timings and can fail on a loaded machine | `tests/test_city.c` |
 | `E_NUMWORKS_LTO=ON` builds the app but fails to link the emulator (`guest.c is not in the OS region`) | `platform/numworks/emu/guest.ld` |
@@ -101,7 +79,7 @@ Open design questions:
 
 | Limit | Detail |
 |---|---|
-| NumWorks RAM | 5 416 B free of 149 080 |
+| NumWorks RAM | 5 380 B free of 149 080 |
 | Draw distance | at most 26.18 m with the 3×3 chunk window ([guide](docs/guide.md#draw-distance)) |
 | Visibility sets | little gain on the demo city: 3.76 chunks drawn on average instead of 4.00 on random cameras (`test_city`) |
 | Vehicle types | `half_l` ≤ 3 × `probe_half`; at most 40 m/s |

@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.scene", "version": 1,
+  "format": "tinyengine.scene", "version": 2,
   "size": [128, 128],
   "pvs": true,
   "roads": true,
@@ -9,7 +9,7 @@
   },
   "terrain": { "materials": ["road", "sidewalk", "grass", "concrete"] },
   "spawns": { "start": { "pos": [131, 108], "yaw": 270 } },
-  "instances": [
+  "entities": [
     { "id": "block_long_001", "object": "block_long", "pos": [118, 0.25, 52], "yaw": 270 },
     { "id": "building_a_001", "object": "building_a", "pos": [128, 0.25, 52], "yaw": 0 },
     { "id": "block_long_002", "object": "block_long", "pos": [138, 0.25, 52], "yaw": 270 },

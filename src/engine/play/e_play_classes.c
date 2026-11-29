@@ -1,0 +1,320 @@
+/*
+ * e_play_classes.c - the entity classes of the gameplay modules
+ * (e_play_classes.h). A spawner's value is 1 + the index of what it spawned, 0
+ * without; E_ENTS_ON: it wants something; E_ENTS_SPENT: its actor died, so it
+ * does not spawn again by itself.
+ */
+#include "e_play_classes.h"
+#include "e_play_internal.h"
+
+#define PLAYER_ENT 0
+
+static int cls_of(e_engine *e, int ent)
+{
+    return e_logic_get_data(e)->ents[ent].cls;
+}
+
+static int is_spawner(int cls)
+{
+    return cls == E_CLASS_NPC_SPAWNER || cls == E_CLASS_VEHICLE_SPAWNER;
+}
+
+int e_play_spawned(e_engine *e, int ent)
+{
+    const int32_t *v = e_logic_value(e, ent);
+    return v != NULL && is_spawner(cls_of(e, ent)) ? (int)*v - 1 : -1;
+}
+
+/* The spawner of class `cls` in the current scene that holds `index`, or -1. */
+static int owner_of(e_engine *e, int cls, int index)
+{
+    const e_logic_data *d = e_logic_get_data(e);
+    const unsigned scene = e_engine_world(e)->data->scene;
+    int s;
+    if (index < 0) return -1;
+    for (s = 0; s < d->nslots; s++) {
+        int ent = d->slots[s];
+        if (d->ents[ent].cls == cls && d->ents[ent].scene == scene &&
+            e_play_spawned(e, ent) == index) {
+            return ent;
+        }
+    }
+    return -1;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Spawning                                                                  */
+/* ------------------------------------------------------------------------- */
+
+/* Metres to the player, squared. */
+static int64_t dist2(e_engine *e, const e_body *b)
+{
+    const e_actor *p = e_actor_player(e);
+    int64_t dx, dz;
+    if (p == NULL) return 0;
+    dx = (b->x - p->body.x) / E_FX_ONE;
+    dz = (b->z - p->body.z) / E_FX_ONE;
+    return dx * dx + dz * dz;
+}
+
+/* Frees a slot: the AI's actor on foot the farthest from the player. */
+static void evict_actor(e_engine *e)
+{
+    int i, best = -1;
+    int64_t far2 = -1;
+    for (i = 0; i < e_actor_capacity(e); i++) {
+        const e_actor *a = e_actor_get(e, i);
+        if (!(a->flags & E_ACTOR_ACTIVE) || (a->flags & E_ACTOR_IN_VEHICLE) ||
+            a->ctrl != E_CTRL_AI || !e_actor_can_despawn(a) || dist2(e, &a->body) <= far2) {
+            continue;
+        }
+        far2 = dist2(e, &a->body);
+        best = i;
+    }
+    if (best >= 0) (void)e_actor_remove(e, best);
+}
+
+static void evict_vehicle(e_engine *e, const e_vehicle_ops *ops)
+{
+    const e_vehicles *m = e_engine_play(e)->vehicles;
+    int i, best = -1;
+    int64_t far2 = -1;
+    for (i = 0; i < e_play__nvehicles(e_engine_play(e)); i++) {
+        const e_vehicle *v = &m->items[i];
+        const e_actor *d = e_actor_get(e, v->driver);
+        if (!(v->flags & E_VEHICLE_ACTIVE) || (v->flags & E_VEHICLE_PERSISTENT) ||
+            (d != NULL && !e_actor_can_despawn(d)) || dist2(e, &v->body) <= far2) {
+            continue;
+        }
+        far2 = dist2(e, &v->body);
+        best = i;
+    }
+    if (best >= 0) ops->remove(e, best);
+}
+
+static int count_free(e_engine *e, int vehicles)
+{
+    const e_play *p = e_engine_play(e);
+    int i, n = vehicles ? e_play__nvehicles(p) : e_play__nactors(p);
+    for (i = 0; i < n; i++) {
+        unsigned f = vehicles ? p->vehicles->items[i].flags : p->actors->items[i].flags;
+        if (!(f & (vehicles ? E_VEHICLE_ACTIVE : E_ACTOR_ACTIVE))) return 1;
+    }
+    return 0;
+}
+
+static void spawn(e_engine *e, int ent)
+{
+    const e_ent *t = &e_logic_get_data(e)->ents[ent];
+    int32_t *value = e_logic_value(e, ent);
+    int index = -1;
+    if (t->cls == E_CLASS_NPC_SPAWNER) {
+        uint8_t ctrl = e_logic_key(e, ent, E_KEY_NPC_AI) ? E_CTRL_AI : E_CTRL_NONE;
+        if (!count_free(e, 0)) evict_actor(e);
+        index = e_actor_spawn(e, (int)e_logic_key(e, ent, E_KEY_NPC_TYPE), t->pos[0], t->pos[2],
+                              t->yaw, ctrl, E_ACTOR_PERSISTENT);
+    } else {
+        const e_vehicles *m = e_engine_play(e)->vehicles;
+        if (m == NULL) return;
+        if (!count_free(e, 1)) evict_vehicle(e, m->ops);
+        index = m->ops->spawn(e, (int)e_logic_key(e, ent, E_KEY_VEHICLE_TYPE), t->pos[0],
+                              t->pos[2], t->yaw, E_VEHICLE_PERSISTENT);
+    }
+    if (index < 0) return;   /* full: again next frame */
+    *value = index + 1;
+    e_logic_fire(e, ent, E_OUT_ON_SPAWN, 0, -1);
+}
+
+/* Removes what the spawner holds. */
+static void release(e_engine *e, int ent)
+{
+    int index = e_play_spawned(e, ent);
+    e_logic_set_state(e, ent, E_ENTS_ON, 0);
+    *e_logic_value(e, ent) = 0;
+    if (index < 0) return;
+    if (cls_of(e, ent) == E_CLASS_NPC_SPAWNER) {
+        (void)e_actor_remove(e, index);
+    } else if (e_engine_play(e)->vehicles != NULL) {
+        e_engine_play(e)->vehicles->ops->remove(e, index);
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* What the modules say                                                      */
+/* ------------------------------------------------------------------------- */
+
+/* Fires `output` of every game_events of the current scene. */
+static void fire_events(e_engine *e, int output, int32_t value)
+{
+    const e_logic_data *d = e_logic_get_data(e);
+    int i;
+    for (i = 1; i < d->nents; i++) {
+        if (d->ents[i].cls == E_CLASS_GAME_EVENTS && e_logic_live(e, i)) {
+            e_logic_fire(e, i, output, value, -1);
+        }
+    }
+}
+
+static void react(e_engine *e, const e_play_event *ev)
+{
+    const int player = e_actors_player(e);
+    const int is_player = ev->actor >= 0 && ev->actor == player;
+    int ent;
+    switch (ev->kind) {
+    case E_PLAY_ACTOR_DIED:
+        if (is_player) e_logic_fire(e, PLAYER_ENT, E_OUT_ON_DEATH, 0, PLAYER_ENT);
+        ent = owner_of(e, E_CLASS_NPC_SPAWNER, ev->actor);
+        if (ent >= 0) {
+            e_logic_set_state(e, ent, E_ENTS_ON, E_ENTS_SPENT);
+            e_logic_fire(e, ent, E_OUT_ON_DEATH, 0, ev->other == player ? PLAYER_ENT : -1);
+        }
+        fire_events(e, E_OUT_ON_ACTOR_DIED, 0);
+        if (!is_player && ev->other >= 0 && ev->other == player) {
+            fire_events(e, E_OUT_ON_PLAYER_KILL, 0);
+        }
+        break;
+    case E_PLAY_ACTOR_HURT:
+        if (is_player) e_logic_fire(e, PLAYER_ENT, E_OUT_ON_HURT, ev->value, PLAYER_ENT);
+        break;
+    case E_PLAY_ACTOR_REVIVED:
+        if (is_player) e_logic_fire(e, PLAYER_ENT, E_OUT_ON_REVIVED, 0, PLAYER_ENT);
+        break;
+    case E_PLAY_ACTOR_REMOVING:
+        ent = owner_of(e, E_CLASS_NPC_SPAWNER, ev->actor);
+        if (ent >= 0) {
+            *e_logic_value(e, ent) = 0;
+            e_logic_set_state(e, ent, E_ENTS_ON, 0);
+        }
+        break;
+    case E_PLAY_VEHICLE_REMOVING:
+        ent = owner_of(e, E_CLASS_VEHICLE_SPAWNER, ev->vehicle);
+        if (ent >= 0) {
+            *e_logic_value(e, ent) = 0;
+            e_logic_set_state(e, ent, E_ENTS_ON, 0);
+        }
+        break;
+    case E_PLAY_VEHICLE_ENTERED:
+        if (is_player) {
+            e_logic_fire(e, PLAYER_ENT, E_OUT_ON_ENTER_VEHICLE, 0, PLAYER_ENT);
+            ent = owner_of(e, E_CLASS_VEHICLE_SPAWNER, ev->vehicle);
+            if (ent >= 0) e_logic_fire(e, ent, E_OUT_ON_ENTERED, 0, PLAYER_ENT);
+        }
+        break;
+    case E_PLAY_VEHICLE_LEFT:
+        if (is_player) e_logic_fire(e, PLAYER_ENT, E_OUT_ON_LEAVE_VEHICLE, 0, PLAYER_ENT);
+        break;
+    case E_PLAY_PLAYER_CHANGED:
+        if (ev->other != ev->actor) e_logic_teleported(e);
+        break;
+    case E_PLAY_VEHICLE_HIT:
+        fire_events(e, E_OUT_ON_VEHICLE_HIT, 0);
+        break;
+    default:
+        break;
+    }
+}
+
+/* ------------------------------------------------------------------------- */
+/* The set                                                                   */
+/* ------------------------------------------------------------------------- */
+
+static void set_init(e_engine *e)
+{
+    e_engine_play(e)->logic_react = react;
+}
+
+static int player_input(e_engine *e, const e_ent_msg *m)
+{
+    const int me = e_actors_player(e);
+    e_actor *a = e_actor_get(e, me);
+    int max;
+    if (m->input != E_IN_HURT && m->input != E_IN_HEAL && m->input != E_IN_DIE) return 0;
+    if (!e_actor_alive(a)) return 1;
+    switch (m->input) {
+    case E_IN_HURT:
+        (void)e_actor_damage(e, me, (int)m->param, -1);
+        break;
+    case E_IN_HEAL:
+        max = e_actor_type_of(e, a)->max_health;
+        if (m->param > 0) {
+            a->health = (uint8_t)(m->param > max - a->health ? max : a->health + m->param);
+        }
+        break;
+    default:
+        e_actor_kill(e, me, -1);
+        break;
+    }
+    return 1;
+}
+
+static int set_input(e_engine *e, int ent, const e_ent_msg *m)
+{
+    int cls = cls_of(e, ent);
+    if (cls == E_CLASS_PLAYER) return player_input(e, m);
+    if (!is_spawner(cls)) return 0;
+    if (m->input == E_IN_SPAWN) {
+        if (e_play_spawned(e, ent) >= 0 && !(e_logic_state(e, ent) & E_ENTS_SPENT)) {
+            return 1;   /* it already has one */
+        }
+        release(e, ent);
+        e_logic_set_state(e, ent, E_ENTS_SPENT, E_ENTS_ON);
+    } else if (m->input == E_IN_REMOVE) {
+        release(e, ent);
+        e_logic_set_state(e, ent, 0, E_ENTS_SPENT);
+    } else {
+        return 0;
+    }
+    return 1;
+}
+
+static int set_event(e_engine *e, int ent, int event, int32_t arg)
+{
+    int cls = cls_of(e, ent);
+    if (is_spawner(cls)) {
+        unsigned s = e_logic_state(e, ent);
+        if (event == E_ENT_EV_ENTER) {
+            int aut = (int)e_logic_key(e, ent, cls == E_CLASS_NPC_SPAWNER
+                                                   ? (int)E_KEY_NPC_AUTO
+                                                   : (int)E_KEY_VEHICLE_AUTO);
+            *e_logic_value(e, ent) = 0;   /* nothing follows from another scene */
+            if (aut && !(s & E_ENTS_SPENT)) e_logic_set_state(e, ent, 0, E_ENTS_ON);
+        } else if (event == E_ENT_EV_LEAVE) {
+            release(e, ent);
+        }
+        return 1;
+    }
+    if (cls == E_CLASS_TRIGGER_HURT) {
+        int32_t *value = e_logic_value(e, ent);
+        if (event == E_ENT_EV_TOUCH) {
+            *value = e_logic_key(e, ent, E_KEY_HURT_INTERVAL);
+        } else if (event == E_ENT_EV_INSIDE) {
+            *value -= arg;
+            if (*value <= 0) {
+                e_ent_msg m;
+                *value = e_logic_key(e, ent, E_KEY_HURT_INTERVAL);
+                m.input = E_IN_HURT;
+                m.param = e_logic_key(e, ent, E_KEY_HURT_DAMAGE);
+                m.activator = m.caller = ent;
+                (void)player_input(e, &m);
+            }
+        }
+        return 1;
+    }
+    return 0;
+}
+
+static void set_update(e_engine *e, e_fx dt)
+{
+    const e_logic_data *d = e_logic_get_data(e);
+    int s;
+    (void)dt;
+    for (s = 0; s < d->nslots; s++) {
+        int ent = d->slots[s];
+        if (is_spawner(d->ents[ent].cls) && e_logic_live(e, ent) &&
+            (e_logic_state(e, ent) & E_ENTS_ON) && e_play_spawned(e, ent) < 0) {
+            spawn(e, ent);
+        }
+    }
+}
+
+const e_class_set e_play_classes = { set_init, set_input, set_event, set_update };

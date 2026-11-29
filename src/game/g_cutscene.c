@@ -18,25 +18,18 @@ static uint8_t g_cut_no_intro;
 /* ------------------------------------------------------------------------- */
 
 /* An event of the running cutscene (or one left when it ended): `event` is a
- * DATA_EVENT_<NAME>. Guard each name with #ifdef: a project only defines the
- * events of its own cutscenes. */
+ * DATA_EVENT_<NAME>. The entities of class cutscene_event answer to it. */
 static void g_cut_on_event(e_engine *e, int event)
 {
-    (void)e;
-    (void)event;
-#ifdef DATA_EVENT_GIVE_AMMO
-    if (event == DATA_EVENT_GIVE_AMMO) {
-        g_weapon_give(g_player_index(), G_WPN_PISTOL, 10);
-    }
-#endif
+    g_logic_cutscene_event(e, event);
 }
 
 /* Cutscene `id` is over and the world is back: the place to chain another one
- * (g_cutscene_play) or to start a mission. */
+ * (g_cutscene_play) or to start a mission. Its
+ * point_cutscene entities fire OnEnd. */
 static void g_cut_on_end(e_engine *e, int id)
 {
-    (void)e;
-    (void)id;
+    g_logic_cutscene_end(e, id);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -88,8 +81,10 @@ int g_cutscene_update(e_engine *e, e_input *in, e_fx dt)
         p = g_player();
         e_actor_place(e, p, pos.x, pos.z, yaw);
         p->body.y = pos.y;
+        e_logic_teleported(e);
     }
     while ((event = e_cutscene_event(e)) >= 0) g_cut_on_event(e, event);
+    e_logic_update(e, 0, NULL); /* what they asked, without waiting for the end */
     if (running) {
         e_play_draw(e);   /* the world stays on screen, frozen */
         return 1;

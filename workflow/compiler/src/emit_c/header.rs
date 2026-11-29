@@ -137,6 +137,13 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
             )?;
         }
     }
+    let logic = super::logic::names(g);
+    if !logic.is_empty() {
+        let _ = writeln!(o, "\n/* Entities and gamestates (e_logic.h). */");
+    }
+    for (name, v) in logic {
+        define(&mut o, name, v.to_string())?;
+    }
     let _ = writeln!(o, "\n#endif /* DATA_H */");
     Ok(o)
 }

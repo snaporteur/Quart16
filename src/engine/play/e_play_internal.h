@@ -17,6 +17,8 @@ typedef struct e_vehicle_ops {
     void (*draw)(e_engine *e);
     int  (*try_enter)(e_engine *e, int actor);
     void (*exit)(e_engine *e, int vehicle);
+    int  (*spawn)(e_engine *e, int type, e_fx x, e_fx z, e_angle heading, uint8_t flags);
+    int  (*remove)(e_engine *e, int vehicle);
 } e_vehicle_ops;
 
 /* What the AI module offers the frame, set by e_ai_init. */
@@ -53,12 +55,14 @@ typedef struct e_play {
     const e_ai_ops *ai_ops;     /* non-NULL when `ai` is */
     e_play_listener_fn listener;
     void *user;                 /* of the listener */
+    void (*logic_react)(e_engine *e, const e_play_event *ev); /* set by
+                                   e_play_classes (e_play_classes.h) */
 } e_play;
 
 /* The hub of an engine (e_engine.c). */
 e_play *e_engine_play(e_engine *e);
 
-/* Sends an event: the vehicles react, then the AI, then the game's listener.
+/* Sends an event: the vehicles react, then the AI, the logic, then the game's listener.
  * Unused indices are -1. */
 void e_play__emit(e_engine *e, int kind, int actor, int other, int vehicle, int32_t value);
 

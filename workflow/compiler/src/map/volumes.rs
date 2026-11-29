@@ -6,8 +6,8 @@ use anyhow::{Context, Result, bail};
 use super::MapContext;
 use super::instances::Placed;
 use crate::ir::{
-    CHUNK_CELLS, CHUNK_SIZE_M, IrInstance, IrMap, IrPlane, IrVolRef, IrVolume, VOL_BLOCKS,
-    VOL_ZONE, rotate_y, to_fx,
+    CELL_NO_FLOOR, CHUNK_CELLS, CHUNK_SIZE_M, IrInstance, IrMap, IrPlane, IrVolRef, IrVolume,
+    VOL_BLOCKS, VOL_ZONE, degrees_to_angle, m_to_8_8, rotate_y, to_fx,
 };
 use crate::source::scene::Scene;
 use crate::source::volume::{Role, Volume, fit_plane};
@@ -41,8 +41,23 @@ pub(super) fn place(
                 .map_or(0, |t| map.tags.binary_search(t).expect("every tag is listed") as u8 + 1);
             let (pts, bottom, top) = in_world(v, &i, corner)
                 .with_context(|| format!("instance {:?}, volume {vi}", scene.instances[si].id))?;
-            let vol = IrVolume { pts, bottom, top, instance: placed.index[si], flags, tag };
-            if v.role.occludes() {
+            let vol = IrVolume {
+                pts,
+                bottom,
+                top,
+                instance: placed.index[si],
+                flags,
+                tag,
+                entity: i.entity,
+            };
+            if i.entity != 0 && flags == VOL_BLOCKS && over_hole(map, &vol) {
+                bail!(
+                    "entity {:?} can disappear but stands on cells without a floor",
+                    scene.instances[si].id
+                );
+            }
+            // What can disappear never hides what is behind it.
+            if v.role.occludes() && i.entity == 0 {
                 map.occluders.push(vol.clone());
             }
             if flags != 0 {
@@ -50,7 +65,37 @@ pub(super) fn place(
             }
         }
     }
+    for p in &scene.points {
+        let Some(zone) = &p.zone else { continue };
+        let err = || format!("entity {:?}: zone", p.id);
+        let v = zone.volume().with_context(err)?;
+        // A position 8.8 in the cell of the point.
+        let corner = (p.pos[0].floor(), p.pos[2].floor());
+        let q = |x: f64| m_to_8_8(x).with_context(err);
+        let at = IrInstance {
+            prefab: 0,
+            x: q(p.pos[0] - corner.0)?,
+            y: q(p.pos[1])?,
+            z: q(p.pos[2] - corner.1)?,
+            yaw: degrees_to_angle(p.yaw),
+            pitch: 0,
+            roll: 0,
+            entity: p.entity,
+        };
+        let (pts, bottom, top) = in_world(&v, &at, corner).with_context(err)?;
+        let (instance, flags, tag, entity) = (u16::MAX, VOL_ZONE, 0, p.entity);
+        add(map, IrVolume { pts, bottom, top, instance, flags, tag, entity })?;
+    }
     Ok(())
+}
+
+/// Whether the bounding box of `vol` overlaps a cell the terrain does not draw.
+fn over_hole(map: &IrMap, vol: &IrVolume) -> bool {
+    let mn = |k: usize| i64::from(vol.pts.iter().map(|p| p[k]).min().unwrap()) >> 17;
+    let mx = |k: usize| (i64::from(vol.pts.iter().map(|p| p[k]).max().unwrap()) - 1) >> 17;
+    (mn(1)..=mx(1)).any(|z| {
+        (mn(0)..=mx(0)).any(|x| map.cell(x, z).is_some_and(|c| c.flags & CELL_NO_FLOOR != 0))
+    })
 }
 
 /// The base points (16.16 world metres), the bottom plane and the top plane of `v`.

@@ -8,7 +8,6 @@
  * allocation. The controls and the frame order are listed in game.h.
  */
 #include "game.h"
-#include "data.h" /* DATA_TAG_DOOR, DATA_PROP_TO_*: without them doors are compiled out */
 
 #include <string.h>
 
@@ -88,6 +87,7 @@ void g_place(e_engine *e, e_fx x, e_fx z, e_angle heading)
     }
     e_actor_place(e, p, x, z, heading);
     e_follow_cam_cut(&g_s.cam);
+    e_logic_teleported(e);
 }
 
 /* Respawn: the player, revived if dead (full health, its weapons and ammo
@@ -174,45 +174,16 @@ int g_scene_switch(e_engine *e, int scene, int spawn)
     e_follow_cam_set_scene(&g_s.cam, &g_camera_config, next);
     g_s.next_scene = -1;
     g_s.cutscene = 0; /* e_set_scene ended it */
+    e_logic_scene_entered(e);
     return 1;
 }
-
-#if defined(DATA_TAG_DOOR) && defined(DATA_PROP_TO_SCENE) && defined(DATA_PROP_TO_SPAWN)
-/* The player pressed USE on foot: inside a door zone (tag door, props
- * to_scene and to_spawn), asks for that scene and returns 1. */
-static int g_door(e_engine *e, const e_actor *ch)
-{
-    const e_world *w = e_engine_world(e);
-    e_world_zone z[4];
-    int n = e_world_zones_at(w, e_v3(ch->body.x, ch->body.y + E_FX(1), ch->body.z), z, 4), k;
-    for (k = 0; k < n && k < 4; k++) {
-        int32_t scene, spawn;
-        if (z[k].tag != DATA_TAG_DOOR ||
-            !e_world_prop(w, z[k].instance, DATA_PROP_TO_SCENE, &scene) ||
-            !e_world_prop(w, z[k].instance, DATA_PROP_TO_SPAWN, &spawn))
-            continue;
-        g_s.next_scene = (int16_t)scene;
-        g_s.next_spawn = (int16_t)spawn;
-        return 1;
-    }
-    return 0;
-}
-#else
-/* No door in the game data. */
-static int g_door(e_engine *e, const e_actor *ch)
-{
-    (void)e;
-    (void)ch;
-    return 0;
-}
-#endif
 
 /* ------------------------------------------------------------------------- */
 /* The game's part of the engine's frame                                     */
 /* ------------------------------------------------------------------------- */
 
-/* A living character on foot moved: switch weapons; the player's USE at a door
- * takes the door (not a car). */
+/* A living character on foot moved: switch weapons; the player's USE on an entity
+ * (a door, a button) goes to it, not to a car. */
 static int g_actor_acted(e_engine *e, int actor, void *user)
 {
     const e_actor *ch = e_actor_get(e, actor);
@@ -220,7 +191,8 @@ static int g_actor_acted(e_engine *e, int actor, void *user)
     if (ch->intent.buttons & G_INTENT_NEXT_WEAPON) {
         g_weapon_next(actor);
     }
-    return (ch->intent.buttons & E_INTENT_USE) && actor == g_player_index() && g_door(e, ch);
+    return (ch->intent.buttons & E_INTENT_USE) && actor == g_player_index() &&
+           g_logic_use(e, ch);
 }
 
 /* Every character moved: the shots. */
@@ -256,6 +228,7 @@ void g_init(e_engine *e)
     E_ASSERT(ok);
     (void)ok;
     e_play_set_listener(e, g_on_event, NULL);
+    g_logic_init(e);
 
     g_s.debug = 0;
     g_s.cutscene = 0;
@@ -276,6 +249,7 @@ void g_init(e_engine *e)
     g_weapon_arms(player)->weapon = G_WPN_NONE;   /* hands until SELECT */
 
     g_camera_follow(e, &none, 0);
+    g_logic_start(e);
     g_cutscene_intro(e);
 }
 
@@ -313,20 +287,29 @@ void g_update(e_engine *e, const e_input *input, e_fx dt)
     /* 3. Brains, characters, weapons, cars: everything moves. */
     e_play_update(e, dt, g_s.debug ? g_player_index() : -1, &g_hooks);
 
-    /* 4. A door asked for another scene: go there now that nothing moves. */
+    /* 4. The entities and the gamestates, now that nothing moves. */
+    g_logic_update(e, dt);
+    if (g_s.cutscene) {
+        /* One was just started: show its first frame. */
+        (void)e_cutscene_step(e, NULL, 0);
+        e_play_draw(e);
+        return;
+    }
+
+    /* 5. A door asked for another scene. */
     if (g_s.next_scene >= 0) {
         g_scene_switch(e, g_s.next_scene, g_s.next_spawn);
         g_s.next_scene = -1;
     }
 
-    /* 5. Camera. */
+    /* 6. Camera. */
     if (g_s.debug) {
         g_camera_fly(e, in, dt);
     } else {
         g_camera_follow(e, in, dt);
     }
 
-    /* 6. Drawing. */
+    /* 7. Drawing. */
     e_play_draw(e);
     g_weapon_draw(e);
     g_hud_draw(e);

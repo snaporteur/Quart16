@@ -25,6 +25,7 @@ The screen is 320×222 RGB565 on every target, with a view depth limit of 26 m.
  game          src/game          g_init / g_update, definitions, rules
                      |  e_engine.h, e_play.h and the module headers
  engine        src/engine
+                 logic/      entities and their messages, loadgroups, gamestates
                  play/       actors, vehicles, AI, cameras, cutscenes, frame order
                  render/     pipeline, camera, rasterizer, 2D layer, characters
                  world/      grid, volumes, collisions, raycast, roads

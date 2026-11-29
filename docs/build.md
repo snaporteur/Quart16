@@ -332,7 +332,7 @@ What matters for the speed and size of the device code:
   everything; adding `-ffunction-sections -fdata-sections` and `--gc-sections` there made the
   add-in 2.9 KB smaller in a trial that has never run on a calculator, so it is not the default.
 
-Measured on the N0120 emulator's scripted run (2026-11-29; the model is only roughly
+Measured on the N0120 emulator's scripted run (2026-11-29, before the logic module; the model is only roughly
 calibrated, so read the differences, not the absolute numbers):
 
 | NumWorks build | `.text` | `.bin` | Modelled speed |

@@ -1,0 +1,87 @@
+# Entities and gamestates
+
+How a game describes its logic as data. The formats are in [formats.md](formats.md#9-entities-classes-and-loadgroups);
+the API is `src/engine/logic/e_logic.h`.
+
+## The three ideas
+
+- An **entity** is something placed in a scene that has a class. When something happens to it an
+  **output** fires, and each line of its `outputs` sends an **input** to another entity.
+- A **loadgroup** is a set of entities that come and go together.
+- A **gamestate** is a state machine that listens to outputs, sends inputs, loads groups, and can
+  run another gamestate. Chapters, missions, menus, quests or the weather are all gamestates: the
+  engine has no word for any of them.
+
+Use entities for what is local (this button opens that door) and gamestates for what follows an
+order. A gamestate never has to clean up: what it or its state loaded is unloaded when it ends, and
+the messages it sent with a delay are cancelled. Its variables are its own; gamestates only
+share the flags declared by the project's ones and the results they ended with.
+
+## Layers
+
+| Part | Holds | Knows |
+|---|---|---|
+| `engine/logic/` | entities, messages, loadgroups, gamestates; `logic_*`, `math_counter`, `trigger_*`, `func_button`, `prop_dynamic` | the world and the data |
+| `engine/play/e_play_classes.*` | `player`, `npc_spawner`, `vehicle_spawner`, `trigger_hurt`, `game_events` | the actors and vehicles |
+| the game (`game/g_logic.c`) | its own classes (`assets/classes.json`), what a scene change or a cutscene means, the HUD | everything |
+
+The test `logic_knows_no_gameplay` checks the first line. A game registers the sets it wants
+in `e_logic_config.sets`; a set that is not registered, or a game that never calls `e_logic_init`,
+does not link the code. Without the module every entity is there, loadgroups included.
+
+**To add a class to the game:** declare it in `assets/classes.json`, then answer to its inputs and
+events (`E_ENT_EV_*`) in an `e_class_set`, like `g_lg_input` and `g_lg_event`. The numbers are
+`DATA_CLASS_*`, `DATA_IN_*`, `DATA_OUT_*` and `DATA_KEY_<CLASS>_<KEY>`. A class of the game with the
+name of an engine's class adds to it (the demo gives the player `GiveAmmo`).
+
+**To add one to the engine:** `workflow/compiler/src/classes.json` (at the end of the list), the
+enums of `e_assets.h`, and the code. The generated data asserts that they match.
+
+## A frame
+
+`e_logic_update(e, dt, &player)`, after everything moved:
+
+1. the zones the player is in: touch, inside, untouch (the player only: one zone query);
+2. timers, of every scene; the sets' own update (spawners);
+3. delays count down; the states' `after` rules;
+4. the messages that are due, the oldest first.
+
+Messages wait in one fixed queue, so an output can fire from anywhere (a play event, a callback), and
+an input can spawn, remove or unload. A message without delay sent by another is delivered
+in the same frame. At most `E_LOGIC_PER_FRAME` are: a loop of relays costs time but does not freeze
+the game. A full queue (`E_LOGIC_QUEUE`) asserts in debug and counts in `e_logic_dropped`.
+
+With `dt = 0` only what is due is delivered: the demo does that during a cutscene, where delays
+and timers stand still.
+
+## State
+
+Everything is in one block without pointers to anything but flash (about 2.9 KB of the engine heap,
+allocated only when the data has entities). It survives scene changes; an entity with
+`"reset": true` starts again whenever its scene is entered. Loading a group resets its entities.
+Entering a scene, a respawn or a teleport does not trigger the zones one lands in.
+
+A **spawner** owns what it spawned: it goes with its loadgroup, and comes back with its scene unless
+it died. When the pool is full it takes the place of an AI actor or vehicle.
+
+**`snapshot`** keeps the variables and the state of the running gamestate; **`restore`** comes back
+to them (or to the start), with its groups as new and without running `exit`. The demo adds
+the player's place and revives it. With a `goto` after it, a snapshot comes back to the new state.
+
+## Loadgroups
+
+Content is in flash, so loading marks entities as present: no loading time, no memory.
+The renderer (`e_render_cull.c`) and the volume iterator (`e_world_volume.c`) skip the absent ones,
+for one test per instance or volume; `e_instance` and `e_volume` did not grow. What follows:
+
+- what can disappear is never an occluder for the visibility sets: keep big buildings out;
+- it may not stand on cells without a floor (the compiler refuses it);
+- terrain and roads never change;
+- a blocking object loaded around the player lets it walk out.
+
+## Limits
+
+`E_MAX_ENTS` 512, `E_MAX_ENT_VALUES` 128, `E_MAX_ONCE` 1 024, `E_MAX_GROUPS` 64, `E_MAX_GS_VARS` 64,
+`E_MAX_GS_FLAGS` 64, `E_MAX_GS_RESULTS` 256, 4 stacks of 4 gamestates (`core/e_config.h`, checked by
+the compiler). Scenery is not counted. An object cannot move by itself: a moving one is drawn
+by the game (`E_MAX_DYNAMIC`).

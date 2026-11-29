@@ -848,7 +848,7 @@ static void e_veh_react(e_engine *e, const e_play_event *ev)
 
 static const e_vehicle_ops e_veh_ops = {
     e_veh_react, e_vehicles_reset, e_vehicles_update, e_vehicles_draw, e_vehicle_try_enter,
-    e_vehicle_exit
+    e_vehicle_exit, e_vehicle_spawn, e_vehicle_remove
 };
 
 /* The limits of e_vehicle_type that the physics rely on. */

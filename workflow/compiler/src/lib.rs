@@ -25,6 +25,7 @@ mod font;
 mod geometry;
 mod library;
 mod light;
+mod logic;
 mod map;
 mod palette;
 mod prefab;

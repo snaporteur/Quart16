@@ -86,7 +86,7 @@ fn instances(o: &mut String, g: &IrGame, p: &str, m: &IrMap) {
                     ("yaw", i.yaw.to_string()),
                     ("pitch", i.pitch.to_string()),
                     ("roll", i.roll.to_string()),
-                    ("flags", "0".into()),
+                    ("entity", i.entity.to_string()),
                 ]);
                 let name = comment(&g.prefabs[usize::from(i.prefab)].name);
                 let _ = writeln!(o, "    {v}, /* chunk {ci}: {name} */");
@@ -168,6 +168,7 @@ fn volumes(o: &mut String, p: &str, m: &IrMap) {
                     ("npts", v.pts.len().to_string()),
                     ("flags", v.flags.to_string()),
                     ("tag", v.tag.to_string()),
+                    ("entity", v.entity.to_string()),
                 ]);
                 off += v.pts.len();
                 r
@@ -345,6 +346,7 @@ fn game_data(o: &mut String, g: &IrGame, k: usize, p: &str) {
         ("ntexts", g.texts.len().to_string()),
         ("cutscenes", ptr_or_null(!g.cutscenes.is_empty(), "s_cutscenes".into())),
         ("ncutscenes", g.cutscenes.len().to_string()),
+        ("logic", ptr_or_null(!g.logic.ents.is_empty(), "&s_logic".into())),
     ]);
     let _ = writeln!(o, "\nconst e_game_data {} = {gd};", scene_symbol(g, k));
 }

@@ -39,6 +39,8 @@ pub struct IrInstance {
     /// Tilt `e_angle`s: R = Ry(yaw) Rx(pitch) Rz(roll), right-handed (0 for upright objects).
     pub pitch: u16,
     pub roll: u16,
+    /// 1 + its entity, 0 for scenery.
+    pub entity: u16,
 }
 
 /// A square of [`CHUNK_CELLS`]² cells and what stands on it (`e_chunk`).
@@ -80,6 +82,8 @@ pub struct IrVolume {
     pub flags: u8,
     /// Zone tag (`DATA_TAG_*`, from 1), else 0.
     pub tag: u8,
+    /// 1 + its entity, 0 for scenery.
+    pub entity: u16,
 }
 
 /// A volume over a chunk, with the local cells (inclusive) its bounding box covers

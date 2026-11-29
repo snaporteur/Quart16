@@ -157,6 +157,8 @@ area). The engine answers; the game decides what to do.
   chunks: do not call it every frame for many instances. `DATA_INSTANCE_<SCENE>_<ID>` names an
   instance placed in a scene.
 
+Entities with a class ([logic.md](logic.md)) can hide their instance and their volumes: `e_world.ents`.
+
 ## Scenes
 
 Every scene of a project is its own `e_game_data` (`g_game_data` for the start scene,

@@ -88,7 +88,7 @@ fn instance(
             inst.object
         );
     }
-    Ok((cz * cw + cx, IrInstance { prefab, x, y, z, yaw, pitch, roll }))
+    Ok((cz * cw + cx, IrInstance { prefab, x, y, z, yaw, pitch, roll, entity: inst.entity }))
 }
 
 /// Bounding box of the cells (the whole chunk footprint, from the lowest to the highest cell

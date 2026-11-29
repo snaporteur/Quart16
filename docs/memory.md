@@ -22,10 +22,10 @@ The desktop uses the NumWorks heap size on purpose, so that an overflow shows up
 | | Bytes |
 |---|---|
 | `.data` | 0 |
-| `.bss` | 143 664 |
+| `.bss` | 143 700 |
 | of which the engine heap (`e_heap`) | 143 360 |
-| of which everything else: heap state, the game's and front-end's static variables | 304 |
-| **Free of 149 080** | **5 416** |
+| of which everything else: heap state, the game's and front-end's static variables | 340 |
+| **Free of 149 080** | **5 380** |
 
 The deepest stack use in the emulator's scripted run was 3 376 B, on the OS stack. The Casio
 build has 206 112 B of `.bss` (the 200 KB heap and 1 312 B of the rest); its stack use is not
@@ -53,7 +53,7 @@ optional: it checks the room first and only costs speed when there is none.
 ### Persistent use
 
 On the 32-bit calculators, from the struct sizes of the ARM build (the desktop, with 8-byte
-pointers, measured **50 800 B**):
+pointers, measured **50 824 B**):
 
 | Allocation | Bytes |
 |---|---|
@@ -64,6 +64,9 @@ pointers, measured **50 800 B**):
 | Vehicles: module and 8 × 56 B | 464 |
 | AI and traffic: state and one byte per slot | 72 |
 | **Total** | **50 624** |
+
+The logic module (`e_logic`, about 2.9 KB) is added only when the data has entities: the city has
+none; the small test project measures 53 752 B on the desktop.
 
 That leaves about 92 KB of the NumWorks heap to the frame arena, and about 150 KB on the Casio.
 
@@ -119,8 +122,8 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 271 788 B (`.text` 78 472, `.rodata` 187 386) |
-| Casio `TinyEngine.g3a` | 346 432 B (`.text` 125 296, `.rodata` 191 484) |
+| NumWorks `tinyengine.bin` | 285 034 B (`.text` 91 532, `.rodata` 187 582) |
+| Casio `TinyEngine.g3a` | 364 788 B (`.text` + `.rodata` 335 648) |
 
 The Casio links every engine object without removing unused sections, so modules a game does not
 use still take flash there ([build.md](build.md#compiling-efficiently)).

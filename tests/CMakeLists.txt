@@ -45,3 +45,6 @@ string(REPLACE ";" "|" dataset_dirs "${dataset_dirs}")
 add_test(NAME no_float_in_src
     COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}" "-DDATA_DIRS=${dataset_dirs}"
             -P "${CMAKE_CURRENT_SOURCE_DIR}/check_no_float.cmake")
+add_test(NAME logic_knows_no_gameplay
+    COMMAND ${CMAKE_COMMAND} "-DROOT=${PROJECT_SOURCE_DIR}"
+            -P "${CMAKE_CURRENT_SOURCE_DIR}/check_logic_layer.cmake")

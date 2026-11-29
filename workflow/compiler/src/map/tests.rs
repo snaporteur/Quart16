@@ -29,7 +29,7 @@ const TEXT_NAMES: [&str; 2] = ["bakery", "florist"];
 fn scene(w: usize, h: usize, extra: serde_json::Value) -> serde_json::Value {
     let n = w * h;
     let mut s = json!({
-        "format": "tinyengine.scene", "version": 1,
+        "format": "tinyengine.scene", "version": 2,
         "size": [w, h],
         "terrain": {
             "materials": ["road", "sidewalk", "grass", "concrete"],
@@ -167,7 +167,7 @@ fn flags_map_to_the_cell_bits() {
 
 #[test]
 fn instances_go_to_their_chunk_in_local_coordinates() {
-    let inst = json!({ "instances": [
+    let inst = json!({ "entities": [
         { "id": "a", "object": "box", "pos": [10.0, 0.0, 6.0], "yaw": 90 },
         { "id": "b", "object": "tower", "pos": [36.0, 0.5, 4.0] },
         { "id": "c", "object": "box", "pos": [2.0, 0.0, 2.0], "yaw": -180 },
@@ -178,11 +178,29 @@ fn instances_go_to_their_chunk_in_local_coordinates() {
     assert_eq!((c0.len(), c1.len()), (2, 1));
     assert_eq!(
         c0[0],
-        IrInstance { prefab: 0, x: 10 * 256, y: 0, z: 6 * 256, yaw: 0x4000, pitch: 0, roll: 0 }
+        IrInstance {
+            prefab: 0,
+            x: 10 * 256,
+            y: 0,
+            z: 6 * 256,
+            yaw: 0x4000,
+            pitch: 0,
+            roll: 0,
+            entity: 0
+        }
     );
     assert_eq!(
         c1[0],
-        IrInstance { prefab: 1, x: 4 * 256, y: 128, z: 4 * 256, yaw: 0, pitch: 0, roll: 0 }
+        IrInstance {
+            prefab: 1,
+            x: 4 * 256,
+            y: 128,
+            z: 4 * 256,
+            yaw: 0,
+            pitch: 0,
+            roll: 0,
+            entity: 0
+        }
     );
     assert_eq!(c0[1].yaw, 0x8000);
     // Chunk 1 box: the tower sphere is centred at (4+2, 0.5+8, 4) with radius 9.
@@ -192,7 +210,7 @@ fn instances_go_to_their_chunk_in_local_coordinates() {
 
 #[test]
 fn instances_place_their_volumes_props_and_ids() {
-    let inst = json!({ "instances": [
+    let inst = json!({ "entities": [
         { "id": "a_box", "object": "box", "pos": [10.0, 0.0, 6.0], "props": { "price": 7 } },
         { "id": "tower_1", "object": "tower", "pos": [31.0, 0.5, 4.0], "yaw": 90,
           "props": { "price": -2, "level": 3 } },
@@ -234,7 +252,7 @@ fn instances_place_their_volumes_props_and_ids() {
     assert_eq!(refs(1), [(0, 0, 1, 0, 2), (1, 0, 1, 0, 2)]);
     // Scene and spawn references become indices; a spawn is looked up in the scene the
     // same instance names, else in its own.
-    let refs = json!({ "instances": [
+    let refs = json!({ "entities": [
         { "id": "d1", "object": "box", "pos": [1, 0, 1],
           "props": { "to": "scene:u_shop", "at": "spawn:entrance" } },
         { "id": "d2", "object": "box", "pos": [3, 0, 1], "props": { "at": "spawn:start" } },
@@ -242,25 +260,25 @@ fn instances_place_their_volumes_props_and_ids() {
     let (_, m) = build(scene(16, 16, refs)).unwrap();
     let v: Vec<i32> = m.props.iter().map(|p| p.value).collect();
     assert_eq!(v, [1, 1, 0]); // d1: at = entrance (1 in u_shop), to = scene 1; d2: start
-    let bad = json!({ "instances": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
+    let bad = json!({ "entities": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
                                       "props": { "to": "scene:nowhere" } }] });
     assert!(err(scene(16, 16, bad)).contains("is not compiled"));
-    let bad = json!({ "instances": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
+    let bad = json!({ "entities": [{ "id": "d", "object": "box", "pos": [1, 0, 1],
                                       "props": { "to": "scene:u_shop", "at": "spawn:start" } }] });
     assert!(err(scene(16, 16, bad)).contains("is not in scene \"u_shop\""));
     // A text reference becomes the index of the text.
-    let sign = json!({ "instances": [{ "id": "s", "object": "box", "pos": [1, 0, 1],
+    let sign = json!({ "entities": [{ "id": "s", "object": "box", "pos": [1, 0, 1],
                                        "props": { "label": "text:florist" } }] });
     let (_, m) = build(scene(16, 16, sign)).unwrap();
     assert_eq!(m.props[0].value, 1);
-    let bad = json!({ "instances": [{ "id": "s", "object": "box", "pos": [1, 0, 1],
+    let bad = json!({ "entities": [{ "id": "s", "object": "box", "pos": [1, 0, 1],
                                       "props": { "label": "text:butcher" } }] });
     assert!(err(scene(16, 16, bad)).contains("is not in the project's `texts`"));
 }
 
 #[test]
 fn instances_can_be_tilted_without_upright_volumes() {
-    let inst = json!({ "instances": [
+    let inst = json!({ "entities": [
         { "id": "b", "object": "box", "pos": [10.0, 0.0, 6.0], "pitch": 90, "roll": -45 },
     ]});
     let (_, m) = build(scene(32, 16, inst)).unwrap();
@@ -270,7 +288,7 @@ fn instances_can_be_tilted_without_upright_volumes() {
     let c = rotate_ypr([0.0, 1.0, 0.0], 0, 0x4000, 0);
     assert!(c[0].abs() < 1e-9 && c[1].abs() < 1e-9 && (c[2] - 1.0).abs() < 1e-9);
     let bad =
-        json!({ "instances": [{ "id": "t", "object": "tower", "pos": [10, 0, 6], "roll": 5 }] });
+        json!({ "entities": [{ "id": "t", "object": "tower", "pos": [10, 0, 6], "roll": 5 }] });
     assert!(err(scene(32, 16, bad)).contains("cannot have a pitch or a roll"));
 }
 
@@ -289,6 +307,7 @@ fn rotated_sphere_centres_follow_the_yaw() {
             yaw: 0x4000,
             pitch: 0,
             roll: 0,
+            entity: 0,
         }],
         ..Default::default()
     };
@@ -369,14 +388,14 @@ fn the_surface_is_two_triangles() {
 
 #[test]
 fn errors_are_clear() {
-    let bad = json!({ "instances": [{ "id": "bad", "object": "nope", "pos": [1, 0, 1] }] });
+    let bad = json!({ "entities": [{ "id": "bad", "object": "nope", "pos": [1, 0, 1] }] });
     let e = err(scene(16, 16, bad));
     assert!(e.contains("instance \"bad\"") && e.contains("unknown object \"nope\""), "{e}");
-    let dup = json!({ "instances": [
+    let dup = json!({ "entities": [
         { "id": "a", "object": "box", "pos": [1, 0, 1] },
         { "id": "a", "object": "box", "pos": [2, 0, 1] },
     ]});
-    assert!(err(scene(16, 16, dup)).contains("two instances have the id \"a\""));
+    assert!(err(scene(16, 16, dup)).contains("two entities have the id \"a\""));
     assert!(err(scene(20, 16, json!({}))).contains("multiple of 16"));
     let mut s = scene(16, 16, json!({}));
     s["terrain"]["flags"][2] = json!(8);
@@ -385,7 +404,7 @@ fn errors_are_clear() {
     s["terrain"]["ground"][3] = json!(9);
     assert!(err(s).contains("ground 9: terrain.materials has 4 entries"));
     assert!(err(scene(16, 16, json!({ "colour": 1 }))).contains("unknown field"));
-    let p = json!({ "instances": [{ "id": "a", "object": "box", "pos": [1, 0, 1],
+    let p = json!({ "entities": [{ "id": "a", "object": "box", "pos": [1, 0, 1],
                                      "props": { "price": 2.5 } }] });
     assert!(err(scene(16, 16, p)).contains("not a 32-bit integer"));
     let fog = json!({ "environment": { "fog": { "start": 20, "end": 10 } } });

@@ -123,6 +123,20 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
             g.scenes.len()
         ),
     );
+    let l = &g.logic;
+    if !l.ents.is_empty() {
+        row(
+            "logic",
+            s.logic,
+            format!(
+                "{} entities, {} messages, {} loadgroup(s), {} gamestate(s)",
+                l.ents.len(),
+                l.outputs.len(),
+                l.groups.len(),
+                l.machines.len()
+            ),
+        );
+    }
     row(
         "text",
         s.text,

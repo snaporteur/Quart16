@@ -432,18 +432,18 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
 | `g_defs.c`, `g_defs.h` | the character and car types, pool sizes (12 characters, 8 cars), AI, traffic and camera settings, the intent bits `G_INTENT_FIRE` and `G_INTENT_NEXT_WEAPON` |
 | `g_weapon.c`, `g_weapon.h` | pistol and rifle: ammunition per actor slot, hitscan with auto-aim, impact markers, the weapon in hand, the alert around a shot |
 | `g_hud.c`, `g_hud.h` | health and weapon; frame rate and camera position in the debug camera |
-| `g_cutscene.c`, `g_cutscene.h` | the world frozen during a cutscene, the reactions to its events and its end, the intro |
+| `g_cutscene.c`, `g_cutscene.h` | the world frozen during a cutscene, the intro |
+| `g_logic.c`, `g_logic.h` | the game's entity classes, the objective and the messages |
 
 **Frame** (`game.h` documents it): a running cutscene takes the whole frame; otherwise START
 toggles the debug camera; a dead player respawns after 3 s (or SELECT in debug mode) with its
-weapons; the player's buttons become its intent; `e_play_update` runs with the weapon hooks and
-doors; a scene asked for by a door is switched to; the follow or free camera moves; characters,
+weapons; the player's buttons become its intent; `e_play_update` runs with the weapon hooks;
+the entities and gamestates run; a scene asked for by a door is switched to; the follow or free camera moves; characters,
 cars, weapons and the HUD are drawn.
 
-**Doors:** a zone tagged `door` on an instance with the properties `to_scene` and `to_spawn`;
-USE inside it goes there. Only the player's state follows (health, weapons, ammunition); every
-other character, car and impact is removed. The demo city has no door yet; the test project has
-two (`test` and `test_room`).
+**Doors** are `trigger_changescene` entities ([logic](logic.md)): USE inside one goes there. Only the
+player's state follows (health, weapons, ammunition); every other character, car and impact is
+removed. The demo city has no entity yet; the test project has two doors and two missions.
 
 **Controls:**
 
@@ -453,7 +453,7 @@ two (`test` and `test_room`).
 | Left / Right | turn | steer |
 | A (Z) | run | |
 | B (X) | jump | |
-| Y (S) | enter a car, take a door | leave the car |
+| Y (S) | use (door, button), enter a car | leave the car |
 | X (A) | fire (hold) | |
 | SELECT (Backspace) | next weapon | |
 | L / R (Q / W) | orbit the camera | orbit the camera |

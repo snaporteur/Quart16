@@ -301,7 +301,11 @@ fn drawn_volumes_join_the_mesh() {
     let m = &g.meshes[usize::from(prefab(&g, "ramp").mesh_full)];
     assert!(m.has_uvs, "the sidewalk top is textured");
     // Only the solid one reaches the engine, once per ramp instance.
-    assert_eq!(g.start().map.volumes.len(), 5 + 1 + 1, "buildings, the door's zone, the ramp");
+    assert_eq!(
+        g.start().map.volumes.len(),
+        5 + 1 + 1 + 3,
+        "buildings, the door's zone, the ramp, entities"
+    );
 }
 
 /// The test project compiles two scenes: the map and the room, whose doors lead to each other.
@@ -318,10 +322,12 @@ fn the_test_project_has_a_map_and_a_room() {
     // The room has no fog: it shares the map's shade LUT.
     assert_eq!((g.luts.len(), room.lut), (1, 0));
     // Its door leads to the map's spawn "from_room" (index 0 of "from_room", "start").
-    let p: Vec<i32> = room.map.props.iter().map(|p| p.value).collect();
-    assert_eq!(p, [0, 0]); // to_scene = test (0), to_spawn = from_room (0)
-    let map_door: Vec<i32> = g.scenes[0].map.props.iter().map(|p| p.value).collect();
-    assert_eq!(map_door, [1, 0]); // to_scene = test_room (1), to_spawn = start (0)
+    let keys = |name: &str| {
+        let e = g.logic.ents.iter().find(|e| e.name == name).unwrap();
+        g.logic.keys[usize::from(e.first_key)..][..3].to_vec()
+    };
+    assert_eq!(keys("test_room_door_out"), [0, 0, 1]); // scene test, spawn from_room, use
+    assert_eq!(keys("test_door_room"), [1, 0, 1]); // scene test_room, spawn start, use
     let h = emit_c::emit_data_h(g).unwrap();
     for needle in [
         "#define DATA_SCENE_TEST_ROOM 1",
@@ -516,7 +522,7 @@ fn sample_map_has_roads_sidewalks_buildings_and_a_ramp() {
     assert_eq!((cell(5, 5).height, cell(5, 5).flags), (1, 0x04));
     let wall = g.start().map.volumes.iter().find(|v| v.pts.contains(&[8 << 16, 8 << 16])).unwrap();
     assert_eq!((wall.top.h0, wall.bottom.h0), (37 << 14, 1 << 14));
-    assert_eq!(g.start().map.volumes.len(), 6, "the five buildings and the door's zone");
+    assert_eq!(g.start().map.volumes.len(), 9, "the buildings, the door, the crate, the two zones");
     // Ramp: sloped cells rising east from the kerb (0.25 m) to the 2.25 m platform, not
     // drawn (the ramp object covers them); `height` is the highest corner.
     let ramp: Vec<u8> = (21..=25).map(|x| cell(x, 24).height).collect();
@@ -525,9 +531,9 @@ fn sample_map_has_roads_sidewalks_buildings_and_a_ramp() {
     let edges: Vec<[u8; 4]> = (21..=24).map(|x| m.slope(x, 24).unwrap().h).collect();
     assert_eq!(edges, [[1, 4, 1, 4], [4, 6, 4, 6], [6, 8, 6, 8], [8, 9, 8, 9]]);
     assert!(m.slope(25, 24).is_none());
-    // Instances: 6 and the door to the room, each in the chunk holding its position.
+    // Instances: 6, the door to the room and the crate, each in the chunk holding its position.
     let n: usize = m.chunks.iter().map(|c| c.instances.len()).sum();
-    assert_eq!(n, 7);
+    assert_eq!(n, 8);
     let r = &m.chunks[3].instances[1];
     let ramp = OBJECTS.iter().position(|&o| o == "ramp").unwrap() as u16;
     assert_eq!((r.prefab, r.x, r.y, r.z), (ramp, 14 * 256, 64, 18 * 256));
@@ -839,7 +845,9 @@ fn the_font_and_the_texts_are_compiled_and_checked() {
     let a = font.codes.binary_search(&u16::from(b'A')).unwrap();
     assert_eq!(font.rows[a * 9 + 1], 0x20);
     let names: Vec<&str> = c.game.texts.iter().map(|t| t.0.as_str()).collect();
-    assert_eq!(names, ["debug_fps", "hud_health", "weapon_none", "weapon_pistol", "weapon_rifle"]);
+    let rifle = names.iter().position(|n| *n == "weapon_rifle").unwrap() as i32;
+    assert_eq!(names[..2], ["debug_fps", "hud_health"]);
+    assert!(names.is_sorted());
     let h = tinyengine_compiler::emit_c::emit_data_h(&c.game).unwrap();
     assert!(h.contains("#define DATA_TEXT_HUD_HEALTH 1\n"));
     let data = tinyengine_compiler::emit_c::emit_data_c(&c.game);
@@ -856,9 +864,9 @@ fn the_font_and_the_texts_are_compiled_and_checked() {
     }));
     assert!(e.contains("needs a `font`"), "{e}");
     // An instance prop can name a text.
-    let c = sample_with(|s| s["instances"][0]["props"] = json!({ "label": "text:weapon_rifle" }))
+    let c = sample_with(|s| s["entities"][0]["props"] = json!({ "label": "text:weapon_rifle" }))
         .unwrap();
-    assert!(c.game.scenes.iter().any(|s| s.map.props.iter().any(|p| p.value == 4)));
+    assert!(c.game.scenes.iter().any(|s| s.map.props.iter().any(|p| p.value == rifle)));
 }
 
 #[test]
@@ -940,4 +948,147 @@ fn cutscenes_are_checked() {
         }),
         "does not play in the start scene",
     );
+}
+
+/// A file of a copied assets dir edited by `f`, the test project's error.
+fn logic_error(file: &str, f: impl FnOnce(&mut Value)) -> String {
+    error(sample_edited(file, f))
+}
+
+#[test]
+fn entities_and_gamestates_are_compiled() {
+    let l = sample().game.logic;
+    let ent = |n: &str| l.ents.iter().position(|e| e.name == n).unwrap();
+    assert_eq!(l.ents[0].name, "player");
+    // A loadgroup's entities are contiguous, its scenery included.
+    let g = &l.groups[0];
+    assert_eq!((g.name.as_str(), g.nents, g.start_loaded), ("test_mission_01", 4, false));
+    for n in ["test_guard_1", "test_guard_2", "test_mission_crate", "test_deadline"] {
+        let i = ent(n) as u16;
+        assert!(i >= g.first_ent && i < g.first_ent + g.nents, "{n}");
+        assert_eq!(l.ents[usize::from(i)].group, 0);
+    }
+    // `guard_*` became one message per guard, to the machine mission_01.
+    let guard = &l.ents[ent("test_guard_2")];
+    let rows = &l.outputs[usize::from(guard.first_output)..][..usize::from(guard.noutputs)];
+    assert_eq!((rows.len(), rows[0].to, rows[0].target), (1, 3, 1));
+    assert_eq!(l.machines.iter().map(|m| m.name.as_str()).collect::<Vec<_>>()[0], "story");
+    // A volume of an entity carries it; scenery does not.
+    let m = &sample().game.scenes[0].map;
+    let of = |n: &str| m.volumes.iter().filter(|v| usize::from(v.entity) == ent(n) + 1).count();
+    assert_eq!((of("test_phone"), of("test_mission_crate"), of("test_door_room")), (1, 1, 1));
+    assert_eq!(m.volumes.iter().filter(|v| v.entity == 0).count(), 5);
+    // What can disappear hides nothing.
+    assert!(m.occluders.iter().all(|v| v.entity == 0));
+}
+
+#[test]
+fn wrong_entities_are_refused() {
+    let scene = "scenes/test.scene.json";
+    let add = |e: Value| move |s: &mut Value| s["entities"].as_array_mut().unwrap().push(e);
+    let relay = |out: Value| json!({ "id": "r", "class": "logic_relay", "outputs": [out] });
+    let msg = |t: &str, i: &str| json!({ "on": "OnTrigger", "target": t, "input": i });
+    for (e, expected) in [
+        (json!({ "id": "r", "class": "nope" }), "unknown class \"nope\""),
+        (json!({ "id": "r" }), "it needs a `class`"),
+        (json!({ "id": "r", "class": "player" }), "always there"),
+        (json!({ "id": "r", "class": "func_button" }), "needs a `zone`"),
+        (json!({ "id": "r", "class": "prop_dynamic" }), "needs an `object`"),
+        (json!({ "id": "r", "class": "npc_spawner" }), "needs the key \"type\""),
+        (
+            json!({ "id": "r", "class": "npc_spawner", "keys": { "type": "dragon" } }),
+            "\"dragon\" does not exist",
+        ),
+        (json!({ "id": "r", "class": "logic_auto", "keys": { "x": 1 } }), "no key \"x\""),
+        (
+            json!({ "id": "r", "object": "block_low", "name": "n", "pos": [31, 0, 31] }),
+            "scenery (prop_static) has no name",
+        ),
+        (
+            json!({ "id": "r", "object": "block_low", "class": "prop_dynamic",
+                    "pos": [12, 0.25, 12] }),
+            "cells without a floor",
+        ),
+        (relay(msg("nobody", "Trigger")), "no entity is named \"nobody\""),
+        (relay(msg("phone", "Trigger")), "no input \"Trigger\""),
+        (relay(msg("!player", "GiveAmmo")), ""),
+        (relay(json!({ "on": "OnDeath", "target": "r", "input": "Trigger" })), "no such output"),
+        (
+            relay(json!({ "on": "OnTrigger", "target": "r", "input": "Kill", "param": 1 })),
+            "takes no parameter",
+        ),
+        (
+            relay(json!({ "on": "OnTrigger", "target": "r", "input": "Kill", "delay": -1 })),
+            "is not in 0..=",
+        ),
+    ] {
+        let r = sample_edited(scene, add(e.clone()));
+        if expected.is_empty() {
+            // The value of OnTrigger (int) goes along.
+            assert!(r.is_ok(), "{e}");
+        } else {
+            let got = error(r);
+            assert!(got.contains(expected), "{e}: {got}");
+        }
+    }
+    // An output without a value cannot feed an input that needs one.
+    let e = json!({ "id": "a", "class": "logic_auto", "outputs": [
+        { "on": "OnMapSpawn", "target": "!player", "input": "GiveAmmo" } ] });
+    assert!(logic_error(scene, add(e)).contains("needs a parameter"));
+}
+
+#[test]
+fn wrong_gamestates_are_refused() {
+    let file = "gamestates/mission_01.gamestate.json";
+    for (path, v, expected) in [
+        ("/start", json!("nope"), "no state \"nope\""),
+        ("/states/report/on", json!([{ "output": "x", "do": [] }]), "output \"x\""),
+        ("/states/report/on", json!([{ "do": [] }]), "one of `output`"),
+        ("/states/report/on", json!([{ "result": "*", "do": [] }]), "a state with `run`"),
+        ("/states/report/on", json!([{ "after": 0, "do": [] }]), "more than 0"),
+        ("/states/report/enter", json!([{ "goto": "fight" }]), "not in `enter`"),
+        ("/states/report/enter", json!([{ "add": "nope", "value": 1 }]), "not declared"),
+        ("/states/report/enter", json!([{ "set_flag": "nope" }]), "not declared"),
+        ("/states/report/data", json!({ "nope": 1 }), "state_data"),
+        ("/states/report/loadgroups", json!(["test/mission_01"]), "already loaded"),
+        ("/states/report/loadgroups", json!(["test/nope"]), "does not exist"),
+        ("/states/fight/on", json!([]), "nothing goes to the state \"report\""),
+        ("/states/report/run", json!("story"), "running itself"),
+        ("/flags", json!(["f"]), "flags are declared by"),
+        (
+            "/states/report/on",
+            json!([{ "after": 1, "do": [{ "goto": "fight" }, "snapshot"] }]),
+            "must be the last",
+        ),
+        (
+            "/states/report/on",
+            json!([{ "after": 1, "if": [{ "once": "mission_01.x" }], "do": [] }]),
+            "no result \"x\"",
+        ),
+        ("/states/report/on", json!([{ "after": 1, "do": [{ "finish": "x" }] }]), "no result"),
+    ] {
+        let got = logic_error(file, |g| {
+            let (parent, key) = path.rsplit_once('/').unwrap();
+            g.pointer_mut(parent).unwrap()[key] = v.clone();
+        });
+        assert!(got.contains(expected), "{path} = {v}: {got}");
+    }
+    let got =
+        logic_error("test.project.json", |p| p["gamestates"] = json!(["story", "mission_02"]));
+    assert!(got.contains("run by both"), "{got}");
+    let got = logic_error("test.project.json", |p| p["gamestates"] = json!(["story", "story"]));
+    assert!(got.contains("listed twice"), "{got}");
+}
+
+#[test]
+fn a_scene_other_than_the_start_one_can_have_roads() {
+    let c = sample_edited("test.project.json", |p| {
+        p["scenes"] = json!(["city", "test", "test_room"]);
+    })
+    .unwrap();
+    let data = emit_c::emit_data_c(&c.game);
+    assert!(
+        data.contains("e_road_graph s_roads =") && data.contains("e_road_graph s_city_roads =")
+    );
+    assert!(data.contains(".roads=&s_city_roads"));
 }

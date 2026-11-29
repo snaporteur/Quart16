@@ -265,6 +265,23 @@
  * 48 B each). */
 #define E_CHARACTER_MAX_PARTS 16
 
+/* The logic module (e_logic.h), allocated by e_logic_init. The compiler checks
+ * the data against the limits on entities, values, `once` outputs, variables,
+ * flags and results (workflow/compiler/src/logic.rs). */
+#define E_MAX_ENTS        512   /* entities of the whole game, player included */
+#define E_MAX_ENT_VALUES  128   /* entities with a value (timers, counters...) */
+#define E_MAX_ONCE        1024  /* messages sent only once */
+#define E_MAX_GS_VARS     64    /* variables of every gamestate */
+#define E_MAX_GS_FLAGS    64    /* flags shared by the gamestates */
+#define E_MAX_GS_RESULTS  256   /* results of every gamestate */
+#define E_MAX_GROUPS      64    /* loadgroups */
+#define E_MAX_GS_STACKS   4     /* gamestates running side by side */
+#define E_MAX_GS_DEPTH    4     /* gamestates run by one another */
+#define E_LOGIC_QUEUE     48    /* messages waiting */
+#define E_LOGIC_PER_FRAME 64    /* messages delivered in a frame: the rest waits,
+                                   so a loop of relays cannot freeze the game */
+#define E_LOGIC_TOUCHED   8     /* zones the player can be inside at once */
+
 /* Near plane: 0.25 m. A bigger value gives more 1/z depth precision and less
  * clipping; the third-person camera never gets closer to a wall than this. */
 #define E_NEAR E_FX_FRAC(1, 4)

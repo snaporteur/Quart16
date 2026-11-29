@@ -13,6 +13,7 @@ header opens with a comment describing its module.
 |---|---|
 | [docs/architecture.md](docs/architecture.md) | layers, the frame, the engine/game boundary, building another game |
 | [docs/rendering.md](docs/rendering.md), [docs/world.md](docs/world.md), [docs/gameplay.md](docs/gameplay.md) | how each part works, its limits |
+| [docs/logic.md](docs/logic.md) | entities, loadgroups, gamestates |
 | [docs/memory.md](docs/memory.md) | RAM, heap, flash, measured figures |
 | [docs/build.md](docs/build.md) | every build command, assets, VS Code, compiling efficiently |
 | [docs/formats.md](docs/formats.md) | asset source formats (code comments cite its section numbers) |
@@ -22,19 +23,20 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1; assets version 13), the demo game on the engine's
+  compiler and its source formats (version 1, scenes 2; assets version 14), entities with
+  messages, loadgroups and gamestates, the demo game on the engine's
   modules, one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-11-29:** 26/26 tests (presets `desktop`, `desktop-debug`, `strict`,
+- **Verified 2026-11-29:** 28/28 tests (presets `desktop`, `desktop-debug`, `strict`,
   `numworks-host` with UBSan); `bench_city` hashes `cb48ac5a` (drive), `a33569fc` (random);
-  NumWorks `.text` 78 472, `.rodata` 187 386, `.data` 0, `.bss` 143 664, 5 416 B free of
-  149 080; N0120 emulator 50.0 fps on the scripted run (model roughly calibrated);
-  `TinyEngine.g3a` 346 432 B; engine heap of the demo on the host: persistent 50 800 B, frame
+  NumWorks `.text` 91 532, `.rodata` 187 582, `.data` 0, `.bss` 143 700, 5 380 B free of
+  149 080; N0120 emulator 49.9 fps on the scripted run (model roughly calibrated);
+  `TinyEngine.g3a` 364 788 B; engine heap of the demo on the host: persistent 50 824 B, frame
   peak 73 216 B.
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor.
-- **Next:** [roadmap.md](roadmap.md), starting with a data-driven event system.
+- **Next:** [roadmap.md](roadmap.md).
 
 ## Targets and hard constraints
 
@@ -59,11 +61,12 @@ header opens with a comment describing its module.
 
 ```
 src/engine/     e_engine.h (public API), e_assets.h (data contract), core/, render/, world/,
+                logic/ (entities, gamestates; knows no gameplay module),
                 play/ (actors, vehicles, AI, cameras, cutscenes; entry e_play.h)
 src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
-assets/         Sources: project.json, test.project.json, scenes/, objects/, cutscenes/,
+assets/         Sources: project.json, test.project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
                 textures/, fonts/
 workflow/       Host tools, one Cargo workspace: compiler/, test_assets_gen/ (a future
                 editor goes in workflow/editor)
@@ -94,6 +97,9 @@ docs/           Documentation; docs/bench/ Casio reports
 - **Gameplay** ([docs/gameplay.md](docs/gameplay.md)): actors and vehicles driven by
   `e_intent`, addressed by pool index (never keep pointers across frames), modules started from
   `g_init`; the one play listener must not spawn or remove.
+- **Logic** ([docs/logic.md](docs/logic.md)): the engine stays generic (open worlds of any kind): no
+  word for mission or story in `src/engine/`, and `src/engine/logic/` includes no gameplay header
+  (CTest `logic_knows_no_gameplay`).
 - **Controls** (desktop keys): arrows, A [Z] run, B [X] jump, X [A] fire, Y [S] use,
   SELECT [Backspace] next weapon, L/R [Q/W] orbit, START [Enter] debug camera.
 - `e_assets.h` is the contract with `workflow/compiler`: change both together and bump
@@ -191,16 +197,10 @@ Build notes:
 
 ## Workflow
 
-- **Branches:**
-  - `main` is the stable branch;
-  - `develop` is the integration branch;
-  - every task gets its own branch from `develop`: `feature/…`, `fix/…` or `chore/…`.
-- **Merging:**
-  - Claude may merge a task branch into `develop` with `git merge --no-ff`, after its build and
-    `ctest` pass on top of the current `develop`;
-  - Claude may also merge `develop` into `main` (`--no-ff`) when the owner asks for it or when a
-    milestone is finished and fully green;
-  - never commit directly on `main` or `develop`, apart from those merge commits;
+- **Branches** (the owner, 2026-11-29): there is no `develop` any more.
+  - work directly on `main`, or on a branch from `main` (`feature/…`, `fix/…`, `chore/…`) when
+    agents work in parallel, merged with `git merge --no-ff`;
+  - commit on `main` only what builds and passes `ctest`;
   - a GitHub remote, `origin`, exists: never push unless the owner asks.
 - **Commits:** in English, imperative and present tense ("Add the band rasterizer"), with a body
   explaining what and why.

@@ -1,10 +1,12 @@
 //! The rules every source file shares: JSON reading, the `format` and `version` header,
 //! resource names and folder scanning (`docs/formats.md` §2).
 
+use std::marker::PhantomData;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, MapAccess, Visitor};
+use serde::{Deserialize, Deserializer};
 
 /// Version 1 of every source format.
 pub const FORMAT_VERSION: u32 = 1;
@@ -18,15 +20,60 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
 
 /// Checks the `format` and `version` keys every source file starts with.
 pub fn check_header(format: &str, version: u32, expected: &str) -> Result<()> {
+    check_version(format, version, expected, FORMAT_VERSION)
+}
+
+/// Same as [`check_header`], for a format at another version.
+pub fn check_version(format: &str, version: u32, expected: &str, supported: u32) -> Result<()> {
     if format != expected {
         bail!("\"format\" is {format:?}, expected {expected:?}");
     }
-    if version != FORMAT_VERSION {
-        bail!(
-            "\"version\" {version} is not supported (this compiler reads version {FORMAT_VERSION})"
-        );
+    if version != supported {
+        bail!("\"version\" {version} is not supported (this compiler reads version {supported})");
     }
     Ok(())
+}
+
+/// A JSON object whose keys keep the order of the file.
+#[derive(Debug, Clone)]
+pub struct Ordered<T>(pub Vec<(String, T)>);
+
+impl<T> Default for Ordered<T> {
+    fn default() -> Self {
+        Self(Vec::new())
+    }
+}
+
+impl<T> Ordered<T> {
+    pub fn get(&self, name: &str) -> Option<&T> {
+        self.0.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+    }
+    pub fn position(&self, name: &str) -> Option<usize> {
+        self.0.iter().position(|(n, _)| n == name)
+    }
+}
+
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Ordered<T> {
+    fn deserialize<D: Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        struct V<T>(PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for V<T> {
+            type Value = Ordered<T>;
+            fn expecting(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+                f.write_str("an object")
+            }
+            fn visit_map<A: MapAccess<'de>>(self, mut m: A) -> Result<Self::Value, A::Error> {
+                let mut out: Vec<(String, T)> = Vec::new();
+                while let Some((k, v)) = m.next_entry::<String, T>()? {
+                    if out.iter().any(|(n, _)| *n == k) {
+                        return Err(serde::de::Error::custom(format!("{k:?} is given twice")));
+                    }
+                    out.push((k, v));
+                }
+                Ok(Ordered(out))
+            }
+        }
+        d.deserialize_map(V(PhantomData))
+    }
 }
 
 /// Resource names (file names, materials, spawns, instance ids): `[a-z0-9_]+`.

@@ -20,6 +20,7 @@
 #include "../src/game/g_weapon.c"
 #include "../src/game/g_hud.c"
 #include "../src/game/g_cutscene.c"
+#include "../src/game/g_logic.c"
 
 /* What a character carries, from the pointer (the game's g_weapon_arms takes
  * its slot). */

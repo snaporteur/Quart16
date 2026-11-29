@@ -158,8 +158,40 @@ int g_hud_fps10(void)
     return g_hud_s.fps10;
 }
 
+/* A line centred in a box, its top at y. */
+static void g_hud_line(e_engine *e, const char *text, int y)
+{
+    const e_game_data *d = e_engine_world(e)->data;
+    int w;
+    if (text == NULL || d->font == NULL) return;
+    w = e_text_width(d, text);
+    e_draw_rect(e, (E_SCREEN_W - w) / 2 - G_HUD_PAD, y, w + 2 * G_HUD_PAD,
+                d->font->h + 2 * G_HUD_PAD, G_HUD_BG);
+    e_draw_text(e, (E_SCREEN_W - w) / 2, y + G_HUD_PAD, text, G_HUD_FG);
+}
+
+/* The objective at the bottom, "Rejoins le carrefour 23 m", and the message. */
+static void g_hud_logic(e_engine *e)
+{
+    char line[G_HUD_LINE + 16];
+    const char *end = line + sizeof(line) - 1;
+    int metres;
+    const char *objective = g_logic_objective(e, &metres);
+    if (objective != NULL) {
+        char *s = g_hud_put(line, end, objective);
+        if (metres >= 0) {
+            s = g_hud_put(s, end, " ");
+            s = g_hud_put_uint(s, end, (uint32_t)metres);
+            g_hud_put(s, end, " m");
+        }
+        g_hud_line(e, line, G_HUD_OBJECTIVE_Y);
+    }
+    g_hud_line(e, g_logic_message(e), G_HUD_MESSAGE_Y);
+}
+
 void g_hud_draw(e_engine *e)
 {
     g_hud_player(e);
+    g_hud_logic(e);
     if (g_get_state()->debug) g_hud_debug(e);
 }
