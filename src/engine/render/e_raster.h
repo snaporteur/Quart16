@@ -1,6 +1,6 @@
 /*
  * e_raster.h - band rasterizer: flat triangles, textured triangles and
- * horizontal-plane spans (task T5).
+ * horizontal-plane spans. Its modules are listed in e_raster_internal.h.
  *
  * The rasterizer draws into one horizontal band of the screen at a time
  * (colour + depth) and clips everything to the band's rows and to
@@ -10,15 +10,15 @@
  * Two ways to draw a triangle:
  *   - e_raster_tri_flat / _tex / _floor: everything per call (sorting, edges,
  *     planes, guard-band clipping), for one band;
- *   - prepared triangles (task T10), what the pipeline uses: the triangle is
- *     clipped to the guard band once (e_raster_clip_guard), set up once
- *     (e_raster_prep, e_raster_prep_tex: its sorted edges and the planes of
- *     its mode, which do not depend on the band), and each band only clips the
- *     prepared edges to its rows and fills (e_raster_draw_*).
+ *   - prepared triangles, what the pipeline uses: the triangle is clipped to
+ *     the guard band once (e_raster_clip_guard), set up once (e_raster_prep,
+ *     e_raster_prep_tex: its sorted edges and the planes of its mode, which do
+ *     not depend on the band), and each band only clips the prepared edges to
+ *     its rows and fills (e_raster_draw_*).
  *   Both give the same pixels: e_raster_tri_* is itself a prepare and a draw.
  *
  * ---------------------------------------------------------------------------
- * Conventions (the contract with the pipeline, T7)
+ * Conventions (the contract with the pipeline, e_rendering.h)
  * ---------------------------------------------------------------------------
  * Screen space: continuous coordinates, x to the right, y down. Pixel (i, j)
  *   covers [i, i+1) x [j, j+1) and its centre is (i + 0.5, j + 0.5). Vertex
@@ -68,6 +68,15 @@
 /* Vertices farther than this many pixels from the screen origin (in x or y)
  * make the triangle go through the 2D guard-band clipper. */
 #define E_RASTER_GUARD 1000
+
+/* The first pixel (column or row) whose centre is at or past the 28.4
+ * coordinate v: ceil(v / 16 - 0.5). With the top-left rule, the pixels covered
+ * between the coordinates a and b are [e_raster_first_px(a),
+ * e_raster_first_px(b)). */
+static E_INLINE int32_t e_raster_first_px(int32_t v)
+{
+    return (v + 7) >> 4;
+}
 
 /*
  * The target: one horizontal band of the screen, E_SCREEN_W pixels wide.
@@ -130,7 +139,7 @@ typedef struct e_floor_cam {
 /*
  * The mapping of one horizontal plane, made by e_raster_floor_setup (once per
  * frame and per plane height). The fields are fixed-point coefficients, see
- * the derivation in e_raster.c; treat them as opaque.
+ * the derivation in e_raster_fill.c; treat them as opaque.
  */
 typedef struct e_floor {
     int32_t h;             /* camera height above the plane, 16.16; 0 = none */
@@ -194,7 +203,7 @@ void e_raster_tri_floor(const e_band *b, const e_rvert *v0, const e_rvert *v1,
                         const e_rvert *v2, const e_floor *f, const e_texture *tex,
                         const e_color *lut);
 
-/* ---- Prepared triangles (task T10) ---------------------------------------
+/* ---- Prepared triangles --------------------------------------------------
  *
  * The band-independent part of a triangle's setup, so that a triangle drawn
  * in several bands (or in several fog slices of one band) is sorted, its
@@ -289,7 +298,7 @@ void e_raster_draw_floor(const e_band *b, const e_rtri *t, const e_floor *f,
                          const e_texture *tex, const e_color *lut);
 
 /*
- * Fine profile of the band rasterizer, for device tuning (task T10). Builds
+ * Fine profile of the band rasterizer, for device tuning. Builds
  * with E_PROFILE_RASTER defined accumulate into e_raster_profile; others never
  * touch it (zero cost). Times come from e_platform_time_us(); the caller
  * (a front-end's benchmark) reads and zeroes it. Pixel counts are the span

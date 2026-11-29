@@ -214,7 +214,8 @@ int main(void)
         int s = 8 * 16 + (int)(rnd() % (32 * 16));
         for (k = 0; k < 3; k++) {
             int dx = (int)(rnd() % (uint32_t)s) - s / 2, dy = (int)(rnd() % (uint32_t)s) - s / 2;
-            set_v(&g_small[i][k], cx + dx, cy + dy, (cx + dx) << 12, (cy + dy) << 12);
+            /* One texel per pixel: x is 28.4, u is 16.16, and both may be negative. */
+            set_v(&g_small[i][k], cx + dx, cy + dy, (cx + dx) * 4096, (cy + dy) * 4096);
         }
     }
 

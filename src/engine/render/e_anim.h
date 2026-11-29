@@ -3,7 +3,7 @@
  * posing the parts down the skeleton, and picking the sprite of an impostor.
  *
  * Pure functions of the game data (e_assets.h), called by the renderer for the
- * objects it draws (e_rendering.c). No state, no allocation. The game only uses
+ * objects it draws (e_rendering.h). No state, no allocation. The game only uses
  * e_character_anim, declared in e_engine.h.
  */
 #ifndef E_ANIM_H

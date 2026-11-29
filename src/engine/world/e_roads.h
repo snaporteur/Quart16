@@ -1,11 +1,11 @@
 /*
- * e_roads.h - queries on the road graph of the game data (task T12).
+ * e_roads.h - queries on the road graph of the game data.
  *
- * The road graph (e_road_graph in e_assets.h, version 3) is compiled from the
- * map's road cells: nodes at junctions and dead ends, one straight lane per
- * direction on every road segment, right-hand traffic. It lives in flash; these
- * queries read it in place, keep no state and allocate nothing. All maths is
- * fixed point, with no division in any loop.
+ * The road graph (e_road_graph in e_assets.h) is compiled from the map's road
+ * cells: nodes at junctions and dead ends, one straight lane per direction on
+ * every road segment, right-hand traffic. It lives in flash; these queries read
+ * it in place, keep no state and allocate nothing. All maths is fixed point,
+ * with no division in any loop.
  *
  * World units are those of e_assets.h: e_fx metres, X east, Z south, yaw-like
  * headings (0 faces -Z, counter-clockwise seen from above, forward vector

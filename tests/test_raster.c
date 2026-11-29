@@ -431,7 +431,7 @@ E_TEST(bands_are_identical_to_one_full_band)
     }
 }
 
-/* Prepared triangles (T10): clipped to the guard band once, set up once, then
+/* Prepared triangles: clipped to the guard band once, set up once, then
  * drawn band by band into a colour buffer with a row stride wider than the
  * screen. Same colour and depth as e_raster_tri_* in one full band, and the
  * columns past E_SCREEN_W in each row are never touched. */
