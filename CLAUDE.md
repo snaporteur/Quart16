@@ -18,6 +18,7 @@ header opens with a comment describing its module.
 | [docs/build.md](docs/build.md) | every build command, assets, VS Code, compiling efficiently |
 | [docs/formats.md](docs/formats.md) | asset source formats (code comments cite its section numbers) |
 | [docs/devices.md](docs/devices.md) | calculators, hardware checklist, measured figures |
+| [docs/editor.md](docs/editor.md) | the editor's specification and plan (not implemented) |
 | [roadmap.md](roadmap.md) | what is ahead, known issues |
 
 ## Status (keep this section current)

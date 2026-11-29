@@ -16,17 +16,10 @@ Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)
 
 ## Editor
 
-A Hammer-like editor of scenes and objects, as `workflow/editor`, a new member of the Cargo
-workspace. It can use the compiler as a library (`source::Sources::load`,
-`compile::compile_sources`), which needs these changes first:
-
-- the library stops at the **first error**: an editor needs all of them;
-- errors about texts name the text but **no file and line** (JSON syntax errors do);
-- the source types can only be read: there is **no writing** of the source files back;
-- every compilation **rereads the textures and the font** from disk.
-
-The formats are ready for it: stable instance identifiers, names instead of indices, plain
-JSON and PGM files ([formats](docs/formats.md)).
+A Hammer-like editor of a whole game's content, as `workflow/editor`: specification and
+milestones in [docs/editor.md](docs/editor.md). Not started. The compiler first needs writable
+source types, then all errors with their positions; today it can only read, and stops at the
+first error.
 
 ## Types in JSON
 

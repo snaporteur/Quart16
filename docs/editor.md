@@ -1,0 +1,345 @@
+# Editor
+
+Specification and development plan of the tinyengine editor. **Nothing is implemented yet.**
+
+- Interface mockup (private, drawn in French with illustrative content):
+  <https://claude.ai/artifact/MkYnJpJjn8nti6w8ZVZiST>. Where it differs from this page, this
+  page wins (the mockup still names the LoadGroups tab "Worldgroups").
+- Source files the editor reads and writes: [formats.md](formats.md). Their runtime meaning:
+  [world.md](world.md), [logic.md](logic.md), [rendering.md](rendering.md).
+- The owner answered the design questions on 2026-11-29; the answers are part of the text.
+
+## 1. Decisions
+
+| Topic | Decision |
+|---|---|
+| Language | Rust, in `workflow/editor`, a member of the Cargo workspace |
+| UI | Dear ImGui through `imgui-rs`, rendered with `wgpu` |
+| Platforms | Windows, macOS, Linux |
+| Language of the UI and of the code | English only |
+| Style | Valve Hammer, modern but sparse: dialogs rather than docked panels |
+| Scope | all the content of a game: maps, objects (meshes included), cutscenes, gamestates, textures. Game rules stay in C |
+| C code | editor work never changes C. A need for a C change is reported to the owner ([§10](#10-changes-needed-outside-the-editor)) |
+| Simplicity | the plainest behaviour wins: no extra logic for a feature of doubtful use |
+
+Left out on purpose: a calculator preview, a scene outliner, a docked property panel, node
+graphs, texture painting, a C code editor.
+
+## 2. Window
+
+```
++----------------------------------------------------------------------+
+| Menu bar                                                             |
+| Toolbar            file, undo, grid, snap, group, texture lock, Run  |
+| Document tabs      city.scene | car.object | story.gamestate | …     |
++------+--------------------------------------------------+------------+
+| Tool |                                                  | Sidebar    |
+| bar  |                 Document area                    |            |
+|      |                                                  |            |
++------+--------------------------------------------------+------------+
+| Bottom dock        Content | Cinematic or Animation | Problems | Console |
+| Status bar         selection, coordinates, size, snap, grid, budgets |
++----------------------------------------------------------------------+
+```
+
+- **One tab per open file.** The file's type picks the editor. A dot marks unsaved changes.
+- The layout is fixed; panes can be resized. No free docking.
+- Opening a project means opening a project file (`project.json`, `test.project.json`); the
+  scenes, root gamestates and budgets come from it.
+
+| Tab | Tool bar | Document area | Sidebar | Extra dock tab |
+|---|---|---|---|---|
+| Scene | map tools | four views | current texture, object to place, LoadGroups | Cinematic |
+| Object | object tools | four views | current texture, block options, display | Animation |
+| Gamestate | none | tree, states, rules | none | none |
+| Texture | none | enlarged image | information, Replace | none |
+| Project Settings | none | form (§8) | none | none |
+
+**Content browser** (dock): the files and materials of the project, filtered by type (scenes,
+objects, materials, textures, gamestates) and by name; double click opens, drag onto a view
+places an object. It also creates, duplicates, renames and deletes. A rename updates every
+reference; a deletion lists the references first. Sub-gamestates are reached through their main
+gamestate and are not listed. Map blocks are not listed (§4.4).
+
+**Materials** are entries of the project file, created and edited from the content browser:
+double click opens a dialog with the name, a colour or a texture, `unlit` and `no_fog`.
+
+**Problems** (dock): errors and warnings of the compiler and of the editor's own checks, double
+click to go to the source. **Console**: output of the build and of the running game.
+
+## 3. Common behaviour
+
+- **Views:** `camera` (free), `top`, `left`, `right`; a menu in each view also offers `front`.
+  `left` and `right` show the same plane mirrored. `Space` on a view maximizes it.
+- **Navigation:** 2D views: wheel zooms, middle drag pans. Camera view: right drag looks,
+  movement keys fly. Keys are read by physical position, so AZERTY gets ZQSD.
+- **Grid:** 1/16 m to 16 m, `[` and `]`. Snapping on by default.
+- **Properties:** double click or `Ctrl+Enter` (`Cmd+Enter` on macOS) opens the dialog of the
+  selection. With nothing selected it opens the document's properties.
+- **Undo and redo:** one history per tab. Material edits belong to the history of the project
+  file, the one of the Project Settings tab. Renaming and deleting from the content browser change
+  several files: they are confirmed and cannot be undone.
+- **Saving:** explicit. Files are written atomically (temporary file, then rename). A file
+  changed on disk by something else asks to be reloaded.
+
+| Tool | Shortcut | Scene | Object |
+|---|---|---|---|
+| Selection (move, rotate) | `Shift+S` | yes | yes |
+| Magnify | `Shift+G` | yes | yes |
+| Camera | `Shift+C` | yes | yes |
+| Entity (place) | `Shift+E` | yes | |
+| Block | `Shift+B` | yes | yes |
+| Texture application | `Shift+A` | yes | yes |
+| Clipping | `Shift+X` | yes | yes |
+| Vertex | `Shift+V` | yes | yes |
+| Displacement | `Shift+D` | yes | |
+
+`Enter` commits a tool's pending operation, `Esc` cancels it. Clipping cycles between keeping
+one side, the other or both.
+
+## 4. Scene editor
+
+### 4.1 Entities
+
+- There is **one placement tool**. It places the object chosen in the sidebar, as scenery. Giving
+  it a class in its properties makes it an entity; removing the class makes it scenery again.
+- Choosing "no object" places a point of logic (`logic_relay`, `logic_timer`…), shown as a small
+  cube; it needs a class before the scene can be saved. The editor keeps its `pos` in the file
+  (accepted by the compiler's checks; to be covered by a test).
+- A **spawn** is shown as an entity of the editor class `info_spawn` and saved in `spawns` (name,
+  `pos`, `yaw`). It has no outputs.
+- A block given a class that needs a zone (`trigger_*`, `func_button`) is saved as an entity with a
+  `zone`, without an object.
+- Identifiers are generated (`<object>_001`), unique in the scene and its loadgroups, and never
+  renumbered. The order of the entities in a file is preserved.
+- Objects rotate in yaw; pitch and roll are offered only for objects without blocking volumes or
+  zones. **There is no scale** in the format.
+
+**Properties dialog** (as Hammer's):
+
+| Tab | Content |
+|---|---|
+| Class | class list (engine's `classes.json` plus the project's), identifier, name, object, position, angles, the class's keys with a control per type, integer `props` |
+| Outputs | the output table: output, target, input, parameter, delay, once; "go to target" |
+| Inputs | who sends to this entity or listens to it: outputs of other entities and gamestate rules |
+| Flags | `disabled`, `reset` |
+
+Map properties (nothing selected): size, sky, fog, camera distance, `pvs`, `roads`.
+
+### 4.2 LoadGroups
+
+A sidebar tab listing `world` (the scene file) and one entry per loadgroup file of the scene:
+visibility check boxes, new, edit (name, `start_loaded`), "move selection here", show all.
+Moving an entity moves it between files. These are the engine's loadgroups; there is no
+editor-only grouping of this kind.
+
+### 4.3 Terrain
+
+- **Displacement:** a brush with a radius shown in every view. Modes: raise, lower, smooth,
+  flatten. Steps of 0.25 m, heights 0 to 63.75 m, resolution one cell corner every 2 m.
+- "Weld neighbouring corners" on gives smooth slopes; off makes kerbs and cliffs.
+- Cells steeper than 45° are highlighted: going up, they are walls.
+- The texture tool paints cell materials and maintains `terrain.materials`. A `nodraw` entry sets
+  the "do not draw" flag.
+- Road cells that the compiler refuses (not orthogonal, wider than 8 cells) show in Problems.
+
+### 4.4 Blocks in a map
+
+The format has no map brushes, so **each block drawn in a map is an object** created by the
+editor, with a `solid` volume by default, its origin at the bottom centre, and one instance.
+
+- Block shapes: box, wedge, cylinder (at most 8 sides).
+- **Copying a block copies it entirely:** the copy has its own object file. Blocks never share an
+  object. Deleting a block deletes its file when the scene is saved.
+- Block files go to `objects/maps/<scene>/` and are hidden from the content browser. Names stay
+  unique across all object folders.
+- The compiler merges the geometry **inside one object**, not between objects: every block is one
+  of the 128 instances drawn per frame. "Group into object" merges several blocks into one
+  object. The compiler warns above 16 m.
+- A library object (placed from the content browser) stays shared by its instances, and copying
+  one adds an instance. It is not edited in the map: "Open object" opens its tab.
+
+### 4.5 Cinematics
+
+The **Cinematic** dock tab, in place of the content browser.
+
+- Choose or create a cutscene of the open scene.
+- Tracks: camera, one per actor (the player included), events, subtitles. Keys are added, moved,
+  copied and deleted on the time line.
+- "Key from the free camera" writes the camera key at the play head; transition linear, smooth
+  or cut.
+- The camera path and the actors show in the four views and can be dragged there. The camera view
+  can look through the cinematic camera; play, pause and scrub.
+- The format's limits are enforced while editing: pitch within ±80°, 12 actors, subtitle rules
+  ([formats §6](formats.md#6-cutscene-file)).
+
+### 4.6 Run
+
+**Run map** (`F9`) saves, builds the desktop preset in the editor's own build directory and
+starts the game; the output goes to the Console. For this it writes a temporary project file next
+to the open one (`extends`) that starts in the open scene at a chosen spawn. It needs the desktop
+toolchain (CMake, a C compiler, raylib). Starting at the free camera needs a C change (C1).
+
+## 5. Object editor
+
+Four views and the tools of §3.
+
+- The **block** tool creates either a mesh (drawn, never blocking) or a volume with a role:
+  `solid`, `detail`, `collision`, `zone`, `occluder`.
+- **Volumes** stay upright prisms: a convex base of 3 to 8 points, and a flat top and bottom.
+  Vertex and clipping tools only allow results of that form.
+- **Meshes** are free polygon meshes. The editor keeps every face convex, planar and counter-
+  clockwise seen from outside, splitting a face into triangles when an edit would break this. The
+  compiler does not check convexity, so the editor must.
+- Besides block, clipping and vertex, menu commands with shortcuts, without new tool buttons:
+  extrude face, delete face, create face from vertices, weld vertices, flip face, mirror.
+- A mesh does not block: the editor offers to generate `collision` volumes around it.
+- **Texture application** (floating window, as Hammer's face sheet): material, shift, scale,
+  rotation, fit, **face by face**. On meshes it writes the `uv` of each face. Volumes only have a
+  material for top, sides and bottom and one `uv_scale` today: the format and the compiler are
+  extended (R3). Textures of horizontal faces still cannot be shifted or rotated (C3).
+- **Object properties:** levels of detail, far mesh, impostor, character (parts and joints),
+  volume tag.
+- **Animation** dock tab, for characters: the time line of §4.5 with one track per part
+  (pitch, yaw, roll), loop and playback.
+- The status bar shows triangles and vertices against the project's budgets, and the size.
+
+## 6. Gamestate editor
+
+A form editor, no graph.
+
+- **One tab per main gamestate** (those listed in the project's `gamestates`, at most 4). It owns
+  its sub-gamestates.
+- Left: a **tree** of the main gamestate and its sub-gamestates, then the states of the selected
+  one: "General", "(all states)", then each state.
+- The tree is only a display, computed from the `run` keys of the files. Nothing is stored for it.
+- "+ Sub-gamestate" creates a file and sets it as the `run` of the selected state. A file that no
+  gamestate runs and the project does not list appears under "Unattached".
+- **General:** start state, variables, results, loadgroups, the gamestate's `data`, and flags for
+  a main gamestate.
+- **State:** data, sub-gamestate (with "Open"), loadgroups, enter actions, rules table (when, if,
+  do), exit actions. The rules of a state come before those of all states.
+- Double click opens the **rule dialog**. Every name (entity, output, variable, result, flag,
+  input) comes from a list.
+- The compiler's rules show while editing: no unknown name, no state nothing goes to, no
+  recursion, at most 4 levels, a sub-gamestate under a single main one.
+
+## 7. Textures
+
+A viewer: zoom, tiled preview, size, materials using the texture. **Replace** copies another PNG
+over it, under the same name, after checking that its sides are powers of two from 8 to 128 and
+that the project's shared 256-colour palette still holds. Import adds a texture.
+
+## 8. Project settings
+
+A tab opened by **Edit > Project Settings**, not drawn in the mockup: texts, start, player
+object, sun, font, budgets, scenes and root gamestates. Materials are in the content browser
+(§2). Entity classes are shown read-only: a class needs C code.
+
+## 9. Architecture
+
+### 9.1 Crates
+
+| Crate | Role |
+|---|---|
+| `workflow/formats` (new) | the source file types: reading, per-file checks, **writing**, PGM grids. No compile pass |
+| `workflow/compiler` | depends on `formats`; also gives the editor its geometry and diagnostics |
+| `workflow/editor` (new) | the application |
+
+The compiler's present types cannot be written back as they are: loading moves the entities
+without an object to another list, which loses the order of the file, and skipped and derived
+fields are mixed with the source ones. The CMake build already follows `path` dependencies of the
+compiler.
+
+`editor` is added to the workspace `members`, not to `default-members`, so the game build does not
+compile it. `-DE_CARGO_FLAGS="--locked --offline"` must keep working.
+
+### 9.2 Editor modules
+
+| Module | Holds | Needs a GPU |
+|---|---|---|
+| `doc/` | open documents, edits, undo history, references between files, saving | no |
+| `geom/` | picking, snapping, prisms, clipping, vertex edits, terrain brushes | no |
+| `build/` | checks, compilation in a background thread, running the game | no |
+| `view/` | `wgpu` renderers of the four views | yes |
+| `tools/` | one file per tool: input to edits | no |
+| `ui/` | ImGui windows: shell, browser, dialogs, timeline, gamestate forms | yes |
+| `app` | window, events, frame loop | yes |
+
+Everything that changes data goes through `doc/`, so it can be tested without a window.
+
+### 9.3 Choices
+
+| Topic | Choice |
+|---|---|
+| Versions | `imgui` 0.12, `imgui-wgpu` 0.28, `wgpu` 29, `imgui-winit-support` 0.13, `winit` 0.30: their declared requirements agree, nothing has been compiled yet. Exact versions pinned |
+| Rust | 1.92 is installed and above the minimum `wgpu` 29 declares (1.87) |
+| Trade-off | `imgui-rs` is the long-established binding, but its last release (May 2024) carries an old Dear ImGui. Its API is kept inside `ui/` and `app`, to limit the cost of a change |
+| Native file dialogs | `rfd`, to confirm in M0 |
+| Rendering | each view draws into a texture shown by ImGui; textured faces with nearest filtering and the project's sun; fog optional |
+| Geometry | the same rules as the compiler (terrain diagonal, side faces, volume faces and texture mapping), shared code rather than a copy |
+| Redraw | only on input or change, to leave the CPU idle |
+| Undo | snapshots of the edited document; an operation touching several files is one step |
+| Validation | the compiler as a library. It stops at its first error until M9 |
+| Written files | one canonical layout close to today's (one entity, vertex or face per line). The first save of a hand-written file reformats it |
+| Settings | recent projects and window layout in the user's configuration directory, nothing in the project |
+
+## 10. Changes needed outside the editor
+
+**Compiler and formats** (Rust, approved with the plan):
+
+| Id | Change | Why | When |
+|---|---|---|---|
+| R1 | `formats` crate with writing | saving any file | M1 |
+| R2 | object files in subfolders | map blocks | M6 |
+| R3 | material and texture mapping per face of a volume | texturing blocks | M5 |
+| R4 | all errors, each with file and position | Problems tab | M9 |
+| R5 | cache of textures and font | only if validation proves slow | M9 |
+
+**C code** (reported only; each needs the owner's separate approval):
+
+| Id | Change | Without it |
+|---|---|---|
+| C1 | `main.c` options to start at a scene, position and angle | Run starts at an existing spawn |
+| C2 | collision volumes as any convex solid | vertex and clipping on volumes keep upright prisms |
+| C3 | horizontal faces honouring their texture coordinates (the renderer takes them from world X/Z) | no shift or rotation on floors and roofs |
+| C4 | actor, vehicle and weapon types as data | they stay edited in C |
+
+**To measure:** the cost of sloped ground on the Casio ([roadmap](../roadmap.md)) before much
+terrain is displaced.
+
+## 11. Tests and the demo content
+
+The compiler's tests and the C tests depend on the exact content of `assets/` (object names and
+count, volume counts, the layout of the test map), and `workflow/test_assets_gen` owns the demo's
+terrain grids and textures. Editing the demo with the editor would break them. So the present
+assets are copied to `tests/assets/`, the tests and the generator point there, and `assets/` is
+free to edit. This changes test setup and CMake, and possibly paths in C tests; it is done in M1,
+as an approved exception for those test paths only.
+
+Tests of the editor:
+
+- **Round trip:** every source file, read then written, compiles to byte-identical `data.c`.
+- `doc/`, `geom/` and `tools/` unit tests: each edit, its undo, and the format's invariants.
+- **GitHub workflows** build and test the editor on macOS, Windows and Linux. They run once the
+  commits are pushed to `origin`, which happens only when the owner asks.
+- Each milestone ends with a check by hand on macOS.
+
+## 12. Plan
+
+Each milestone leaves a usable program, builds, passes the tests, and updates this page and
+[guide.md](guide.md). The first task of a milestone that several agents share is its contract
+(types and signatures); the lots then own disjoint files.
+
+| Milestone | Content | Done when | Parallel lots |
+|---|---|---|---|
+| M0 Prototype | window, `wgpu` + ImGui, document tabs, four views drawing a grid and a cube, camera; GitHub workflow for the three systems | runs on macOS with the pinned versions; the workflow passes once pushed | no |
+| M1 Formats | R1, round-trip test; test assets moved to `tests/assets/` | identical `data.c` after rewriting every asset; all tests pass | formats, test move |
+| M2 Shell | open a project, content browser with materials, tabs, undo, save, Problems, Console, texture viewer and Replace | files open, save and validate | doc, ui |
+| M3 Map | terrain and objects in the four views, selection, move and rotate, placement, properties dialog, LoadGroups, map properties, Run at a spawn | the test map's content can be edited and played | view, tools, dialogs, run |
+| M4 Terrain | displacement, texture painting, new scene | a new map with relief and roads plays | geom, tools |
+| M5 Objects | block, clipping, vertex, mesh commands, volumes, texture application, object properties, R3 | `car` and a building can be rebuilt from nothing | geom, tools, ui |
+| M6 Map blocks | blocks in a map, grouping, R2 | a building drawn in the map blocks the player | doc, tools |
+| M7 Gamestates | the editor of §6 | `story` and its missions can be rebuilt | doc, ui |
+| M8 Timelines | cinematics, character animations | `intro` and the `walk` animation can be rebuilt | timeline, views |
+| M9 Finish | Project Settings, R4, R5, Run from the camera if C1 exists, check by hand on Windows and Linux | a small game can be made without editing a JSON file | settings, diagnostics, platforms |
