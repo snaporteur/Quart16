@@ -18,6 +18,19 @@ fn grid_path(prefix: &Path, kind: &str) -> PathBuf {
     prefix.with_file_name(name)
 }
 
+/// Side of a cell, metres (`E_CELL_SIZE`).
+pub const CELL_M: f64 = 2.0;
+/// One height step, metres (`E_HEIGHT_STEP`).
+pub const STEP_M: f64 = 0.25;
+
+/// Surface height of corners `h` at (u, v) in [0, 1] across the cell, in metres
+/// (e_assets.h: two triangles split along the NW-SE diagonal).
+pub fn surface_at(h: [u8; 4], u: f64, v: f64) -> f64 {
+    let f = |i: usize| f64::from(h[i]) * STEP_M;
+    let (nw, ne, sw, se) = (f(0), f(1), f(2), f(3));
+    if u >= v { nw + (ne - nw) * u + (se - ne) * v } else { nw + (se - sw) * u + (sw - nw) * v }
+}
+
 /// The terrain of a scene, one entry per cell, row-major from the north-west corner.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct TerrainGrids {

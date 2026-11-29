@@ -68,7 +68,7 @@ fn each_file(
     for e in std::fs::read_dir(&p.dir)? {
         let path = e?.path();
         let name = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
-        if name == "project.json" || name.ends_with(".project.json") {
+        if name == "project.json" || (name.ends_with(".project.json") && !name.starts_with('.')) {
             file!(path, ProjectFile::read, refs::project);
         }
     }

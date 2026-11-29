@@ -206,14 +206,18 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `doc/content.rs`, `doc/history.rs` | what a file holds, reading and saving it; undo and redo |
 | `doc/project.rs` | the open project, the list of its assets |
 | `doc/refs.rs` | which names a file uses: **a new key that names an asset goes here** |
+| `doc/map.rs` | the operations on a scene: move, turn, add, copy, loadgroups, resize |
 | `doc/files.rs` | create, duplicate, rename, delete, import |
-| `check/mod.rs` | the background check with the compiler |
+| `check/mod.rs`, `check/run.rs` | the background check with the compiler; building and running the game |
 | `settings.rs` | the recent projects |
 | `geom/camera.rs`, `geom/grid.rs` | view cameras (axes of each view, zoom, pan, look), grid steps and lines |
+| `geom/mesh.rs`, `geom/pick.rs` | the triangles of objects and terrain (same as the compiler's, tested); rays and boxes |
 | `view/` | the `wgpu` renderer of the views |
 | `ui/mod.rs` | `Editor`, the state of the program; the tests that simulate the mouse and the keys |
 | `ui/actions.rs`, `ui/dialogs.rs` | what menus, shortcuts and dialogs do; the dialogs |
 | `ui/shell.rs`, `ui/views.rs`, `ui/style.rs` | menus, tabs and status bar; the four views; colours and spacing |
+| `ui/map.rs`, `ui/sidebar.rs` | what the views show of a scene, the selection, **the tools**; tool bar, object to place, LoadGroups |
+| `ui/properties.rs` | the properties of entities, spawns and maps: **a new type of key goes in `typed`** |
 | `ui/dock.rs`, `ui/texture.rs` | content browser, problems, console; the texture viewer |
 | `.github/workflows/editor.yml` | builds and tests it on macOS, Windows and Linux |
 

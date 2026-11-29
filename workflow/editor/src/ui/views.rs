@@ -5,7 +5,6 @@ use imgui::{ButtonFlags, MouseButton, MouseCursor, StyleVar, TextureId, Ui};
 
 use super::{Keys, Output};
 use crate::geom::camera::{Free, Kind, Ortho};
-use crate::geom::grid;
 use crate::view::{Request, SLOTS};
 
 /// Space between the views, which also resizes them.
@@ -18,6 +17,31 @@ const ZOOM_STEP: f32 = 1.15;
 struct Pane {
     kind: Kind,
     ortho: Ortho,
+}
+
+/// What the mouse does over a view, for the tools.
+#[derive(Clone)]
+pub struct PaneInput {
+    pub slot: usize,
+    pub kind: Kind,
+    pub size: Vec2,
+    /// From the top left corner of the view, in points.
+    pub mouse: Vec2,
+    pub hovered: bool,
+    /// The left button: pressed this frame, held since it was pressed here, released.
+    pub pressed: bool,
+    pub held: bool,
+    pub released: bool,
+    pub double: bool,
+    pub free: Free,
+    pub ortho: Ortho,
+}
+
+impl PaneInput {
+    /// The position of the mouse in the plane of a 2D view.
+    pub fn plane(&self) -> Vec2 {
+        self.ortho.plane_at(self.kind, self.size, self.mouse)
+    }
 }
 
 pub struct Views {
@@ -41,8 +65,22 @@ impl Views {
         }
     }
 
-    /// Shows the views in the rectangle of size `area` at the cursor. Returns the position of
-    /// the mouse on the grid, in the plane of the 2D view it is over.
+    pub fn free_mut(&mut self) -> &mut Free {
+        &mut self.free
+    }
+
+    pub fn ortho_mut(&mut self, slot: usize) -> &mut Ortho {
+        &mut self.panes[slot].ortho
+    }
+
+    /// Centres every view on a point.
+    pub fn look_at(&mut self, p: Vec3) {
+        self.panes.iter_mut().for_each(|x| x.ortho.center = p);
+        self.free.pos = p - self.free.forward() * 14.0;
+    }
+
+    /// Shows the views in the rectangle of size `area` at the cursor. Returns what the mouse
+    /// does over each.
     pub fn show(
         &mut self,
         ui: &Ui,
@@ -51,11 +89,11 @@ impl Views {
         keys: Keys,
         grid: f32,
         out: &mut Output,
-    ) -> Option<Vec2> {
+    ) -> Vec<PaneInput> {
         let origin = Vec2::from(ui.cursor_screen_pos());
         let area = Vec2::from(area).max(Vec2::splat(64.0));
         let mut over = None;
-        let mut at = None;
+        let mut all = Vec::new();
         for (i, texture) in textures.into_iter().enumerate() {
             if self.maximized.is_some_and(|m| m != i) {
                 continue;
@@ -65,7 +103,7 @@ impl Views {
                 None => self.cell(i, area),
             };
             let (hovered, p) = self.pane(ui, i, origin + pos, size, texture, keys, grid, out);
-            at = at.or(p);
+            all.push(p);
             if hovered {
                 over = Some(i);
             }
@@ -76,7 +114,7 @@ impl Views {
         if keys.maximize && !ui.io().want_text_input && !keys.modifier && over.is_some() {
             self.maximized = if self.maximized.is_some() { None } else { over };
         }
-        at
+        all
     }
 
     /// Position and size of a pane.
@@ -110,7 +148,7 @@ impl Views {
         }
     }
 
-    /// One view. Returns whether the mouse is over it, and where on the grid.
+    /// One view. Returns whether the mouse is over it, and what it does.
     #[allow(clippy::too_many_arguments)]
     fn pane(
         &mut self,
@@ -122,7 +160,7 @@ impl Views {
         keys: Keys,
         grid: f32,
         out: &mut Output,
-    ) -> (bool, Option<Vec2>) {
+    ) -> (bool, PaneInput) {
         let _id = ui.push_id_usize(slot);
         let (a, b) = (pos.to_array(), (pos + size).to_array());
 
@@ -142,6 +180,7 @@ impl Views {
             | ButtonFlags::MOUSE_BUTTON_MIDDLE;
         ui.invisible_button_flags("view", size.to_array(), buttons);
         let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
+        let released = ui.is_item_deactivated() && ui.is_mouse_released(MouseButton::Left);
         let io = ui.io();
         let mouse = Vec2::from(io.mouse_pos) - pos;
         let delta = Vec2::from(io.mouse_delta);
@@ -150,15 +189,15 @@ impl Views {
         let panning = looking || dragging(MouseButton::Middle);
 
         let pane = &mut self.panes[slot];
-        let mut at = None;
         if pane.kind == Kind::Camera {
             if looking {
-                self.free.look(delta);
+                self.free.look(delta + Vec2::from(keys.look));
+                out.looking = true;
             }
             if hovered && io.mouse_wheel != 0.0 {
                 self.free.fly(Vec3::Z * io.mouse_wheel);
             }
-            if (hovered || active) && !io.want_text_input && !keys.modifier {
+            if (hovered || active) && !io.want_text_input && !keys.modifier && !io.key_shift {
                 let axis = |plus: bool, minus: bool| f32::from(plus) - f32::from(minus);
                 let d = Vec3::new(
                     axis(keys.right, keys.left),
@@ -177,9 +216,6 @@ impl Views {
             if hovered && io.mouse_wheel != 0.0 {
                 let factor = ZOOM_STEP.powf(io.mouse_wheel);
                 pane.ortho.zoom_at(pane.kind, size, mouse, factor);
-            }
-            if hovered {
-                at = Some(grid::snap(pane.ortho.plane_at(pane.kind, size, mouse), grid));
             }
         }
 
@@ -205,7 +241,32 @@ impl Views {
         });
         let scale = io.display_framebuffer_scale[0];
         let (kind, ortho) = (pane.kind, pane.ortho);
-        out.views.push(Request { slot, kind, size, scale, free: self.free, ortho, grid });
-        (hovered || label_hovered, at)
+        out.views.push(Request {
+            slot,
+            kind,
+            size,
+            scale,
+            free: self.free,
+            ortho,
+            grid,
+            sky: [0.0; 3],
+            floor: true,
+            layers: Vec::new(),
+            overlay: Vec::new(),
+        });
+        let input = PaneInput {
+            slot,
+            kind,
+            size,
+            mouse,
+            hovered,
+            pressed: hovered && ui.is_mouse_clicked(MouseButton::Left),
+            held: active && ui.is_mouse_down(MouseButton::Left),
+            released,
+            double: hovered && ui.is_mouse_double_clicked(MouseButton::Left),
+            free: self.free,
+            ortho,
+        };
+        (hovered || label_hovered, input)
     }
 }

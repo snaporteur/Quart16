@@ -2,6 +2,9 @@
 
 use imgui::{Condition, StyleVar, TabBarFlags, TabItem, TabItemFlags, Ui, WindowFlags};
 
+use super::dialogs::Dialog;
+use super::properties::MapForm;
+use super::sidebar::{SIDEBAR_W, TOOLS_W};
 use super::views::Views;
 use super::{Editor, Input, Output, Pick};
 use crate::doc::Kind;
@@ -95,12 +98,45 @@ impl Editor {
                 self.redo();
             }
             ui.separator();
+            let scene = self.active.filter(|&id| self.scene(id).is_some());
+            for (label, key, f) in [
+                ("Cut", "X", Self::cut as fn(&mut Self, usize)),
+                ("Copy", "C", Self::copy),
+                ("Paste", "V", Self::paste),
+            ] {
+                let item = ui.menu_item_config(label).shortcut(shortcut(key));
+                if item.enabled(scene.is_some()).build()
+                    && let Some(id) = scene
+                {
+                    f(self, id);
+                }
+            }
+            ui.separator();
             let settings = ui.menu_item_config("Project Settings");
             if settings.enabled(self.project.is_some()).build() {
                 self.open_settings();
             }
         }
         if let Some(_m) = ui.begin_menu("Map") {
+            let scene = self.active.filter(|&id| self.scene(id).is_some());
+            if ui.menu_item_config("Run map").shortcut("F9").enabled(scene.is_some()).build() {
+                self.run_map();
+            }
+            if ui.menu_item_config("Stop").enabled(self.runner.running()).build() {
+                self.runner.stop();
+            }
+            ui.separator();
+            let properties = ui.menu_item_config("Properties").shortcut(shortcut("Enter"));
+            if properties.enabled(scene.is_some()).build() {
+                self.properties();
+            }
+            let map = ui.menu_item_config("Map properties").enabled(scene.is_some());
+            if map.build()
+                && let Some((id, s)) = scene.and_then(|id| Some((id, self.scene(id)?)))
+            {
+                self.dialog = Some(Dialog::Map(Box::new(MapForm::new(id, &s))));
+            }
+            ui.separator();
             if ui.menu_item_config("Finer grid").shortcut("[").build() {
                 self.grid = grid::finer(self.grid);
             }
@@ -159,9 +195,18 @@ impl Editor {
             self.views.push((id, Views::new()));
             self.views.len() - 1
         });
-        let at = self.views[i].1.show(ui, area, input.views, input.keys, self.grid, out);
-        let cursor = at.map_or(String::new(), |p| format!("{:.2}  {:.2}    ", p.x, p.y));
-        format!("{cursor}Grid: {} m", self.grid)
+        let [x, y] = ui.cursor_screen_pos();
+        self.tool_bar(ui);
+        let side = if kind == Kind::Scene { SIDEBAR_W } else { 0.0 };
+        let view = [(area[0] - TOOLS_W - side).max(64.0), area[1]];
+        ui.set_cursor_screen_pos([x + TOOLS_W, y]);
+        let panes = self.views[i].1.show(ui, view, input.views, input.keys, self.grid, out);
+        let status = self.map_tools(ui, id, &panes, out);
+        if kind == Kind::Scene {
+            ui.set_cursor_screen_pos([x + TOOLS_W + view[0], y]);
+            self.scene_sidebar(ui, id, area[1], input);
+        }
+        status
     }
 
     /// Shown without a document: how to open a project.

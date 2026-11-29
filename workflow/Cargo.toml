@@ -14,3 +14,7 @@ resolver = "3"
 opt-level = 2
 [profile.dev.package.tinyengine-formats]
 opt-level = 2
+[profile.dev.package.tinyengine-editor]
+opt-level = 1
+[profile.dev.package.glam]
+opt-level = 2

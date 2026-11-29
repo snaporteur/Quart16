@@ -4,7 +4,10 @@
 mod actions;
 mod dialogs;
 mod dock;
+mod map;
+mod properties;
 mod shell;
+mod sidebar;
 mod style;
 mod texture;
 mod views;
@@ -14,9 +17,11 @@ use std::sync::Arc;
 
 use imgui::{TextureId, Ui};
 
+use crate::check::run::Runner;
 use crate::check::{Checker, Problem, Wake};
 use crate::doc::Documents;
 use crate::doc::content::Image;
+use crate::doc::map::Clip;
 use crate::doc::project::Project;
 use crate::settings::Settings;
 use crate::view::{Request, SLOTS};
@@ -41,6 +46,9 @@ pub struct Keys {
     pub maximize: bool,
     /// Ctrl, Alt or Cmd is held: a shortcut, not a movement.
     pub modifier: bool,
+    /// Movement of the mouse while it is held in place, in points.
+    pub look: [f32; 2],
+    pub run: bool,
     /// The key pressed with Ctrl (Cmd on macOS), by its character, and whether Shift is held.
     pub shortcut: Option<(char, bool)>,
 }
@@ -67,6 +75,8 @@ pub struct Output {
     /// Draw again without waiting for an event.
     pub animating: bool,
     pub quit: bool,
+    /// The mouse is turning the camera.
+    pub looking: bool,
 }
 
 /// What the interface gets from outside, for one frame.
@@ -86,6 +96,17 @@ pub struct Editor {
     select: Option<usize>,
     /// The cameras of the open scenes and objects, by document.
     views: Vec<(usize, Views)>,
+    /// The map editors, by document.
+    maps: HashMap<usize, map::MapState>,
+    models: map::Models,
+    models_stamp: Vec<usize>,
+    tool: map::Tool,
+    /// What the entity tool places.
+    placing: String,
+    /// The object dragged from the content browser.
+    dragged: Option<String>,
+    clip: Clip,
+    runner: Runner,
     /// Zoom of the texture viewer, and whether it repeats the image.
     zoom: f32,
     tiled: bool,
@@ -113,6 +134,14 @@ impl Editor {
             active: None,
             select: None,
             views: Vec::new(),
+            maps: HashMap::new(),
+            models: HashMap::new(),
+            models_stamp: Vec::new(),
+            tool: map::Tool::default(),
+            placing: map::PLACE_SPAWN.into(),
+            dragged: None,
+            clip: Clip::default(),
+            runner: Runner::default(),
             zoom: 8.0,
             tiled: false,
             grid: 1.0,
@@ -137,9 +166,13 @@ impl Editor {
     pub fn frame(&mut self, ui: &Ui, input: Input) -> Output {
         let mut out = Output::default();
         self.poll_check();
+        self.poll_run();
         self.shortcuts(ui, input.keys);
         self.shell(ui, input, &mut out);
         self.dialogs(ui);
+        if ui.is_mouse_released(imgui::MouseButton::Left) {
+            self.dragged = None;
+        }
         out.pick = self.pick.take();
         out.quit = self.quit;
         out
@@ -161,11 +194,12 @@ mod tests {
     use std::path::PathBuf;
     use std::sync::{Mutex, MutexGuard};
 
-    use glam::Vec2;
+    use glam::{Vec2, Vec3};
     use imgui::{Context, Key, MouseButton};
 
     use super::*;
     use crate::doc::content::Content;
+    use crate::doc::map::{self as mapdoc, Key as DocKey};
     use crate::doc::project::{Asset, AssetKind};
     use crate::doc::tests::assets;
     use crate::geom::camera::Kind;
@@ -236,6 +270,8 @@ mod tests {
                 Dialog::Error(_) => vec!["OK"],
                 Dialog::Material(_) => vec!["OK", "Cancel"],
                 Dialog::Delete(..) => vec!["Delete", "Cancel"],
+                Dialog::Entity(_) => vec!["OK", "Apply", "Cancel"],
+                Dialog::Group(..) => vec!["OK", "Delete", "Cancel"],
                 _ => vec!["do", "Cancel"],
             };
             let i = order.iter().position(|l| *l == label).unwrap();
@@ -354,12 +390,12 @@ mod tests {
         assert_eq!(kinds(&out), all);
 
         // The gap between the views resizes them.
-        let gap = Vec2::new(out.views[0].size.x + 2.0, 160.0);
+        let gap = Vec2::new(44.0 + out.views[0].size.x + 2.0, 160.0);
         let wide = d.drag(MouseButton::Left, gap, Vec2::new(200.0, 0.0));
         assert!((wide.views[0].size.x - out.views[0].size.x - 200.0).abs() < 8.0);
 
         // The name of a view opens the menu that changes it.
-        let label = Vec2::new(wide.views[0].size.x + 14.0, 56.0);
+        let label = Vec2::new(44.0 + wide.views[0].size.x + 14.0, 56.0);
         d.drag(MouseButton::Left, label, Vec2::ZERO);
         let front = label + Vec2::new(30.0, 8.0 + 4.0 * 17.0 + 6.0);
         let out = d.drag(MouseButton::Left, front, Vec2::ZERO);
@@ -570,5 +606,306 @@ mod tests {
         assert!(p.error && p.text.contains("nothing"));
         assert_eq!(p.file, Some(d.dir.join("objects/car.object.json")));
         assert!(d.editor.console.contains("1 error(s)"));
+    }
+
+    /// Where a point of the world is on screen, in a view.
+    fn on_screen(out: &Output, slot: usize, p: Vec3) -> Vec2 {
+        let r = out.views.iter().find(|v| v.slot == slot).unwrap();
+        let ndc = r.matrix().project_point3(p);
+        let local = Vec2::new(ndc.x + 1.0, 1.0 - ndc.y) * 0.5 * r.size;
+        // The views start after the tool bar, under the menu and the tabs, 4 points apart.
+        let first = out.views[0].size;
+        let origin = Vec2::new(44.0, 46.0);
+        let cell = Vec2::new((slot % 2) as f32, (slot / 2) as f32);
+        origin + cell * (first + 4.0) + local
+    }
+
+    impl Driver {
+        fn map() -> Self {
+            let mut d = Self::new(&["test.project.json", "scenes/test.scene.json"]);
+            d.editor.dock.height = 120.0;
+            d.settle();
+            d
+        }
+
+        fn scene(&self) -> crate::doc::content::Scene {
+            self.editor.scene(self.editor.active.unwrap()).unwrap()
+        }
+
+        fn state(&mut self) -> &mut super::map::MapState {
+            let id = self.editor.active.unwrap();
+            self.editor.maps.get_mut(&id).unwrap()
+        }
+
+        fn select(&mut self, ids: &[&str]) {
+            let list = ids.iter().map(|i| DocKey::Entity(i.to_string())).collect();
+            self.state().selection = list;
+            self.settle();
+        }
+
+        /// Centres the views on a point.
+        fn look(&mut self, p: Vec3) -> Output {
+            let id = self.editor.active.unwrap();
+            self.editor.views.iter_mut().find(|v| v.0 == id).unwrap().1.look_at(p);
+            self.settle()
+        }
+
+        fn click(&mut self, slot: usize, p: Vec3) -> Output {
+            let out = self.settle();
+            self.drag(MouseButton::Left, on_screen(&out, slot, p), Vec2::ZERO)
+        }
+
+        fn drag_world(&mut self, slot: usize, a: Vec3, b: Vec3) {
+            let out = self.settle();
+            let (a, b) = (on_screen(&out, slot, a), on_screen(&out, slot, b));
+            self.mouse(a);
+            self.ctx.io_mut().add_mouse_button_event(MouseButton::Left, true);
+            self.settle();
+            // Two moves: the first one starts the drag.
+            self.mouse((a + b) * 0.5);
+            self.mouse(b);
+            self.ctx.io_mut().add_mouse_button_event(MouseButton::Left, false);
+            self.settle();
+        }
+
+        fn pos(&self, id: &str) -> Vec3 {
+            mapdoc::position(&self.scene(), &DocKey::Entity(id.into()))
+        }
+    }
+
+    fn e(id: &str) -> DocKey {
+        DocKey::Entity(id.into())
+    }
+
+    #[test]
+    fn things_are_selected_moved_and_turned_in_the_views() {
+        let mut d = Driver::map();
+        let a = d.pos("building_a_001");
+        d.look(a);
+        d.click(1, a);
+        assert_eq!(d.state().selection, [e("building_a_001")]);
+
+        // Dragged in the top view it lands on the grid, whatever the mouse does.
+        d.drag_world(1, a, a + Vec3::new(3.2, 0.0, -1.9));
+        assert_eq!(d.pos("building_a_001"), Vec3::new(15.0, a.y, 10.0));
+        d.shortcut('z', false);
+        assert_eq!(d.pos("building_a_001"), a);
+
+        // In the left view the mouse moves along Z and Y.
+        d.drag_world(2, a + Vec3::Y, a + Vec3::new(0.0, 3.0, 2.0));
+        assert_eq!(d.pos("building_a_001") - a, Vec3::new(0.0, 1.75, 2.0));
+        d.shortcut('z', false);
+
+        // Clicking again shows the handles that turn it.
+        d.click(1, a);
+        let b = {
+            let s = d.scene();
+            let m = d.editor.model("building_a").unwrap();
+            mapdoc::transform(&s, &e("building_a_001")).transform_point3(m.max)
+        };
+        let corner = Vec3::new(b.x, 0.0, b.z);
+        let r = corner - a;
+        d.drag_world(1, corner, a + Vec3::new(r.z, 0.0, -r.x));
+        assert_eq!(mapdoc::entity(&d.scene(), "building_a_001").unwrap().yaw, 90.0);
+        assert_eq!(d.pos("building_a_001"), a, "it turns in place");
+
+        // Shift copies.
+        let n = mapdoc::keys(&d.scene()).len();
+        d.ctx.io_mut().add_key_event(Key::ModShift, true);
+        d.drag_world(1, a, a + Vec3::X * 20.0);
+        d.ctx.io_mut().add_key_event(Key::ModShift, false);
+        assert_eq!(mapdoc::keys(&d.scene()).len(), n + 1);
+        assert_eq!((d.pos("building_a_001"), d.pos("building_a_004")), (a, a + Vec3::X * 20.0));
+        d.key(Key::Delete);
+        assert_eq!(mapdoc::keys(&d.scene()).len(), n);
+    }
+
+    #[test]
+    fn several_things_are_selected_copied_and_nudged() {
+        let mut d = Driver::map();
+        let a = d.pos("phone");
+        d.look(a);
+        // A rectangle around the phone only takes what is inside.
+        d.drag_world(1, a - Vec3::new(2.0, 0.0, 2.0), a + Vec3::new(2.0, 0.0, 2.0));
+        assert_eq!(d.state().selection, [e("phone")]);
+        d.ctx.io_mut().add_mouse_pos_event([1000.0, 200.0]);
+        d.key(Key::RightArrow);
+        assert_eq!(d.pos("phone"), a + Vec3::X);
+
+        d.select(&["building_a_001", "guard_1"]);
+        d.shortcut('c', false);
+        d.shortcut('v', false);
+        assert_eq!(d.state().selection, [e("building_a_004"), e("guard_001")]);
+        d.shortcut('x', false);
+        assert!(mapdoc::entity(&d.scene(), "guard_001").is_none());
+        assert!(mapdoc::entity(&d.scene(), "guard_1").is_some());
+        d.select(&["phone"]);
+        d.key(Key::Escape);
+        assert!(d.state().selection.is_empty());
+    }
+
+    #[test]
+    fn the_camera_view_picks_what_it_shows() {
+        let mut d = Driver::map();
+        let a = d.pos("building_a_001");
+        d.look(a + Vec3::Y);
+        d.click(0, a + Vec3::Y);
+        assert_eq!(d.state().selection, [e("building_a_001")]);
+        // A hidden loadgroup cannot be picked.
+        let g = d.pos("guard_1");
+        d.look(g);
+        d.click(1, g);
+        assert_eq!(d.state().selection, [e("guard_1")]);
+        d.state().hidden.push(Some("mission_01".into()));
+        d.settle();
+        d.click(1, g);
+        assert!(!d.state().selection.contains(&e("guard_1")));
+    }
+
+    #[test]
+    fn objects_spawns_and_points_are_placed() {
+        let mut d = Driver::map();
+        let at = Vec3::new(31.0, 0.0, 30.0);
+        d.look(at);
+        d.editor.tool = super::map::Tool::Entity;
+        d.editor.placing = "streetlamp".into();
+        d.click(1, at);
+        assert_eq!(d.state().selection, [e("streetlamp_001")]);
+        let p = d.pos("streetlamp_001");
+        assert_eq!((p.x, p.z), (31.0, 30.0));
+        assert_eq!(p.y, mapdoc::ground(&d.scene(), 31.0, 30.0));
+        assert!(mapdoc::entity(&d.scene(), "streetlamp_001").unwrap().class.is_none());
+
+        // In the camera view, on what is under the mouse.
+        d.click(0, Vec3::new(28.0, 0.0, 30.0));
+        let p = d.pos("streetlamp_002");
+        assert!((p - Vec3::new(28.0, p.y, 30.0)).length() < 1.01, "{p}");
+
+        d.editor.placing = super::map::PLACE_SPAWN.into();
+        d.click(1, at + Vec3::Z * 3.0);
+        assert_eq!(d.scene().file.spawns["spawn_001"].pos, [31.0, 33.0]);
+
+        d.state().group = Some("mission_01".into());
+        d.editor.placing = super::map::PLACE_POINT.into();
+        d.click(1, at + Vec3::X * 3.0);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))), "a point needs a class");
+        let k = e("relay_001");
+        assert_eq!(mapdoc::group_of(&d.scene(), &k).as_deref(), Some("mission_01"));
+        d.key(Key::Escape);
+
+        // What was placed compiles.
+        d.shortcut('s', false);
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
+    }
+
+    #[test]
+    fn properties_open_and_keep_what_they_do_not_change() {
+        let mut d = Driver::map();
+        for id in ["building_a_001", "phone", "door_room", "guard_1", "deadline"] {
+            d.select(&[id]);
+            let before = format!("{:?}", mapdoc::entity(&d.scene(), id));
+            d.shortcut('\n', false);
+            assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))), "{id}");
+            d.press("OK");
+            assert!(d.editor.dialog.is_none(), "{id}");
+            assert_eq!(format!("{:?}", mapdoc::entity(&d.scene(), id)), before, "{id}");
+        }
+        assert!(!d.active().history.dirty(), "nothing to save");
+
+        // Without a selection, the map's.
+        d.select(&[]);
+        d.shortcut('\n', false);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Map(_))));
+        d.key(Key::Escape);
+
+        // A double click opens them too.
+        let a = d.pos("building_a_001");
+        let out = d.look(a);
+        let p = on_screen(&out, 1, a);
+        d.mouse(p);
+        for _ in 0..2 {
+            for down in [true, false] {
+                d.ctx.io_mut().add_mouse_button_event(MouseButton::Left, down);
+                d.frame();
+            }
+        }
+        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))));
+    }
+
+    #[test]
+    fn a_class_makes_an_entity_of_an_object() {
+        let mut d = Driver::map();
+        d.select(&["building_a_001"]);
+        d.shortcut('\n', false);
+        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
+        f.set("prop_dynamic", "landmark");
+        d.press("OK");
+        let s = d.scene();
+        let i = mapdoc::entity(&s, "building_a_001").unwrap();
+        assert_eq!(i.class.as_deref(), Some("prop_dynamic"));
+        assert_eq!((i.name.as_deref(), i.keys.len()), (Some("landmark"), 0), "defaults stay out");
+
+        // Back to scenery: nothing of the entity stays.
+        d.shortcut('\n', false);
+        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
+        f.set("prop_static", "landmark");
+        d.press("OK");
+        let s = d.scene();
+        let i = mapdoc::entity(&s, "building_a_001").unwrap();
+        assert!(i.class.is_none() && i.name.is_none());
+
+        // A class that needs a zone gets one, and a required key is asked for.
+        d.select(&["text_done"]);
+        d.shortcut('\n', false);
+        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
+        f.set("trigger_once", "");
+        d.press("OK");
+        assert!(mapdoc::entity(&d.scene(), "text_done").unwrap().zone.is_some());
+        d.shortcut('\n', false);
+        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
+        f.set("npc_spawner", "");
+        d.press("OK");
+        assert!(d.editor.dialog.is_some(), "the type of actor is missing");
+    }
+
+    #[test]
+    fn loadgroups_are_made_filled_saved_and_deleted() {
+        let mut d = Driver::map();
+        let id = d.editor.active.unwrap();
+        d.editor.dialog = Some(Dialog::NewGroup(id, "extra".into()));
+        d.settle();
+        d.press("do");
+        assert_eq!(d.state().group.as_deref(), Some("extra"));
+        d.editor.edit_scene(id, |s| mapdoc::set_group(s, &[e("ramp_001")], Some("extra")));
+        d.shortcut('s', false);
+        let file = d.dir.join("scenes/test.extra.group.json");
+        assert!(std::fs::read_to_string(&file).unwrap().contains("ramp_001"));
+        let scene = std::fs::read_to_string(d.dir.join("scenes/test.scene.json")).unwrap();
+        assert!(!scene.contains("ramp_001"));
+        d.editor.edit_scene(id, |s| mapdoc::set_group(s, &[e("ramp_001")], None));
+        d.editor.dialog = Some(Dialog::Group(id, "extra".into(), false));
+        d.settle();
+        d.press("Delete");
+        d.shortcut('s', false);
+        assert!(!file.exists(), "{:?}", d.editor.console);
+    }
+
+    #[test]
+    fn map_properties_change_the_size_and_can_be_undone() {
+        let mut d = Driver::map();
+        let id = d.editor.active.unwrap();
+        d.editor.edit_scene(id, |s| mapdoc::resize(s, [48, 32]));
+        d.settle();
+        d.shortcut('s', false);
+        let s = crate::doc::content::Content::load(
+            crate::doc::Kind::Scene,
+            &d.dir.join("scenes/test.scene.json"),
+        );
+        let Ok(Content::Scene(s)) = s else { panic!() };
+        assert_eq!((s.file.size, s.grids.corners.len()), ([48, 32], 48 * 32));
+        d.shortcut('z', false);
+        d.shortcut('s', false);
+        assert_eq!(d.scene().file.size, [32, 32]);
     }
 }

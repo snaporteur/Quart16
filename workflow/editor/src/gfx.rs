@@ -27,6 +27,8 @@ pub struct Asked {
     pub animating: bool,
     pub quit: bool,
     pub pick: Option<Pick>,
+    /// The mouse turns the camera: it must not stop at the edges of the screen.
+    pub looking: bool,
 }
 
 /// The ImGui context, with the font for `scale` pixels per point.
@@ -57,7 +59,7 @@ impl Gfx {
             pollster::block_on(adapter.request_device(&desc)).context("no usable GPU device")?;
         let config = RendererConfig { texture_format: format, ..RendererConfig::new_srgb() };
         let mut imgui = Renderer::new(ctx, &device, &queue, config);
-        let views = ViewRenderer::new(&device, &mut imgui);
+        let views = ViewRenderer::new(&device, &queue, &mut imgui);
         Ok(Self { device, queue, imgui, views, images: Images::new() })
     }
 
@@ -82,8 +84,9 @@ impl Gfx {
         cursor(ui);
         let mut encoder = self.device.create_command_encoder(&Default::default());
         for r in &out.views {
-            self.views.draw(&self.device, &mut encoder, &mut self.imgui, r);
+            self.views.draw(&self.device, &self.queue, &mut encoder, &mut self.imgui, r);
         }
+        self.views.end_frame();
         out.uploads.iter().for_each(|i| self.upload(i));
         let data = ctx.render();
         {
@@ -108,7 +111,7 @@ impl Gfx {
                 .context("cannot draw the interface")?;
         }
         self.queue.submit([encoder.finish()]);
-        Ok(Asked { animating: out.animating, quit: out.quit, pick: out.pick })
+        Ok(Asked { animating: out.animating, quit: out.quit, pick: out.pick, looking: out.looking })
     }
 
     /// Makes an image available to the next frames, with sharp texels.

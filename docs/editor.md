@@ -1,9 +1,10 @@
 # Editor
 
 Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
-with document tabs and the four views), M1 (the source formats, read and written) and M2 (the
-shell: project, content browser, undo, saving, problems, textures). The views of scenes and objects
-show a sample box until M3; gamestates and the project settings have no editor yet.
+with document tabs and the four views), M1 (the source formats, read and written), M2 (the
+shell: project, content browser, undo, saving, problems, textures) and M3 (the map: views, selection,
+placement, properties, LoadGroups, Run). Objects are shown but not edited; gamestates and the project
+settings have no editor yet.
 
 ```bash
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
@@ -110,11 +111,17 @@ one side, the other or both.
 
 ## 4. Scene editor
 
+Selection tool: click selects (Cmd or Ctrl adds), a drag on the selection moves it onto the grid, with
+Shift it copies, a drag elsewhere selects what the rectangle contains. Clicking the selection again
+shows handles that turn it by 15° (objects without collisions also tilt, in the side views). Arrows
+nudge, Delete removes, Cut, Copy and Paste work between scenes. Magnify: click zooms in, Alt+click
+out. Camera: click in a 2D view moves the free camera there, a drag turns it.
+
 ### 4.1 Entities
 
 - There is **one placement tool**. It places the object chosen in the sidebar, as scenery. Giving
   it a class in its properties makes it an entity; removing the class makes it scenery again.
-- Choosing "no object" places a point of logic (`logic_relay`, `logic_timer`…), shown as a small
+- Choosing "(no object)" places a point of logic (`logic_relay`, `logic_timer`…), shown as a small
   cube; it needs a class before the scene can be saved. The editor keeps its `pos` in the file
   (accepted by the compiler's checks; to be covered by a test).
 - A **spawn** is shown as an entity of the editor class `info_spawn` and saved in `spawns` (name,
@@ -140,7 +147,8 @@ Map properties (nothing selected): size, sky, fog, camera distance, `pvs`, `road
 ### 4.2 LoadGroups
 
 A sidebar tab listing `world` (the scene file) and one entry per loadgroup file of the scene:
-visibility check boxes, new, edit (name, `start_loaded`), "move selection here", show all.
+visibility check boxes, new, edit (`start_loaded`; deletion when empty), "Move here" for the
+selection, show all. The highlighted one receives what is placed. Renaming a loadgroup is not done.
 Moving an entity moves it between files. These are the engine's loadgroups; there is no
 editor-only grouping of this kind.
 
@@ -187,8 +195,9 @@ The **Cinematic** dock tab, in place of the content browser.
 ### 4.6 Run
 
 **Run map** (`F9`) saves, builds the desktop preset in the editor's own build directory and
-starts the game; the output goes to the Console. For this it writes a temporary project file next
-to the open one (`extends`) that starts in the open scene at a chosen spawn. It needs the desktop
+starts the game; the output goes to the Console (Map > Stop ends it). For this it writes a temporary project file next
+to the open one (`.run.project.json`, not committed) that compiles every scene and starts in the open
+one, at the selected spawn, else at `start`. It needs the desktop
 toolchain (CMake, a C compiler, raylib). Starting at the free camera needs a C change (C1).
 
 ## 5. Object editor

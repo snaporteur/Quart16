@@ -45,9 +45,9 @@ pub use units::*;
 // ---------------------------------------------------------------------------------------------
 
 /// Size of one grid cell, in metres (`E_CELL_SIZE`).
-pub const CELL_SIZE_M: f64 = 2.0;
+pub const CELL_SIZE_M: f64 = crate::source::terrain::CELL_M;
 /// One height step, in metres (`E_HEIGHT_STEP`).
-pub const HEIGHT_STEP_M: f64 = 0.25;
+pub const HEIGHT_STEP_M: f64 = crate::source::terrain::STEP_M;
 pub use crate::source::CHUNK_CELLS;
 /// Chunk side in metres.
 pub const CHUNK_SIZE_M: f64 = CELL_SIZE_M * CHUNK_CELLS as f64;

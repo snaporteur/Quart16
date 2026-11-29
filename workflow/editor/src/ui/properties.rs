@@ -1,0 +1,815 @@
+//! The properties dialogs of the map editor: an entity (class, outputs, inputs, flags), a
+//! spawn, the map.
+
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use imgui::{ComboBoxFlags, TabBar, TabItem, Ui};
+use serde_json::{Map, Value, json};
+use tinyengine_formats::cutscene::{CUTSCENE_SUFFIX, Cutscene};
+use tinyengine_formats::file::{check_name, scan};
+use tinyengine_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
+use tinyengine_formats::project::Project as Merged;
+use tinyengine_formats::scene::{Camera, Instance, Output, SCENE_SUFFIX, SceneFile, Spawn, Zone};
+
+use super::Editor;
+use super::dialogs::{Dialog, Step, act, button, format_color, parse_color};
+use crate::doc::content::{Content, Scene, group_files};
+use crate::doc::map::{self, Key};
+use crate::doc::project::AssetKind;
+
+/// Column of the values in the forms.
+const VALUE_X: f32 = 150.0;
+const VALUE_W: f32 = 330.0;
+/// Size of the zone given to an entity whose class needs one.
+const NEW_ZONE: f64 = 1.0;
+
+/// The names the lists of a form propose.
+#[derive(Default)]
+pub struct Names {
+    pub classes: Classes,
+    texts: Vec<String>,
+    objects: Vec<String>,
+    cutscenes: Vec<String>,
+    events: Vec<String>,
+    /// The spawns and the loadgroups of each scene.
+    scenes: BTreeMap<String, (Vec<String>, Vec<String>)>,
+    /// The targets of the open scene, each with a class.
+    targets: Vec<(String, String)>,
+    /// `scene/name` of the other scenes.
+    far: Vec<(String, String)>,
+    scene: String,
+    /// What sends something to the entity or listens to it: where, and what.
+    inputs: Vec<(String, String)>,
+}
+
+/// `*` stands for anything.
+fn matches(pattern: &str, name: &str) -> bool {
+    match pattern.split_once('*') {
+        None => pattern == name,
+        Some((head, tail)) => {
+            name.len() >= head.len() + tail.len()
+                && name.starts_with(head)
+                && name.is_char_boundary(head.len())
+                && (0..=name.len() - head.len())
+                    .filter(|&i| name.is_char_boundary(head.len() + i))
+                    .any(|i| matches(tail, &name[head.len() + i..]))
+        }
+    }
+}
+
+fn class_of(i: &Instance) -> &str {
+    i.class.as_deref().unwrap_or("prop_static")
+}
+
+impl Names {
+    fn new(e: &Editor, id: usize, s: &Scene, about: Option<&Instance>) -> Self {
+        let mut n = Self::default();
+        let Some(p) = &e.project else { return n };
+        n.classes = p.classes.clone();
+        n.scene = e
+            .docs
+            .get(id)
+            .map(|d| d.title.trim_end_matches(".scene").to_string())
+            .unwrap_or_default();
+        if let Ok(m) = Merged::load(&p.path) {
+            n.texts = m.texts.into_keys().collect();
+        }
+        let objects = p.assets.iter().filter(|a| a.kind == AssetKind::Object);
+        n.objects = objects.map(|a| a.name.clone()).collect();
+        for (name, path) in scan(&p.dir.join("cutscenes"), CUTSCENE_SUFFIX).unwrap_or_default() {
+            if let Ok(c) = Cutscene::read(&path) {
+                n.events.extend(c.events.into_iter().map(|e| e.name));
+            }
+            n.cutscenes.push(name);
+        }
+        n.events.sort();
+        n.events.dedup();
+        for (name, path) in scan(&p.dir.join("scenes"), SCENE_SUFFIX).unwrap_or_default() {
+            // The open documents may have changes that are not saved.
+            let open = e.docs.list.iter().find(|d| d.path == path).map(|d| d.history.now.clone());
+            let scene = match open.as_deref() {
+                Some(Content::Scene(s)) => s.clone(),
+                _ => match read_scene(&path) {
+                    Some(s) => s,
+                    None => continue,
+                },
+            };
+            let spawns = scene.file.spawns.keys().cloned().collect();
+            let groups = scene.groups.iter().map(|g| g.0.clone()).collect();
+            let here = name == n.scene;
+            for (_, i) in map::entities(&scene) {
+                if i.is_static() {
+                    continue;
+                }
+                let (target, class) = (i.target_name().to_string(), class_of(i).to_string());
+                match here {
+                    true => n.targets.push((target, class)),
+                    false => n.far.push((format!("{name}/{target}"), class)),
+                }
+            }
+            if let Some(a) = about {
+                for (_, i) in map::entities(&scene) {
+                    let aimed = i.outputs.iter().filter(|o| n.aims(&o.target, here, i, a));
+                    let found: Vec<_> = aimed
+                        .map(|o| (format!("{name}: {}", i.id), format!("{} -> {}", o.on, o.input)))
+                        .collect();
+                    n.inputs.extend(found);
+                }
+            }
+            n.scenes.insert(name, (spawns, groups));
+        }
+        n.targets.sort();
+        n.targets.dedup();
+        n.far.sort();
+        n.far.dedup();
+        if let Some(a) = about {
+            n.gamestate_inputs(e, a);
+        }
+        let _ = s;
+        n
+    }
+
+    /// An output of `from` goes to `to`.
+    fn aims(&self, target: &str, here: bool, from: &Instance, to: &Instance) -> bool {
+        let name = match target.split_once('/') {
+            Some((scene, name)) if scene == self.scene => name,
+            Some(_) => return false,
+            None if here => target,
+            None => return false,
+        };
+        matches(name, to.target_name()) || (name == "!self" && from.id == to.id)
+    }
+
+    fn gamestate_inputs(&mut self, e: &Editor, to: &Instance) {
+        let Some(p) = &e.project else { return };
+        let hit = |target: &str| match target.split_once('/') {
+            Some((scene, name)) => scene == self.scene && matches(name, to.target_name()),
+            None => !target.starts_with('!') && matches(target, to.target_name()),
+        };
+        let mut found = Vec::new();
+        for (name, path) in scan(&p.dir.join("gamestates"), GAMESTATE_SUFFIX).unwrap_or_default() {
+            let Ok(g) = Gamestate::read(&path) else { continue };
+            let states = g.states.0.iter().map(|(n, s)| (n.as_str(), &s.on, Some(s)));
+            for (state, rules, s) in states.chain([("(all states)", &g.on, None)]) {
+                let place = format!("{name}: {state}");
+                for r in rules.iter() {
+                    if let Some((t, o)) = r.output.as_deref().and_then(|o| o.rsplit_once('.'))
+                        && hit(t)
+                    {
+                        found.push((place.clone(), format!("listens to {o}")));
+                    }
+                }
+                let actions = rules.iter().flat_map(|r| &r.actions);
+                let more = s.iter().flat_map(|s| s.enter.iter().chain(&s.exit));
+                for a in actions.chain(more) {
+                    if let Some(t) = a.get("send").and_then(Value::as_str)
+                        && hit(t)
+                    {
+                        let input = a.get("input").and_then(Value::as_str).unwrap_or_default();
+                        found.push((place.clone(), format!("sends {input}")));
+                    }
+                }
+            }
+        }
+        self.inputs.extend(found);
+    }
+
+    /// The inputs of what an output aims at, with their types.
+    fn inputs_of(&self, target: &str, own: &str) -> Vec<(String, String)> {
+        let classes: Vec<&str> = match target {
+            "!self" => vec![own],
+            "!player" => vec!["player"],
+            t => self
+                .targets
+                .iter()
+                .chain(&self.far)
+                .filter(|x| matches(t, &x.0))
+                .map(|x| x.1.as_str())
+                .collect(),
+        };
+        let mut out: Vec<(String, String)> = Vec::new();
+        for c in &self.classes.classes {
+            // Who `!activator` or an unknown name is cannot be known: any input.
+            if !classes.is_empty() && !classes.contains(&c.name.as_str()) {
+                continue;
+            }
+            for i in &c.inputs.0 {
+                if out.iter().all(|o| o.0 != i.0) {
+                    out.push(i.clone());
+                }
+            }
+        }
+        out
+    }
+
+    fn list(&self, ty: &str, scene: &str) -> Option<Vec<String>> {
+        let here = self.scenes.get(scene);
+        Some(match ty {
+            "text" => self.texts.clone(),
+            "scene" => self.scenes.keys().cloned().collect(),
+            "spawn" => here.map(|s| s.0.clone()).unwrap_or_default(),
+            "group" => here.map(|s| s.1.clone()).unwrap_or_default(),
+            "cutscene" => self.cutscenes.clone(),
+            "event" => self.events.clone(),
+            "object" => self.objects.clone(),
+            "entity" => {
+                self.targets.iter().chain(&self.far).map(|t| t.0.clone()).collect::<Vec<_>>()
+            }
+            _ => self.classes.enums.get(ty.strip_prefix("enum:")?)?.clone(),
+        })
+    }
+}
+
+fn read_scene(path: &std::path::Path) -> Option<Scene> {
+    let file = SceneFile::read(path).ok()?;
+    let groups = group_files(path).ok()?.into_iter();
+    let groups = groups
+        .filter_map(|(n, p)| Some((n, tinyengine_formats::scene::GroupFile::read(&p).ok()?)))
+        .collect();
+    Some(Scene { file, grids: Arc::default(), groups })
+}
+
+fn label(ui: &Ui, text: &str) {
+    ui.align_text_to_frame_padding();
+    ui.text(text);
+    ui.same_line_with_pos(VALUE_X);
+    ui.set_next_item_width(VALUE_W);
+}
+
+/// A list to choose from that also takes what is typed.
+fn choose(ui: &Ui, id: &str, value: &mut String, list: &[String]) {
+    let _id = ui.push_id(id);
+    let w = ui.calc_item_width();
+    ui.set_next_item_width(w - 26.0);
+    ui.input_text("##text", value).build();
+    ui.same_line_with_spacing(0.0, 2.0);
+    if let Some(_c) = ui.begin_combo_no_preview_with_flags("##list", ComboBoxFlags::NO_PREVIEW) {
+        for (k, v) in list.iter().enumerate() {
+            if ui.selectable_config(format!("{v}##{k}")).selected(v == value).build() {
+                *value = v.clone();
+            }
+        }
+    }
+}
+
+/// A value of a type of `classes.json`. Returns whether it changed.
+fn typed(ui: &Ui, id: &str, ty: &str, v: &mut Value, names: &Names, scene: &str) -> bool {
+    let before = v.clone();
+    match ty.trim_end_matches('?') {
+        "none" => ui.text_disabled("none"),
+        "bool" => {
+            let mut b = v.as_bool().unwrap_or(false);
+            ui.checkbox(format!("##{id}"), &mut b);
+            *v = json!(b);
+        }
+        "int" => {
+            let mut i = v.as_i64().unwrap_or(0) as i32;
+            ui.input_int(format!("##{id}"), &mut i).build();
+            *v = json!(i);
+        }
+        "fixed" => {
+            let mut f = v.as_f64().unwrap_or(0.0);
+            ui.input_scalar(format!("##{id}"), &mut f).display_format("%.3f").build();
+            *v = json!(f);
+        }
+        ty => {
+            let mut s = v.as_str().unwrap_or_default().to_string();
+            choose(ui, id, &mut s, &names.list(ty, scene).unwrap_or_default());
+            *v = json!(s);
+        }
+    }
+    // 4 and 4.0 are the same number.
+    *v != before && (v.as_f64().is_none() || v.as_f64() != before.as_f64())
+}
+
+#[derive(Clone)]
+pub struct EntityForm {
+    doc: usize,
+    /// Its identifier when the dialog was opened.
+    id: String,
+    i: Instance,
+    name: String,
+    names: Arc<Names>,
+    new_prop: String,
+}
+
+impl EntityForm {
+    pub fn new(e: &Editor, doc: usize, s: &Scene, i: &Instance) -> Self {
+        Self {
+            doc,
+            id: i.id.clone(),
+            name: i.name.clone().unwrap_or_default(),
+            i: i.clone(),
+            names: Arc::new(Names::new(e, doc, s, Some(i))),
+            new_prop: String::new(),
+        }
+    }
+
+    /// What the first two fields of the form do.
+    #[cfg(test)]
+    pub fn set(&mut self, class: &str, name: &str) {
+        self.i.class = Some(class.into());
+        self.name = name.into();
+    }
+
+    /// Why it cannot be accepted.
+    fn problem(&self, s: &Scene) -> Option<String> {
+        if check_name(&self.i.id).is_err() {
+            return Some("The identifier takes lower-case letters, digits and _".into());
+        }
+        if self.i.id != self.id && map::entity(s, &self.i.id).is_some() {
+            return Some("Another entity has this identifier".into());
+        }
+        if !self.name.is_empty() && check_name(&self.name).is_err() {
+            return Some("The name takes lower-case letters, digits and _".into());
+        }
+        if self.i.is_static() && self.i.object.is_empty() {
+            return Some("Without an object it needs a class".into());
+        }
+        let class = self.names.classes.find(class_of(&self.i)).ok()?.1;
+        if class.object && self.i.object.is_empty() {
+            return Some(format!("{} needs an object", class.name));
+        }
+        let missing = class.keys.0.iter().find(|(n, k)| {
+            let v = self.i.keys.get(n);
+            k.default.is_none() && v.is_none_or(|v| v.as_str() == Some(""))
+        });
+        missing.map(|(n, _)| format!("The key {n} needs a value"))
+    }
+
+    /// The entity as it is written: nothing its class does not have.
+    fn finish(mut self, zone_of_object: bool) -> Instance {
+        self.i.name = Some(self.name).filter(|n| !n.is_empty());
+        if self.i.class.as_deref() == Some("prop_static") {
+            self.i.class = None;
+        }
+        if self.i.is_static() {
+            self.i.name = None;
+            self.i.keys.clear();
+            self.i.outputs.clear();
+            (self.i.disabled, self.i.reset) = (false, false);
+        }
+        if !self.i.object.is_empty() {
+            self.i.zone = None;
+        } else {
+            self.i.props.clear();
+        }
+        if let Ok((_, c)) = self.names.classes.find(class_of(&self.i)) {
+            self.i.keys.retain(|n, v| {
+                c.keys.get(n).is_some_and(|k| k.default.as_ref().is_none_or(|d| !same(d, v)))
+            });
+            self.i.outputs.retain(|o| c.outputs.get(&o.on).is_some());
+            if c.zone && self.i.zone.is_none() && self.i.object.is_empty() && !zone_of_object {
+                let r = NEW_ZONE;
+                self.i.zone = Some(Zone {
+                    base: vec![[-r, -r], [r, -r], [r, r], [-r, r]],
+                    bottom: 0.0,
+                    top: 2.0 * r,
+                });
+                if !map::placed(&self.i) {
+                    self.i.pos = [0.0; 3];
+                }
+            }
+        }
+        self.i
+    }
+}
+
+/// The same value, 4 and 4.0 included.
+fn same(a: &Value, b: &Value) -> bool {
+    a == b || (a.as_f64().is_some() && a.as_f64() == b.as_f64())
+}
+
+impl Editor {
+    pub(super) fn entity_form(&self, ui: &Ui, mut f: Box<EntityForm>) -> Step {
+        let Some(scene) = self.scene(f.doc) else { return Step::Close };
+        TabBar::new("properties").build(ui, || {
+            let body = |name: &str, draw: &mut dyn FnMut()| {
+                TabItem::new(name).build(ui, || {
+                    ui.child_window("body").size([700.0, 380.0]).build(draw);
+                });
+            };
+            body("Class", &mut || self.class_tab(ui, &mut f));
+            let n = f.i.outputs.len();
+            if !f.i.is_static() {
+                body(&format!("Outputs ({n})###outputs"), &mut || outputs_tab(ui, &mut f));
+                let n = f.names.inputs.len();
+                body(&format!("Inputs ({n})###inputs"), &mut || {
+                    for (place, what) in &f.names.inputs {
+                        ui.text(place);
+                        ui.same_line_with_pos(280.0);
+                        ui.text(what);
+                    }
+                });
+                body("Flags", &mut || {
+                    ui.checkbox("Starts disabled", &mut f.i.disabled);
+                    ui.checkbox("Reset whenever its scene is entered", &mut f.i.reset);
+                });
+            }
+        });
+        let problem = f.problem(&scene);
+        ui.text_disabled(problem.as_deref().unwrap_or(" "));
+        let (ok, apply) = {
+            let _d = ui.begin_disabled(problem.is_some());
+            let ok = button(ui, "OK");
+            ui.same_line();
+            let apply = button(ui, "Apply");
+            (ok, apply)
+        };
+        ui.same_line();
+        if button(ui, "Cancel") {
+            return Step::Close;
+        }
+        if !(ok || apply) {
+            return Step::Stay(Dialog::Entity(f));
+        }
+        act(move |e| {
+            let (doc, id) = (f.doc, f.id.clone());
+            let has_zone = !f.i.object.is_empty();
+            let new = f.finish(has_zone);
+            let new_id = new.id.clone();
+            let same = map::entity(&scene, &id)
+                .is_some_and(|old| format!("{old:?}") == format!("{new:?}"));
+            if !same {
+                e.edit_scene(doc, |s| {
+                    if let Some(i) = map::entity_mut(s, &id) {
+                        *i = new;
+                    }
+                });
+            }
+            if let Some(m) = e.maps.get_mut(&doc) {
+                for k in &mut m.selection {
+                    if *k == Key::Entity(id.clone()) {
+                        *k = Key::Entity(new_id.clone());
+                    }
+                }
+            }
+            if apply && let Some(s) = e.scene(doc) {
+                let form = map::entity(&s, &new_id).map(|i| EntityForm::new(e, doc, &s, i));
+                e.dialog = form.map(|f| Dialog::Entity(Box::new(f)));
+            }
+        })
+    }
+
+    fn class_tab(&self, ui: &Ui, f: &mut EntityForm) {
+        let names = f.names.clone();
+        label(ui, "Class");
+        let current = class_of(&f.i).to_string();
+        if let Some(_c) = ui.begin_combo("##class", &current) {
+            for c in names.classes.classes.iter().filter(|c| c.name != "player") {
+                if ui.selectable_config(&c.name).selected(c.name == current).build() {
+                    f.i.class = Some(c.name.clone()).filter(|c| c != "prop_static");
+                    f.i.keys = c
+                        .keys
+                        .0
+                        .iter()
+                        .filter_map(|(n, _)| Some((n.clone(), f.i.keys.get(n)?.clone())))
+                        .collect();
+                }
+            }
+        }
+        label(ui, "Identifier");
+        ui.input_text("##id", &mut f.i.id).build();
+        if !f.i.is_static() {
+            label(ui, "Name");
+            ui.input_text("##name", &mut f.name).hint("its identifier").build();
+        }
+        label(ui, "Object");
+        let shown = if f.i.object.is_empty() { "(no object)" } else { &f.i.object };
+        if let Some(_c) = ui.begin_combo("##object", shown) {
+            if ui.selectable_config("(no object)").selected(f.i.object.is_empty()).build() {
+                f.i.object.clear();
+            }
+            for o in &names.objects {
+                if ui.selectable_config(o).selected(*o == f.i.object).build() {
+                    f.i.object = o.clone();
+                }
+            }
+        }
+        label(ui, "Position");
+        if map::placed(&f.i) {
+            ui.input_scalar_n("##pos", &mut f.i.pos).display_format("%.3f").build();
+        } else if ui.button("Give it a place") {
+            f.i.pos = [0.0; 3];
+        }
+        label(ui, "Yaw");
+        ui.input_scalar("##yaw", &mut f.i.yaw).display_format("%.2f").build();
+        if self.model(&f.i.object).is_some_and(|m| !m.upright) {
+            label(ui, "Pitch, roll");
+            let mut v = [f.i.pitch, f.i.roll];
+            ui.input_scalar_n("##tilt", &mut v).display_format("%.2f").build();
+            [f.i.pitch, f.i.roll] = v;
+        }
+        if f.i.object.is_empty()
+            && let Some(z) = &mut f.i.zone
+        {
+            label(ui, "Zone bottom, top");
+            let mut v = [z.bottom, z.top];
+            ui.input_scalar_n("##zone", &mut v).display_format("%.3f").build();
+            [z.bottom, z.top] = v;
+        }
+        if let Ok((_, class)) = names.classes.find(class_of(&f.i)) {
+            if !class.keys.is_empty() {
+                ui.separator();
+            }
+            for (name, key) in &class.keys.0 {
+                label(ui, name);
+                // A spawn is one of the scene the same entity names, else of its own.
+                let scene = f.i.keys.get("scene").and_then(Value::as_str).unwrap_or(&names.scene);
+                let scene = if key.ty == "spawn" { scene } else { &names.scene }.to_string();
+                let mut v =
+                    f.i.keys.get(name).or(key.default.as_ref()).cloned().unwrap_or(Value::Null);
+                if typed(ui, name, &key.ty, &mut v, &names, &scene) || key.default.is_none() {
+                    f.i.keys.insert(name.clone(), v);
+                }
+            }
+        }
+        if !f.i.object.is_empty() {
+            props(ui, &mut f.i.props, &mut f.new_prop);
+        }
+    }
+
+    pub(super) fn spawn_form(&self, ui: &Ui, mut f: Box<SpawnForm>) -> Step {
+        let Some(scene) = self.scene(f.doc) else { return Step::Close };
+        label(ui, "Class");
+        ui.text("info_spawn");
+        label(ui, "Name");
+        ui.input_text("##name", &mut f.name).build();
+        label(ui, "Position");
+        ui.input_scalar_n("##pos", &mut f.spawn.pos[..]).display_format("%.3f").build();
+        label(ui, "On the ground");
+        let mut on_ground = f.spawn.pos.len() == 2;
+        if ui.checkbox("##ground", &mut on_ground) {
+            let p = &f.spawn.pos;
+            f.spawn.pos = match p[..] {
+                [x, z] => {
+                    vec![x, f64::from(map::ground(&scene, x as f32, z as f32)), z]
+                }
+                [x, _, z] => vec![x, z],
+                _ => vec![0.0, 0.0],
+            };
+        }
+        label(ui, "Yaw");
+        ui.input_scalar("##yaw", &mut f.spawn.yaw).display_format("%.2f").build();
+        let free = f.name == f.old || !scene.file.spawns.contains_key(&f.name);
+        let valid = check_name(&f.name).is_ok() && free;
+        ui.text_disabled(if valid { " " } else { "This name is not valid, or is used" });
+        let ok = {
+            let _d = ui.begin_disabled(!valid);
+            button(ui, "OK")
+        };
+        if ok {
+            return act(move |e| {
+                let (old, new) = (f.old.clone(), f.name.clone());
+                e.edit_scene(f.doc, |s| {
+                    s.file.spawns.remove(&old);
+                    s.file.spawns.insert(new.clone(), f.spawn.clone());
+                });
+                if let Some(m) = e.maps.get_mut(&f.doc) {
+                    m.selection = vec![Key::Spawn(new)];
+                }
+            });
+        }
+        ui.same_line();
+        if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Spawn(f)) }
+    }
+
+    pub(super) fn map_form(&self, ui: &Ui, mut f: Box<MapForm>) -> Step {
+        label(ui, "Size (cells)");
+        ui.input_scalar_n("##size", &mut f.size).build();
+        label(ui, "Sky");
+        ui.color_edit3("##sky", &mut f.sky);
+        label(ui, "Fog");
+        ui.checkbox("##fog", &mut f.fog);
+        if f.fog {
+            label(ui, "Fog start, end (m)");
+            ui.input_scalar_n("##range", &mut f.range).display_format("%.1f").build();
+        }
+        label(ui, "Fog of its own colour");
+        ui.checkbox("##own", &mut f.own_color);
+        if f.own_color {
+            label(ui, "Fog colour");
+            ui.color_edit3("##fogcolor", &mut f.fog_color);
+        }
+        label(ui, "Own camera distance");
+        ui.checkbox("##camera", &mut f.camera);
+        if f.camera {
+            label(ui, "Distance (m)");
+            ui.input_scalar("##distance", &mut f.distance).display_format("%.2f").build();
+        }
+        label(ui, "Visibility sets");
+        ui.checkbox("##pvs", &mut f.pvs);
+        label(ui, "Road graph");
+        ui.checkbox("##roads", &mut f.roads);
+        let problem = f.problem();
+        ui.text_disabled(problem.unwrap_or(" "));
+        let ok = {
+            let _d = ui.begin_disabled(problem.is_some());
+            button(ui, "OK")
+        };
+        if ok {
+            return act(move |e| {
+                e.edit_scene(f.doc, |s| f.apply(s));
+            });
+        }
+        ui.same_line();
+        if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Map(f)) }
+    }
+}
+
+/// The integers and references the game's code reads.
+fn props(ui: &Ui, list: &mut Map<String, Value>, new: &mut String) {
+    ui.separator();
+    ui.text_disabled("Props read by the game's code");
+    let mut gone = None;
+    for (k, v) in list.iter_mut() {
+        let _id = ui.push_id(k.as_str());
+        label(ui, k);
+        let mut text = v.as_str().map_or_else(|| v.to_string(), str::to_string);
+        ui.set_next_item_width(VALUE_W - 70.0);
+        if ui.input_text("##value", &mut text).build() {
+            *v = text.parse::<i32>().map_or_else(|_| json!(text), |n| json!(n));
+        }
+        ui.same_line();
+        if ui.button("Remove") {
+            gone = Some(k.clone());
+        }
+    }
+    if let Some(k) = gone {
+        list.remove(&k);
+    }
+    label(ui, "New prop");
+    ui.set_next_item_width(VALUE_W - 70.0);
+    ui.input_text("##new", new).build();
+    ui.same_line();
+    let valid = check_name(new).is_ok() && !list.contains_key(new.as_str());
+    let _d = ui.begin_disabled(!valid);
+    if ui.button("Add") {
+        list.insert(std::mem::take(new), json!(0));
+    }
+}
+
+fn outputs_tab(ui: &Ui, f: &mut EntityForm) {
+    let names = f.names.clone();
+    let Ok((_, class)) = names.classes.find(class_of(&f.i)) else { return };
+    let outs: Vec<String> = class.outputs.0.iter().map(|o| o.0.clone()).collect();
+    let mut targets: Vec<String> =
+        ["!player", "!self", "!activator", "!caller"].map(str::to_string).into();
+    targets.extend(names.targets.iter().chain(&names.far).map(|t| t.0.clone()));
+    let mut gone = None;
+    for (k, o) in f.i.outputs.iter_mut().enumerate() {
+        let _id = ui.push_id_usize(k);
+        ui.set_next_item_width(150.0);
+        if let Some(_c) = ui.begin_combo("##on", &o.on) {
+            for n in &outs {
+                if ui.selectable_config(n).selected(*n == o.on).build() {
+                    o.on = n.clone();
+                }
+            }
+        }
+        ui.same_line();
+        ui.set_next_item_width(230.0);
+        choose(ui, "target", &mut o.target, &targets);
+        let inputs = names.inputs_of(&o.target, &class.name);
+        ui.same_line();
+        ui.set_next_item_width(170.0);
+        if let Some(_c) = ui.begin_combo("##input", &o.input) {
+            for (n, _) in &inputs {
+                if ui.selectable_config(n).selected(*n == o.input).build() {
+                    o.input = n.clone();
+                    o.param = None;
+                }
+            }
+        }
+        ui.same_line();
+        if ui.button("Remove") {
+            gone = Some(k);
+        }
+        let ty = inputs.iter().find(|i| i.0 == o.input).map_or("none", |i| i.1.as_str());
+        ui.indent();
+        if ty != "none" {
+            let mut given = o.param.is_some();
+            if ui.checkbox("Parameter", &mut given) {
+                o.param = given.then_some(Value::Null);
+            }
+            ui.same_line();
+            if let Some(p) = &mut o.param {
+                ui.set_next_item_width(160.0);
+                typed(ui, "param", ty, p, &names, &names.scene);
+                ui.same_line();
+            }
+        }
+        ui.set_next_item_width(70.0);
+        ui.input_scalar("Delay (s)", &mut o.delay).display_format("%.2f").build();
+        ui.same_line();
+        ui.checkbox("Once", &mut o.once);
+        ui.unindent();
+        ui.separator();
+    }
+    if let Some(k) = gone {
+        f.i.outputs.remove(k);
+    }
+    if ui.button("Add output") {
+        f.i.outputs.push(Output {
+            on: outs.first().cloned().unwrap_or_default(),
+            target: String::new(),
+            input: String::new(),
+            param: None,
+            delay: 0.0,
+            once: false,
+        });
+    }
+}
+
+#[derive(Clone)]
+pub struct SpawnForm {
+    doc: usize,
+    old: String,
+    name: String,
+    spawn: Spawn,
+}
+
+impl SpawnForm {
+    pub fn new(doc: usize, name: &str, spawn: &Spawn) -> Self {
+        Self { doc, old: name.into(), name: name.into(), spawn: spawn.clone() }
+    }
+}
+
+#[derive(Clone)]
+pub struct MapForm {
+    doc: usize,
+    size: [i32; 2],
+    sky: [f32; 3],
+    fog: bool,
+    range: [f64; 2],
+    own_color: bool,
+    fog_color: [f32; 3],
+    camera: bool,
+    distance: f64,
+    pvs: bool,
+    roads: bool,
+}
+
+impl MapForm {
+    pub fn new(doc: usize, s: &Scene) -> Self {
+        let env = &s.file.environment;
+        let sky = parse_color(&env.sky).unwrap_or([0.5; 3]);
+        Self {
+            doc,
+            size: s.file.size.map(|v| v as i32),
+            sky,
+            fog: env.fog.enabled,
+            range: [env.fog.start, env.fog.end],
+            own_color: env.fog.color.is_some(),
+            fog_color: env.fog.color.as_deref().and_then(parse_color).unwrap_or(sky),
+            camera: s.file.camera.is_some(),
+            distance: s.file.camera.as_ref().map_or(4.5, |c| c.distance),
+            pvs: s.file.pvs,
+            roads: s.file.roads,
+        }
+    }
+
+    fn problem(&self) -> Option<&'static str> {
+        let chunk = tinyengine_formats::CHUNK_CELLS as i32;
+        let max = tinyengine_formats::DRAW_DISTANCE_M;
+        if self.size.iter().any(|&v| v <= 0 || v % chunk != 0) {
+            return Some("Each side is a multiple of 16 cells");
+        }
+        let chunks = i64::from(self.size[0] / chunk) * i64::from(self.size[1] / chunk);
+        if chunks > tinyengine_formats::scene::MAX_CHUNKS as i64 {
+            return Some("The map has too many chunks (at most 1023)");
+        }
+        let [a, b] = self.range;
+        if self.fog && !(0.0 <= a && a < b && b <= max) {
+            return Some("The fog needs 0 <= start < end <= 26 m");
+        }
+        if self.camera && !(0.5..=20.0).contains(&self.distance) {
+            return Some("The camera distance goes from 0.5 to 20 m");
+        }
+        None
+    }
+
+    fn apply(&self, s: &mut Scene) {
+        map::resize(s, self.size.map(|v| v as usize));
+        let env = &mut s.file.environment;
+        env.sky = format_color(self.sky);
+        env.fog.enabled = self.fog;
+        [env.fog.start, env.fog.end] = self.range;
+        env.fog.color = self.own_color.then(|| format_color(self.fog_color));
+        s.file.camera = self.camera.then_some(Camera { distance: self.distance });
+        (s.file.pvs, s.file.roads) = (self.pvs, self.roads);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_star_stands_for_anything() {
+        assert!(matches("guard_*", "guard_1") && matches("*", "x") && matches("a*c", "abbc"));
+        assert!(matches("a*b*c", "a1b2c") && matches("phone", "phone"));
+        assert!(!matches("guard_*", "guard") && !matches("a*a", "a") && !matches("x", "xy"));
+    }
+}

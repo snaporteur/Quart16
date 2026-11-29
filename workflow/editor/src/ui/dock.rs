@@ -19,11 +19,13 @@ pub struct Dock {
     /// The type shown, none for all.
     filter: Option<AssetKind>,
     search: String,
+    /// Bring the console to the front at the next frame.
+    pub show_console: bool,
 }
 
 impl Default for Dock {
     fn default() -> Self {
-        Self { height: 210.0, filter: None, search: String::new() }
+        Self { height: 210.0, filter: None, search: String::new(), show_console: false }
     }
 }
 
@@ -51,7 +53,12 @@ impl Editor {
                     (_, n) => format!("Problems ({errors} / {n})###problems"),
                 };
                 TabItem::new(label).build(ui, || self.problem_list(ui));
-                TabItem::new("Console").build(ui, || self.console_text(ui));
+                let mut flags = imgui::TabItemFlags::empty();
+                flags.set(
+                    imgui::TabItemFlags::SET_SELECTED,
+                    std::mem::take(&mut self.dock.show_console),
+                );
+                TabItem::new("Console").flags(flags).build(ui, || self.console_text(ui));
             });
         });
     }
@@ -120,6 +127,15 @@ impl Editor {
             let [x, y] = ui.cursor_screen_pos();
             ui.invisible_button("card", CARD);
             let hovered = ui.is_item_hovered();
+            if ui.is_item_active()
+                && asset.kind == AssetKind::Object
+                && ui.is_mouse_dragging(MouseButton::Left)
+            {
+                self.dragged = Some(asset.name.clone());
+            }
+            if self.dragged.as_ref() == Some(&asset.name) {
+                ui.tooltip_text(&asset.name);
+            }
             if hovered {
                 ui.tooltip_text(format!("{} {}", asset.kind.singular(), asset.name));
                 if ui.is_mouse_double_clicked(MouseButton::Left) {

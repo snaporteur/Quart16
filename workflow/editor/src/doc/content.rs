@@ -22,7 +22,8 @@ const TEXTURE_SIDES: (u32, u32) = (8, 128);
 #[derive(Debug, Clone)]
 pub struct Scene {
     pub file: SceneFile,
-    pub grids: TerrainGrids,
+    /// Shared between the snapshots of the history.
+    pub grids: Arc<TerrainGrids>,
     /// The loadgroups by name, alphabetical.
     pub groups: Vec<(String, GroupFile)>,
 }
@@ -128,7 +129,7 @@ impl Content {
                     .into_iter()
                     .map(|(name, p)| Ok((name, GroupFile::read(&p)?)))
                     .collect::<Result<_>>()?;
-                Self::Scene(Scene { file, grids, groups })
+                Self::Scene(Scene { file, grids: Arc::new(grids), groups })
             }
         })
     }
@@ -145,6 +146,11 @@ impl Content {
                 for (name, g) in &a.groups {
                     let old = b.groups.iter().find(|o| o.0 == *name).map(|o| &o.1);
                     save_json(&group_path(path, name), g, old)?;
+                }
+                for (name, _) in b.groups.iter().filter(|o| a.groups.iter().all(|g| g.0 != o.0)) {
+                    let file = group_path(path, name);
+                    std::fs::remove_file(&file)
+                        .with_context(|| format!("cannot delete {}", file.display()))?;
                 }
                 if a.grids != b.grids {
                     let [w, h] = a.file.size;

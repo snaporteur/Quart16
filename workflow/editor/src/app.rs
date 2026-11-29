@@ -8,10 +8,12 @@ use anyhow::{Context as _, Result};
 use imgui_winit_support::{HiDpiMode, WinitPlatform};
 use winit::application::ApplicationHandler;
 use winit::dpi::LogicalSize;
-use winit::event::{ElementState, Event, KeyEvent, MouseScrollDelta, WindowEvent};
+use winit::event::{
+    DeviceEvent, DeviceId, ElementState, Event, KeyEvent, MouseScrollDelta, WindowEvent,
+};
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key, KeyCode, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::keyboard::{Key, KeyCode, NamedKey, PhysicalKey};
+use winit::window::{CursorGrabMode, Window, WindowId};
 
 use crate::gfx::{Asked, Gfx, imgui_context};
 use crate::ui::{Editor, Keys, Pick};
@@ -65,6 +67,7 @@ struct Win {
     platform: WinitPlatform,
     keys: Keys,
     shift: bool,
+    looking: bool,
     /// Cmd on macOS, Ctrl elsewhere.
     command: bool,
     last_frame: Instant,
@@ -107,7 +110,7 @@ impl Win {
         let gfx = Gfx::new(&adapter, &mut ctx, config.format)?;
         surface.configure(&gfx.device, &config);
         let (keys, last_frame, pending) = (Keys::default(), Instant::now(), FRAMES_PER_EVENT);
-        let (shift, command) = (false, false);
+        let (shift, command, looking) = (false, false, false);
         Ok(Self {
             window,
             surface,
@@ -118,6 +121,7 @@ impl Win {
             keys,
             shift,
             command,
+            looking,
             last_frame,
             pending,
         })
@@ -135,6 +139,7 @@ impl Win {
                 KeyCode::KeyD => self.keys.right = held,
                 KeyCode::KeyE => self.keys.up = held,
                 KeyCode::KeyQ => self.keys.down = held,
+                KeyCode::F9 if !e.repeat => self.keys.run |= down,
                 KeyCode::Space if !e.repeat => self.keys.maximize |= down,
                 _ => {}
             }
@@ -147,6 +152,9 @@ impl Win {
         {
             self.keys.shortcut = Some((c.to_ascii_lowercase(), self.shift));
         }
+        if down && self.command && e.logical_key == Key::Named(NamedKey::Enter) {
+            self.keys.shortcut = Some(('\n', false));
+        }
         // The brackets by their place or by their character: some layouts have them elsewhere.
         let is = |code, c: &str| {
             e.physical_key == PhysicalKey::Code(code) || e.logical_key == Key::Character(c.into())
@@ -155,9 +163,17 @@ impl Win {
         self.keys.coarser |= down && is(KeyCode::BracketRight, "]");
     }
 
+    /// Holds the mouse where it is while it turns the camera, when the system can.
+    fn grab(&self, on: bool) {
+        let mode = if on { CursorGrabMode::Locked } else { CursorGrabMode::None };
+        if self.window.set_cursor_grab(mode).is_ok() {
+            self.window.set_cursor_visible(!on);
+        }
+    }
+
     /// Draws a frame.
     fn draw(&mut self, editor: &mut Editor) -> Result<Asked> {
-        const NOTHING: Asked = Asked { animating: false, quit: false, pick: None };
+        const NOTHING: Asked = Asked { animating: false, quit: false, pick: None, looking: false };
         use wgpu::CurrentSurfaceTexture as T;
         let frame = match self.surface.get_current_texture() {
             T::Success(f) | T::Suboptimal(f) => f,
@@ -179,8 +195,19 @@ impl Win {
             platform.prepare_render(ui, window);
         })?;
         frame.present();
-        self.keys =
-            Keys { finer: false, coarser: false, maximize: false, shortcut: None, ..self.keys };
+        self.keys = Keys {
+            finer: false,
+            coarser: false,
+            maximize: false,
+            shortcut: None,
+            run: false,
+            look: [0.0; 2],
+            ..self.keys
+        };
+        if asked.looking != self.looking {
+            self.looking = asked.looking;
+            self.grab(asked.looking);
+        }
         if asked.animating {
             self.pending = self.pending.max(1);
         }
@@ -283,6 +310,16 @@ impl ApplicationHandler<Wake> for App {
             self.editor.picked(pick, &path);
         }
         if let Some(win) = &mut self.win {
+            win.pending = FRAMES_PER_EVENT;
+        }
+    }
+
+    fn device_event(&mut self, _: &ActiveEventLoop, _: DeviceId, event: DeviceEvent) {
+        if let (Some(win), DeviceEvent::MouseMotion { delta }) = (&mut self.win, event)
+            && win.looking
+        {
+            win.keys.look[0] += delta.0 as f32;
+            win.keys.look[1] += delta.1 as f32;
             win.pending = FRAMES_PER_EVENT;
         }
     }

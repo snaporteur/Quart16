@@ -1,6 +1,7 @@
 //! The open project: its file, what it says, and the list of its assets.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
 use tinyengine_formats::file::scan;
@@ -79,6 +80,8 @@ pub struct Project {
     pub classes: Classes,
     /// Every asset with a file, by type then by name. A gamestate run by another is left out.
     pub assets: Vec<Asset>,
+    /// Another number each time the assets are listed: what was read from them is out of date.
+    pub revision: u64,
     /// The images of the textures, by name.
     pub images: Vec<(String, Image)>,
 }
@@ -91,13 +94,23 @@ impl Project {
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
         let materials = material_file(&path)?;
         let classes = Classes::load(&dir)?;
-        let mut p = Self { path, dir, materials, classes, assets: Vec::new(), images: Vec::new() };
+        let mut p = Self {
+            path,
+            dir,
+            materials,
+            classes,
+            assets: Vec::new(),
+            revision: 0,
+            images: Vec::new(),
+        };
         p.rescan()?;
         Ok(p)
     }
 
     /// Lists the assets again.
     pub fn rescan(&mut self) -> Result<()> {
+        static NEXT: AtomicU64 = AtomicU64::new(1);
+        self.revision = NEXT.fetch_add(1, Ordering::Relaxed);
         self.assets.clear();
         let old = std::mem::take(&mut self.images);
         for kind in AssetKind::ALL {

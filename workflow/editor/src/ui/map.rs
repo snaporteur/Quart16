@@ -1,0 +1,952 @@
+//! The map editor: what the views show of a scene, the selection and the tools. The object
+//! editor only shows its object for now.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+
+use glam::{Mat4, Quat, Vec2, Vec3};
+use imgui::{Key as K, MouseCursor, Ui};
+use tinyengine_formats::object::Object;
+use tinyengine_formats::project::{Material, Project as Merged, Sun};
+use tinyengine_formats::terrain::TerrainGrids;
+
+use super::dialogs::{Dialog, color_of, parse_color};
+use super::views::PaneInput;
+use super::{Editor, Output};
+use crate::doc::content::{Content, Image, Scene};
+use crate::doc::map::{self, Clip, Key};
+use crate::geom::camera::Kind;
+use crate::geom::grid::snap;
+use crate::geom::mesh::{Ground, Model, Tri, prism_edges};
+use crate::geom::pick::{Ray, bounds};
+use crate::view::{Layer, Lines, Vertex, line};
+
+const WHITE: [f32; 3] = [0.91; 3];
+const MAGENTA: [f32; 3] = [1.0, 0.48, 0.85];
+const YELLOW: [f32; 3] = [0.9, 0.75, 0.2];
+const GREEN: [f32; 3] = [0.19, 0.82, 0.35];
+const RED: [f32; 3] = [1.0, 0.23, 0.19];
+const GROUND: [f32; 3] = [0.40; 3];
+
+/// Pixels the mouse moves before a press becomes a drag.
+const DRAG_START: f32 = 4.0;
+/// Pixels around a thing that still select it in a 2D view.
+const GRAB: f32 = 4.0;
+/// Half the side of the cube that shows a point of logic.
+const POINT: f32 = 0.25;
+/// Steps of a rotation, degrees.
+const ANGLE_STEP: f32 = 15.0;
+/// Half the width, and the height, of the box that shows a spawn.
+const SPAWN: (f32, f32) = (0.25, 1.75);
+/// Ids that the sidebar places besides the objects.
+pub const PLACE_POINT: &str = "(no object)";
+pub const PLACE_SPAWN: &str = "info_spawn";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Tool {
+    #[default]
+    Select,
+    Magnify,
+    Camera,
+    Entity,
+}
+
+impl Tool {
+    pub const ALL: [(Tool, &str, K); 4] = [
+        (Tool::Select, "Selection (Shift+S)", K::S),
+        (Tool::Magnify, "Magnify (Shift+G)", K::G),
+        (Tool::Camera, "Camera (Shift+C)", K::C),
+        (Tool::Entity, "Entity (Shift+E)", K::E),
+    ];
+}
+
+/// Something shown in the views.
+struct Item {
+    key: Key,
+    m: Mat4,
+    model: Option<Arc<Model>>,
+    /// Its edges, in the world.
+    edges: Vec<[Vec3; 2]>,
+    min: Vec3,
+    max: Vec3,
+}
+
+/// What the left button is doing, since it was pressed in the view `slot`.
+#[derive(Clone)]
+struct Drag {
+    slot: usize,
+    /// Where it was pressed, in the view and in its plane.
+    mouse: Vec2,
+    from: Vec2,
+    /// The mouse has moved enough.
+    moving: bool,
+    what: What,
+}
+
+#[derive(Clone, PartialEq)]
+enum What {
+    /// A press that may become a click.
+    Press,
+    Move {
+        d: Vec3,
+        copy: bool,
+    },
+    Rotate {
+        angle: f32,
+    },
+    Marquee,
+    Camera,
+}
+
+/// The map editor of a document.
+#[derive(Default)]
+pub struct MapState {
+    pub selection: Vec<Key>,
+    /// Loadgroups that are not shown; none is the scene itself.
+    pub hidden: Vec<Option<String>>,
+    /// The loadgroup that receives what is placed.
+    pub group: Option<String>,
+    drag: Option<Drag>,
+    /// The handles rotate the selection.
+    rotating: bool,
+    /// What the layers were built from. The content is kept, so that its address stays its own.
+    stamp: Vec<usize>,
+    shown: Option<Arc<Content>>,
+    shown_hidden: Vec<Option<String>>,
+    items: Vec<Item>,
+    ground: Arc<Ground>,
+    ground_of: Option<(Arc<TerrainGrids>, Vec<String>, Vec<usize>)>,
+    ground_layer: Arc<Layer>,
+    layer: Arc<Layer>,
+    started: bool,
+}
+
+/// The models of the objects, each with what it was read from.
+pub type Models = HashMap<String, (usize, Option<Arc<Model>>)>;
+
+/// What drawing a triangle needs to know of the project.
+struct Look<'a> {
+    materials: HashMap<String, Material>,
+    images: HashMap<&'a str, &'a Image>,
+    to_sun: Vec3,
+    ambient: f32,
+}
+
+impl Look<'_> {
+    /// Adds triangles to a layer, lit like the compiler does.
+    fn add(&self, layer: &mut Layer, tris: &[Tri], names: &[String], m: Mat4) {
+        let q = Quat::from_mat4(&m);
+        for t in tris {
+            let material = names.get(t.material).and_then(|n| self.materials.get(n));
+            let image = material
+                .and_then(|m| m.texture.as_deref())
+                .and_then(|t| self.images.get(t).copied());
+            let color = match (material, image) {
+                (_, Some(_)) => [1.0; 3],
+                (Some(m), None) => color_of(m),
+                // A material that does not exist cannot be missed.
+                (None, None) => [1.0, 0.0, 1.0],
+            };
+            let light = match material {
+                Some(m) if m.unlit => 1.0,
+                _ => {
+                    let d = (q * t.normal()).dot(self.to_sun).max(0.0);
+                    self.ambient + (1.0 - self.ambient) * d
+                }
+            };
+            let color = color.map(|c| c * light);
+            layer.faces(image).extend((0..3).map(|k| Vertex {
+                pos: m.transform_point3(t.p[k]).to_array(),
+                color,
+                uv: t.uv[k].to_array(),
+            }));
+        }
+    }
+}
+
+fn cube(c: Vec3, r: f32) -> Vec<[Vec3; 2]> {
+    let base = [[-r, -r], [r, -r], [r, r], [-r, r]].map(|[x, z]| Vec2::new(c.x + x, c.z + z));
+    prism_edges(&base, &[c.y - r; 4], &[c.y + r; 4])
+}
+
+fn item(s: &Scene, key: Key, model: Option<Arc<Model>>) -> Item {
+    let m = map::transform(s, &key);
+    let p = m.transform_point3(Vec3::ZERO);
+    let edges = match &key {
+        Key::Spawn(_) => {
+            let (r, h) = SPAWN;
+            let local = |x, y, z| m.transform_point3(Vec3::new(x, y, z));
+            let base = [[-r, -r], [r, -r], [r, r], [-r, r]].map(Vec2::from);
+            let mut e: Vec<_> = prism_edges(&base, &[0.0; 4], &[h; 4])
+                .into_iter()
+                .map(|e| e.map(|p| m.transform_point3(p)))
+                .collect();
+            // An arrow towards its front, -Z.
+            let tip = local(0.0, h * 0.5, -1.0);
+            e.push([local(0.0, h * 0.5, 0.0), tip]);
+            e.push([tip, local(0.2, h * 0.5, -0.7)]);
+            e.push([tip, local(-0.2, h * 0.5, -0.7)]);
+            e
+        }
+        Key::Entity(id) => {
+            let i = map::entity(s, id);
+            let zone = i.and_then(|i| i.zone.as_ref().map(|z| (i, z)));
+            match (&model, zone) {
+                (Some(model), _) => {
+                    let all = if model.edges.is_empty() { &model.hidden } else { &model.edges };
+                    all.iter().map(|e| e.map(|p| m.transform_point3(p))).collect()
+                }
+                (None, Some((i, z))) => {
+                    let base = map::zone_base(i);
+                    let n = base.len();
+                    let h = |y: f64| vec![p.y + y as f32; n];
+                    prism_edges(&base, &h(z.bottom), &h(z.top))
+                }
+                (None, None) => cube(p, POINT),
+            }
+        }
+    };
+    let (min, max) = match &model {
+        Some(x) => bounds(m, x.min, x.max),
+        None => {
+            let all = || edges.iter().flatten().copied();
+            (all().reduce(Vec3::min).unwrap_or(p), all().reduce(Vec3::max).unwrap_or(p))
+        }
+    };
+    Item { key, m, model, edges, min, max }
+}
+
+impl MapState {
+    fn find(&self, key: &Key) -> Option<&Item> {
+        self.items.iter().find(|i| i.key == *key)
+    }
+
+    fn selected(&self) -> impl Iterator<Item = &Item> {
+        self.selection.iter().filter_map(|k| self.find(k))
+    }
+
+    /// The box around the selection.
+    fn selection_box(&self) -> Option<(Vec3, Vec3)> {
+        self.selected().map(|i| (i.min, i.max)).reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)))
+    }
+
+    /// The point the selection turns around.
+    fn pivot(&self) -> Vec3 {
+        match &self.selection[..] {
+            [k] => self.find(k).map_or(Vec3::ZERO, |i| i.m.transform_point3(Vec3::ZERO)),
+            _ => self.selection_box().map_or(Vec3::ZERO, |(a, b)| (a + b) * 0.5),
+        }
+    }
+
+    /// What a ray meets first: the key, none for the ground, and where.
+    fn hit(&self, r: &Ray) -> Option<(Option<Key>, Vec3)> {
+        let mut best: Option<(f32, Option<Key>)> =
+            r.triangles(&self.ground.tris).map(|d| (d, None));
+        let mut see = |d: f32, k: &Key| {
+            if best.as_ref().is_none_or(|b| d < b.0) {
+                best = Some((d, Some(k.clone())));
+            }
+        };
+        for i in &self.items {
+            if r.aabb(i.min, i.max).is_none() {
+                continue;
+            }
+            match &i.model {
+                Some(m) => {
+                    if let Some(d) = r.local(i.m).triangles(&m.tris) {
+                        see(d, &i.key);
+                    }
+                }
+                // Zones and points are seen through: only their box counts, and only when
+                // it is entered from outside.
+                None => {
+                    if let Some(d) = r.aabb(i.min, i.max).filter(|&d| d > 0.0) {
+                        see(d, &i.key);
+                    }
+                }
+            }
+        }
+        best.map(|(d, k)| (k, r.at(d)))
+    }
+
+    /// The smallest thing under a point of a 2D view.
+    fn pick_2d(&self, p: &PaneInput) -> Option<Key> {
+        let (u, v) = p.kind.axes();
+        let at = p.plane();
+        let grab = GRAB / p.ortho.zoom;
+        let area = |i: &Item| {
+            let (a, b) = rect(i.min, i.max, u, v);
+            let inside = at.cmpge(a - grab).all() && at.cmple(b + grab).all();
+            inside.then(|| (b - a).max(Vec2::splat(grab)).element_product())
+        };
+        let found = self.items.iter().filter_map(|i| Some((area(i)?, &i.key)));
+        found.min_by(|a, b| a.0.total_cmp(&b.0)).map(|f| f.1.clone())
+    }
+
+    pub fn select(&mut self, key: Option<Key>, add: bool) {
+        if !add {
+            self.selection.clear();
+            self.rotating = false;
+        }
+        if let Some(k) = key {
+            match self.selection.iter().position(|s| *s == k) {
+                Some(i) => drop(self.selection.remove(i)),
+                None => self.selection.push(k),
+            }
+        }
+    }
+}
+
+/// The projection of a box in a 2D view.
+fn rect(min: Vec3, max: Vec3, u: Vec3, v: Vec3) -> (Vec2, Vec2) {
+    let (a, b) = (Vec2::new(min.dot(u), min.dot(v)), Vec2::new(max.dot(u), max.dot(v)));
+    (a.min(b), a.max(b))
+}
+
+/// A rectangle of a 2D view, as lines.
+fn outline(out: &mut Lines, kind: Kind, a: Vec2, b: Vec2, color: [f32; 3]) {
+    let (u, v) = kind.axes();
+    let p = |x: f32, y: f32| u * x + v * y;
+    let c = [p(a.x, a.y), p(b.x, a.y), p(b.x, b.y), p(a.x, b.y)];
+    (0..4).for_each(|i| line(out, c[i], c[(i + 1) % 4], color));
+}
+
+/// The key axis of a 2D view's depth.
+fn depth(kind: Kind) -> Vec3 {
+    let (u, v) = kind.axes();
+    u.cross(v).abs()
+}
+
+impl Editor {
+    pub(super) fn scene(&self, id: usize) -> Option<Scene> {
+        match &*self.docs.get(id)?.history.now {
+            Content::Scene(s) => Some(s.clone()),
+            _ => None,
+        }
+    }
+
+    pub(super) fn edit_scene<T>(
+        &mut self,
+        id: usize,
+        f: impl FnOnce(&mut Scene) -> T,
+    ) -> Option<T> {
+        let mut out = None;
+        self.docs.get_mut(id)?.history.edit(|c| {
+            if let Content::Scene(s) = c {
+                out = Some(f(s));
+            }
+        });
+        out
+    }
+
+    /// Reads the objects that changed. Returns a number that changes with them.
+    fn refresh_models(&mut self) -> Vec<usize> {
+        let Some(p) = &self.project else { return Vec::new() };
+        let mut stamp = vec![p.revision as usize];
+        let objects = self.docs.list.iter().filter_map(|d| match &*d.history.now {
+            Content::Object(o) => Some((d, o)),
+            _ => None,
+        });
+        let open: HashMap<String, (usize, &Object)> = objects
+            .map(|(d, o)| {
+                let name = d.title.trim_end_matches(".object").to_string();
+                (name, (Arc::as_ptr(&d.history.now) as *const u8 as usize, o))
+            })
+            .collect();
+        let mut names: Vec<&String> = open.keys().collect();
+        names.sort();
+        stamp.extend(names.iter().map(|n| open[*n].0));
+        let materials = self.docs.list.iter().find(|d| d.path == p.materials);
+        stamp.extend(materials.map(|d| Arc::as_ptr(&d.history.now) as *const u8 as usize));
+        if self.models_stamp == stamp {
+            return stamp;
+        }
+        let objects = p.assets.iter().filter(|a| a.kind == crate::doc::project::AssetKind::Object);
+        for a in objects {
+            // The address of an open document is even, and a revision is made odd.
+            let from = open.get(&a.name).map_or(p.revision as usize * 2 + 1, |o| o.0);
+            if self.models.get(&a.name).is_some_and(|m| m.0 == from) {
+                continue;
+            }
+            let model = match open.get(&a.name) {
+                Some((_, o)) => Some(Model::new(o)),
+                None => Object::load(&p.file(a)).ok().map(|o| Model::new(&o)),
+            };
+            self.models.insert(a.name.clone(), (from, model.map(Arc::new)));
+        }
+        self.models_stamp = stamp.clone();
+        stamp
+    }
+
+    pub(super) fn model(&self, name: &str) -> Option<Arc<Model>> {
+        self.models.get(name).and_then(|m| m.1.clone())
+    }
+
+    /// Builds the layers again when something they show changed.
+    fn refresh_layers(&mut self, id: usize) {
+        let stamp = self.refresh_models();
+        let Some(d) = self.docs.get(id) else { return };
+        let content = d.history.now.clone();
+        let mut state = self.maps.remove(&id).unwrap_or_default();
+        let same = state.shown.as_ref().is_some_and(|c| Arc::ptr_eq(c, &content));
+        if !same || state.stamp != stamp || state.shown_hidden != state.hidden {
+            state.stamp = stamp;
+            state.shown = Some(content.clone());
+            state.shown_hidden = state.hidden.clone();
+            self.build_layers(&mut state, &content);
+        }
+        self.maps.insert(id, state);
+    }
+
+    fn build_layers(&self, state: &mut MapState, content: &Content) {
+        let Some(p) = &self.project else { return };
+        let sun = Merged::load(&p.path).map_or_else(|_| Sun::default(), |m| m.sun);
+        let look = Look {
+            materials: self.materials().into_iter().collect(),
+            images: p.images.iter().map(|(n, i)| (n.as_str(), i)).collect(),
+            to_sun: -map::vec3(sun.direction).normalize_or_zero(),
+            ambient: sun.ambient as f32,
+        };
+        let mut layer = Layer::new();
+        match content {
+            Content::Object(o) => {
+                let m = Model::new(o);
+                look.add(&mut layer, &m.tris, &m.materials, Mat4::IDENTITY);
+                m.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], WHITE));
+                for e in &m.hidden {
+                    line(&mut layer.edges, e[0], e[1], YELLOW);
+                    line(&mut layer.marks, e[0], e[1], YELLOW);
+                }
+                state.ground_layer = Arc::new(Layer::new());
+            }
+            Content::Scene(s) => {
+                // The terrain changes less often than the rest, and is much bigger.
+                let names = &s.file.terrain.materials;
+                let same = state.ground_of.as_ref().is_some_and(|(g, n, stamp)| {
+                    Arc::ptr_eq(g, &s.grids) && n == names && *stamp == state.stamp
+                });
+                if !same {
+                    state.ground = Arc::new(Ground::new(&s.grids, s.file.size));
+                    state.ground_of = Some((s.grids.clone(), names.clone(), state.stamp.clone()));
+                    let mut ground = Layer::new();
+                    look.add(&mut ground, &state.ground.tris, names, Mat4::IDENTITY);
+                    for e in &state.ground.edges {
+                        line(&mut ground.edges, e[0], e[1], GROUND);
+                    }
+                    state.ground_layer = Arc::new(ground);
+                }
+                let shown = |k: &Key| !state.hidden.contains(&map::group_of(s, k));
+                let keys = map::keys(s).into_iter().filter(shown);
+                state.items = keys
+                    .map(|k| {
+                        let object = match &k {
+                            Key::Entity(id) => map::entity(s, id).map(|i| i.object.clone()),
+                            Key::Spawn(_) => None,
+                        };
+                        item(s, k, object.and_then(|o| self.model(&o)))
+                    })
+                    .collect();
+                for i in &state.items {
+                    let e = match &i.key {
+                        Key::Entity(id) => map::entity(s, id),
+                        Key::Spawn(_) => None,
+                    };
+                    let color = match (&i.key, e) {
+                        (Key::Spawn(_), _) => GREEN,
+                        (_, Some(e)) if e.zone.is_some() => YELLOW,
+                        (_, Some(e)) if e.is_static() => WHITE,
+                        _ => MAGENTA,
+                    };
+                    i.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], color));
+                    if let Some(m) = &i.model {
+                        look.add(&mut layer, &m.tris, &m.materials, i.m);
+                    } else {
+                        i.edges.iter().for_each(|e| line(&mut layer.marks, e[0], e[1], color));
+                    }
+                }
+            }
+            _ => {}
+        }
+        state.layer = Arc::new(layer);
+    }
+
+    /// The document area of a scene or an object, after its views. Returns the status text.
+    pub(super) fn map_tools(
+        &mut self,
+        ui: &Ui,
+        id: usize,
+        panes: &[PaneInput],
+        out: &mut Output,
+    ) -> String {
+        self.refresh_layers(id);
+        let Some(scene) = self.scene(id) else {
+            if let Some(state) = self.maps.get(&id) {
+                for r in &mut out.views {
+                    r.layers = vec![state.layer.clone()];
+                }
+            }
+            return self.status(panes, None);
+        };
+        let mut state = self.maps.remove(&id).unwrap_or_default();
+        state.selection.retain(|k| map::exists(&scene, k));
+        if !state.started {
+            state.started = true;
+            let first = scene.file.spawns.keys().next().cloned();
+            if let (Some(n), Some(v)) = (first, self.views.iter_mut().find(|v| v.0 == id)) {
+                v.1.look_at(map::position(&scene, &Key::Spawn(n)));
+                out.animating = true;
+            }
+        }
+        if self.dialog.is_none() {
+            for p in panes {
+                self.pane_tool(ui, id, &scene, &mut state, p);
+            }
+            self.map_keys(ui, id, &mut state, panes);
+        }
+        let sky = parse_color(&scene.file.environment.sky).unwrap_or([0.5; 3]);
+        for r in &mut out.views {
+            r.floor = false;
+            r.sky = sky;
+            r.layers = vec![state.ground_layer.clone(), state.layer.clone()];
+            overlay(&state, r.kind, r.ortho.zoom, r.slot, panes, &mut r.overlay);
+        }
+        let status = self.status(panes, Some(&state));
+        self.maps.insert(id, state);
+        status
+    }
+
+    fn status(&self, panes: &[PaneInput], state: Option<&MapState>) -> String {
+        let over = panes.iter().find(|p| p.hovered && p.kind != Kind::Camera);
+        let at = over.map(|p| snap(p.plane(), self.grid));
+        let at = at.map_or(String::new(), |p| format!("{:.2}  {:.2}    ", p.x, p.y));
+        let selection = match state.map(|s| &s.selection[..]) {
+            None | Some([]) => String::new(),
+            Some([Key::Entity(id)]) => format!("{id}    "),
+            Some([Key::Spawn(n)]) => format!("info_spawn {n}    "),
+            Some(list) => format!("{} selected    ", list.len()),
+        };
+        let size = state.and_then(MapState::selection_box).map_or(String::new(), |(a, b)| {
+            let d = b - a;
+            format!("{:.2} x {:.2} x {:.2} m    ", d.x, d.y, d.z)
+        });
+        format!("{selection}{size}{at}Grid: {} m", self.grid)
+    }
+
+    fn pane_tool(&mut self, ui: &Ui, id: usize, s: &Scene, state: &mut MapState, p: &PaneInput) {
+        if p.hovered && self.dragged.is_some() && ui.is_mouse_released(imgui::MouseButton::Left) {
+            if let Some(object) = self.dragged.take() {
+                self.place_at(id, s, state, p, &object);
+            }
+            return;
+        }
+        match self.tool {
+            Tool::Select => self.select_tool(ui, id, s, state, p),
+            Tool::Magnify => {
+                if p.pressed && p.kind != Kind::Camera {
+                    let factor = if ui.io().key_alt { 0.5 } else { 2.0 };
+                    if let Some(v) = self.views.iter_mut().find(|v| v.0 == id) {
+                        v.1.ortho_mut(p.slot).zoom_at(p.kind, p.size, p.mouse, factor);
+                    }
+                }
+            }
+            Tool::Camera => self.camera_tool(id, state, p),
+            Tool::Entity => {
+                if p.pressed {
+                    let object = self.placing.clone();
+                    self.place_at(id, s, state, p, &object);
+                }
+            }
+        }
+    }
+
+    /// Pressing puts the free camera there; dragging turns it.
+    fn camera_tool(&mut self, id: usize, state: &mut MapState, p: &PaneInput) {
+        if p.kind == Kind::Camera {
+            return;
+        }
+        let (u, v) = p.kind.axes();
+        let at = p.plane();
+        let Some(views) = self.views.iter_mut().find(|v| v.0 == id) else { return };
+        let free = views.1.free_mut();
+        if p.pressed {
+            let keep = free.pos * depth(p.kind);
+            free.pos = u * at.x + v * at.y + keep;
+            state.drag = Some(Drag {
+                slot: p.slot,
+                mouse: p.mouse,
+                from: at,
+                moving: true,
+                what: What::Camera,
+            });
+        }
+        let dragging = state.drag.as_ref().is_some_and(|d| d.slot == p.slot);
+        if dragging && p.held {
+            let d = u * (at.x - free.pos.dot(u)) + v * (at.y - free.pos.dot(v));
+            if d.length() * p.ortho.zoom > DRAG_START {
+                if p.kind == Kind::Top {
+                    free.yaw = (-d.x).atan2(-d.z);
+                } else {
+                    let flat = Vec2::new(d.x, d.z).length();
+                    free.pitch = d.y.atan2(flat.max(1e-3)).clamp(-1.5, 1.5);
+                }
+            }
+        }
+        if dragging && p.released {
+            state.drag = None;
+        }
+    }
+
+    fn select_tool(&mut self, ui: &Ui, id: usize, s: &Scene, state: &mut MapState, p: &PaneInput) {
+        let io = ui.io();
+        let add = if cfg!(target_os = "macos") { io.key_super } else { io.key_ctrl };
+        if p.kind == Kind::Camera {
+            if p.pressed {
+                let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
+                let hit = state.hit(&ray).and_then(|h| h.0);
+                if !(p.double && hit.is_some() && state.selection.contains(hit.as_ref().unwrap())) {
+                    state.select(hit, add);
+                }
+            }
+            if p.double && !state.selection.is_empty() {
+                self.open_properties(id, s, state);
+            }
+            return;
+        }
+        let (u, v) = p.kind.axes();
+        let at = p.plane();
+        let in_selection = || {
+            let (a, b) = state.selection_box().map(|(a, b)| rect(a, b, u, v))?;
+            let grab = GRAB / p.ortho.zoom;
+            (at.cmpge(a - grab).all() && at.cmple(b + grab).all()).then_some((a, b))
+        };
+        if p.hovered && self.on_handle(state, p) {
+            ui.set_mouse_cursor(Some(MouseCursor::Hand));
+        } else if p.hovered && in_selection().is_some() {
+            ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
+        }
+        if p.double && state.pick_2d(p).is_some_and(|k| state.selection.contains(&k)) {
+            state.drag = None;
+            self.open_properties(id, s, state);
+            return;
+        }
+        if p.pressed {
+            let what =
+                if self.on_handle(state, p) { What::Rotate { angle: 0.0 } } else { What::Press };
+            let moving = what != What::Press;
+            state.drag = Some(Drag { slot: p.slot, mouse: p.mouse, from: at, moving, what });
+        }
+        let Some(mut d) = state.drag.take() else { return };
+        if d.slot != p.slot {
+            state.drag = Some(d);
+            return;
+        }
+        if p.held && !d.moving && (p.mouse - d.mouse).length() > DRAG_START {
+            d.moving = true;
+            // Dragging starts on the selection, or on what it would select.
+            let grab = GRAB / p.ortho.zoom;
+            let on_selection = state.selection_box().is_some_and(|(a, b)| {
+                let (a, b) = rect(a, b, u, v);
+                d.from.cmpge(a - grab).all() && d.from.cmple(b + grab).all()
+            });
+            d.what = if on_selection {
+                What::Move { d: Vec3::ZERO, copy: io.key_shift }
+            } else {
+                What::Marquee
+            };
+        }
+        match &mut d.what {
+            What::Move { d: delta, .. } if p.held => {
+                // The first selected thing lands on the grid.
+                let first = state.selected().next().map(|i| i.m.transform_point3(Vec3::ZERO));
+                let o = first.unwrap_or_default();
+                let o = Vec2::new(o.dot(u), o.dot(v));
+                let to = snap(o + at - d.from, self.grid) - o;
+                *delta = u * to.x + v * to.y;
+            }
+            What::Rotate { angle } if p.held => {
+                let c = state.pivot();
+                let c = Vec2::new(c.dot(u), c.dot(v));
+                let a = (at - c).to_angle() - (d.from - c).to_angle();
+                *angle = (a.to_degrees() / ANGLE_STEP).round() * ANGLE_STEP;
+            }
+            _ => {}
+        }
+        if p.held || !p.released {
+            state.drag = Some(d);
+            return;
+        }
+        let list = state.selection.clone();
+        match d.what {
+            What::Press => {
+                let hit = state.pick_2d(p);
+                let again = state.selection.len() == 1 && hit.as_ref() == state.selection.first();
+                if again && !add {
+                    // A second click changes what the handles do, as in Hammer.
+                    state.rotating = !state.rotating;
+                } else {
+                    state.select(hit, add);
+                }
+            }
+            What::Marquee => {
+                let (a, b) = (d.from.min(at), d.from.max(at));
+                if !add {
+                    state.selection.clear();
+                }
+                let inside = state.items.iter().filter(|i| {
+                    let (lo, hi) = rect(i.min, i.max, u, v);
+                    lo.cmpge(a).all() && hi.cmple(b).all()
+                });
+                let new: Vec<Key> = inside
+                    .map(|i| i.key.clone())
+                    .filter(|k| !state.selection.contains(k))
+                    .collect();
+                state.selection.extend(new);
+            }
+            What::Move { d, copy } if d != Vec3::ZERO => {
+                if copy {
+                    let clip = map::copy(s, &list);
+                    if let Some(new) = self.edit_scene(id, |s| map::paste(s, &clip, d)) {
+                        state.selection = new;
+                    }
+                } else {
+                    self.edit_scene(id, |s| map::translate(s, &list, d));
+                }
+            }
+            What::Rotate { angle } if angle != 0.0 => {
+                let pivot = state.pivot();
+                let angle = f64::from(angle);
+                let one = list.first().cloned().filter(|_| list.len() == 1);
+                let tilts = one
+                    .as_ref()
+                    .and_then(|k| state.find(k))
+                    .is_some_and(|i| i.model.as_ref().is_some_and(|m| !m.upright));
+                match (p.kind, one) {
+                    (Kind::Top, _) => {
+                        self.edit_scene(id, |s| map::rotate(s, &list, pivot, angle));
+                    }
+                    // Seen from the west a counter-clockwise turn is around -X, from the east
+                    // around +X, from the south around +Z.
+                    (Kind::Left, Some(k)) if tilts => {
+                        self.edit_scene(id, |s| map::tilt(s, &k, -angle, 0.0));
+                    }
+                    (Kind::Right, Some(k)) if tilts => {
+                        self.edit_scene(id, |s| map::tilt(s, &k, angle, 0.0));
+                    }
+                    (Kind::Front, Some(k)) if tilts => {
+                        self.edit_scene(id, |s| map::tilt(s, &k, 0.0, angle));
+                    }
+                    _ => {}
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The mouse is on a handle that rotates the selection.
+    fn on_handle(&self, state: &MapState, p: &PaneInput) -> bool {
+        let upright = || state.selected().any(|i| i.model.as_ref().is_none_or(|m| m.upright));
+        let can = p.kind == Kind::Top || (state.selection.len() == 1 && !upright());
+        if !state.rotating || !can {
+            return false;
+        }
+        let (u, v) = p.kind.axes();
+        let Some((a, b)) = state.selection_box().map(|(a, b)| rect(a, b, u, v)) else {
+            return false;
+        };
+        let r = (GRAB + 4.0) / p.ortho.zoom;
+        corners(a, b).into_iter().any(|c| (p.plane() - c).length() < r)
+    }
+
+    /// Adds what the sidebar or the content browser says where the mouse is.
+    fn place_at(&mut self, id: usize, s: &Scene, state: &mut MapState, p: &PaneInput, what: &str) {
+        let at = if p.kind == Kind::Camera {
+            let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
+            let Some((_, at)) = state.hit(&ray) else { return };
+            let flat = snap(Vec2::new(at.x, at.z), self.grid);
+            Vec3::new(flat.x, at.y, flat.y)
+        } else {
+            let (u, v) = p.kind.axes();
+            let c = snap(p.plane(), self.grid);
+            let mut at = u * c.x + v * c.y + p.ortho.center * depth(p.kind);
+            if p.kind == Kind::Top {
+                at.y = map::ground(s, at.x, at.z);
+            }
+            at
+        };
+        let group = state.group.clone().filter(|g| s.groups.iter().any(|x| x.0 == *g));
+        let what = what.to_string();
+        let key = self.edit_scene(id, |s| match what.as_str() {
+            PLACE_SPAWN => {
+                let name = map::new_spawn_name(s);
+                map::add_spawn(s, name.clone(), at);
+                Key::Spawn(name)
+            }
+            PLACE_POINT => {
+                let mut i = map::new_instance(map::new_id(s, "relay"), "", at);
+                i.class = Some("logic_relay".into());
+                let key = Key::Entity(i.id.clone());
+                map::add(s, group.as_deref(), i);
+                key
+            }
+            object => {
+                let i = map::new_instance(map::new_id(s, object), object, at);
+                let key = Key::Entity(i.id.clone());
+                map::add(s, group.as_deref(), i);
+                key
+            }
+        });
+        state.selection = key.into_iter().collect();
+        state.rotating = false;
+        if what == PLACE_POINT
+            && let Some(s) = self.scene(id)
+        {
+            self.open_properties(id, &s, state);
+        }
+    }
+
+    pub(super) fn open_properties(&mut self, id: usize, s: &Scene, state: &MapState) {
+        self.dialog =
+            match state.selection.last() {
+                Some(Key::Entity(e)) => map::entity(s, e).map(|i| {
+                    Dialog::Entity(Box::new(super::properties::EntityForm::new(self, id, s, i)))
+                }),
+                Some(Key::Spawn(n)) => s.file.spawns.get(n).map(|sp| {
+                    Dialog::Spawn(Box::new(super::properties::SpawnForm::new(id, n, sp)))
+                }),
+                None => Some(Dialog::Map(Box::new(super::properties::MapForm::new(id, s)))),
+            };
+    }
+
+    /// The keys of the map editor.
+    fn map_keys(&mut self, ui: &Ui, id: usize, state: &mut MapState, panes: &[PaneInput]) {
+        if ui.io().want_text_input {
+            return;
+        }
+        let list = state.selection.clone();
+        if ui.is_key_pressed(K::Escape) {
+            match state.drag.take() {
+                Some(_) => {}
+                None => state.select(None, false),
+            }
+        }
+        if list.is_empty() {
+            return;
+        }
+        if ui.is_key_pressed(K::Delete) || ui.is_key_pressed(K::Backspace) {
+            self.edit_scene(id, |s| map::remove(s, &list));
+            state.selection.clear();
+        }
+        let over = panes.iter().find(|p| p.hovered && p.kind != Kind::Camera);
+        if let Some((u, v)) = over.map(|p| p.kind.axes()) {
+            let arrows =
+                [(K::LeftArrow, -u), (K::RightArrow, u), (K::UpArrow, v), (K::DownArrow, -v)];
+            let moved = arrows.into_iter().filter(|a| ui.is_key_pressed(a.0));
+            let d: Vec3 = moved.map(|a| a.1 * self.grid).sum();
+            if d != Vec3::ZERO {
+                self.edit_scene(id, |s| map::translate(s, &list, d));
+            }
+        }
+    }
+
+    pub(super) fn copy(&mut self, id: usize) {
+        if let (Some(s), Some(m)) = (self.scene(id), self.maps.get(&id)) {
+            let clip = map::copy(&s, &m.selection);
+            if !clip.is_empty() {
+                self.clip = clip;
+            }
+        }
+    }
+
+    /// Pastes one grid step aside, in any open scene.
+    pub(super) fn paste(&mut self, id: usize) {
+        let clip: Clip = self.clip.clone();
+        if clip.is_empty() || self.scene(id).is_none() {
+            return;
+        }
+        let d = Vec3::new(self.grid, 0.0, self.grid);
+        if let Some(new) = self.edit_scene(id, |s| map::paste(s, &clip, d)) {
+            self.maps.entry(id).or_default().selection = new;
+        }
+    }
+
+    pub(super) fn cut(&mut self, id: usize) {
+        self.copy(id);
+        let list = self.maps.get(&id).map(|m| m.selection.clone()).unwrap_or_default();
+        if !list.is_empty() {
+            self.edit_scene(id, |s| map::remove(s, &list));
+        }
+    }
+}
+
+fn corners(a: Vec2, b: Vec2) -> [Vec2; 4] {
+    [a, Vec2::new(b.x, a.y), b, Vec2::new(a.x, b.y)]
+}
+
+/// The selection and what a drag would do, over a view.
+fn overlay(
+    state: &MapState,
+    kind: Kind,
+    zoom: f32,
+    slot: usize,
+    panes: &[PaneInput],
+    out: &mut Lines,
+) {
+    let m = match state.drag.as_ref() {
+        Some(Drag { what: What::Move { d, .. }, .. }) => Mat4::from_translation(*d),
+        Some(Drag { what: What::Rotate { angle }, slot, .. }) => {
+            let view = panes.iter().find(|p| p.slot == *slot).map_or(Kind::Top, |p| p.kind);
+            let (u, v) = view.axes();
+            let q = Quat::from_axis_angle(u.cross(v), angle.to_radians());
+            let p = state.pivot();
+            Mat4::from_translation(p) * Mat4::from_quat(q) * Mat4::from_translation(-p)
+        }
+        _ => Mat4::IDENTITY,
+    };
+    for e in state.selected().flat_map(|i| &i.edges) {
+        line(out, m.transform_point3(e[0]), m.transform_point3(e[1]), RED);
+    }
+    if kind == Kind::Camera {
+        return;
+    }
+    let (u, v) = kind.axes();
+    if let Some((a, b)) = state.selection_box() {
+        let d = match state.drag.as_ref().map(|d| &d.what) {
+            Some(What::Move { d, .. }) => *d,
+            _ => Vec3::ZERO,
+        };
+        let (a, b) = rect(a + d, b + d, u, v);
+        let r = GRAB / zoom;
+        for c in corners(a, b) {
+            if state.rotating && kind == Kind::Top {
+                let p = |k: i32| {
+                    let t = k as f32 / 8.0 * std::f32::consts::TAU;
+                    c + Vec2::from_angle(t) * r
+                };
+                for k in 0..8 {
+                    let (a, b) = (p(k), p(k + 1));
+                    line(out, u * a.x + v * a.y, u * b.x + v * b.y, [1.0; 3]);
+                }
+            } else {
+                outline(out, kind, c - r * 0.75, c + r * 0.75, [1.0; 3]);
+            }
+        }
+        let c = (a + b) * 0.5;
+        for d in [Vec2::ONE, Vec2::new(1.0, -1.0)] {
+            let (a, b) = (c - d * r, c + d * r);
+            line(out, u * a.x + v * a.y, u * b.x + v * b.y, RED);
+        }
+    }
+    // The free camera, in the 2D views.
+    if let Some(p) = panes.first() {
+        let f = p.free;
+        let tip = f.pos + f.forward() * 24.0 / zoom;
+        line(out, f.pos, tip, [0.25, 0.8, 1.0]);
+        let c = Vec2::new(f.pos.dot(u), f.pos.dot(v));
+        outline(out, kind, c - 4.0 / zoom, c + 4.0 / zoom, [0.25, 0.8, 1.0]);
+    }
+    if let Some(d) = state.drag.as_ref().filter(|d| d.slot == slot && d.what == What::Marquee)
+        && let Some(p) = panes.iter().find(|p| p.slot == slot)
+    {
+        outline(out, kind, d.from, p.plane(), [1.0, 1.0, 0.4]);
+    }
+}

@@ -7,8 +7,10 @@ use tinyengine_formats::file::check_name;
 use tinyengine_formats::project::Material;
 
 use super::Editor;
-use crate::doc::files;
+use super::properties::{EntityForm, MapForm, SpawnForm};
+use crate::doc::content::Scene;
 use crate::doc::project::{Asset, AssetKind};
+use crate::doc::{files, map};
 
 /// What waits for the unsaved changes to be saved or dropped.
 #[derive(Clone)]
@@ -31,6 +33,13 @@ pub enum Dialog {
     /// The asset and the files that name it.
     Delete(Asset, Vec<String>),
     Material(Box<MaterialForm>),
+    Entity(Box<EntityForm>),
+    Spawn(Box<SpawnForm>),
+    Map(Box<MapForm>),
+    /// Of a document.
+    NewGroup(usize, String),
+    /// A loadgroup of a document, and whether it starts loaded.
+    Group(usize, String, bool),
 }
 
 #[derive(Clone)]
@@ -45,13 +54,13 @@ pub struct MaterialForm {
     no_fog: bool,
 }
 
-fn parse_color(s: &str) -> Option<[f32; 3]> {
+pub fn parse_color(s: &str) -> Option<[f32; 3]> {
     let h = s.strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
     let c = |i: usize| u8::from_str_radix(&h[i..i + 2], 16).ok();
     Some([c(0)?, c(2)?, c(4)?].map(|v| f32::from(v) / 255.0))
 }
 
-fn format_color(c: [f32; 3]) -> String {
+pub fn format_color(c: [f32; 3]) -> String {
     let [r, g, b] = c.map(|v| (v.clamp(0.0, 1.0) * 255.0).round() as u8);
     format!("#{r:02x}{g:02x}{b:02x}")
 }
@@ -96,12 +105,17 @@ impl Dialog {
             Dialog::Rename(a, _) => format!("Rename {}", a.name),
             Dialog::Delete(a, _) => format!("Delete {}", a.name),
             Dialog::Material(_) => "Material".into(),
+            Dialog::Entity(_) => "Object Properties".into(),
+            Dialog::Spawn(_) => "Object Properties".into(),
+            Dialog::Map(_) => "Map Properties".into(),
+            Dialog::NewGroup(..) => "New LoadGroup".into(),
+            Dialog::Group(_, n, _) => format!("LoadGroup {n}"),
         }
     }
 }
 
 /// What a dialog did this frame.
-enum Step {
+pub(super) enum Step {
     /// It stays, maybe changed.
     Stay(Dialog),
     Close,
@@ -109,7 +123,7 @@ enum Step {
     Do(Box<dyn FnOnce(&mut Editor)>),
 }
 
-fn act(f: impl FnOnce(&mut Editor) + 'static) -> Step {
+pub(super) fn act(f: impl FnOnce(&mut Editor) + 'static) -> Step {
     Step::Do(Box::new(f))
 }
 
@@ -261,6 +275,54 @@ impl Editor {
                 Step::Stay(Dialog::Delete(asset, users))
             }
             Dialog::Material(form) => self.material_form(ui, form),
+            Dialog::Entity(form) => self.entity_form(ui, form),
+            Dialog::Spawn(form) => self.spawn_form(ui, form),
+            Dialog::Map(form) => self.map_form(ui, form),
+            Dialog::NewGroup(id, name) => self.named(
+                ui,
+                name,
+                "Create",
+                move |name| Dialog::NewGroup(id, name),
+                move |e, name| {
+                    let taken = e.scene(id).is_some_and(|s| s.groups.iter().any(|g| g.0 == name));
+                    if taken {
+                        e.dialog = Some(Dialog::Error("This LoadGroup already exists".into()));
+                    } else {
+                        e.edit_scene(id, |s| map::new_group(s, name.clone()));
+                        e.maps.entry(id).or_default().group = Some(name);
+                    }
+                },
+            ),
+            Dialog::Group(id, name, mut loaded) => {
+                ui.checkbox("Loaded when the game starts", &mut loaded);
+                if button(ui, "OK") {
+                    return act(move |e| {
+                        e.edit_scene(id, |s| {
+                            for g in s.groups.iter_mut().filter(|g| g.0 == name) {
+                                g.1.start_loaded = loaded;
+                            }
+                        });
+                    });
+                }
+                ui.same_line();
+                let empty =
+                    |s: &Scene| s.groups.iter().any(|g| g.0 == name && g.1.entities.is_empty());
+                let empty = self.scene(id).is_some_and(|s| empty(&s));
+                let delete = {
+                    let _d = ui.begin_disabled(!empty);
+                    button(ui, "Delete")
+                };
+                if delete {
+                    return act(move |e| {
+                        e.edit_scene(id, |s| s.groups.retain(|g| g.0 != name));
+                    });
+                }
+                ui.same_line();
+                if button(ui, "Cancel") {
+                    return Step::Close;
+                }
+                Step::Stay(Dialog::Group(id, name, loaded))
+            }
         }
     }
 
@@ -397,7 +459,7 @@ impl Editor {
     }
 }
 
-fn button(ui: &Ui, label: &str) -> bool {
+pub(super) fn button(ui: &Ui, label: &str) -> bool {
     ui.button_with_size(label, [100.0, 0.0])
 }
 

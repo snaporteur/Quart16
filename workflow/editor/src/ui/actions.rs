@@ -8,8 +8,11 @@ use tinyengine_formats::file::Ordered;
 use tinyengine_formats::project::{Material, ProjectFile};
 
 use super::dialogs::{After, Dialog};
+use super::map::Tool;
 use super::{Editor, Keys, Pick};
+use crate::check::run;
 use crate::doc::content::{Content, Image};
+use crate::doc::map::Key;
 use crate::doc::project::{Asset, AssetKind, Project};
 use crate::doc::{files, project};
 use crate::geom::grid;
@@ -35,6 +38,13 @@ impl Editor {
                 self.grid = grid::coarser(self.grid);
             }
         }
+        if keys.run {
+            self.run_map();
+        }
+        if ui.io().key_shift && !keys.modifier {
+            let tool = Tool::ALL.into_iter().find(|t| ui.is_key_pressed_no_repeat(t.2));
+            self.tool = tool.map_or(self.tool, |t| t.0);
+        }
         match keys.shortcut {
             Some(('o', false)) => self.ask_project(),
             Some(('s', false)) => self.save_active(),
@@ -46,6 +56,10 @@ impl Editor {
                     self.request_close(id);
                 }
             }
+            Some(('c', false)) => self.active.into_iter().for_each(|id| self.copy(id)),
+            Some(('x', false)) => self.active.into_iter().for_each(|id| self.cut(id)),
+            Some(('v', false)) => self.active.into_iter().for_each(|id| self.paste(id)),
+            Some(('\n', false)) => self.properties(),
             Some(('q', false)) => self.request_quit(),
             _ => {}
         }
@@ -87,6 +101,8 @@ impl Editor {
         let p = Project::open(path)?;
         self.docs.list.clear();
         self.views.clear();
+        self.maps.clear();
+        self.models.clear();
         self.problems.clear();
         self.active = None;
         self.docs.open(&p.materials, false)?;
@@ -231,16 +247,69 @@ impl Editor {
         }
     }
 
-    pub(super) fn poll_check(&mut self) {
-        let Some((report, again)) = self.checker.poll() else { return };
-        self.problems = report.problems;
-        self.console.push_str(&report.log);
+    /// The properties of the selection; of the map without one.
+    pub(super) fn properties(&mut self) {
+        let Some(id) = self.active else { return };
+        let Some(s) = self.scene(id) else { return };
+        let state = self.maps.remove(&id).unwrap_or_default();
+        self.open_properties(id, &s, &state);
+        self.maps.insert(id, state);
+    }
+
+    /// Saves, then builds and starts the game in the open scene: at the selected spawn, else at
+    /// `start`, else at the first one.
+    pub(super) fn run_map(&mut self) {
+        let Some(id) = self.active else { return };
+        if self.runner.running() || !self.save_all() {
+            return;
+        }
+        let (Some(s), Some(p), Some(d)) = (self.scene(id), &self.project, self.docs.get(id)) else {
+            return;
+        };
+        let name = d.title.trim_end_matches(".scene").to_string();
+        let selected = self.maps.get(&id).and_then(|m| match &m.selection[..] {
+            [Key::Spawn(n)] => Some(n.clone()),
+            _ => None,
+        });
+        let spawns = &s.file.spawns;
+        let start = || spawns.contains_key("start").then(|| "start".to_string());
+        let Some(spawn) = selected.or_else(start).or_else(|| spawns.keys().next().cloned()) else {
+            self.dialog = Some(Dialog::Error("The scene has no spawn to start at".into()));
+            return;
+        };
+        let r = run::write_project(&p.path, &name, &spawn);
+        if let Some(project) = self.report(r) {
+            self.print(&format!("Run {name} at {spawn}"));
+            self.dock.show_console = true;
+            self.runner.start(project, Vec::new(), self.wake.clone());
+        }
+    }
+
+    pub(super) fn poll_run(&mut self) {
+        let (lines, end) = self.runner.poll();
+        lines.iter().for_each(|l| self.print(l));
+        match end {
+            Some(Ok(())) => self.print("The game ended"),
+            Some(Err(e)) => self.print(&format!("Run: {e:#}")),
+            None => {}
+        }
+    }
+
+    /// Adds a line to the console.
+    fn print(&mut self, text: &str) {
+        self.console.push_str(text);
         self.console.push('\n');
         if self.console.len() > MAX_CONSOLE {
             let cut = self.console.len() - MAX_CONSOLE;
             let cut = (cut..).find(|&i| self.console.is_char_boundary(i)).unwrap_or(0);
             self.console.drain(..cut);
         }
+    }
+
+    pub(super) fn poll_check(&mut self) {
+        let Some((report, again)) = self.checker.poll() else { return };
+        self.problems = report.problems;
+        self.print(&report.log);
         if again {
             self.check();
         }
@@ -269,6 +338,7 @@ impl Editor {
         }
         self.report(r);
         self.views.retain(|v| v.0 != id);
+        self.maps.remove(&id);
         if self.active == Some(id) {
             self.active = None;
         }

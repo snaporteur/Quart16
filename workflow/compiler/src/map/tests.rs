@@ -7,7 +7,7 @@ use anyhow::Result;
 use serde_json::json;
 
 use super::instances::chunk_bounds;
-use super::terrain::{cell_flags, surface_at};
+use super::terrain::cell_flags;
 use super::{MapContext, Sphere, build_map, spawn};
 use crate::ir::{
     CELL_NO_FLOOR, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, IrCell, IrChunk, IrInstance, IrMap,
@@ -17,6 +17,7 @@ use crate::light::Lighting;
 use crate::source::pgm::Pgm;
 use crate::source::scene::Scene;
 use crate::source::terrain::TerrainGrids;
+use crate::source::terrain::surface_at;
 use crate::source::volume::Volume;
 
 /// Material i of the terrain is library material 10 + i.

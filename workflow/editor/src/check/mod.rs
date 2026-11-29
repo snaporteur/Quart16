@@ -1,5 +1,7 @@
 //! Checking the project on the disk with the asset compiler, in a background thread.
 
+pub mod run;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, TryRecvError, channel};
