@@ -39,8 +39,8 @@ use std::fmt::Write as _;
 use anyhow::{Result, bail};
 
 use crate::ir::{
-    CELL_SIZE_M, CHUNK_CELLS, FOG_LEVELS, HEIGHT_STEP_M, IrGame, IrMesh, LIGHT_LEVELS,
-    MaterialKind, PALETTE_SIZE, TEX_TRANSPARENT,
+    CELL_SIZE_M, CHUNK_CELLS, FOG_LEVELS, HEIGHT_STEP_M, IrGame, IrMesh, IrPlane, IrRoads,
+    LIGHT_LEVELS, MaterialKind, NODE_DEAD_END, PALETTE_SIZE, PART_ROOT, PVS_MASKS, TEX_TRANSPARENT,
 };
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
@@ -551,7 +551,7 @@ impl Sizes {
 }
 
 /// Flash bytes of the road graph on the device targets (0 when it is empty).
-pub fn roads_bytes(r: &crate::roads::IrRoads) -> usize {
+pub fn roads_bytes(r: &IrRoads) -> usize {
     if r.nodes.is_empty() {
         0
     } else {
@@ -892,7 +892,11 @@ pub fn emit_data_c(g: &IrGame) -> String {
                     ("joint", vtx(q.joint)),
                     (
                         "parent",
-                        if q.parent == 255 { "E_PART_ROOT".into() } else { q.parent.to_string() },
+                        if q.parent == PART_ROOT {
+                            "E_PART_ROOT".into()
+                        } else {
+                            q.parent.to_string()
+                        },
                     ),
                 ])
             })
@@ -1236,7 +1240,7 @@ fn emit_scene(o: &mut String, g: &IrGame, k: usize) {
             "\n/* Potentially visible sets (workflow/compiler/src/pvs.rs): per chunk, {} masks \
              [eye level][region z][region x];\n * bit (dz + 1) * 3 + dx + 1 is the chunk (cx + \
              dx, cz + dz). */",
-            crate::pvs::PVS_MASKS
+            PVS_MASKS
         );
         let _ = writeln!(o, "static const uint16_t s_{p}pvs[{npvs}] = {{");
         for (ci, c) in sc.map.chunks.iter().enumerate() {
@@ -1282,9 +1286,8 @@ fn emit_scene(o: &mut String, g: &IrGame, k: usize) {
             let _ = writeln!(o, "    /* {i} */ {},", pts.join(","));
         }
         o.push_str("};\n");
-        let plane = |p: &crate::ir::IrPlane| {
-            E_VPLANE.init(&[("h0", fx(p.h0)), ("gx", fx(p.gx)), ("gz", fx(p.gz))])
-        };
+        let plane =
+            |p: &IrPlane| E_VPLANE.init(&[("h0", fx(p.h0)), ("gx", fx(p.gx)), ("gz", fx(p.gz))]);
         let mut off = 0usize;
         let rows: Vec<String> = m
             .volumes
@@ -1431,8 +1434,7 @@ fn emit_scene(o: &mut String, g: &IrGame, k: usize) {
             .collect();
         struct_array(o, &E_ROAD_NODE, &format!("s_{p}road_nodes"), &rows, |i| {
             let n = &r.nodes[i];
-            let kind =
-                if n.flags & crate::roads::NODE_DEAD_END != 0 { "dead end" } else { "junction" };
+            let kind = if n.flags & NODE_DEAD_END != 0 { "dead end" } else { "junction" };
             format!("({:.1}, {:.1}) m, {kind}", f64::from(n.x) / 16.0, f64::from(n.z) / 16.0)
         });
         let rows: Vec<String> = r

@@ -14,7 +14,7 @@ use crate::color::Rgb;
 use crate::cutscene;
 use crate::font;
 use crate::ir::{
-    DRAW_DISTANCE_M, IrGame, IrGround, IrLut, IrMap, IrMesh, IrPrefab, IrScene, IrSpawn,
+    DRAW_DISTANCE_M, IrGame, IrGround, IrLut, IrMap, IrMesh, IrPrefab, IrRoads, IrScene, IrSpawn,
     MaterialKind, to_fx,
 };
 use crate::library::Library;
@@ -259,7 +259,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
         let roads = if scene.roads {
             roads::build(&map, road_material).with_context(|| format!("scene {scene_name}"))?
         } else {
-            roads::IrRoads::default()
+            IrRoads::default()
         };
 
         // Potentially visible sets: the cells under a hiding volume are opaque (pvs.rs).

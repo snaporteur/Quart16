@@ -21,7 +21,8 @@ use anyhow::{Result, bail};
 
 use crate::color::Rgb;
 use crate::ir::{
-    FOG_LEVELS, IrMaterial, IrTexture, LIGHT_LEVELS, MaterialKind, PALETTE_SIZE, TRANSPARENT_INDEX,
+    FOG_LEVELS, IrMaterial, IrTexture, LIGHT_LEVELS, MaterialKind, PALETTE_SIZE, ShadeLut,
+    TRANSPARENT_INDEX,
 };
 use crate::texture::ALPHA_THRESHOLD;
 
@@ -202,23 +203,6 @@ pub fn palettize(
     let mut out: Vec<u16> = pal.iter().map(|c| c.to_rgb565()).collect();
     out.resize(PALETTE_SIZE, 0);
     Ok((out, used_entries))
-}
-
-/// The packed shade LUT: the rows (deduplicated, `ncolors` entries each) and, for each of
-/// the `FOG_LEVELS × LIGHT_LEVELS` rows, its offset in `shade`.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ShadeLut {
-    pub shade: Vec<u16>,
-    pub rows: Vec<u16>,
-    pub ncolors: usize,
-}
-
-impl ShadeLut {
-    /// Row `(fog, light)` as a slice of `ncolors` colours.
-    pub fn row(&self, fog: usize, light: usize) -> &[u16] {
-        let o = usize::from(self.rows[fog * LIGHT_LEVELS + light]);
-        &self.shade[o..o + self.ncolors]
-    }
 }
 
 /// Builds the shade LUT for the first `ncolors` entries of `palette` (see the module

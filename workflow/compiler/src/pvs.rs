@@ -52,17 +52,11 @@
 //! coarse probe of single-cell pairs runs first, since most visible pairs are found at once.
 
 use crate::ir::{
-    ACTIVE_CHUNKS_SIDE, CELL_SIZE_M, CHUNK_CELLS, DRAW_DISTANCE_M, FRUSTUM_CORNER_RATIO,
-    HEIGHT_STEP_M, IrMap, PVS_EYE_HEIGHTS_M, PVS_REGION_CELLS, rotate_y,
+    ACTIVE_CHUNKS_SIDE, CELL_SIZE_M, CELL_SOLID, CHUNK_CELLS, DRAW_DISTANCE_M,
+    FRUSTUM_CORNER_RATIO, HEIGHT_STEP_M, IrMap, PVS_EYE_HEIGHTS_M, PVS_MASKS, PVS_REGION_CELLS,
+    PVS_REGIONS_SIDE, rotate_y,
 };
 
-/// Eye regions per chunk side.
-pub const PVS_REGIONS_SIDE: usize = CHUNK_CELLS / PVS_REGION_CELLS;
-/// Masks per chunk: one per eye level and eye region, `[level][region z][region x]`.
-pub const PVS_MASKS: usize = PVS_EYE_HEIGHTS_M.len() * PVS_REGIONS_SIDE * PVS_REGIONS_SIDE;
-
-/// `E_CELL_SOLID`.
-const CELL_SOLID: u8 = 0x01;
 /// Sampling step of λ along the path between the region centres, in metres.
 pub const MARCH_STEP_M: f64 = 0.5;
 /// Longest north or south grid side piece the renderer draws with one fog level, in cells

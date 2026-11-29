@@ -5,10 +5,9 @@ use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
+use crate::ir::{IrFont, SCREEN_W};
 use crate::project::{FontDef, check_name};
 
-/// `E_SCREEN_W` (`src/engine/core/e_config.h`): no line of a text may be wider.
-pub const SCREEN_W: usize = 320;
 /// Most glyphs of one font (`e_overlay.glyphs` are bytes).
 pub const MAX_GLYPHS: usize = 256;
 /// Largest glyph cell: one byte per row, and a line must fit in the engine's bands.
@@ -17,23 +16,6 @@ pub const MAX_GLYPH_H: u32 = 16;
 /// Most characters of one text, line breaks aside (`E_MAX_OVERLAY_CHARS` leaves room for
 /// several on screen at once).
 pub const MAX_TEXT_CHARS: usize = 128;
-
-/// A font as the engine reads it (`e_font`): glyphs sorted by code point.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IrFont {
-    pub w: u8,
-    pub h: u8,
-    /// Code point of each glyph, ascending.
-    pub codes: Vec<u16>,
-    /// `h` bytes per glyph, top row first; bit 7 is the leftmost pixel.
-    pub rows: Vec<u8>,
-}
-
-impl IrFont {
-    pub fn has(&self, c: char) -> bool {
-        u16::try_from(u32::from(c)).is_ok_and(|c| self.codes.binary_search(&c).is_ok())
-    }
-}
 
 /// Reads the glyph sheet `fonts_dir/<def.image>.png`: cells of `def.glyph` pixels in reading
 /// order, one per character of `def.chars`. A pixel is set when it is opaque and bright.

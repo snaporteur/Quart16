@@ -1,6 +1,6 @@
 //! Road graph for the traffic AI (`e_road_graph`, `e_road_node`, `e_road_lane`).
 //!
-//! The graph is derived from the cells whose ground is the one named `road` in the manifest.
+//! The graph is derived from the cells whose terrain material is the one named `road`.
 //! It assumes the orthogonal street grid of the city: straight roads along X or Z, of constant
 //! width (at most [`MAX_ROAD_WIDTH_CELLS`] cells), meeting in rectangular junctions.
 //!
@@ -47,25 +47,16 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
 
-use crate::ir::{CELL_SIZE_M, CHUNK_CELLS, IrMap};
+use crate::ir::{
+    CELL_SIZE_M, CHUNK_CELLS, IrMap, IrRoadLane, IrRoadNode, IrRoads, NODE_DEAD_END, NODE_JUNCTION,
+    ROAD_DIR_SHIFT, ROAD_POS_ONE,
+};
 
-/// Fractional bits of road positions (`E_ROAD_POS_SHIFT`): 1 unit = 1/16 m.
-pub const ROAD_POS_SHIFT: u32 = 4;
-/// Road position units per metre.
-pub const ROAD_POS_ONE: i64 = 1 << ROAD_POS_SHIFT;
-/// Fractional bits of lane directions (`E_ROAD_DIR_SHIFT`): Q14, 1.0 = 16384.
-pub const ROAD_DIR_SHIFT: u32 = 14;
 /// Widest road, in cells (`E_ROAD_MAX_WIDTH_CELLS`): a run across a road longer than this is a
 /// junction.
 pub const MAX_ROAD_WIDTH_CELLS: usize = 8;
 /// Longest lane (`E_ROAD_MAX_LANE`), in metres: bounds the engine's integer arithmetic.
 pub const MAX_LANE_M: i64 = 1024;
-/// `E_ROAD_NODE_DEAD_END`: one road leaves the node, the U-turn is the only exit.
-pub const NODE_DEAD_END: u8 = 0x01;
-/// `E_ROAD_NODE_JUNCTION`: the node is a junction rectangle of the map (not a dead end made
-/// from the end of a segment).
-pub const NODE_JUNCTION: u8 = 0x02;
-
 /// Road position units per cell.
 const CELL: i64 = (CELL_SIZE_M as i64) * ROAD_POS_ONE;
 
@@ -74,76 +65,6 @@ pub const HEADING_NORTH: u16 = 0x0000; // -Z
 pub const HEADING_WEST: u16 = 0x4000; // -X
 pub const HEADING_SOUTH: u16 = 0x8000; // +Z
 pub const HEADING_EAST: u16 = 0xC000; // +X
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IrRoadNode {
-    /// Centre, road position units (1/16 m).
-    pub x: u16,
-    pub z: u16,
-    /// Half extents of the node area (junction rectangle or U-turn square), 1/16 m.
-    pub hx: u16,
-    pub hz: u16,
-    /// First outgoing lane; the node's lanes are `first_lane .. first_lane + nout`.
-    pub first_lane: u16,
-    pub nout: u8,
-    /// `NODE_*` flags.
-    pub flags: u8,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IrRoadLane {
-    /// Start and end points, road position units.
-    pub x0: u16,
-    pub z0: u16,
-    pub x1: u16,
-    pub z1: u16,
-    /// Length, road position units.
-    pub length: u16,
-    /// `e_angle` of a car driving the lane.
-    pub heading: u16,
-    /// Unit direction, Q14.
-    pub dx: i16,
-    pub dz: i16,
-    /// Start and end nodes.
-    pub from: u16,
-    pub to: u16,
-    /// The lane of the same segment in the other direction.
-    pub reverse: u16,
-    /// Lane width (half the road width), road position units.
-    pub width: u8,
-}
-
-#[derive(Debug, Clone, Default)]
-pub struct IrRoads {
-    pub nodes: Vec<IrRoadNode>,
-    pub lanes: Vec<IrRoadLane>,
-    /// Connected components of the graph: the node indices of each, largest first.
-    pub components: Vec<Vec<u16>>,
-}
-
-impl IrRoads {
-    /// Number of nodes with `NODE_DEAD_END`.
-    pub fn dead_ends(&self) -> usize {
-        self.nodes.iter().filter(|n| n.flags & NODE_DEAD_END != 0).count()
-    }
-
-    /// The lanes leaving a node.
-    pub fn out_lanes(&self, node: usize) -> std::ops::Range<usize> {
-        let n = &self.nodes[node];
-        usize::from(n.first_lane)..usize::from(n.first_lane) + usize::from(n.nout)
-    }
-
-    /// The exits a driver may take at the end of `lane`: the lanes leaving its end node, except
-    /// its own reverse (a U-turn) unless that is the only one. Mirrors `e_road_next_lane`.
-    pub fn exits(&self, lane: usize) -> Vec<usize> {
-        let l = &self.lanes[lane];
-        let all: Vec<usize> = self.out_lanes(usize::from(l.to)).collect();
-        if all.len() <= 1 {
-            return all;
-        }
-        all.into_iter().filter(|&e| e != usize::from(l.reverse)).collect()
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Class {

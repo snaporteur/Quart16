@@ -5,7 +5,7 @@ use std::fmt::Write as _;
 use anyhow::{Result, bail};
 
 use crate::emit_c;
-use crate::ir::{FOG_LEVELS, IrGame, LIGHT_LEVELS};
+use crate::ir::{FOG_LEVELS, IrGame, IrRoads, IrScene, LIGHT_LEVELS, PVS_EYE_HEIGHTS_M};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
@@ -21,7 +21,7 @@ fn kib(b: usize) -> String {
 pub fn report(g: &IrGame, limits: &Limits) -> String {
     let s = emit_c::sizes(g);
     let total = s.total();
-    let sum = |f: &dyn Fn(&crate::ir::IrScene) -> usize| g.scenes.iter().map(f).sum::<usize>();
+    let sum = |f: &dyn Fn(&IrScene) -> usize| g.scenes.iter().map(f).sum::<usize>();
     let ninst = sum(&|sc| sc.map.chunks.iter().map(|c| c.instances.len()).sum());
     let ntris: usize = g.meshes.iter().map(|m| m.faces.len()).sum();
     let nverts: usize = g.meshes.iter().map(|m| m.verts.len()).sum();
@@ -151,7 +151,7 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
 /// One line per PVS eye level: how many neighbour chunks the masks cull.
 pub fn pvs_line(s: &crate::pvs::PvsStats) -> String {
     let mut lines = Vec::new();
-    for (l, h) in crate::ir::PVS_EYE_HEIGHTS_M.iter().enumerate() {
+    for (l, h) in PVS_EYE_HEIGHTS_M.iter().enumerate() {
         let (c, v) = (s.candidates[l], s.visible[l]);
         let culled = if c == 0 { 0.0 } else { 100.0 * (c - v) as f64 / c as f64 };
         lines.push(format!(
@@ -164,7 +164,7 @@ pub fn pvs_line(s: &crate::pvs::PvsStats) -> String {
 
 /// The road graph in one line, plus one line per connected component when there are several
 /// (a car cannot drive from one to another).
-pub fn roads_line(r: &crate::roads::IrRoads) -> String {
+pub fn roads_line(r: &IrRoads) -> String {
     let mut s = format!(
         "Road graph: {} nodes ({} dead ends), {} lanes, {} B of flash, {}",
         r.nodes.len(),

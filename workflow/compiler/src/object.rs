@@ -704,7 +704,7 @@ pub fn character(
             for key in &a.keys {
                 for p in &c.parts {
                     let ang = key.angles.get(&p.name).copied().unwrap_or([0.0; 3]);
-                    angles.extend(ang.map(crate::project::degrees_to_angle));
+                    angles.extend(ang.map(crate::ir::degrees_to_angle));
                 }
             }
             IrAnim {

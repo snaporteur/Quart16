@@ -7,8 +7,11 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::Deserialize;
 
-use crate::font::{self, IrFont};
-use crate::ir::{IrMap, IrPrefab, to_fx};
+use crate::font;
+use crate::ir::{
+    ACTOR_PLAYER, EASE_CUT, EASE_LINEAR, EASE_SMOOTH, IrActor, IrCameraKey, IrCutscene, IrFont,
+    IrMap, IrPoseKey, IrPrefab, IrSubtitle, SCREEN_W, degrees_to_angle, to_fx,
+};
 use crate::project::{self, check_header, check_name};
 use crate::scene;
 
@@ -20,7 +23,7 @@ pub const PLAYER_ACTOR: &str = "player";
 pub const MAX_ACTORS: usize = 12;
 /// Width of a subtitle in pixels: the screen less the box's margin and padding on both sides
 /// (`E_SUBTITLE_MARGIN`, `E_SUBTITLE_PAD`, 4 px each) and 7 px for the waiting mark.
-pub const SUBTITLE_W: usize = font::SCREEN_W - 2 * 4 - 2 * 4 - 7;
+pub const SUBTITLE_W: usize = SCREEN_W - 2 * 4 - 2 * 4 - 7;
 /// Most lines of a subtitle's text (the speaker has its own line above).
 pub const SUBTITLE_LINES: usize = 2;
 /// Longest cutscene, in seconds.
@@ -29,13 +32,6 @@ pub const MAX_DURATION_S: f64 = 3600.0;
 pub const MAX_PITCH_DEG: f64 = 80.0;
 /// Farthest coordinate of a cutscene position, in metres (differences must fit an `e_fx`).
 pub const MAX_COORD_M: f64 = 16000.0;
-
-/// `E_CUT_*`.
-pub const EASE_LINEAR: u8 = 0;
-pub const EASE_SMOOTH: u8 = 1;
-pub const EASE_CUT: u8 = 2;
-/// `E_CUT_ACTOR_PLAYER`.
-pub const ACTOR_PLAYER: u8 = 0x01;
 
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -103,55 +99,6 @@ pub struct Subtitle {
     pub wait: Option<bool>,
     pub speaker: Option<String>,
     pub text: String,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IrCameraKey {
-    pub t: i32,
-    pub pos: [i32; 3],
-    pub target: [i32; 3],
-    pub ease: u8,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IrPoseKey {
-    pub t: i32,
-    pub pos: [i32; 3],
-    pub yaw: u16,
-    /// Animation index in the actor's character, -1: rest pose.
-    pub anim: i16,
-}
-
-#[derive(Debug, Clone)]
-pub struct IrActor {
-    pub name: String,
-    pub prefab: u16,
-    /// `ACTOR_*`.
-    pub flags: u8,
-    pub keys: Vec<IrPoseKey>,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct IrSubtitle {
-    pub t: i32,
-    /// 0: waits for the player.
-    pub duration: i32,
-    pub speaker: Option<String>,
-    /// Wrapped: lines separated by `\n`.
-    pub text: String,
-}
-
-#[derive(Debug, Clone)]
-pub struct IrCutscene {
-    pub name: String,
-    /// Scene index (`DATA_SCENE_*`).
-    pub scene: u16,
-    pub duration: i32,
-    pub camera: Vec<IrCameraKey>,
-    pub actors: Vec<IrActor>,
-    /// `(t, event id)`.
-    pub events: Vec<(i32, u16)>,
-    pub subtitles: Vec<IrSubtitle>,
 }
 
 /// What a cutscene is checked against.
@@ -315,7 +262,7 @@ fn build(
                 anim = found as i16;
             }
             let pos = coords(p).with_context(err)?;
-            keys.push(IrPoseKey { t, pos, yaw: project::degrees_to_angle(k.yaw), anim });
+            keys.push(IrPoseKey { t, pos, yaw: degrees_to_angle(k.yaw), anim });
         }
         actors.push(IrActor { name: actor_name.clone(), prefab, flags, keys });
     }

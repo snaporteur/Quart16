@@ -25,12 +25,13 @@ use serde::Deserialize;
 use crate::ir::{
     CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, CHUNK_SIZE_M,
     DRAW_DISTANCE_M, HEIGHT_STEP_M, IrCell, IrChunk, IrInstance, IrMap, IrPlane, IrProp, IrSlope,
-    IrVolRef, IrVolume, VOL_BLOCKS, VOL_ZONE, m_to_8_8, rotate_y, rotate_ypr, to_fx,
+    IrVolRef, IrVolume, VOL_BLOCKS, VOL_ZONE, degrees_to_angle, m_to_8_8, rotate_y, rotate_ypr,
+    to_fx,
 };
 use crate::mesh::Lighting;
 use crate::object::{Role, Volume, fit_plane};
 use crate::pgm::Pgm;
-use crate::project::{check_header, check_name, degrees_to_angle};
+use crate::project::{check_header, check_name};
 
 /// `format` value of a scene file.
 pub const SCENE_FORMAT: &str = "tinyengine.scene";

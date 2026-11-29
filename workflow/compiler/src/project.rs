@@ -249,26 +249,16 @@ pub fn scan(dir: &Path, suffix: &str) -> Result<Vec<(String, std::path::PathBuf)
     Ok(out)
 }
 
-/// Converts authored degrees (counter-clockwise seen from above, 0 = north) to an `e_angle`.
-pub fn degrees_to_angle(deg: f64) -> u16 {
-    ((deg / 360.0 * 65536.0).round() as i64).rem_euclid(65536) as u16
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
-    fn names_and_angles() {
+    fn names_are_checked() {
         assert!(check_name("block_tall2").is_ok());
         assert!(check_name("Block").is_err());
         assert!(check_name("a-b").is_err());
         assert!(check_name("").is_err());
-        assert_eq!(degrees_to_angle(0.0), 0);
-        assert_eq!(degrees_to_angle(90.0), 0x4000);
-        assert_eq!(degrees_to_angle(270.0), 0xC000);
-        assert_eq!(degrees_to_angle(-90.0), 0xC000);
-        assert_eq!(degrees_to_angle(360.0), 0);
     }
 
     #[test]

@@ -5,8 +5,10 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
 use tinyengine_compiler::compile::{Compiled, compile, compile_project};
-use tinyengine_compiler::ir::{FACE_HORIZONTAL, IrGame, MAT_UNLIT};
-use tinyengine_compiler::roads::{NODE_DEAD_END, NODE_JUNCTION, ROAD_DIR_SHIFT, ROAD_POS_ONE};
+use tinyengine_compiler::ir::{
+    FACE_HORIZONTAL, IrGame, MAT_UNLIT, NODE_DEAD_END, NODE_JUNCTION, PVS_MASKS, ROAD_DIR_SHIFT,
+    ROAD_POS_ONE, degrees_to_angle,
+};
 use tinyengine_compiler::{emit_c, report};
 
 fn assets() -> PathBuf {
@@ -373,16 +375,12 @@ fn the_player_is_a_limbed_character() {
     assert_eq!(anims, [("idle", 2, true), ("walk", 2, true), ("run", 2, true)]);
     // walk, key 0: left leg 25 degrees forward (pitch), right leg back.
     let walk = &ch.anims[1];
-    assert_eq!(walk.angles[4 * 3], crate_angle(25.0));
-    assert_eq!(walk.angles[5 * 3], crate_angle(-25.0));
+    assert_eq!(walk.angles[4 * 3], degrees_to_angle(25.0));
+    assert_eq!(walk.angles[5 * 3], degrees_to_angle(-25.0));
     assert_eq!(walk.times, [0, 400]);
     let h = emit_c::emit_data_h(&g).unwrap();
     assert!(h.contains("#define DATA_ANIM_PLAYER_WALK 1"));
     assert!(emit_c::emit_data_c(&g).contains(".character=&s_char"));
-}
-
-fn crate_angle(deg: f64) -> u16 {
-    tinyengine_compiler::project::degrees_to_angle(deg)
 }
 
 /// The player's impostor: 8 directions, 5 stored (mirror), 6 frames in a 128 x 128 atlas
@@ -590,7 +588,7 @@ fn city_compiles_with_a_pvs() {
     assert_eq!(g.prefabs.len(), 15);
     assert_eq!(g.player_prefab, 11);
     // 32 masks per chunk; every mask holds its own chunk, and the PVS culls something.
-    let n = tinyengine_compiler::pvs::PVS_MASKS;
+    let n = PVS_MASKS;
     for ch in &g.start().map.chunks {
         assert_eq!(ch.pvs.len(), n);
         assert!(ch.pvs.iter().all(|&m| m & (1 << 4) != 0));
