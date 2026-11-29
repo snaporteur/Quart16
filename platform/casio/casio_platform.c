@@ -114,7 +114,9 @@ static void clock_resync(void)
 /* CPU speed                                                                 */
 /* ------------------------------------------------------------------------- */
 
-static int speed_saved = CLOCK_SPEED_DEFAULT;
+#if defined(CASIO_OVERCLOCK)
+static int speed_saved = CLOCK_SPEED_DEFAULT;   /* the OS's, while overclocked */
+#endif
 
 void casio_set_speed(int speed)
 {
