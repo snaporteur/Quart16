@@ -2,6 +2,8 @@
 //! frame and tells what must be drawn or asked to the system.
 
 mod actions;
+mod animation;
+mod cinematic;
 mod dialogs;
 mod dock;
 mod docking;
@@ -16,6 +18,7 @@ mod sidebar;
 mod style;
 mod terrain;
 mod texture;
+mod timeline;
 mod views;
 
 use std::collections::HashMap;
@@ -110,6 +113,10 @@ pub struct Editor {
     maps: HashMap<usize, map::MapState>,
     /// The object editors, by document.
     objects: HashMap<usize, object::ObjState>,
+    /// The Cinematic and Animation windows, by document.
+    cines: HashMap<usize, cinematic::CineState>,
+    anims: HashMap<usize, animation::AnimState>,
+    cast_of: Option<(Vec<usize>, Arc<crate::doc::cutscene::Cast>)>,
     /// The gamestate editors, by document.
     gamestates: HashMap<usize, gamestate::GsState>,
     show_meshes: bool,
@@ -189,6 +196,9 @@ impl Editor {
             views: Vec::new(),
             maps: HashMap::new(),
             objects: HashMap::new(),
+            cines: HashMap::new(),
+            anims: HashMap::new(),
+            cast_of: None,
             gamestates: HashMap::new(),
             show_meshes: true,
             show_collisions: true,
@@ -1926,5 +1936,224 @@ mod tests {
         assert!(d.gs().get("duel").is_some());
         d.settle();
         assert!(d.mark("problem 0").is_some(), "its result is not known any more");
+    }
+
+    impl Driver {
+        fn double_click(&mut self, p: Vec2) {
+            self.mouse(p);
+            for _ in 0..2 {
+                for down in [true, false] {
+                    self.ctx.io_mut().add_mouse_button_event(MouseButton::Left, down);
+                    self.frame();
+                }
+            }
+            // The next click is another one.
+            (0..20).for_each(|_| drop(self.frame()));
+        }
+
+        fn front(&mut self, p: Panel) {
+            self.editor.front = Some(p);
+            self.settle();
+        }
+
+        fn named(&mut self, button: &str, name: &str) {
+            self.press(button);
+            self.text(name);
+            self.key(Key::Enter);
+            assert!(self.editor.dialog.is_none(), "{button}");
+            self.settle();
+        }
+
+        /// Types in a field.
+        fn fill(&mut self, mark: &str, value: &str) {
+            let at = self.find_button(mark);
+            self.drag(MouseButton::Left, at, Vec2::ZERO);
+            self.ctx.io_mut().add_key_event(Key::ModCtrl, true);
+            self.frame();
+            self.ctx.io_mut().add_key_event(Key::A, true);
+            self.frame();
+            self.ctx.io_mut().add_key_event(Key::A, false);
+            self.ctx.io_mut().add_key_event(Key::ModCtrl, false);
+            self.frame();
+            self.text(value);
+            self.key(Key::Enter);
+        }
+    }
+
+    /// Milestone M8: a cutscene is made in the editor, and compiles.
+    #[test]
+    fn a_cutscene_is_made_from_nothing() {
+        use crate::doc::cutscene::{self as cops, Lane};
+        let mut d = Driver::map();
+        let id = d.editor.active.unwrap();
+        assert_eq!(d.scene().cutscenes.len(), 1, "only those of the scene");
+        d.front(Panel::Cinematic);
+        d.named("New cutscene", "meet");
+        let cut =
+            |d: &Driver| d.scene().cutscenes.iter().find(|c| c.0 == "meet").unwrap().1.clone();
+        assert_eq!((cut(&d).scene.as_str(), cut(&d).duration), ("test", 5.0));
+        // Looking at it changes nothing.
+        let now = d.active().history.now.clone();
+        d.settle();
+        assert!(Arc::ptr_eq(&now, &d.active().history.now));
+
+        // Two camera keys: where the free camera is, and one added on the line.
+        d.look(Vec3::new(31.0, 1.0, 30.0));
+        d.press("Key from the free camera");
+        let eye = d.editor.views.iter().find(|v| v.0 == id).unwrap().1.free();
+        assert_eq!(cut(&d).camera.len(), 1);
+        assert!((Vec3::from(cut(&d).camera[0].pos.map(|v| v as f32)) - eye.pos).length() < 0.02);
+        let at = d.find_button("lane 0");
+        d.double_click(at);
+        assert_eq!(cut(&d).camera.len(), 2);
+        assert!((cut(&d).camera[1].t - 2.5).abs() < 0.06, "{}", cut(&d).camera[1].t);
+        // Its position is dragged in the top view, the camera's path follows.
+        let p = Vec3::from(cut(&d).camera[1].pos.map(|v| v as f32));
+        d.look(p);
+        let step = Vec3::new(2.0, 0.0, 0.0);
+        let steps = d.active().history.now.clone();
+        d.drag_world(1, p, p + step);
+        let q = Vec3::from(cut(&d).camera[1].pos.map(|v| v as f32));
+        assert!((q.x - p.x - 2.0).abs() < 0.6 && (q.y - p.y).abs() < 0.02, "{p} {q}");
+        d.shortcut('z', false);
+        assert!(Arc::ptr_eq(&steps, &d.active().history.now), "one step to undo");
+
+        // An actor, the player, a subtitle and an event.
+        d.ctx.io_mut().add_mouse_pos_event([5.0, 895.0]);
+        let empty = |d: &mut Driver| {
+            let at = d.find_button("lane 0") - Vec2::new(30.0, 0.0);
+            d.drag(MouseButton::Left, at, Vec2::ZERO);
+            (0..20).for_each(|_| drop(d.frame()));
+        };
+        empty(&mut d);
+        d.named("+ Actor", "vendor");
+        assert_eq!(cut(&d).actors["vendor"].object.as_deref(), Some("pedestrian"));
+        assert_eq!(cut(&d).actors["vendor"].keys.len(), 1);
+        empty(&mut d);
+        d.press("+ Player");
+        assert!(cut(&d).actors["player"].object.is_none());
+        empty(&mut d);
+        d.press("+ Subtitle");
+        empty(&mut d);
+        d.press("+ Event");
+        assert_eq!((cut(&d).subtitles.len(), cut(&d).events.len()), (1, 1));
+
+        // A key is moved on the line, and copied.
+        let lanes = cops::lanes(&cut(&d));
+        let row = lanes.iter().position(|l| *l == Lane::Actor("player".into())).unwrap();
+        let t = cut(&d).actors["player"].keys[0].t;
+        let at = d.find_button(&format!("key {row} 0"));
+        d.drag(MouseButton::Left, at, Vec2::new(60.0, 0.0));
+        let moved = cut(&d).actors["player"].keys[0].t;
+        assert!(moved > t + 0.05, "{t} {moved}");
+        d.front(Panel::Cinematic);
+        let at = d.find_button("ruler");
+        d.drag(MouseButton::Left, at, Vec2::new(-80.0, 0.0));
+        assert!(d.editor.cines[&id].line.time < moved);
+        d.press("Copy to the play head");
+        assert_eq!(cut(&d).actors["player"].keys.len(), 2);
+
+        // The camera view looks through the cutscene's camera, and plays.
+        d.press("look");
+        let out = d.settle();
+        let (pos, _) = cops::camera(&cut(&d), d.editor.cines[&id].line.time).unwrap();
+        assert!((out.views[0].free.pos - pos.as_vec3()).length() < 1e-3);
+        let before = d.editor.cines[&id].line.time;
+        d.press("play");
+        assert!(d.frame().animating && d.editor.cines[&id].line.time > before);
+        d.press("play");
+        assert!(d.mark("cut problem").is_none());
+        d.shortcut('s', false);
+        assert!(d.dir.join("cutscenes/meet.cutscene.json").is_file());
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
+
+        // A rename is followed by the entities that play it; a deletion can be undone.
+        d.editor.edit_scene(id, |s| {
+            let i =
+                serde_json::json!({ "id": "cine", "class": "point_cutscene", "keys": { "cutscene": "meet" } });
+            s.file.entities.push(serde_json::from_value(i).unwrap());
+        });
+        d.editor.cut_named(id, cinematic::CutName::Rename("meet".into()), "greet");
+        d.settle();
+        let s = d.scene();
+        assert_eq!(mapdoc::entity(&s, "cine").unwrap().keys["cutscene"], "greet");
+        d.shortcut('s', false);
+        assert!(d.dir.join("cutscenes/greet.cutscene.json").is_file());
+        assert!(!d.dir.join("cutscenes/meet.cutscene.json").exists());
+        d.front(Panel::Cinematic);
+        d.press("Delete");
+        assert_eq!(d.scene().cutscenes.len(), 1);
+        d.shortcut('z', false);
+        assert_eq!(d.scene().cutscenes.len(), 2);
+        d.editor.cut_named(id, cinematic::CutName::New, "intro");
+        assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))), "another scene has it");
+    }
+
+    #[test]
+    fn an_animation_is_made_and_its_parts_are_turned_in_the_views() {
+        let mut d = Driver::new(&["test.project.json", "objects/player.object.json"]);
+        d.settle();
+        let id = d.editor.active.unwrap();
+        d.front(Panel::Animation);
+        let rest = d.settle();
+        d.named("New animation", "wave");
+        let anim = |d: &Driver| {
+            let o = d.editor.object(id).unwrap();
+            o.character.unwrap().animations.into_iter().find(|a| a.name == "wave").unwrap()
+        };
+        assert_eq!(anim(&d).keys.len(), 1);
+        let now = d.active().history.now.clone();
+        d.settle();
+        assert!(Arc::ptr_eq(&now, &d.active().history.now), "showing it changes nothing");
+        // A key on the line, then angles typed in it.
+        let at = d.find_button("lane 0");
+        d.double_click(at);
+        assert_eq!(anim(&d).keys.len(), 2);
+        d.fill("angles arm_r", "90");
+        let t = anim(&d).keys[1].t;
+        assert!((t - 0.5).abs() < 0.06);
+        assert_eq!(anim(&d).keys[1].angles_of("arm_r"), [90.0, 0.0, 0.0]);
+        // Between keys a change makes one.
+        let at = d.find_button("ruler");
+        d.drag(MouseButton::Left, at, Vec2::new(100.0, 0.0));
+        d.fill("angles head", "20");
+        assert_eq!(anim(&d).keys.len(), 3);
+        assert_eq!(anim(&d).keys[2].angles_of("head")[0], 20.0);
+        d.shortcut('z', false);
+        assert_eq!(anim(&d).keys.len(), 2, "one step to undo");
+
+        // A leg is dragged around its joint in the left view.
+        let at = d.find_button("key 0 0");
+        d.drag(MouseButton::Left, at, Vec2::ZERO);
+        let out = d.settle();
+        let foot = Vec3::new(-0.1, 0.1, 0.0);
+        let p = on_screen(&out, 2, foot);
+        d.drag(MouseButton::Left, p, Vec2::new(60.0, 0.0));
+        let legs: Vec<f64> = ["leg_l", "leg_r"].map(|l| anim(&d).keys[0].angles_of(l)[0]).into();
+        let turned = legs.iter().find(|a| **a != 0.0).copied().unwrap_or(0.0);
+        assert!(turned.abs() >= 5.0 && turned % 5.0 == 0.0, "{legs:?}");
+        assert_eq!(d.editor.anims[&id].part, if legs[0] != 0.0 { "leg_l" } else { "leg_r" });
+        // Seen from the west, the foot goes where the mouse takes it: south, backwards.
+        assert!(turned < 0.0, "{turned}");
+        // Nothing of the object itself moved.
+        assert_eq!(rest.views.len(), d.settle().views.len());
+        let meshes = |d: &Driver| format!("{:?}", d.editor.object(id).unwrap().meshes);
+        let file = d.dir.join("objects/player.object.json");
+        let o = tinyengine_formats::object::Object::read(&file).unwrap();
+        assert_eq!(meshes(&d), format!("{:?}", o.meshes));
+        d.saved_and_valid();
+        d.front(Panel::Animation);
+        d.press("Delete");
+        assert!(
+            d.editor
+                .object(id)
+                .unwrap()
+                .character
+                .unwrap()
+                .animations
+                .iter()
+                .all(|a| a.name != "wave")
+        );
     }
 }

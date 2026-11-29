@@ -12,6 +12,8 @@ pub const CONSOLE: &str = "Console###console";
 pub const PLACE: &str = "Class to place###place";
 pub const GROUPS: &str = "LoadGroups###groups";
 pub const TOOL: &str = "Tool###tool";
+pub const CINEMATIC: &str = "Cinematic###cinematic";
+pub const ANIMATION: &str = "Animation###animation";
 pub const INSPECTOR: &str = "Properties###inspector";
 
 /// Share of the window the columns take at first.
@@ -61,6 +63,8 @@ unsafe fn default_layout(id: u32, size: sys::ImVec2) {
             (CONTENT, bottom),
             (PROBLEMS, bottom),
             (CONSOLE, bottom),
+            (CINEMATIC, bottom),
+            (ANIMATION, bottom),
         ] {
             if let Ok(w) = CString::new(w) {
                 sys::igDockBuilderDockWindow(w.as_ptr(), node);
@@ -68,6 +72,12 @@ unsafe fn default_layout(id: u32, size: sys::ImVec2) {
         }
         sys::igDockBuilderFinish(id);
     }
+}
+
+/// The node the current window is docked in, 0 for none.
+pub fn node() -> u32 {
+    // SAFETY: a plain call into ImGui, in a window.
+    unsafe { sys::igGetWindowDockID() }
 }
 
 /// The next window goes to a node, unless it has a place already or `always` is set.

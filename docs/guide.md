@@ -220,6 +220,9 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `ui/shell.rs`, `ui/docking.rs` | menus, windows of the documents and around them (`Panel`), status bar; where they dock at first |
 | `ui/views.rs`, `ui/style.rs` | the four views; colours and spacing |
 | `ui/map.rs`, `ui/sidebar.rs` | what the views show of a scene, the selection, **the tools**; tool bar, class to place, LoadGroups |
+| `doc/cutscene.rs`, `ui/cinematic.rs` | cutscenes: tracks, sampling, **what the compiler refuses**; the Cinematic window and what the views show |
+| `doc/animation.rs`, `ui/animation.rs` | animations of characters: poses, keys; the Animation window |
+| `ui/timeline.rs` | the time line both windows use |
 | `doc/gamestate.rs`, `ui/gamestate.rs` | a main gamestate with those it runs; their editor, **what the compiler refuses** (`problems`) |
 | `icons/boxicons.ttf`, `icon` in `ui/sidebar.rs` | the icons (Boxicons 2.1.4, in the binary), the character of each tool |
 | `doc/shapes.rs` | **the blocks of a map and the zones**: one object in the world the object tools edit, written back to each |

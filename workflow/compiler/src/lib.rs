@@ -19,8 +19,8 @@ pub mod emit_c;
 pub mod ir;
 pub mod report;
 
-mod cutscene;
-mod font;
+pub mod cutscene;
+pub mod font;
 mod geometry;
 mod library;
 mod light;

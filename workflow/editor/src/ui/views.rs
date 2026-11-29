@@ -61,10 +61,19 @@ impl Views {
         let pane = |kind| Pane { kind, ortho: Ortho { center: Vec3::Y, zoom: 32.0 } };
         Self {
             panes: [Kind::Camera, Kind::Top, Kind::Left, Kind::Right].map(pane),
-            free: Free { pos: Vec3::new(8.0, 7.0, 12.0), yaw: 0.6, pitch: -0.42 },
+            free: Free {
+                pos: Vec3::new(8.0, 7.0, 12.0),
+                yaw: 0.6,
+                pitch: -0.42,
+                fov: crate::geom::camera::FOV_Y,
+            },
             split: [0.5, 0.5],
             maximized: None,
         }
+    }
+
+    pub fn free(&self) -> Free {
+        self.free
     }
 
     pub fn free_mut(&mut self) -> &mut Free {

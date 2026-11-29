@@ -5,7 +5,9 @@ use std::f32::consts::FRAC_PI_2;
 use glam::{Mat4, Vec2, Vec3, Vec4};
 
 /// Vertical field of view of the free camera, radians.
-const FOV_Y: f32 = 1.05;
+pub const FOV_Y: f32 = 1.05;
+/// The one of the game: 60 degrees across 320 pixels (`E_FOV`), on 222 lines.
+pub const GAME_FOV_Y: f32 = 0.7618;
 const NEAR: f32 = 0.05;
 const FAR: f32 = 2000.0;
 /// Limits of the zoom of the 2D views, in points per metre.
@@ -54,9 +56,19 @@ pub struct Free {
     pub yaw: f32,
     /// Radians, positive upwards.
     pub pitch: f32,
+    /// Vertical field of view, radians.
+    pub fov: f32,
 }
 
 impl Free {
+    /// A camera that looks at a point.
+    pub fn looking(pos: Vec3, target: Vec3, fov: f32) -> Self {
+        let d = target - pos;
+        let yaw = (-d.x).atan2(-d.z);
+        let pitch = d.y.atan2(Vec2::new(d.x, d.z).length());
+        Self { pos, yaw, pitch, fov }
+    }
+
     pub fn forward(&self) -> Vec3 {
         let (sy, cy) = self.yaw.sin_cos();
         let (sp, cp) = self.pitch.sin_cos();
@@ -82,7 +94,7 @@ impl Free {
     }
 
     pub fn matrix(&self, size: Vec2) -> Mat4 {
-        Mat4::perspective_rh(FOV_Y, size.x / size.y, NEAR, FAR)
+        Mat4::perspective_rh(self.fov, size.x / size.y, NEAR, FAR)
             * Mat4::look_to_rh(self.pos, self.forward(), Vec3::Y)
     }
 }
@@ -145,7 +157,7 @@ mod tests {
 
     #[test]
     fn the_free_camera_turns_like_the_engine() {
-        let mut c = Free { pos: Vec3::ZERO, yaw: 0.0, pitch: 0.0 };
+        let mut c = Free { pos: Vec3::ZERO, yaw: 0.0, pitch: 0.0, fov: FOV_Y };
         close(c.forward(), Vec3::NEG_Z);
         close(c.right(), Vec3::X);
         c.yaw = FRAC_PI_2;
@@ -157,7 +169,7 @@ mod tests {
 
     #[test]
     fn the_free_camera_sees_what_is_ahead_and_to_the_right() {
-        let c = Free { pos: Vec3::new(5.0, 2.0, 9.0), yaw: 0.7, pitch: -0.2 };
+        let c = Free { pos: Vec3::new(5.0, 2.0, 9.0), yaw: 0.7, pitch: -0.2, fov: FOV_Y };
         let p = c.matrix(SIZE).project_point3(c.pos + c.forward() * 10.0);
         assert!(p.x.abs() < 1e-3 && p.y.abs() < 1e-3 && (0.0..1.0).contains(&p.z), "{p}");
         let q = c.matrix(SIZE).project_point3(c.pos + c.forward() * 10.0 + c.right());

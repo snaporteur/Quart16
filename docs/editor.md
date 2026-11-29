@@ -3,9 +3,9 @@
 Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
 with document tabs and the four views), M1 (the source formats, read and written), M2 (the
 shell: project, content browser, undo, saving, problems, textures), M3 (the map: views, selection,
-placement, properties, LoadGroups, Run), M4 (the terrain: displacement, painting)
-M5 (the objects: modelling, collisions), M6 (blocks drawn in maps, zones) and M7 (gamestates).
-Cinematics, animations and the project settings have no editor yet.
+placement, properties, LoadGroups, Run), M4 (the terrain: displacement, painting),
+M5 (the objects: modelling, collisions), M6 (blocks drawn in maps, zones), M7 (gamestates),
+and M8 (cinematics and animations). The project settings have no editor yet.
 
 ```bash
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
@@ -224,17 +224,25 @@ centre, and one entity.
 
 ### 4.5 Cinematics
 
-The **Cinematic** window, in place of the content browser.
+The **Cinematic** window, next to the content browser. The cutscenes of a scene
+([formats §6](formats.md#6-cutscene-file)) are part of its document: undo, save, deletion.
 
-- Choose or create a cutscene of the open scene.
-- Tracks: camera, one per actor (the player included), events, subtitles. Keys are added, moved,
-  copied and deleted on the time line.
-- "Key from the free camera" writes the camera key at the play head; transition linear, smooth
-  or cut.
-- The camera path and the actors show in the four views and can be dragged there. The camera view
-  can look through the cinematic camera; play, pause and scrub.
-- The format's limits are enforced while editing: pitch within ±80°, 12 actors, subtitle rules
-  ([formats §6](formats.md#6-cutscene-file)).
+- Choose or create a cutscene; "(no cutscene)" shows none. Rename also changes the entities of the
+  scene that play it. C code (`DATA_CUTSCENE_…`) and other scenes are not changed.
+- Tracks: camera, one per actor (the player included), events, subtitles. On the time line: drag the
+  ruler to scrub, double click a track to add a key, drag keys to move them (Shift copies, Cmd or
+  Ctrl selects several), Delete removes them, Space plays. Times land on 0.05 s; any time can be
+  typed. "Copy to the play head" and "Delete keys" do it with buttons.
+- The form shows the selected key. Without one: the actors, and what can be added at the play head.
+- "Key from the free camera" writes the camera key at the play head: it looks at the ground it sees,
+  else 5 m ahead. Transition linear, smooth or cut. "Go there" takes the free camera to a key.
+- The views show the actors in their pose, the paths, the camera now (red) and what it looks at.
+  With the selection tool, the positions, the points looked at (small squares) and the actors' keys
+  are dragged in the 2D views. An actor on the ground stays there unless it is moved up or down.
+- "Look through": the camera view is the cutscene's camera, with the game's field of view (its
+  height; the view is not cut to the shape of the screen). A subtitle that waits does not stop it.
+- What the compiler would refuse is shown on one line, the first one first; a click selects its key.
+  A test compares it to the compiler.
 
 ### 4.6 Run
 
@@ -273,7 +281,12 @@ selects the next part under the mouse.
   The map shows them too ("Show collisions"). An object with collisions cannot be tilted.
 - **Properties:** of a part (name, role, tag, place and size), or of the object (levels of detail, sprite,
   the parts of a character with their joints). The authored far mesh is kept, not edited.
-- The **Animation** window, for characters, comes with the time line (M8).
+- The **Animation** window, for characters: choose or create an animation ("(at rest)" to edit the
+  object again), its duration and loop, and its keys on a time line as above. The form has the
+  angles of every part at the play head; a change between keys makes one. The views show the pose:
+  click a part, drag it in a 2D view to turn it by 5 degrees around its joint (pitch in the side
+  views, yaw from above, roll from the front). Angles turn in the space of the part's parent. A
+  rename changes the sprites of the object; cutscenes and C code are not changed.
 
 ## 6. Gamestate editor
 

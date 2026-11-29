@@ -8,6 +8,7 @@ use tinyengine_formats::file::check_name;
 use tinyengine_formats::project::Material;
 
 use super::Editor;
+use super::cinematic::CutName;
 use super::gamestate::{GsName, RuleForm};
 use super::object_forms::{ObjectForm, PartForm};
 use super::properties::{EntityForm, MapForm, SpawnForm};
@@ -49,6 +50,9 @@ pub enum Dialog {
     /// A name of a gamestate, new or changed.
     GsName(Box<GsName>, String),
     Rule(Box<RuleForm>),
+    /// A name of a cutscene, and of an animation.
+    CutName(usize, CutName, String),
+    AnimName(usize, Option<String>, String),
 }
 
 #[derive(Clone)]
@@ -122,6 +126,12 @@ impl Dialog {
             Dialog::NewGroup(..) => "New LoadGroup".into(),
             Dialog::GsName(n, _) => n.title(),
             Dialog::Rule(_) => "Rule".into(),
+            Dialog::CutName(_, CutName::New, _) => "New cutscene".into(),
+            Dialog::CutName(_, CutName::Rename(_), _) => "Rename the cutscene".into(),
+            Dialog::CutName(_, CutName::Actor(None), _) => "New actor".into(),
+            Dialog::CutName(_, CutName::Actor(_), _) => "Rename the actor".into(),
+            Dialog::AnimName(_, None, _) => "New animation".into(),
+            Dialog::AnimName(..) => "Rename the animation".into(),
             Dialog::Group(_, n, _) => format!("LoadGroup {n}"),
         }
     }
@@ -460,6 +470,26 @@ impl Editor {
                     "OK",
                     move |name| Dialog::GsName(again, name),
                     move |e, name| e.gs_named(*n, &name),
+                )
+            }
+            Dialog::CutName(id, what, name) => {
+                let again = what.clone();
+                self.named(
+                    ui,
+                    name,
+                    "OK",
+                    move |name| Dialog::CutName(id, again, name),
+                    move |e, name| e.cut_named(id, what, &name),
+                )
+            }
+            Dialog::AnimName(id, old, name) => {
+                let again = old.clone();
+                self.named(
+                    ui,
+                    name,
+                    "OK",
+                    move |name| Dialog::AnimName(id, again, name),
+                    move |e, name| e.anim_named(id, old, &name),
                 )
             }
             Dialog::Rule(form) => self.rule_form(ui, form),

@@ -117,6 +117,9 @@ impl Editor {
         (self.inspector, self.popup, self.popup_open) = (None, None, false);
         self.objects.clear();
         self.gamestates.clear();
+        self.cines.clear();
+        self.anims.clear();
+        self.cast_of = None;
         self.shapes_of.clear();
         self.block_models.clear();
         self.models.clear();
@@ -383,6 +386,8 @@ impl Editor {
         self.maps.remove(&id);
         self.objects.remove(&id);
         self.gamestates.remove(&id);
+        self.cines.remove(&id);
+        self.anims.remove(&id);
         self.shapes_of.remove(&id);
         if self.active == Some(id) {
             self.active = None;

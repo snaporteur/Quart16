@@ -17,8 +17,8 @@ Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)
 ## Editor
 
 A Hammer-like editor of a whole game's content, as `workflow/editor`: specification and
-milestones in [docs/editor.md](docs/editor.md). M0 to M7 are done (prototype, writable
-source formats, shell, map, terrain, objects, blocks of maps, gamestates); cinematics and animations (M8) are next. The compiler still stops at the first error, without its position.
+milestones in [docs/editor.md](docs/editor.md). M0 to M8 are done (prototype, writable
+source formats, shell, map, terrain, objects, blocks of maps, gamestates, cinematics and animations); the project settings and the finish (M9) are next. The compiler still stops at the first error, without its position.
 
 ## Types in JSON
 

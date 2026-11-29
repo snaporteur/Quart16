@@ -1,6 +1,7 @@
 //! The open documents and the open project. Everything that changes data goes through here.
 //!
 //! - [`content`]: what a file holds, read from and written to the disk.
+//! - [`cutscene`], [`animation`]: the time lines.
 //! - [`history`]: undo and redo, one history per document.
 //! - [`gamestate`]: a main gamestate and those it runs.
 //! - [`map`]: the operations on a scene.
@@ -11,7 +12,9 @@
 //! - [`refs`]: the references between files.
 //! - [`files`]: creating, duplicating, renaming and deleting assets.
 
+pub mod animation;
 pub mod content;
+pub mod cutscene;
 pub mod files;
 pub mod gamestate;
 pub mod history;

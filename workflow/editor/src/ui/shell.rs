@@ -27,10 +27,12 @@ pub enum Panel {
     Problems,
     Console,
     Properties,
+    Cinematic,
+    Animation,
 }
 
 impl Panel {
-    pub const ALL: [Panel; 7] = [
+    pub const ALL: [Panel; 9] = [
         Panel::Tool,
         Panel::Place,
         Panel::Groups,
@@ -38,10 +40,12 @@ impl Panel {
         Panel::Problems,
         Panel::Console,
         Panel::Properties,
+        Panel::Cinematic,
+        Panel::Animation,
     ];
 
     /// The ones that are shown, from what [`Panel::note`] wrote: at first all but the properties.
-    pub fn shown(layout: Option<&str>) -> [bool; 7] {
+    pub fn shown(layout: Option<&str>) -> [bool; 9] {
         let note = layout.and_then(|l| l.lines().find_map(|l| l.strip_prefix(NOTE)));
         Panel::ALL.map(|p| match note {
             Some(n) => n.split(',').all(|h| h != p.label()),
@@ -50,7 +54,7 @@ impl Panel {
     }
 
     /// The hidden ones, as a comment line of the saved layout.
-    pub fn note(shown: &[bool; 7]) -> String {
+    pub fn note(shown: &[bool; 9]) -> String {
         let hidden = Panel::ALL.into_iter().filter(|p| !shown[*p as usize]);
         format!("{NOTE}{}\n", hidden.map(Panel::label).collect::<Vec<_>>().join(","))
     }
@@ -64,6 +68,8 @@ impl Panel {
             Panel::Problems => "Problems",
             Panel::Console => "Console",
             Panel::Properties => "Properties",
+            Panel::Cinematic => "Cinematic",
+            Panel::Animation => "Animation",
         }
     }
 }
@@ -74,7 +80,8 @@ impl Editor {
     fn panel_fits(&self, p: Panel) -> bool {
         let kind = self.active.and_then(|id| self.docs.get(id)).map(|d| d.kind);
         match p {
-            Panel::Place | Panel::Groups => kind == Some(Kind::Scene),
+            Panel::Animation => kind == Some(Kind::Object),
+            Panel::Place | Panel::Groups | Panel::Cinematic => kind == Some(Kind::Scene),
             Panel::Tool => match kind {
                 Some(Kind::Object) => true,
                 Some(Kind::Scene) => {
@@ -197,6 +204,7 @@ impl Editor {
         if self.shown_panels[Panel::Properties as usize] {
             self.inspector = self.follow(d);
         }
+        let mut bottom = 0;
         for p in Panel::ALL {
             if !self.shown_panels[p as usize] || !self.panel_fits(p) {
                 continue;
@@ -209,7 +217,13 @@ impl Editor {
                 Panel::Groups => docking::GROUPS,
                 Panel::Tool => docking::TOOL,
                 Panel::Properties => docking::INSPECTOR,
+                Panel::Cinematic => docking::CINEMATIC,
+                Panel::Animation => docking::ANIMATION,
             };
+            // New windows go next to the content browser.
+            if matches!(p, Panel::Cinematic | Panel::Animation) {
+                docking::first_place(bottom, false);
+            }
             let mut open = true;
             let mut window = ui
                 .window(label)
@@ -220,6 +234,9 @@ impl Editor {
                 window = window.focused(true);
             }
             window.build(|| {
+                if matches!(p, Panel::Content | Panel::Problems | Panel::Console) {
+                    bottom = docking::node();
+                }
                 let focused =
                     ui.is_window_focused_with_flags(WindowFocusedFlags::ROOT_AND_CHILD_WINDOWS);
                 let scene = self.active.filter(|&id| self.scene(id).is_some());
@@ -231,6 +248,8 @@ impl Editor {
                     Panel::Groups => self.groups_panel(ui, scene),
                     Panel::Tool => self.tool_panel(ui),
                     Panel::Properties => self.properties_panel(ui),
+                    Panel::Cinematic => self.cinematic_panel(ui, scene, focused),
+                    Panel::Animation => self.animation_panel(ui, focused),
                 }
                 #[cfg(test)]
                 super::tests::record(p.label(), ui.window_size());
@@ -238,7 +257,12 @@ impl Editor {
                 if focused
                     && matches!(
                         p,
-                        Panel::Content | Panel::Problems | Panel::Console | Panel::Properties
+                        Panel::Content
+                            | Panel::Problems
+                            | Panel::Console
+                            | Panel::Properties
+                            | Panel::Cinematic
+                            | Panel::Animation
                     )
                 {
                     self.panel_focused = true;

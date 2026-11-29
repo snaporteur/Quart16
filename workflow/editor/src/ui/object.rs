@@ -309,6 +309,26 @@ impl Editor {
             v.1.fit(a.as_vec3(), b.as_vec3(), panes.first().map_or(Vec2::ZERO, |p| p.size));
             out.animating = true;
         }
+        if let Some((posed, joints)) = self.posing(ui, id) {
+            if self.dialog.is_none() {
+                for p in panes {
+                    match self.tool {
+                        Tool::Magnify => self.magnify(ui, id, p),
+                        Tool::Camera => self.camera_tool(id, &mut state.camera_slot, p),
+                        _ => self.pose_tool(ui, id, &posed, &joints, p),
+                    }
+                }
+            }
+            let layer = Arc::new(self.pose_layer(&posed));
+            for r in &mut out.views[first..] {
+                r.sky = [0.16, 0.19, 0.23];
+                r.layers = vec![layer.clone()];
+                self.pose_overlay(id, &posed, &joints, &mut r.overlay);
+            }
+            out.animating |= self.anim_playing(id);
+            self.objects.insert(id, state);
+            return "Animation: click a part, drag it in a 2D view to turn it".into();
+        }
         if self.dialog.is_none() {
             for p in panes {
                 match self.tool {

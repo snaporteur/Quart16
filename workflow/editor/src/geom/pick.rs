@@ -82,7 +82,12 @@ mod tests {
 
     #[test]
     fn a_ray_goes_where_the_point_is_drawn() {
-        let c = Free { pos: Vec3::new(5.0, 2.0, 9.0), yaw: 0.7, pitch: -0.2 };
+        let c = Free {
+            pos: Vec3::new(5.0, 2.0, 9.0),
+            yaw: 0.7,
+            pitch: -0.2,
+            fov: crate::geom::camera::FOV_Y,
+        };
         let target = c.pos + c.forward() * 12.0 + c.right() * 3.0 + Vec3::Y;
         let ndc = c.matrix(SIZE).project_point3(target);
         let p = Vec2::new(ndc.x + 1.0, 1.0 - ndc.y) * 0.5 * SIZE;

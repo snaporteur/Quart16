@@ -662,8 +662,19 @@ impl Editor {
             }
         }
         let mut tools = self.tool_state(id, &scene, &mut state);
+        let stage = self.stage(ui, id);
+        // Through the camera of the cutscene, what is clicked is what it sees.
+        let mut panes = panes.to_vec();
+        if let Some(eye) = stage.as_ref().and_then(|s| s.eye) {
+            panes.iter_mut().for_each(|p| p.free = eye);
+        }
+        let panes = &panes[..];
         if self.dialog.is_none() {
             for p in panes {
+                let cine = stage.is_some() && self.tool == Tool::Select;
+                if cine && self.cine_drag(ui, id, &scene, p) {
+                    continue;
+                }
                 self.pane_tool(ui, id, &scene, &mut state, &mut tools, p);
             }
             self.map_keys(ui, id, &mut state, &mut tools, panes);
@@ -683,12 +694,21 @@ impl Editor {
             out.animating = true;
         }
         let stretch = self.stretch(id, &state).is_some();
+        let actors = stage.as_ref().map(|s| Arc::new(self.actors_layer(&scene, s)));
+        out.animating |= self.cine_playing(id) && stage.is_some();
         let sky = parse_color(&scene.file.environment.sky).unwrap_or([0.5; 3]);
         for r in &mut out.views[first..] {
             r.floor = false;
             r.sky = sky;
             r.layers = state.ground.iter().map(|g| g.1.clone()).collect();
             r.layers.push(state.layer.clone());
+            r.layers.extend(actors.clone());
+            if let Some(s) = &stage {
+                Self::cine_overlay(&scene, s, r.kind, r.ortho.zoom, &mut r.overlay);
+                if let Some(eye) = s.eye {
+                    r.free = eye;
+                }
+            }
             if self.tool == Tool::Displacement {
                 for e in state.ground.iter().flat_map(|g| &g.0.steep) {
                     line(&mut r.overlay, e[0], e[1], STEEP);

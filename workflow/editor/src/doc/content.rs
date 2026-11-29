@@ -7,6 +7,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
+use tinyengine_formats::cutscene::{CUTSCENE_SUFFIX, Cutscene};
 use tinyengine_formats::file::scan;
 use tinyengine_formats::object::{MAP_BLOCKS, OBJECT_SUFFIX, Object};
 use tinyengine_formats::project::ProjectFile;
@@ -15,6 +16,7 @@ use tinyengine_formats::terrain::TerrainGrids;
 use tinyengine_formats::write;
 
 use super::Kind;
+use super::cutscene;
 use super::gamestate::{self, Gamestates};
 
 /// Sides of a texture, in texels: powers of two in this range (`docs/formats.md` §3).
@@ -31,6 +33,15 @@ pub struct Scene {
     pub name: String,
     /// The objects drawn in the map, alphabetical. Each belongs to one entity.
     pub blocks: Vec<(String, Arc<Object>)>,
+    /// The cutscenes that play in it, alphabetical.
+    pub cutscenes: Vec<(String, Cutscene)>,
+}
+
+/// The cutscenes of a scene. One that cannot be read is left to the compiler.
+fn cutscenes(scene: &Path, name: &str) -> Vec<(String, Cutscene)> {
+    let files = scan(&cutscene::folder(scene), CUTSCENE_SUFFIX).unwrap_or_default();
+    let read = files.into_iter().filter_map(|(n, p)| Some((n, Cutscene::read(&p).ok()?)));
+    read.filter(|c| c.1.scene == name).collect()
 }
 
 /// The folder of the blocks of a scene file.
@@ -157,7 +168,8 @@ impl Content {
                     .collect::<Result<_>>()?;
                 let name = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
                 let name = name.trim_end_matches(SCENE_SUFFIX).to_string();
-                Self::Scene(Scene { file, grids: Arc::new(grids), groups, name, blocks })
+                let cutscenes = cutscenes(path, &name);
+                Self::Scene(Scene { file, grids: Arc::new(grids), groups, name, blocks, cutscenes })
             }
         })
     }
@@ -199,6 +211,17 @@ impl Content {
                     std::fs::remove_file(&file)
                         .with_context(|| format!("cannot delete {}", file.display()))?;
                 }
+                for (name, c) in &a.cutscenes {
+                    let old = b.cutscenes.iter().find(|o| o.0 == *name).map(|o| &o.1);
+                    std::fs::create_dir_all(cutscene::folder(path))?;
+                    save_json(&cutscene::file(path, name), c, old)?;
+                }
+                let gone = |o: &&(String, Cutscene)| a.cutscenes.iter().all(|c| c.0 != o.0);
+                for (name, _) in b.cutscenes.iter().filter(gone) {
+                    let file = cutscene::file(path, name);
+                    std::fs::remove_file(&file)
+                        .with_context(|| format!("cannot delete {}", file.display()))?;
+                }
                 if a.grids != b.grids {
                     let [w, h] = a.file.size;
                     a.grids.save(&path.with_extension(""), w, h)?;
@@ -218,6 +241,7 @@ impl Content {
         if let Self::Scene(s) = self {
             out.extend(grid_files(path));
             out.extend(s.groups.iter().map(|g| group_path(path, &g.0)));
+            out.extend(s.cutscenes.iter().map(|c| cutscene::file(path, &c.0)));
             out.extend(s.blocks.iter().map(|b| block_path(path, &b.0)));
         }
         out

@@ -224,7 +224,12 @@ impl ObjectForm {
             _ => {}
         }
         o.impostor = self.impostor;
+        // The animations may have changed since.
+        let kept = o.character.take().map(|c| c.animations);
         o.character = self.character;
+        if let (Some(c), Some(a)) = (&mut o.character, kept) {
+            c.animations = a;
+        }
     }
 }
 
@@ -388,5 +393,5 @@ fn character(ui: &Ui, f: &mut ObjectForm) {
             q.parent = p.parent.clone();
         });
     }
-    ui.text_disabled("Part, parent, joint (m). The animations come with the time line (M8).");
+    ui.text_disabled("Part, parent, joint (m). The animations are in the Animation window.");
 }

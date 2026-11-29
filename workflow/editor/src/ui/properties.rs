@@ -86,6 +86,16 @@ impl Names {
             }
             n.cutscenes.push(name);
         }
+        // Those of the open scenes may not be saved.
+        for d in &e.docs.list {
+            if let Content::Scene(s) = &*d.history.now {
+                n.events
+                    .extend(s.cutscenes.iter().flat_map(|c| &c.1.events).map(|e| e.name.clone()));
+                n.cutscenes.extend(s.cutscenes.iter().map(|c| c.0.clone()));
+            }
+        }
+        n.cutscenes.sort();
+        n.cutscenes.dedup();
         n.events.sort();
         n.events.dedup();
         for (name, path) in scan(&p.dir.join("scenes"), SCENE_SUFFIX).unwrap_or_default() {
@@ -287,7 +297,14 @@ fn read_scene(path: &std::path::Path) -> Option<Scene> {
     let groups = groups
         .filter_map(|(n, p)| Some((n, tinyengine_formats::scene::GroupFile::read(&p).ok()?)))
         .collect();
-    Some(Scene { file, grids: Arc::default(), groups, name: String::new(), blocks: Vec::new() })
+    Some(Scene {
+        file,
+        grids: Arc::default(),
+        groups,
+        name: String::new(),
+        blocks: Vec::new(),
+        cutscenes: Vec::new(),
+    })
 }
 
 pub(super) fn label(ui: &Ui, text: &str) {
