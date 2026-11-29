@@ -1,5 +1,5 @@
 /*
- * e_engine.c - engine entry points and the engine state (tasks T0, T2, T7).
+ * e_engine.c - engine entry points and the engine state.
  *
  * Everything lives in the engine heap (e_memory.h):
  *   - e_init starts the heap, allocates the engine state and the renderer's
@@ -15,6 +15,7 @@
 #include "e_memory.h"
 #include "e_rendering.h"
 #include "e_cutscene.h"
+#include "e_play_internal.h"
 
 #include <string.h>
 
@@ -28,6 +29,7 @@ struct e_engine {
     e_world    world;
     e_renderer renderer;
     e_cutplayer cutscene;
+    e_play     play;        /* the gameplay modules the game started */
 };
 
 /* Default camera: behind the spawn point, see e_engine_camera. */
@@ -154,6 +156,12 @@ e_world *e_engine_world(e_engine *e)
 {
     E_ASSERT(e != NULL);
     return &e->world;
+}
+
+e_play *e_engine_play(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return &e->play;
 }
 
 int e_cutscene_play(e_engine *e, int id)

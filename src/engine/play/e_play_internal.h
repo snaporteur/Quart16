@@ -1,0 +1,88 @@
+/*
+ * e_play_internal.h - what the engine and the gameplay modules share, private to
+ * the engine (and to the tests that measure its internals): the module hub of an
+ * engine, the layout of the actor and vehicle pools, and the pointers through
+ * which a module reaches an optional one without linking it.
+ */
+#ifndef E_PLAY_INTERNAL_H
+#define E_PLAY_INTERNAL_H
+
+#include "e_play.h"
+
+/* What the vehicle module offers the others, set by e_vehicles_init. */
+typedef struct e_vehicle_ops {
+    void (*react)(e_engine *e, const e_play_event *ev);
+    void (*reset)(e_engine *e);
+    void (*update)(e_engine *e, e_fx dt, int frozen);
+    void (*draw)(e_engine *e);
+    int  (*try_enter)(e_engine *e, int actor);
+    void (*exit)(e_engine *e, int vehicle);
+} e_vehicle_ops;
+
+/* What the AI module offers the frame, set by e_ai_init. */
+typedef struct e_ai_ops {
+    void (*react)(e_engine *e, const e_play_event *ev);
+    void (*reset)(e_engine *e);
+    void (*update)(e_engine *e, e_fx dt);
+} e_ai_ops;
+
+/* The actor module (persistent arena). */
+typedef struct e_actors {
+    const e_actors_config *cfg;
+    e_actor *items;             /* cfg->capacity slots */
+    uint32_t clock;             /* e_actors_tick: e_fx seconds, wraps; only its
+                                   1/64 s ticks (bits 10 and up) are used */
+    int16_t  player;            /* actor index, or -1 */
+} e_actors;
+
+/* The vehicle module (persistent arena). */
+typedef struct e_vehicles {
+    const e_vehicle_ops *ops;
+    const e_vehicles_config *cfg;
+    e_vehicle *items;           /* cfg->capacity slots */
+} e_vehicles;
+
+struct e_ai;                    /* e_ai_internal.h */
+
+/* The gameplay modules of one engine: part of the engine state, cleared by
+ * e_init. A NULL module is not started. */
+typedef struct e_play {
+    e_actors   *actors;
+    e_vehicles *vehicles;
+    struct e_ai *ai;
+    const e_ai_ops *ai_ops;     /* non-NULL when `ai` is */
+    e_play_listener_fn listener;
+    void *user;                 /* of the listener */
+} e_play;
+
+/* The hub of an engine (e_engine.c). */
+e_play *e_engine_play(e_engine *e);
+
+/* Sends an event: the vehicles react, then the AI, then the game's listener.
+ * Unused indices are -1. */
+void e_play__emit(e_engine *e, int kind, int actor, int other, int vehicle, int32_t value);
+
+/* The number of actor and vehicle slots, 0 without the module. */
+static E_INLINE int e_play__nactors(const e_play *p)
+{
+    return p->actors != NULL ? p->actors->cfg->capacity : 0;
+}
+
+static E_INLINE int e_play__nvehicles(const e_play *p)
+{
+    return p->vehicles != NULL ? p->vehicles->cfg->capacity : 0;
+}
+
+/* The type of an active actor or vehicle of a started module. */
+static E_INLINE const e_actor_type *e_play__actor_type(const e_actors *m, const e_actor *a)
+{
+    return &m->cfg->types[a->type];
+}
+
+static E_INLINE const e_vehicle_type *e_play__vehicle_type(const e_vehicles *m,
+                                                           const e_vehicle *v)
+{
+    return &m->cfg->types[v->type];
+}
+
+#endif /* E_PLAY_INTERNAL_H */
