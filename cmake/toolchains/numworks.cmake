@@ -22,6 +22,7 @@ get_filename_component(arm_bin "${E_ARM_GCC}" DIRECTORY)
 find_program(E_ARM_AR arm-none-eabi-gcc-ar HINTS "${arm_bin}")
 find_program(E_ARM_RANLIB arm-none-eabi-gcc-ranlib HINTS "${arm_bin}")
 find_program(E_ARM_SIZE arm-none-eabi-size HINTS "${arm_bin}")
+find_program(E_ARM_OBJCOPY arm-none-eabi-objcopy HINTS "${arm_bin}")
 set(CMAKE_AR "${E_ARM_AR}" CACHE FILEPATH "Archiver")
 set(CMAKE_RANLIB "${E_ARM_RANLIB}" CACHE FILEPATH "Archive indexer")
 

@@ -45,6 +45,10 @@ against (`E_NUMWORKS_RAM_START` and `_LENGTH`: 149 080 B on Epsilon 22.2.8). nwl
 links against 256 KB and relinks against the calculator's range at installation, so the `.bin`
 is linked against the real range for the build to fail first.
 
+The build strips the `.ARM.exidx` unwind sections from the `.nwa` after linking it: libgcc's
+64-bit division helper brings one, nwlink's linker script does not place it, and the app
+header's end would then no longer match the end of the image.
+
 Options (cache variables, with `-D`): `E_NUMWORKS_OPT` (`-O2`), `E_NUMWORKS_LTO` (off, like
 NumWorks' C sample; an LTO build has never run on a calculator, and the emulator does not link
 with it), `E_NUMWORKS_GC` (on), `E_NUMWORKS_NWLINK` (a command instead of `npx`),

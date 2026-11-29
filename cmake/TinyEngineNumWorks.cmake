@@ -163,6 +163,14 @@ function(e_add_numworks_app)
         target_link_options(numworks_nwa PRIVATE -flinker-output=nolto-rel)
     endif()
     target_link_options(numworks_nwa PRIVATE ${E_EADK_LDFLAGS})
+    # The 64-bit division helper of libgcc (__udivmoddi4) brings an .ARM.exidx
+    # unwind section. nwlink's linker script does not place it, so it lands after
+    # _eadk_app_end and the app header's end no longer matches the end of the
+    # image. Nothing unwinds in a C app: strip it from the .nwa.
+    add_custom_command(TARGET numworks_nwa POST_BUILD
+        COMMAND "${E_ARM_OBJCOPY}" -R ".ARM.exidx*" -R ".ARM.extab*" -R ".rel.ARM.exidx*"
+                "$<TARGET_FILE:numworks_nwa>"
+        VERBATIM)
 
     # nwlink relinks the app against the RAM range: into the .bin, then the ELF.
     foreach(format IN ITEMS bin elf)
