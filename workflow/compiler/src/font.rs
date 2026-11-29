@@ -6,7 +6,8 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 
 use crate::ir::{IrFont, SCREEN_W};
-use crate::project::{FontDef, check_name};
+use crate::source::file::check_name;
+use crate::source::project::FontDef;
 
 /// Most glyphs of one font (`e_overlay.glyphs` are bytes).
 pub const MAX_GLYPHS: usize = 256;

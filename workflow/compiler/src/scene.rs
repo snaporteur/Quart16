@@ -1,324 +1,30 @@
-//! `scenes/<name>.scene.json` and its terrain grids → [`IrMap`] (cells grouped in chunks,
-//! plus object instances), the environment and the spawns (`docs/formats.md` §4).
+//! A scene's terrain and instances → [`IrMap`] (cells grouped in chunks, plus object
+//! instances) and its spawns.
 //!
-//! The grids are binary PGM images next to the scene file ([`TerrainGrids`]):
-//! `<name>.scene.ground.pgm` (one pixel per cell), `<name>.scene.heights.pgm` (a 2 x 2 block
-//! of corners `nw ne / sw se` per cell) and the optional `<name>.scene.flags.pgm`.
 //! A cell whose corners differ is sloped: its `height` is the highest corner, its corners go
 //! to the chunk's slope table (`IrChunk::slopes`, at most 256 per chunk) with the light of
 //! its two triangles, and a triangle rising more than 45 degrees makes it `E_CELL_STEEP`.
-//! The `flags` bits are:
-//! * [`SCENE_FLAG_NO_DRAW`] (1): the cell top is not drawn (`E_CELL_NO_FLOOR`);
-//! * 2 (solid) was removed at step 4: walls are the volumes of the objects.
 //!
 //! Each instance places its object's volumes in the world: the blocking ones and the zones
 //! become `IrMap::volumes` (with an `e_volref` in every chunk under their bounding box), and
-//! the hiding ones `IrMap::occluders` for the PVS. Instance `props` are integers; references
-//! to scenes and spawns come with step 5.
+//! the hiding ones `IrMap::occluders` for the PVS. Instance `props` become integers.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
-use std::path::Path;
+use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
 
 use crate::ir::{
-    CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, CHUNK_SIZE_M,
-    DRAW_DISTANCE_M, HEIGHT_STEP_M, IrCell, IrChunk, IrInstance, IrMap, IrPlane, IrProp, IrSlope,
-    IrVolRef, IrVolume, VOL_BLOCKS, VOL_ZONE, degrees_to_angle, m_to_8_8, rotate_y, rotate_ypr,
-    to_fx,
+    CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, CHUNK_SIZE_M, HEIGHT_STEP_M,
+    IrCell, IrChunk, IrInstance, IrMap, IrPlane, IrProp, IrSlope, IrVolRef, IrVolume, VOL_BLOCKS,
+    VOL_ZONE, degrees_to_angle, m_to_8_8, rotate_y, rotate_ypr, to_fx,
 };
 use crate::mesh::Lighting;
-use crate::object::{Role, Volume, fit_plane};
-use crate::pgm::Pgm;
-use crate::project::{check_header, check_name};
-
-/// `format` value of a scene file.
-pub const SCENE_FORMAT: &str = "tinyengine.scene";
-
-/// Scene `flags` bit: do not draw the cell top (an object covers it).
-pub const SCENE_FLAG_NO_DRAW: u8 = 1;
+use crate::source::scene::{PropValue, Scene};
+use crate::source::terrain::SCENE_FLAG_NO_DRAW;
+use crate::source::volume::{Role, Volume, fit_plane};
 
 /// Most sloped cells of one chunk (`e_cell.slope` is a byte).
 pub const MAX_SLOPES_PER_CHUNK: usize = 256;
-
-/// Most chunks of one scene (docs/formats.md §4.1).
-pub const MAX_CHUNKS: usize = 1023;
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Scene {
-    pub format: String,
-    pub version: u32,
-    /// `[width, depth]` in cells, each a multiple of 16.
-    pub size: [usize; 2],
-    /// Compute the per-chunk potentially visible sets (default true).
-    #[serde(default = "default_true")]
-    pub pvs: bool,
-    /// Build the road graph from the cells of the material named `road` (default true; see
-    /// `roads.rs`). A scene without road cells gets an empty graph either way.
-    #[serde(default = "default_true")]
-    pub roads: bool,
-    #[serde(default)]
-    pub environment: Environment,
-    /// The follow camera in this scene (a small interior wants it closer).
-    #[serde(default)]
-    pub camera: Option<Camera>,
-    pub terrain: Terrain,
-    #[serde(default)]
-    pub spawns: BTreeMap<String, Spawn>,
-    #[serde(default)]
-    pub instances: Vec<Instance>,
-    /// The terrain grids, read from the PGM files by [`Scene::load`].
-    #[serde(skip)]
-    pub grids: TerrainGrids,
-}
-
-/// The terrain of a scene, one entry per cell, row-major from the north-west corner.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
-pub struct TerrainGrids {
-    /// Index into `terrain.materials`.
-    pub ground: Vec<u8>,
-    /// Corner heights `[nw, ne, sw, se]`, in 0.25 m steps.
-    pub corners: Vec<[u8; 4]>,
-    /// `SCENE_FLAG_*` bits.
-    pub flags: Vec<u8>,
-}
-
-impl TerrainGrids {
-    /// Reads the grids of `<prefix>.ground.pgm`, `<prefix>.heights.pgm` and the optional
-    /// `<prefix>.flags.pgm`, for a scene of `w` x `h` cells.
-    pub fn load(prefix: &Path, w: usize, h: usize) -> Result<Self> {
-        let file = |kind: &str| {
-            let mut name = prefix.file_name().unwrap_or_default().to_os_string();
-            name.push(format!(".{kind}.pgm"));
-            prefix.with_file_name(name)
-        };
-        let sized = |p: Pgm, kind: &str, k: usize| -> Result<Vec<u8>> {
-            if (p.width, p.height) != (k * w, k * h) {
-                bail!(
-                    "the {kind} image is {}x{} pixels, expected {}x{} for a {w}x{h} scene",
-                    p.width,
-                    p.height,
-                    k * w,
-                    k * h
-                );
-            }
-            Ok(p.pixels)
-        };
-        let ground = sized(Pgm::load(&file("ground"))?, "ground", 1)?;
-        let heights = sized(Pgm::load(&file("heights"))?, "heights", 2)?;
-        let flags_path = file("flags");
-        let flags = if flags_path.exists() {
-            sized(Pgm::load(&flags_path)?, "flags", 1)?
-        } else {
-            vec![0; w * h]
-        };
-        let corners = (0..w * h)
-            .map(|i| {
-                let (x, z) = (i % w, i / w);
-                let at = |dx: usize, dz: usize| heights[(2 * z + dz) * 2 * w + 2 * x + dx];
-                [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
-            })
-            .collect();
-        Ok(Self { ground, corners, flags })
-    }
-
-    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells.
-    pub fn to_images(&self, w: usize, h: usize) -> [Pgm; 3] {
-        let mut heights = vec![0u8; 4 * w * h];
-        for (i, c) in self.corners.iter().enumerate() {
-            let (x, z) = (i % w, i / w);
-            for (k, &v) in c.iter().enumerate() {
-                heights[(2 * z + k / 2) * 2 * w + 2 * x + k % 2] = v;
-            }
-        }
-        [
-            Pgm { width: w, height: h, pixels: self.ground.clone() },
-            Pgm { width: 2 * w, height: 2 * h, pixels: heights },
-            Pgm { width: w, height: h, pixels: self.flags.clone() },
-        ]
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Camera {
-    /// Distance behind the player, metres (the game's default is 4.5).
-    pub distance: f64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Environment {
-    /// Sky colour `#rrggbb`: band clear colour and default fog colour.
-    #[serde(default = "default_sky")]
-    pub sky: String,
-    #[serde(default)]
-    pub fog: Fog,
-}
-
-impl Default for Environment {
-    fn default() -> Self {
-        Self { sky: default_sky(), fog: Fog::default() }
-    }
-}
-
-/// Distance fog. Faces blend from their own colour at view depth `start` to `color` at `end`,
-/// in `E_FOG_LEVELS` steps (the shade LUT). Depths are metres along the view direction.
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Fog {
-    /// `false` turns the fog off: no blending, geometry is cut at the draw distance.
-    #[serde(default = "default_true")]
-    pub enabled: bool,
-    /// Depth where the fog starts, in metres (default 12).
-    #[serde(default = "default_fog_start")]
-    pub start: f64,
-    /// Depth where the fog is full, in metres (default and maximum: the draw distance, 26).
-    #[serde(default = "default_fog_end")]
-    pub end: f64,
-    /// Fog colour `#rrggbb` (default: the sky colour). Another colour gives a haze.
-    #[serde(default)]
-    pub color: Option<String>,
-}
-
-impl Default for Fog {
-    fn default() -> Self {
-        Self { enabled: true, start: default_fog_start(), end: default_fog_end(), color: None }
-    }
-}
-
-impl Fog {
-    /// The `(start, end)` depths the engine uses: with the fog off, both at the draw distance,
-    /// so no on-screen point (depth < draw distance) gets any fog.
-    pub fn range(&self) -> (f64, f64) {
-        if self.enabled { (self.start, self.end) } else { (DRAW_DISTANCE_M, DRAW_DISTANCE_M) }
-    }
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Terrain {
-    /// Project material names; the ground grid indexes this list.
-    pub materials: Vec<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Spawn {
-    /// `[x, z]` (on the ground of the cell) or `[x, y, z]`, metres.
-    pub pos: Vec<f64>,
-    /// Degrees, counter-clockwise seen from above, 0 = north.
-    #[serde(default)]
-    pub yaw: f64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Instance {
-    /// Unique in the scene and stable.
-    pub id: String,
-    /// Object file name without `.object.json`.
-    pub object: String,
-    /// The object's origin, absolute metres.
-    pub pos: [f64; 3],
-    /// Degrees, counter-clockwise seen from above.
-    #[serde(default)]
-    pub yaw: f64,
-    /// Tilt in degrees: R = Ry(yaw) Rx(pitch) Rz(roll), right-handed (pitch > 0 raises the
-    /// object's -Z front, roll > 0 its +X side). An object with blocking volumes or zones
-    /// cannot be tilted (they are upright prisms).
-    #[serde(default)]
-    pub pitch: f64,
-    #[serde(default)]
-    pub roll: f64,
-    /// Not in this version yet (docs/formats.md §10, step 4): must be empty.
-    #[serde(default)]
-    pub props: serde_json::Map<String, serde_json::Value>,
-}
-
-fn default_true() -> bool {
-    true
-}
-fn default_sky() -> String {
-    "#8cb8e0".into()
-}
-fn default_fog_start() -> f64 {
-    12.0
-}
-fn default_fog_end() -> f64 {
-    DRAW_DISTANCE_M
-}
-
-impl Scene {
-    /// Loads `<name>.scene.json` and the terrain grids next to it.
-    pub fn load(path: &Path) -> Result<Self> {
-        let mut s: Scene = crate::project::read_json(path)?;
-        s.validate().with_context(|| format!("invalid scene {}", path.display()))?;
-        let prefix = path.with_extension(""); // <name>.scene
-        s.grids = TerrainGrids::load(&prefix, s.size[0], s.size[1])
-            .with_context(|| format!("scene {}: terrain", path.display()))?;
-        Ok(s)
-    }
-
-    fn validate(&self) -> Result<()> {
-        check_header(&self.format, self.version, SCENE_FORMAT)?;
-        let [w, h] = self.size;
-        if w == 0 || h == 0 || w % CHUNK_CELLS != 0 || h % CHUNK_CELLS != 0 {
-            bail!("size {w}x{h}: each side must be a positive multiple of {CHUNK_CELLS} cells");
-        }
-        if (w / CHUNK_CELLS) * (h / CHUNK_CELLS) > MAX_CHUNKS {
-            bail!("size {w}x{h} is more than {MAX_CHUNKS} chunks");
-        }
-        let f = &self.environment.fog;
-        if f.enabled && !(0.0 <= f.start && f.start < f.end && f.end <= DRAW_DISTANCE_M) {
-            bail!(
-                "fog: need 0 <= start < end <= {DRAW_DISTANCE_M} (the draw distance), got \
-                 start {} and end {}",
-                f.start,
-                f.end
-            );
-        }
-        let t = &self.terrain;
-        if t.materials.is_empty() || t.materials.len() > 256 {
-            bail!("terrain.materials must list 1 to 256 materials");
-        }
-        if let Some(c) = &self.camera
-            && !(0.5..=20.0).contains(&c.distance)
-        {
-            bail!("camera.distance must be in 0.5..=20 m, got {}", c.distance);
-        }
-        if self.spawns.is_empty() {
-            bail!("a scene needs at least one spawn");
-        }
-        for (name, s) in &self.spawns {
-            check_name(name).with_context(|| format!("spawn {name:?}"))?;
-            if s.pos.len() != 2 && s.pos.len() != 3 {
-                bail!("spawn {name:?}: pos must be [x, z] or [x, y, z]");
-            }
-        }
-        let mut ids = HashSet::new();
-        for i in &self.instances {
-            check_name(&i.id).with_context(|| format!("instance id {:?}", i.id))?;
-            if !ids.insert(i.id.as_str()) {
-                bail!("two instances have the id {:?}", i.id);
-            }
-            for (k, v) in &i.props {
-                let ctx = || format!("instance {:?}: prop {k:?}", i.id);
-                check_name(k).with_context(ctx)?;
-                match v {
-                    serde_json::Value::Number(n)
-                        if n.as_i64().is_some_and(|x| i32::try_from(x).is_ok()) => {}
-                    serde_json::Value::String(r)
-                        if ["scene:", "spawn:", "text:"].iter().any(|p| r.starts_with(p)) => {}
-                    _ => bail!("{}: {v} is not a 32-bit integer", ctx()),
-                }
-            }
-        }
-        Ok(())
-    }
-}
 
 #[derive(Debug, Clone, Copy)]
 pub struct Sphere {
@@ -358,40 +64,43 @@ fn prop_value(
     own: usize,
     ctx: &MapContext,
 ) -> Result<i32> {
-    if let Some(n) = v.as_i64() {
-        return Ok(n as i32);
-    }
-    let r = v.as_str().unwrap_or_default();
-    if let Some(name) = r.strip_prefix("text:") {
-        let i = ctx
-            .text_names
-            .iter()
-            .position(|t| t == name)
-            .with_context(|| format!("text {name:?} is not in the project's `texts`"))?;
-        return Ok(i as i32);
-    }
     let scene_of = |name: &str| {
         ctx.scene_names.iter().position(|s| s == name).with_context(|| {
             format!("scene {name:?} is not compiled (scenes: {})", ctx.scene_names.join(", "))
         })
     };
-    if let Some(name) = r.strip_prefix("scene:") {
-        return Ok(scene_of(name)? as i32);
-    }
-    let name = r.strip_prefix("spawn:").unwrap_or_default();
-    let refs: Vec<&str> =
-        props.values().filter_map(|p| p.as_str()?.strip_prefix("scene:")).collect();
-    let scene = match refs.as_slice() {
-        [] => own,
-        [one] => scene_of(one)?,
-        _ => bail!("{r:?}: the instance names several scenes, so the spawn's scene is unclear"),
-    };
-    let spawns = &ctx.spawn_names[scene];
-    let i = spawns
-        .iter()
-        .position(|s| s == name)
-        .with_context(|| format!("spawn {name:?} is not in scene {:?}", ctx.scene_names[scene]))?;
-    Ok(i as i32)
+    let value = PropValue::parse(v).with_context(|| format!("{v} is not a 32-bit integer"))?;
+    Ok(match value {
+        PropValue::Int(n) => n,
+        PropValue::Text(name) => ctx
+            .text_names
+            .iter()
+            .position(|t| t == name)
+            .with_context(|| format!("text {name:?} is not in the project's `texts`"))?
+            as i32,
+        PropValue::Scene(name) => scene_of(name)? as i32,
+        PropValue::Spawn(name) => {
+            let refs: Vec<&str> = props
+                .values()
+                .filter_map(|p| match PropValue::parse(p) {
+                    Some(PropValue::Scene(s)) => Some(s),
+                    _ => None,
+                })
+                .collect();
+            let scene = match refs.as_slice() {
+                [] => own,
+                [one] => scene_of(one)?,
+                _ => bail!(
+                    "\"spawn:{name}\": the instance names several scenes, so the spawn's scene \
+                     is unclear"
+                ),
+            };
+            let spawns = &ctx.spawn_names[scene];
+            spawns.iter().position(|s| s == name).with_context(|| {
+                format!("spawn {name:?} is not in scene {:?}", ctx.scene_names[scene])
+            })? as i32
+        }
+    })
 }
 
 /// Slopes (dh/dx, dh/dz, metres per metre) of the triangles NW-NE-SE and NW-SE-SW.
@@ -716,7 +425,10 @@ fn chunk_bounds(chunk: &mut IrChunk, spheres: &[Sphere]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::source::pgm::Pgm;
+    use crate::source::terrain::TerrainGrids;
     use serde_json::json;
+    use std::path::Path;
 
     /// Material i of the terrain is library material 10 + i.
     const GROUND_MATERIALS: [u8; 4] = [10, 11, 12, 13];
@@ -790,7 +502,7 @@ mod tests {
         let light = Lighting::new([0.0, -1.0, 0.0], 0.25);
         // The tower: a 2 x 4 m wall, a zone in front of it and an occluder.
         let vol = |v: serde_json::Value| -> Volume {
-            serde_json::from_value::<crate::object::VolumeDef>(v).unwrap().check().unwrap()
+            serde_json::from_value::<crate::source::volume::VolumeDef>(v).unwrap().check().unwrap()
         };
         let tower = vec![
             vol(json!({ "role": "collision", "base": [[-1, -2], [1, -2], [1, 2], [-1, 2]],

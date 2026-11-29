@@ -1,22 +1,20 @@
-//! `cutscenes/<name>.cutscene.json` → the camera, actor, event and subtitle tracks of an
-//! `e_cutscene` (`docs/formats.md` §6, §7).
+//! A cutscene → the camera, actor, event and subtitle tracks of an `e_cutscene`
+//! (`docs/formats.md` §6, §7).
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::collections::BTreeSet;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
 
 use crate::font;
 use crate::ir::{
     ACTOR_PLAYER, EASE_CUT, EASE_LINEAR, EASE_SMOOTH, IrActor, IrCameraKey, IrCutscene, IrFont,
     IrMap, IrPoseKey, IrPrefab, IrSubtitle, SCREEN_W, degrees_to_angle, to_fx,
 };
-use crate::project::{self, check_header, check_name};
 use crate::scene;
+use crate::source::CutsceneSource;
+use crate::source::cutscene::Cutscene;
+use crate::source::file::check_name;
 
-/// `format` value of a cutscene file.
-pub const CUTSCENE_FORMAT: &str = "tinyengine.cutscene";
 /// The actor that stands for the player's character.
 pub const PLAYER_ACTOR: &str = "player";
 /// `E_CUTSCENE_MAX_ACTORS` (`src/engine/core/e_config.h`).
@@ -33,74 +31,6 @@ pub const MAX_PITCH_DEG: f64 = 80.0;
 /// Farthest coordinate of a cutscene position, in metres (differences must fit an `e_fx`).
 pub const MAX_COORD_M: f64 = 16000.0;
 
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Cutscene {
-    pub format: String,
-    pub version: u32,
-    /// The scene it plays in.
-    pub scene: String,
-    /// Seconds, waits not counted.
-    pub duration: f64,
-    #[serde(default)]
-    pub camera: Vec<CameraKey>,
-    #[serde(default)]
-    pub actors: BTreeMap<String, Actor>,
-    #[serde(default)]
-    pub events: Vec<Event>,
-    #[serde(default)]
-    pub subtitles: Vec<Subtitle>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CameraKey {
-    pub t: f64,
-    pub pos: [f64; 3],
-    /// The point looked at.
-    pub target: [f64; 3],
-    /// How to get here from the key before: `linear` (default), `smooth` or `cut`.
-    pub ease: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Actor {
-    /// The object drawn; none for the reserved actor `player`.
-    pub object: Option<String>,
-    pub keys: Vec<ActorKey>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ActorKey {
-    pub t: f64,
-    /// `[x, z]` (on the terrain) or `[x, y, z]`, metres.
-    pub pos: Vec<f64>,
-    #[serde(default)]
-    pub yaw: f64,
-    /// An animation of the actor's character, from this key on; absent: as before.
-    pub animation: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Event {
-    pub t: f64,
-    pub name: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Subtitle {
-    pub t: f64,
-    pub duration: Option<f64>,
-    /// `true`: the cutscene waits for the player.
-    pub wait: Option<bool>,
-    pub speaker: Option<String>,
-    pub text: String,
-}
-
 /// What a cutscene is checked against.
 pub struct Known<'a> {
     pub prefabs: &'a [IrPrefab],
@@ -110,42 +40,24 @@ pub struct Known<'a> {
     pub scenes: &'a [(&'a str, &'a IrMap)],
 }
 
-/// Every cutscene of `assets_dir/cutscenes` that plays in a compiled scene, alphabetical,
-/// and the names of their events, alphabetical (`DATA_EVENT_<NAME>` is the index). A cutscene
-/// of a scene that exists but is not compiled is left out.
-pub fn load_all(assets_dir: &Path, ctx: &Known) -> Result<(Vec<IrCutscene>, Vec<String>)> {
-    let dir = assets_dir.join("cutscenes");
-    if !dir.is_dir() {
-        return Ok((Vec::new(), Vec::new()));
-    }
-    let mut kept = Vec::new();
-    for (name, path) in project::scan(&dir, ".cutscene.json")? {
-        let cut: Cutscene = project::read_json(&path)?;
-        let err = || format!("cutscene {name:?} ({})", path.display());
-        check_header(&cut.format, cut.version, CUTSCENE_FORMAT).with_context(err)?;
-        match ctx.scenes.iter().position(|(n, _)| *n == cut.scene) {
-            Some(scene) => kept.push((name, path, cut, scene)),
-            None => {
-                check_name(&cut.scene).with_context(err)?;
-                let file = assets_dir.join("scenes").join(format!("{}.scene.json", cut.scene));
-                if !file.is_file() {
-                    bail!("{}: there is no scene {:?}", err(), cut.scene);
-                }
-            }
-        }
-    }
-    let events: Vec<String> = kept
+/// Every cutscene, in order, and the names of their events, alphabetical
+/// (`DATA_EVENT_<NAME>` is the index).
+pub fn build_all(
+    sources: &[CutsceneSource],
+    ctx: &Known,
+) -> Result<(Vec<IrCutscene>, Vec<String>)> {
+    let events: Vec<String> = sources
         .iter()
-        .flat_map(|(_, _, c, _)| c.events.iter().map(|e| e.name.clone()))
+        .flat_map(|s| s.cutscene.events.iter().map(|e| e.name.clone()))
         .collect::<BTreeSet<_>>()
         .into_iter()
         .collect();
-    if kept.len() > usize::from(u16::MAX) || events.len() > usize::from(u16::MAX) {
+    if sources.len() > usize::from(u16::MAX) || events.len() > usize::from(u16::MAX) {
         bail!("too many cutscenes or events");
     }
     let mut out = Vec::new();
-    for (name, path, cut, scene) in kept {
-        let c = build(&name, &cut, scene, &events, ctx)
+    for CutsceneSource { name, path, scene, cutscene } in sources {
+        let c = build(name, cutscene, *scene, &events, ctx)
             .with_context(|| format!("cutscene {name:?} ({})", path.display()))?;
         out.push(c);
     }

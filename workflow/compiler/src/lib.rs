@@ -17,12 +17,11 @@ pub mod library;
 pub mod mesh;
 pub mod object;
 pub mod palette;
-pub mod pgm;
-pub mod project;
 pub mod pvs;
 pub mod report;
 pub mod roads;
 pub mod scene;
+pub mod source;
 pub mod texture;
 
 use std::path::Path;

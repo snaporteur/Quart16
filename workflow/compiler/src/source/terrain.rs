@@ -1,0 +1,79 @@
+//! The terrain grids of a scene (`docs/formats.md` §4.1), binary PGM images next to the scene
+//! file: `<name>.scene.ground.pgm` (one pixel per cell), `<name>.scene.heights.pgm` (a 2 x 2
+//! block of corners `nw ne / sw se` per cell) and the optional `<name>.scene.flags.pgm`.
+
+use std::path::Path;
+
+use anyhow::{Result, bail};
+
+use super::pgm::Pgm;
+
+/// Scene `flags` bit: do not draw the cell top (an object covers it).
+pub const SCENE_FLAG_NO_DRAW: u8 = 1;
+
+/// The terrain of a scene, one entry per cell, row-major from the north-west corner.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct TerrainGrids {
+    /// Index into the scene's `terrain.materials`.
+    pub ground: Vec<u8>,
+    /// Corner heights `[nw, ne, sw, se]`, in 0.25 m steps.
+    pub corners: Vec<[u8; 4]>,
+    /// `SCENE_FLAG_*` bits.
+    pub flags: Vec<u8>,
+}
+
+impl TerrainGrids {
+    /// Reads the grids of `<prefix>.ground.pgm`, `<prefix>.heights.pgm` and the optional
+    /// `<prefix>.flags.pgm`, for a scene of `w` x `h` cells.
+    pub fn load(prefix: &Path, w: usize, h: usize) -> Result<Self> {
+        let file = |kind: &str| {
+            let mut name = prefix.file_name().unwrap_or_default().to_os_string();
+            name.push(format!(".{kind}.pgm"));
+            prefix.with_file_name(name)
+        };
+        let sized = |p: Pgm, kind: &str, k: usize| -> Result<Vec<u8>> {
+            if (p.width, p.height) != (k * w, k * h) {
+                bail!(
+                    "the {kind} image is {}x{} pixels, expected {}x{} for a {w}x{h} scene",
+                    p.width,
+                    p.height,
+                    k * w,
+                    k * h
+                );
+            }
+            Ok(p.pixels)
+        };
+        let ground = sized(Pgm::load(&file("ground"))?, "ground", 1)?;
+        let heights = sized(Pgm::load(&file("heights"))?, "heights", 2)?;
+        let flags_path = file("flags");
+        let flags = if flags_path.exists() {
+            sized(Pgm::load(&flags_path)?, "flags", 1)?
+        } else {
+            vec![0; w * h]
+        };
+        let corners = (0..w * h)
+            .map(|i| {
+                let (x, z) = (i % w, i / w);
+                let at = |dx: usize, dz: usize| heights[(2 * z + dz) * 2 * w + 2 * x + dx];
+                [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
+            })
+            .collect();
+        Ok(Self { ground, corners, flags })
+    }
+
+    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells.
+    pub fn to_images(&self, w: usize, h: usize) -> [Pgm; 3] {
+        let mut heights = vec![0u8; 4 * w * h];
+        for (i, c) in self.corners.iter().enumerate() {
+            let (x, z) = (i % w, i / w);
+            for (k, &v) in c.iter().enumerate() {
+                heights[(2 * z + k / 2) * 2 * w + 2 * x + k % 2] = v;
+            }
+        }
+        [
+            Pgm { width: w, height: h, pixels: self.ground.clone() },
+            Pgm { width: 2 * w, height: 2 * h, pixels: heights },
+            Pgm { width: w, height: h, pixels: self.flags.clone() },
+        ]
+    }
+}

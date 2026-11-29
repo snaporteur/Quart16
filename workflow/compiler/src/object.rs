@@ -1,423 +1,20 @@
-//! `objects/<name>.object.json` → the meshes of one prefab (`docs/formats.md` §5).
-//!
-//! This compiler reads `lod`, `meshes`, `far_mesh` and `volumes`. `attachments` is
-//! accepted only empty, and `character` not at all: they come with step 6 of
-//! `docs/formats.md` §10.
-//!
-//! Volumes ([`Volume`]) are prisms over a convex base: the drawn ones (`solid`, `detail`)
-//! add their faces to the full mesh after the meshes; the blocking ones (`solid`,
-//! `collision`) and the zones go to the engine (`e_volume`), and `occluder` volumes (with
-//! the blocking ones) hide what is behind them for the PVS.
-//!
-//! Every mesh of an object is merged into its full mesh, in order. Each face is a convex
-//! polygon, counter-clockwise seen from outside, triangulated as a fan around its first vertex
-//! (`v[0], v[i], v[i + 1]`). Texture coordinates are in texture repeats, `[0, 0]` the top left
-//! corner of the image and `v` growing downward.
+//! An object → the meshes, the character and the sprites of one prefab.
 
 use std::collections::{BTreeSet, HashMap};
-use std::path::Path;
 
 use anyhow::{Context, Result, bail};
-use serde::Deserialize;
 
 use crate::color::Rgb;
-use crate::ir::{DRAW_DISTANCE_M, IrMesh, MAT_NO_FOG, MAT_UNLIT, MaterialKind};
+use crate::ir::{IrMesh, MAT_NO_FOG, MAT_UNLIT, MaterialKind, PART_ROOT};
 use crate::library::Library;
 use crate::mesh::{self, Lighting, RawTri};
-use crate::project::{Material, check_header};
-
-/// `format` value of an object file.
-pub const OBJECT_FORMAT: &str = "tinyengine.object";
+use crate::source::character::{CharacterDef, KeyDef};
+use crate::source::object::{MeshDef, Object};
+use crate::source::project::Material;
+use crate::source::volume::Volume;
 
 /// Widest object footprint (X or Z extent of its full mesh) without a warning, in metres.
 pub const MAX_OBJECT_SIZE_M: f64 = 16.0;
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Object {
-    pub format: String,
-    pub version: u32,
-    /// `[full, far, impostor]` maximum LOD depths in metres (increasing, the last at most the
-    /// draw distance). Beyond the last one the instance is hidden.
-    #[serde(default = "default_lod")]
-    pub lod: [f64; 3],
-    /// The far LOD mesh, drawn from `lod[0]` to `lod[1]`: absent (a generated box when the
-    /// full mesh has more than [`BOX_LOD_MIN_TRIS`] triangles and `lod[1] > lod[0]`),
-    /// `"none"` (no far mesh: the impostor level starts at `lod[0]`), or an authored mesh
-    /// inside the full mesh's bounds.
-    #[serde(default)]
-    pub far_mesh: Option<serde_json::Value>,
-    #[serde(default)]
-    pub meshes: Vec<MeshDef>,
-    #[serde(default)]
-    pub volumes: Vec<VolumeDef>,
-    /// Not in this version yet (docs/formats.md §10, step 6): must be empty.
-    #[serde(default)]
-    pub attachments: Vec<serde_json::Value>,
-    /// A limbed character: its meshes are grouped in rigid parts (docs/formats.md §5.5).
-    pub character: Option<CharacterDef>,
-    /// Sprites drawn at the impostor level instead of a box (docs/formats.md §5.3).
-    pub impostor: Option<ImpostorDef>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct CharacterDef {
-    /// Parents before their children.
-    pub parts: Vec<PartDef>,
-    #[serde(default)]
-    pub animations: Vec<AnimDef>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct ImpostorDef {
-    /// Sprite size in texels: powers of two, 8 to 64 wide, 8 to 128 high (default 16 x 32).
-    #[serde(default = "default_sprite")]
-    pub size: [u32; 2],
-    /// Directions around the character: 4, 8 or 16 (default 8).
-    #[serde(default = "default_dirs")]
-    pub directions: u32,
-    /// Store half the directions and mirror the others (a symmetric character).
-    #[serde(default)]
-    pub mirror: bool,
-    /// The poses; default: the rest pose only.
-    #[serde(default)]
-    pub frames: Vec<FrameDef>,
-}
-
-fn default_sprite() -> [u32; 2] {
-    [16, 32]
-}
-fn default_dirs() -> u32 {
-    8
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FrameDef {
-    /// An animation of the object's character, or none for the rest pose.
-    pub animation: Option<String>,
-    /// Seconds into it.
-    #[serde(default)]
-    pub t: f64,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct PartDef {
-    pub name: String,
-    /// The part it follows, or none for a root.
-    pub parent: Option<String>,
-    /// The point it turns around, metres from the character's origin.
-    pub joint: [f64; 3],
-    /// Name of one of the object's meshes (measured from the character's origin).
-    pub mesh: String,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct AnimDef {
-    pub name: String,
-    /// Seconds (at most 65).
-    pub duration: f64,
-    #[serde(default, rename = "loop")]
-    pub looping: bool,
-    pub keys: Vec<KeyDef>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct KeyDef {
-    /// Seconds from the start, increasing.
-    pub t: f64,
-    /// `[pitch, yaw, roll]` in degrees per part name; a part left out is at rest (0, 0, 0).
-    #[serde(default)]
-    pub angles: std::collections::BTreeMap<String, [f64; 3]>,
-}
-
-impl ImpostorDef {
-    /// Checks the sprite settings; `animations` are the object's character animations
-    /// (empty without a character).
-    pub fn check(&self, animations: &[AnimDef]) -> Result<()> {
-        let [w, h] = self.size;
-        if !w.is_power_of_two()
-            || !h.is_power_of_two()
-            || !(8..=64).contains(&w)
-            || !(8..=128).contains(&h)
-        {
-            bail!("size {w}x{h}: powers of two, 8 to 64 wide and 8 to 128 high");
-        }
-        if ![4, 8, 16].contains(&self.directions) {
-            bail!("directions must be 4, 8 or 16");
-        }
-        for f in &self.frames {
-            if let Some(a) = &f.animation {
-                let anim = animations.iter().find(|x| &x.name == a).with_context(|| {
-                    format!("frame: no animation is named {a:?} (only a character has animations)")
-                })?;
-                if !(0.0..=anim.duration).contains(&f.t) {
-                    bail!("frame {a:?}: t must be within its duration");
-                }
-            }
-        }
-        Ok(())
-    }
-}
-
-/// Most parts of a character (`E_CHARACTER_MAX_PARTS`).
-pub const MAX_PARTS: usize = 16;
-
-impl CharacterDef {
-    /// Checks the skeleton and the animations against the object's meshes; returns the
-    /// parent index of each part (255 for a root).
-    pub fn check(&self, meshes: &[MeshDef]) -> Result<Vec<u8>> {
-        let n = self.parts.len();
-        if n == 0 || n > MAX_PARTS {
-            bail!("a character has 1 to {MAX_PARTS} parts, got {n}");
-        }
-        let mut parents = Vec::new();
-        let mut used = std::collections::HashSet::new();
-        for (i, p) in self.parts.iter().enumerate() {
-            crate::project::check_name(&p.name).with_context(|| format!("part {i}"))?;
-            if self.parts[..i].iter().any(|q| q.name == p.name) {
-                bail!("two parts are named {:?}", p.name);
-            }
-            parents.push(match &p.parent {
-                None => 255,
-                Some(q) => self.parts[..i].iter().position(|x| x.name == *q).with_context(|| {
-                    format!("part {:?}: its parent {q:?} must be a part listed before it", p.name)
-                })? as u8,
-            });
-            if !meshes.iter().any(|m| m.name == p.mesh) {
-                bail!("part {:?}: mesh {:?} is not in \"meshes\"", p.name, p.mesh);
-            }
-            if !used.insert(p.mesh.as_str()) {
-                bail!("mesh {:?} belongs to two parts", p.mesh);
-            }
-        }
-        if let Some(m) = meshes.iter().find(|m| !used.contains(m.name.as_str())) {
-            bail!("mesh {:?} belongs to no part (every mesh of a character is a part)", m.name);
-        }
-        let mut names = std::collections::HashSet::new();
-        for a in &self.animations {
-            let ctx = || format!("animation {:?}", a.name);
-            crate::project::check_name(&a.name).with_context(ctx)?;
-            if !names.insert(a.name.as_str()) {
-                bail!("two animations are named {:?}", a.name);
-            }
-            if !(a.duration > 0.0 && a.duration <= 65.0) {
-                bail!("{}: duration must be in (0, 65] seconds", ctx());
-            }
-            if a.keys.is_empty() {
-                bail!("{}: needs at least one key", ctx());
-            }
-            for (k, key) in a.keys.iter().enumerate() {
-                if !(0.0..=a.duration).contains(&key.t) || (k > 0 && key.t <= a.keys[k - 1].t) {
-                    bail!("{}: key times must increase within 0..=duration", ctx());
-                }
-                if let Some(p) =
-                    key.angles.keys().find(|p| !self.parts.iter().any(|q| &q.name == *p))
-                {
-                    bail!("{}: no part is named {p:?}", ctx());
-                }
-            }
-        }
-        Ok(parents)
-    }
-}
-
-/// A volume as written in the file (docs/formats.md §5.1).
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct VolumeDef {
-    /// `solid`, `detail`, `collision`, `zone` or `occluder`.
-    pub role: String,
-    /// Zones only: `DATA_TAG_<TAG>`.
-    pub tag: Option<String>,
-    /// 3 to 8 points `[x, z]` of a convex polygon, metres from the object's origin.
-    pub base: Vec<[f64; 2]>,
-    /// A height, or one per base point (coplanar).
-    pub bottom: serde_json::Value,
-    pub top: serde_json::Value,
-    /// Drawn roles: one material name, or `{ "top", "sides", "bottom" }`; `"none"` hides.
-    pub material: Option<serde_json::Value>,
-    /// Metres per texture repeat (default 2, one repeat per cell like the terrain).
-    pub uv_scale: Option<f64>,
-}
-
-/// What a volume does.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Role {
-    Solid,
-    Detail,
-    Collision,
-    Zone,
-    Occluder,
-}
-
-impl Role {
-    pub fn drawn(self) -> bool {
-        matches!(self, Role::Solid | Role::Detail)
-    }
-    pub fn blocks(self) -> bool {
-        matches!(self, Role::Solid | Role::Collision)
-    }
-    /// Hides what is behind it for the PVS.
-    pub fn occludes(self) -> bool {
-        matches!(self, Role::Solid | Role::Collision | Role::Occluder)
-    }
-}
-
-/// A checked volume in object space: the base counter-clockwise seen from above (the
-/// interior is where `(b - a) x (p - a) <= 0` on X/Z), one bottom and top height per point.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Volume {
-    pub role: Role,
-    pub tag: Option<String>,
-    pub base: Vec<[f64; 2]>,
-    pub bottom: Vec<f64>,
-    pub top: Vec<f64>,
-    /// Materials of the top, the sides and the bottom (`None`: not drawn).
-    pub materials: [Option<String>; 3],
-    pub uv_scale: f64,
-}
-
-/// Tolerance of the coplanarity and convexity checks, in metres.
-const VOLUME_EPS: f64 = 1e-6;
-
-/// The plane `(h0, gx, gz)` through `heights` over `base`, with `h = h0 + gx (x - x0) +
-/// gz (z - z0)` and `(x0, z0)` the first point; an error when they are not coplanar.
-pub fn fit_plane(base: &[[f64; 2]], heights: &[f64]) -> Result<(f64, f64, f64)> {
-    let [x0, z0] = base[0];
-    let h0 = heights[0];
-    if heights.iter().all(|&h| (h - h0).abs() <= VOLUME_EPS) {
-        return Ok((h0, 0.0, 0.0));
-    }
-    // Two edges from point 0 that are not parallel give the plane.
-    let n = base.len();
-    for i in 1..n {
-        for j in i + 1..n {
-            let (ax, az, ah) = (base[i][0] - x0, base[i][1] - z0, heights[i] - h0);
-            let (bx, bz, bh) = (base[j][0] - x0, base[j][1] - z0, heights[j] - h0);
-            let det = ax * bz - az * bx;
-            if det.abs() < VOLUME_EPS {
-                continue;
-            }
-            let gx = (ah * bz - az * bh) / det;
-            let gz = (ax * bh - ah * bx) / det;
-            for k in 0..n {
-                let h = h0 + gx * (base[k][0] - x0) + gz * (base[k][1] - z0);
-                if (h - heights[k]).abs() > 1e-4 {
-                    bail!("the heights {heights:?} are not on one plane");
-                }
-            }
-            return Ok((h0, gx, gz));
-        }
-    }
-    bail!("the base has no area")
-}
-
-impl VolumeDef {
-    /// Checks the volume and puts it in the [`Volume`] form.
-    pub fn check(&self) -> Result<Volume> {
-        let role = match self.role.as_str() {
-            "solid" => Role::Solid,
-            "detail" => Role::Detail,
-            "collision" => Role::Collision,
-            "zone" => Role::Zone,
-            "occluder" => Role::Occluder,
-            r => bail!("role {r:?}: use solid, detail, collision, zone or occluder"),
-        };
-        match (&self.tag, role) {
-            (None, Role::Zone) => bail!("a zone needs a \"tag\""),
-            (Some(_), r) if r != Role::Zone => bail!("only a zone has a \"tag\""),
-            (Some(t), _) => crate::project::check_name(t).context("tag")?,
-            _ => {}
-        }
-        let n = self.base.len();
-        if !(3..=8).contains(&n) {
-            bail!("the base has {n} points, it needs 3 to 8");
-        }
-        let heights = |v: &serde_json::Value, what: &str| -> Result<Vec<f64>> {
-            match v {
-                serde_json::Value::Number(x) => Ok(vec![x.as_f64().unwrap(); n]),
-                serde_json::Value::Array(a) if a.len() == n => a
-                    .iter()
-                    .map(|x| x.as_f64().with_context(|| format!("{what}: {x} is not a number")))
-                    .collect(),
-                _ => bail!("{what} must be a height or one height per base point ({n})"),
-            }
-        };
-        let (mut base, mut bottom, mut top) =
-            (self.base.clone(), heights(&self.bottom, "bottom")?, heights(&self.top, "top")?);
-        // Signed area on X/Z: negative when counter-clockwise seen from above.
-        let area: f64 = (0..n)
-            .map(|i| {
-                let (a, b) = (base[i], base[(i + 1) % n]);
-                a[0] * b[1] - b[0] * a[1]
-            })
-            .sum();
-        if area.abs() < VOLUME_EPS {
-            bail!("the base has no area");
-        }
-        if area > 0.0 {
-            // Either direction is accepted; the engine wants counter-clockwise from above.
-            base.reverse();
-            bottom.reverse();
-            top.reverse();
-        }
-        for i in 0..n {
-            let (a, b, c) = (base[i], base[(i + 1) % n], base[(i + 2) % n]);
-            let cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
-            if cross > VOLUME_EPS {
-                bail!("the base {:?} is not convex", self.base);
-            }
-        }
-        if (0..n).any(|i| top[i] < bottom[i] - VOLUME_EPS) {
-            bail!("the top is below the bottom");
-        }
-        fit_plane(&base, &bottom).context("bottom")?;
-        fit_plane(&base, &top).context("top")?;
-        let materials = if role.drawn() {
-            let name = |v: &serde_json::Value| -> Result<Option<String>> {
-                match v.as_str() {
-                    Some("none") => Ok(None),
-                    Some(s) => Ok(Some(s.to_string())),
-                    None => bail!("a material is a name, got {v}"),
-                }
-            };
-            match &self.material {
-                None => bail!("a drawn volume ({}) needs a \"material\"", self.role),
-                Some(v @ serde_json::Value::String(_)) => {
-                    let m = name(v)?;
-                    [m.clone(), m.clone(), m]
-                }
-                Some(serde_json::Value::Object(o)) => {
-                    if let Some(k) =
-                        o.keys().find(|k| !["top", "sides", "bottom"].contains(&k.as_str()))
-                    {
-                        bail!("material: unknown face {k:?} (top, sides, bottom)");
-                    }
-                    let get =
-                        |k: &str| -> Result<Option<String>> { o.get(k).map_or(Ok(None), name) };
-                    [get("top")?, get("sides")?, get("bottom")?]
-                }
-                Some(v) => bail!("material must be a name or {{top, sides, bottom}}, got {v}"),
-            }
-        } else {
-            if self.material.is_some() || self.uv_scale.is_some() {
-                bail!("a {} volume is not drawn: no material", self.role);
-            }
-            [None, None, None]
-        };
-        let uv_scale = self.uv_scale.unwrap_or(2.0);
-        if uv_scale <= 0.0 {
-            bail!("uv_scale must be positive");
-        }
-        Ok(Volume { role, tag: self.tag.clone(), base, bottom, top, materials, uv_scale })
-    }
-}
 
 /// The faces of a drawn volume, as raw triangles in object space.
 pub fn volume_triangles(
@@ -467,37 +64,6 @@ pub fn volume_triangles(
     Ok(tris)
 }
 
-/// Full meshes with at most this many triangles get no generated far mesh.
-pub const BOX_LOD_MIN_TRIS: usize = 12;
-
-fn default_lod() -> [f64; 3] {
-    [16.0, 24.0, DRAW_DISTANCE_M]
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MeshDef {
-    /// Unique in the object.
-    pub name: String,
-    /// Metres from the object's origin.
-    pub vertices: Vec<[f64; 3]>,
-    pub faces: Vec<FaceDef>,
-}
-
-#[derive(Debug, Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct FaceDef {
-    /// Vertex numbers of a convex polygon, counter-clockwise seen from outside.
-    pub v: Vec<usize>,
-    /// A material of the project file.
-    pub material: String,
-    /// One `[u, v]` per vertex, in texture repeats; needed by textured materials only.
-    pub uv: Option<Vec<[f64; 2]>>,
-    /// Also draw the back of the face.
-    #[serde(default)]
-    pub double_sided: bool,
-}
-
 /// What an object needs from the project: its materials, resolved into the library on first
 /// use.
 pub struct Materials<'a> {
@@ -537,76 +103,6 @@ impl<'a> Materials<'a> {
         self.resolved.insert(name.to_string(), r);
         self.used.insert(name.to_string());
         Ok(r)
-    }
-}
-
-/// The far LOD mesh an object asks for.
-pub enum FarMesh {
-    /// Generated box when the full mesh has more than [`BOX_LOD_MIN_TRIS`] triangles.
-    Auto,
-    /// No far mesh.
-    None,
-    /// An authored mesh.
-    Mesh(Box<MeshDef>),
-}
-
-impl Object {
-    pub fn load(path: &Path) -> Result<Self> {
-        let o: Object = crate::project::read_json(path)?;
-        o.validate().with_context(|| format!("invalid object {}", path.display()))?;
-        Ok(o)
-    }
-
-    fn validate(&self) -> Result<()> {
-        check_header(&self.format, self.version, OBJECT_FORMAT)?;
-        let l = self.lod;
-        if !(0.0 < l[0] && l[0] <= l[1] && l[1] <= l[2] && l[2] <= DRAW_DISTANCE_M) {
-            bail!(
-                "lod must be [full, far, impostor] with 0 < full <= far <= impostor <= \
-                 {DRAW_DISTANCE_M} (the draw distance), got {l:?}"
-            );
-        }
-        for (i, v) in self.volumes.iter().enumerate() {
-            v.check().with_context(|| format!("volume {i}"))?;
-        }
-        if !self.attachments.is_empty() {
-            bail!("\"attachments\" are not implemented yet (docs/formats.md §10, step 6)");
-        }
-        if let Some(c) = &self.character {
-            c.check(&self.meshes).context("character")?;
-        }
-        if let Some(im) = &self.impostor {
-            let anims = self.character.as_ref().map_or(&[][..], |c| &c.animations[..]);
-            im.check(anims).context("impostor")?;
-        }
-        if self.meshes.is_empty()
-            && !self
-                .volumes
-                .iter()
-                .any(|v| v.role != "collision" && v.role != "zone" && v.role != "occluder")
-        {
-            bail!("an object needs something drawn: a mesh, or a solid or detail volume");
-        }
-        let mut seen = std::collections::HashSet::new();
-        for m in &self.meshes {
-            if !seen.insert(m.name.as_str()) {
-                bail!("two meshes are named {:?}", m.name);
-            }
-        }
-        self.far().map(|_| ())
-    }
-
-    pub fn far(&self) -> Result<FarMesh> {
-        match &self.far_mesh {
-            None => Ok(FarMesh::Auto),
-            Some(serde_json::Value::String(s)) if s == "none" => Ok(FarMesh::None),
-            Some(serde_json::Value::String(s)) => {
-                bail!("far_mesh: {s:?} is not a mesh; the only keyword is \"none\"")
-            }
-            Some(v) => {
-                Ok(FarMesh::Mesh(Box::new(serde_json::from_value(v.clone()).context("far_mesh")?)))
-            }
-        }
     }
 }
 
@@ -682,7 +178,7 @@ pub fn character(
         let tris = triangles(&[&local], mats, lib)?;
         let m = mesh::build_mesh(&format!("{name} {}", p.name), &tris, light, &mut lib.warnings)?;
         let base =
-            if parents[i] == 255 { [0.0; 3] } else { c.parts[usize::from(parents[i])].joint };
+            if parents[i] == PART_ROOT { [0.0; 3] } else { c.parts[usize::from(parents[i])].joint };
         let mut joint = [0i16; 3];
         for k in 0..3 {
             joint[k] = m_to_8_8(p.joint[k] - base[k])
@@ -703,7 +199,7 @@ pub fn character(
             let mut angles = Vec::new();
             for key in &a.keys {
                 for p in &c.parts {
-                    let ang = key.angles.get(&p.name).copied().unwrap_or([0.0; 3]);
+                    let ang = key.angles_of(&p.name);
                     angles.extend(ang.map(crate::ir::degrees_to_angle));
                 }
             }
@@ -800,7 +296,7 @@ fn character_poses(
             }
         }
         let base =
-            if parents[i] == 255 { [0.0; 3] } else { c.parts[usize::from(parents[i])].joint };
+            if parents[i] == PART_ROOT { [0.0; 3] } else { c.parts[usize::from(parents[i])].joint };
         parts.push(PosePart {
             tris: triangles(&[&local], mats, lib)?,
             joint: std::array::from_fn(|k| p.joint[k] - base[k]),
@@ -827,7 +323,7 @@ fn character_poses(
                     c.parts
                         .iter()
                         .map(|p| {
-                            let g = |k: &KeyDef| k.angles.get(&p.name).copied().unwrap_or([0.0; 3]);
+                            let g = |k: &KeyDef| k.angles_of(&p.name);
                             let (x, y) = (g(k0), g(k1));
                             std::array::from_fn(|n| x[n] + (y[n] - x[n]) * f)
                         })

@@ -1,0 +1,137 @@
+//! The source files of a project: reading and checking them (`docs/formats.md`).
+//!
+//! [`Sources::load`] reads a project file and everything it compiles: its scenes with their
+//! terrain grids, the objects and the cutscenes. Each file is checked on its own here (JSON
+//! keys, `format` and `version`, names, ranges). The references between files (objects,
+//! materials, textures, texts, spawns) are checked when [`crate::compile`] turns the sources
+//! into the IR, which also reads the images (textures and font).
+//!
+//! Nothing here depends on the compile passes or on the generated C, so another tool (an
+//! editor) can use it to open a project, and the format types to read single files.
+//!
+//! One file per format: [`project`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
+//! images), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`file`]
+//! holds the rules they share.
+
+pub mod character;
+pub mod cutscene;
+pub mod file;
+pub mod object;
+pub mod pgm;
+pub mod project;
+pub mod scene;
+pub mod terrain;
+pub mod volume;
+
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result, bail};
+
+use self::cutscene::Cutscene;
+use self::object::{OBJECT_SUFFIX, Object};
+use self::project::Project;
+use self::scene::{SCENE_SUFFIX, Scene};
+
+/// Most scenes of one project.
+pub const MAX_SCENES: usize = 255;
+
+/// A scene file.
+#[derive(Debug, Clone)]
+pub struct SceneSource {
+    /// File name without `.scene.json`.
+    pub name: String,
+    pub scene: Scene,
+}
+
+/// An object file.
+#[derive(Debug, Clone)]
+pub struct ObjectSource {
+    /// File name without `.object.json`.
+    pub name: String,
+    pub path: PathBuf,
+    pub object: Object,
+}
+
+/// A cutscene file of one of the compiled scenes.
+#[derive(Debug, Clone)]
+pub struct CutsceneSource {
+    /// File name without `.cutscene.json`.
+    pub name: String,
+    pub path: PathBuf,
+    /// Index into [`Sources::scenes`] of the scene it plays in.
+    pub scene: usize,
+    pub cutscene: Cutscene,
+}
+
+/// Every source file of a project.
+#[derive(Debug, Clone)]
+pub struct Sources {
+    /// The assets directory: the project file, `scenes/`, `objects/`, `textures/`…
+    pub assets_dir: PathBuf,
+    pub project: Project,
+    /// The scenes to compile (the project's `scenes` list, else every file of `scenes/`), in
+    /// alphabetical order: the scene index order.
+    pub scenes: Vec<SceneSource>,
+    /// Index of the start scene in `scenes`.
+    pub start: usize,
+    /// Every file of `objects/`, in alphabetical order: the prefab index order.
+    pub objects: Vec<ObjectSource>,
+    /// The cutscenes of the compiled scenes, in alphabetical order.
+    pub cutscenes: Vec<CutsceneSource>,
+}
+
+impl Sources {
+    /// Loads and checks the project file `project_name` of `assets_dir` and the files it
+    /// compiles. The first invalid file is the error.
+    pub fn load(assets_dir: &Path, project_name: &str) -> Result<Self> {
+        let project = Project::load(&assets_dir.join(project_name))?;
+        let (scenes, start) = load_scenes(&assets_dir.join("scenes"), &project)?;
+        let objects = load_objects(&assets_dir.join("objects"))?;
+        let cutscenes = cutscene::load_all(assets_dir, &scenes)?;
+        Ok(Self {
+            assets_dir: assets_dir.to_path_buf(),
+            project,
+            scenes,
+            start,
+            objects,
+            cutscenes,
+        })
+    }
+}
+
+/// The scenes the project compiles, and the index of its start scene.
+fn load_scenes(dir: &Path, project: &Project) -> Result<(Vec<SceneSource>, usize)> {
+    let mut names: Vec<String> = match &project.scenes {
+        Some(list) => list.clone(),
+        None => file::scan(dir, SCENE_SUFFIX)?.into_iter().map(|(n, _)| n).collect(),
+    };
+    names.sort();
+    names.dedup();
+    let start = names.iter().position(|n| *n == project.start.scene).with_context(|| {
+        format!(
+            "project: the start scene {:?} is not among the scenes ({})",
+            project.start.scene,
+            names.join(", ")
+        )
+    })?;
+    if names.len() > MAX_SCENES {
+        bail!("more than {MAX_SCENES} scenes");
+    }
+    let mut scenes = Vec::new();
+    for name in names {
+        file::check_name(&name).with_context(|| format!("scene {name:?}"))?;
+        let scene = Scene::load(&dir.join(format!("{name}{SCENE_SUFFIX}")))?;
+        scenes.push(SceneSource { name, scene });
+    }
+    Ok((scenes, start))
+}
+
+fn load_objects(dir: &Path) -> Result<Vec<ObjectSource>> {
+    file::scan(dir, OBJECT_SUFFIX)?
+        .into_iter()
+        .map(|(name, path)| {
+            let object = Object::load(&path)?;
+            Ok(ObjectSource { name, path, object })
+        })
+        .collect()
+}

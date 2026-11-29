@@ -19,12 +19,15 @@ use crate::ir::{
 };
 use crate::library::Library;
 use crate::mesh::{self, Lighting};
-use crate::object::{self, BOX_LOD_MIN_TRIS, FarMesh, Materials, Object};
+use crate::object::{self, Materials};
 use crate::palette;
-use crate::project::{self, DEFAULT_PROJECT, Project};
 use crate::pvs;
 use crate::roads;
-use crate::scene::{self, MapContext, Scene, Sphere};
+use crate::scene::{self, MapContext, Sphere};
+use crate::source::object::{BOX_LOD_MIN_TRIS, FarMesh};
+use crate::source::project::{DEFAULT_PROJECT, Project};
+use crate::source::scene::Scene;
+use crate::source::{ObjectSource, SceneSource, Sources};
 
 pub struct Compiled {
     pub game: IrGame,
@@ -47,29 +50,15 @@ pub fn compile(assets_dir: &Path) -> Result<Compiled> {
 /// Same as [`compile`] with another project file of `assets_dir` (e.g. `test.project.json`,
 /// which `extends` the game's with another start scene).
 pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled> {
-    let project = Project::load(&assets_dir.join(project_name))?;
-    let dir = assets_dir.join("scenes");
-    let mut names: Vec<String> = match &project.scenes {
-        Some(list) => list.clone(),
-        None => project::scan(&dir, ".scene.json")?.into_iter().map(|(n, _)| n).collect(),
-    };
-    names.sort();
-    names.dedup();
-    let start = names.iter().position(|n| *n == project.start.scene).with_context(|| {
-        format!(
-            "project: the start scene {:?} is not among the scenes ({})",
-            project.start.scene,
-            names.join(", ")
-        )
-    })?;
-    if names.len() > 255 {
-        bail!("more than 255 scenes");
-    }
-    let mut scenes = Vec::new();
-    for n in &names {
-        project::check_name(n).with_context(|| format!("scene {n:?}"))?;
-        scenes.push(Scene::load(&dir.join(format!("{n}.scene.json")))?);
-    }
+    compile_sources(Sources::load(assets_dir, project_name)?)
+}
+
+/// Checks the references between the sources, reads their images and quantizes everything
+/// into the IR.
+pub fn compile_sources(sources: Sources) -> Result<Compiled> {
+    let Sources { assets_dir, project, scenes, start, objects, cutscenes } = sources;
+    let (names, scenes): (Vec<String>, Vec<Scene>) =
+        scenes.into_iter().map(|SceneSource { name, scene }| (name, scene)).unzip();
     let fog_end_m = scenes[start].environment.fog.range().1;
     let mut lib = Library::new(assets_dir.join("textures"));
     let mut mats = Materials::new(&project.materials);
@@ -100,8 +89,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
     let mut meshes: Vec<IrMesh> = Vec::new();
     let mut prefabs = Vec::new();
     let mut prefab_volumes = Vec::new();
-    for (name, path) in project::scan(&assets_dir.join("objects"), ".object.json")? {
-        let obj = Object::load(&path)?;
+    for ObjectSource { name, path, object: obj } in objects {
         let ctx = || format!("object {name:?} ({})", path.display());
         let full = object::full_mesh(&name, &obj, &mut mats, &mut lib, &light).with_context(ctx)?;
 
@@ -147,8 +135,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
                 obj.lod[2]
             ));
         }
-        let volumes =
-            obj.volumes.iter().map(|v| v.check()).collect::<Result<Vec<_>>>().with_context(ctx)?;
+        let volumes = obj.checked_volumes().with_context(ctx)?;
         prefab_volumes.push(volumes);
         let mesh_full = meshes.len() as u16;
         meshes.push(full);
@@ -318,7 +305,7 @@ pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled
     let maps: Vec<(&str, &IrMap)> = ir_scenes.iter().map(|s| (s.name.as_str(), &s.map)).collect();
     let known =
         cutscene::Known { prefabs: &prefabs, player_prefab, font: font.as_ref(), scenes: &maps };
-    let (cutscenes, events) = cutscene::load_all(assets_dir, &known)?;
+    let (cutscenes, events) = cutscene::build_all(&cutscenes, &known)?;
     let intro = match &project.start.cutscene {
         None => None,
         Some(n) => {

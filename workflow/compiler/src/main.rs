@@ -3,7 +3,8 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use tinyengine_compiler::{compile, project, report, write_outputs};
+use tinyengine_compiler::source::project;
+use tinyengine_compiler::{compile, report, write_outputs};
 
 /// Compiles tinyengine assets (JSON project, scenes and objects, PNG textures) into data.c / data.h.
 #[derive(Parser)]
