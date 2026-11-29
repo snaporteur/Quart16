@@ -1,5 +1,5 @@
 # The host tools of tinyengine: one Cargo workspace, one Cargo.lock, one target directory.
-# A new tool (the editor) is a new folder here, added to `members`.
+# A new tool is a new folder here, added to `members`.
 
 [workspace]
 members = ["compiler", "test_assets_gen"]

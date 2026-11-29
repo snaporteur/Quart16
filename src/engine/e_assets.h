@@ -1,14 +1,14 @@
 /*
  * e_assets.h - read-only game data formats: the contract with workflow/compiler/.
  *
- * Contract header (task T0). The Rust compiler (task T3) emits data.c, a tree of
+ * The asset compiler (workflow/compiler) emits data.c, a tree of
  * `static const` objects of these types rooted at one e_game_data. The engine
  * reads them in place, from flash; nothing here is ever written at runtime.
  *
- * Any change to a struct, a flag or a constant of this file must be made in the
- * same pull request as the matching compiler change, and must bump
- * E_ASSETS_VERSION. Struct sizes that do not depend on the pointer size are
- * pinned with E_STATIC_ASSERT at the end of the file.
+ * Any change to a struct, a flag or a constant of this file must be made
+ * together with the matching compiler change, and must bump E_ASSETS_VERSION.
+ * Struct sizes that do not depend on the pointer size are pinned with
+ * E_STATIC_ASSERT at the end of the file.
  *
  * ---------------------------------------------------------------------------
  * Conventions
@@ -24,8 +24,9 @@
  *   - multiples of E_HEIGHT_STEP (0.25 m) for cell heights.
  *   E_VTX_SHIFT converts: e_fx = (int32_t)v << (E_FX_SHIFT - E_VTX_SHIFT).
  *
- * Rotations: yaw only, as an e_angle around +Y; positive turns
- * counter-clockwise seen from above (+X towards -Z).
+ * Rotations: e_angles. Yaw is around +Y; positive turns counter-clockwise seen
+ * from above (+X towards -Z). An instance may also be tilted (pitch and roll,
+ * e_instance).
  *
  * Winding: a face is front-facing when its vertices are counter-clockwise seen
  * from the outside, in world space (the OBJ / OpenGL convention).
@@ -40,8 +41,7 @@
 #include "e_types.h"
 #include "e_config.h"
 
-/* Version of this format. e_init refuses data with another version.
- * 3: the road graph (e_road_node, e_road_lane, e_road_graph, e_game_data.roads). */
+/* Version of this format. e_init refuses data with another version. */
 #define E_ASSETS_VERSION 13u
 
 /* ------------------------------------------------------------------------- */
@@ -125,7 +125,7 @@ typedef struct e_mesh {
  * light. Fog level 0 is no fog, E_FOG_LEVELS - 1 is the sky colour of
  * e_game_data (fog level f blends towards it by f / (E_FOG_LEVELS - 1)).
  *
- * The table is packed (version 2): a row only holds the `ncolors` entries the
+ * The table is packed: a row only holds the `ncolors` entries the
  * game uses (every texel and material colour index is below ncolors), and
  * `rows` gives, for each of the E_SHADE_ROWS (fog, light) pairs, the offset of
  * its row in `shade`, so identical rows (all the light levels of the last fog
@@ -233,7 +233,7 @@ enum {
  * E_DRAW_DISTANCE.
  */
 /* ------------------------------------------------------------------------- */
-/* Sprite impostors (version 10; for any prefab since version 11)            */
+/* Sprite impostors (any prefab may have them)                               */
 /* ------------------------------------------------------------------------- */
 
 /* A frame of an impostor: the pose of animation `anim` at `t` ms. */
@@ -274,7 +274,7 @@ typedef struct e_impostor {
 } e_impostor;
 
 /* ------------------------------------------------------------------------- */
-/* Limbed characters (version 9)                                             */
+/* Limbed characters                                                         */
 /* ------------------------------------------------------------------------- */
 
 /* No parent: the part that hangs from the character's origin. */
@@ -326,14 +326,14 @@ typedef struct e_prefab {
                                          character, all its parts at rest */
     e_fx    lod_dist[E_LOD_COUNT];    /* max distance of each level, metres */
     uint8_t impostor_material;        /* index into e_game_data.materials */
-    uint8_t impostor_texture;         /* reserved: E_NO_TEXTURE in version 1 */
+    uint8_t impostor_texture;         /* reserved, E_NO_TEXTURE */
     uint8_t flags;                    /* reserved, 0 */
     uint8_t pad;
-    const e_character *character;     /* limbed character (version 9), or
-                                         NULL; its parts are posed at the full
-                                         level (e_draw_prefab_anim) */
-    const e_impostor *impostor;       /* sprites for the impostor level
-                                         (version 11), or NULL: a box */
+    const e_character *character;     /* limbed character, or NULL; its parts
+                                         are posed at the full level
+                                         (e_draw_prefab_anim) */
+    const e_impostor *impostor;       /* sprites for the impostor level, or
+                                         NULL: a box */
 } e_prefab;
 
 /*
@@ -342,7 +342,7 @@ typedef struct e_prefab {
  * metres; an instance belongs to the chunk that contains its position, and the
  * chunk bounding box includes the instance's bounding sphere.
  * An instance's collisions and zones are its object's volumes, placed in the
- * world by the compiler (e_volume, version 6). Instances are numbered in the
+ * world by the compiler (e_volume). Instances are numbered in the
  * order of e_game_data.instances: chunk after chunk, in each chunk's order.
  */
 typedef struct e_instance {
@@ -350,7 +350,7 @@ typedef struct e_instance {
     int16_t  x, y, z;   /* pivot position in the chunk, 8.8 metres */
     e_angle  yaw;       /* rotation around +Y; multiples of E_ANGLE_QUARTER are
                            the common, cheapest case */
-    e_angle  pitch;     /* tilt (version 8): R = Ry(yaw) Rx(pitch) Rz(roll), as */
+    e_angle  pitch;     /* tilt: R = Ry(yaw) Rx(pitch) Rz(roll), as */
     e_angle  roll;      /* e_draw_prefab_rot; 0 and 0 for an upright object */
     uint8_t  flags;     /* reserved, 0 */
     uint8_t  pad;
@@ -361,16 +361,17 @@ typedef struct e_instance {
 /* ------------------------------------------------------------------------- */
 
 /* e_cell.flags */
-#define E_CELL_SOLID    0x01u /* impassable column from the ground up to `height`
-                                 (walls, building footprints); it blocks the
-                                 player and the camera ray */
-                              /* 0x02: reserved (E_CELL_STAIR until version 4;
-                                 stairs are now sloped cells) */
+#define E_CELL_SOLID    0x01u /* impassable column from the ground up to `height`;
+                                 it blocks bodies and the camera ray. For the
+                                 map border and hand-built maps: compiled
+                                 scenes use volumes */
+                              /* 0x02: unused */
 #define E_CELL_NO_FLOOR 0x04u /* the grid does not draw this cell's top: an
                                  instance mesh covers it (buildings, ramps) */
-#define E_CELL_WATER    0x08u /* reserved for later (not walkable, no floor) */
-#define E_CELL_SLOPED   0x10u /* the corners differ (version 5): `slope` indexes
-                                 the chunk's e_slope table */
+#define E_CELL_WATER    0x08u /* reserved, never emitted by the compiler; the
+                                 AI's walkers do not step on it */
+#define E_CELL_SLOPED   0x10u /* the corners differ: `slope` indexes the
+                                 chunk's e_slope table */
 #define E_CELL_STEEP    0x20u /* a triangle of the slope rises more than 45
                                  degrees: a wall for movement (e_world.h); only
                                  with E_CELL_SLOPED */
@@ -383,7 +384,7 @@ typedef struct e_instance {
  * that height (unless E_CELL_NO_FLOOR); the vertical sides between cells of
  * different heights use the same material.
  *
- * A sloped cell (E_CELL_SLOPED, version 5) has four corner heights, stored in
+ * A sloped cell (E_CELL_SLOPED) has four corner heights, stored in
  * chunk->slopes[slope]; its `height` is the highest corner (what the raycast,
  * the PVS and the bounding boxes use). Its surface is two triangles split
  * along the north-west / south-east diagonal; with u east and v south in
@@ -403,7 +404,7 @@ typedef struct e_cell {
 enum { E_SLOPE_NW = 0, E_SLOPE_NE = 1, E_SLOPE_SW = 2, E_SLOPE_SE = 3 };
 
 /*
- * The corners of a sloped cell (version 5). 6 bytes. Heights in E_HEIGHT_STEP
+ * The corners of a sloped cell. 6 bytes. Heights in E_HEIGHT_STEP
  * units, at least one of them differs from the others. light[] is the
  * precomputed face light (0-255, as e_face.light) of the two triangles:
  * [0] NW-NE-SE, [1] NW-SE-SW.
@@ -433,12 +434,13 @@ typedef struct e_slope {
  * camera's region at the lowest level that covers its height. pvs == NULL
  * (npvs == 0) means "everything is potentially visible".
  * The compiler's algorithm is described in workflow/compiler/src/pvs.rs. It assumes
- * that SOLID cells are opaque up to their top (the meshes that draw them fill
- * their footprint) and that the camera is never inside a SOLID column.
+ * that SOLID cells, and the cells a hiding volume covers (solid, collision or
+ * occluder role), are opaque columns (what draws them fills them) and that the
+ * camera is never inside one.
  */
 
 /* ------------------------------------------------------------------------- */
-/* Volumes, zones and props (version 6)                                      */
+/* Volumes, zones and props                                                  */
 /* ------------------------------------------------------------------------- */
 
 /* A point of a volume's base, world metres. */
@@ -509,10 +511,10 @@ typedef struct e_chunk {
     const uint8_t    *packed;     /* compressed payload, or NULL */
     const uint16_t   *pvs;        /* E_PVS_MASKS visibility masks (above), or
                                      NULL: no PVS, draw every active chunk */
-    const e_slope    *slopes;     /* nslopes corner sets of the sloped cells
-                                     (version 5), or NULL */
-    const e_volref   *vols;       /* nvols volumes that overlap the chunk
-                                     (version 6), or NULL */
+    const e_slope    *slopes;     /* nslopes corner sets of the sloped cells,
+                                     or NULL */
+    const e_volref   *vols;       /* nvols volumes that overlap the chunk, or
+                                     NULL */
     uint32_t packed_size;         /* bytes of `packed`, 0 when uncompressed */
     uint16_t ninstances;
     uint16_t npvs;                /* entries of `pvs`: E_PVS_MASKS or 0 */
@@ -527,14 +529,13 @@ typedef struct e_chunk {
 } e_chunk;
 
 /* ------------------------------------------------------------------------- */
-/* Road graph (version 3)                                                    */
+/* Road graph                                                                */
 /* ------------------------------------------------------------------------- */
 
 /*
  * The road network the traffic AI drives on, derived by the compiler
  * (workflow/compiler/src/roads.rs) from the cells whose ground is the
- * manifest's ground named "road". Read in place from flash through
- * e_roads.h; the engine itself never uses it.
+ * terrain material named "road". Read in place from flash through e_roads.h.
  *
  * Model (orthogonal street grid):
  *   - a node is a junction (a rectangle of road cells where roads cross, meet
@@ -550,8 +551,8 @@ typedef struct e_chunk {
  *     lane to the start of any lane leaving that node stays on road cells (the
  *     node area is a rectangle of road): that is how a car crosses a junction
  *     or makes a U-turn;
- *   - lanes are straight. In version 3 they are also axis-aligned (heading a
- *     multiple of E_ANGLE_QUARTER), but code should not rely on that.
+ *   - lanes are straight. The compiler also makes them axis-aligned (heading
+ *     a multiple of E_ANGLE_QUARTER), but code should not rely on that.
  *
  * Units: positions are unsigned, in E_ROAD_POS units of 1/16 m (0 to
  * 4096 m), world X / Z like everything else; directions are unit vectors in
@@ -637,7 +638,7 @@ typedef struct e_road_graph {
 /* ------------------------------------------------------------------------- */
 
 /*
- * The bitmap font (version 12): `nglyphs` glyphs of w x h pixels, one bit per
+ * The bitmap font: `nglyphs` glyphs of w x h pixels, one bit per
  * pixel. 12 bytes on the devices.
  */
 typedef struct e_font {
@@ -650,7 +651,7 @@ typedef struct e_font {
 } e_font;
 
 /* ------------------------------------------------------------------------- */
-/* Cutscenes (version 13)                                                    */
+/* Cutscenes                                                                 */
 /* ------------------------------------------------------------------------- */
 
 /*
@@ -744,7 +745,7 @@ typedef struct e_cutscene {
  *     chunk (cx, cz) = chunks[cz * chunks_w + cx]
  * so the world spans X in [0, chunks_w * E_CHUNK_SIZE) and Z likewise.
  */
-/* A spawn point of a scene (version 7). 16 bytes. */
+/* A spawn point of a scene. 16 bytes. */
 typedef struct e_spawn {
     e_fx     pos[3];               /* feet position, world metres */
     e_angle  yaw;
@@ -752,7 +753,7 @@ typedef struct e_spawn {
 } e_spawn;
 
 /*
- * One scene (version 7: every scene of the project is an e_game_data). The
+ * One scene: every scene of the project is an e_game_data. The
  * scenes share their palettes' colours, textures, materials, meshes and
  * prefabs (the same pointers); each has its own map, roads, volumes, props,
  * spawns, sky and fog (and the palette whose shade LUT blends to its fog
@@ -787,11 +788,11 @@ typedef struct e_game_data {
     e_angle  spawn_yaw;            /* player spawn heading */
     uint16_t pad2;
 
-    const e_road_graph *roads;     /* road graph (version 3), or NULL when the
+    const e_road_graph *roads;     /* road graph, or NULL when the
                                       map has no road (or the scene says
                                       "roads": false); see e_roads.h */
 
-    /* Distance fog (version 4, the scene's environment.fog). Faces blend towards
+    /* Distance fog (the scene's environment.fog). Faces blend towards
      * fog_color from view depth fog_start (fog level 0) to fog_end (the last
      * level, pure fog_color), and the shade LUT is built for fog_color.
      * 0 <= fog_start < fog_end <= E_DRAW_DISTANCE; fog off is
@@ -802,7 +803,7 @@ typedef struct e_game_data {
     e_color  fog_color;            /* colour of full fog (default: sky_color) */
     uint16_t pad3;
 
-    /* Volumes, instances and props (version 6). */
+    /* Volumes, instances and props. */
     const e_volume   *volumes;     /* nvolumes, or NULL */
     const e_instance *instances;   /* every instance, chunk after chunk (each
                                       chunk's `instances` points into it), or
@@ -813,7 +814,7 @@ typedef struct e_game_data {
     uint16_t nprops;
     uint16_t pad4;
 
-    /* Scenes (version 7). */
+    /* Scenes. */
     const e_spawn *spawns;         /* nspawns, alphabetical: DATA_SPAWN_<SCENE>_<NAME>
                                       in data.h (spawn_pos is one of them) */
     const struct e_game_data *const *scenes; /* nscenes, alphabetical:
@@ -826,7 +827,7 @@ typedef struct e_game_data {
     uint16_t scene;                /* this scene's index in `scenes` */
     uint16_t pad5;
 
-    /* Text (version 12), the same in every scene. */
+    /* Text, the same in every scene. */
     const e_font *font;            /* NULL: the game draws no text */
     const char *const *texts;      /* ntexts UTF-8 strings, alphabetical by
                                       name (DATA_TEXT_*), or NULL; read them
@@ -834,7 +835,7 @@ typedef struct e_game_data {
     uint16_t ntexts;
     uint16_t pad6;
 
-    /* Cutscenes (version 13), the same in every scene. */
+    /* Cutscenes, the same in every scene. */
     const e_cutscene *cutscenes;   /* ncutscenes, alphabetical
                                       (DATA_CUTSCENE_*), or NULL */
     uint16_t ncutscenes;

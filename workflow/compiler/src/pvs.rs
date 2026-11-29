@@ -11,10 +11,11 @@
 //!
 //! # Model
 //!
-//! * **Occluders** are the SOLID cells of the map: opaque columns from the ground up to their
-//!   top. This assumes the meshes that draw them fill their footprint (true for the sample
-//!   buildings) and that the camera is never inside one below its top (game.c keeps it out).
-//!   Nothing else occludes: not instances, not raised floors, not the map border.
+//! * **Occluders** are the SOLID cells of the map and the cells the hiding volumes cover
+//!   ([`occluders`]): opaque columns from the ground up to their top. This assumes that what
+//!   draws them fills the column and that the camera is never inside one below its top (the
+//!   follow camera of `e_game_camera.c` stays out of walls). Nothing else occludes: not
+//!   meshes, not raised floors, not the map border.
 //! * **Targets** of B are everything B draws, each summarised by a cell and a height: B's
 //!   cells at their top; B's west column and north row also at the top of the neighbour cell
 //!   across the chunk edge (the renderer draws the side faces on those edges with the chunk);
@@ -69,7 +70,7 @@ use self::targets::{Rect, Targets};
 /// Sampling step of λ along the path between the region centres, in metres.
 const MARCH_STEP_M: f64 = 0.5;
 /// Longest north or south grid side piece the renderer draws with one fog level, in cells
-/// (`R_SIDE_PIECE` of e_rendering.c).
+/// (`R_SIDE_PIECE` of e_render_grid.h).
 const SIDE_PIECE_CELLS: i32 = 2;
 /// Spacing of the single-cell probe, in cells.
 const PROBE_STEP: i32 = 3;

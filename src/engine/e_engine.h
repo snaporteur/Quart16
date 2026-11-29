@@ -1,9 +1,9 @@
 /*
  * e_engine.h - public API of tinyengine.
  *
- * Contract header. This is the only header that the front-ends (main*.c) need;
- * a game also includes the headers of the gameplay modules it uses, whose entry
- * point is e_play.h (actors, vehicles, AI, cameras).
+ * This is the only header that the front-ends (main*.c) need; a game also
+ * includes the headers of the gameplay modules it uses, whose entry point is
+ * e_play.h (actors, vehicles, AI, cameras).
  *
  * The platform owns the main loop, the input and the timing. Each frame it:
  *     e_update(e, &input, dt);          // runs the game logic (g_update)

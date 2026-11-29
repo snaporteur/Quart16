@@ -423,12 +423,12 @@ E_TEST(drive_across_the_city)
     E_CHECK(t_cross / (double)n_cross < 2.0 * t_other / (double)n_other + 200.0);
 }
 
-/* The camera never ends up on a roof. The owner saw it on top of the 20 m
- * building north of the street at z = 44..48 (cell (66, 22)): a player put at
- * (132, 44) facing south straddles the building's south wall, so the floor
- * under its footprint is the roof (20.25 m) and the camera sat at ~23 m looking
- * at the sky. g_place keeps that footprint in the street, and the follow camera
- * stays within its orbit of the head everywhere in the city. */
+/* The camera never ends up on a roof. The risky case is the 20 m building north
+ * of the street at z = 44..48 (cell (66, 22)): a player at (132, 44) facing
+ * south straddles its south wall, so the floor under that footprint is the roof
+ * (20.25 m), which would put the camera at ~23 m looking at the sky. g_place
+ * keeps the footprint in the street, and the follow camera stays within its
+ * orbit of the head everywhere in the city. */
 E_TEST(camera_never_climbs_onto_a_roof)
 {
     g_cutscene_set_intro(0);
@@ -445,7 +445,7 @@ E_TEST(camera_never_climbs_onto_a_roof)
     cam = e_engine_camera(e);
     memset(&in, 0, sizeof(in));
 
-    /* The reported spot: the player stands in the street, against the wall. */
+    /* That spot: the player stands in the street, against the wall. */
     g_place(e, FX(132), FX(44), deg_to_angle(180));
     for (i = 0; i < 30; i++) e_update(e, &in, DT);
     E_CHECK(pl->body.y < E_FX(1));

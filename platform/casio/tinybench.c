@@ -45,7 +45,7 @@ typedef struct {
 } bench_result;
 
 /* The report is built in RAM and written in one BFile_Write: through fopen,
- * the second 1 KB buffer flush crashed the calculator (seen on the Graph 90+E,
+ * the second 1 KB buffer flush crashes the calculator (seen on the Graph 90+E,
  * fxSDK 2.11 / gint 2.11). */
 static char bench_text[4096];
 static int bench_len;

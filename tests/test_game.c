@@ -10,7 +10,7 @@
  * values of g_defs.h.)
  *
  * Every simulated frame is rendered into a dummy present and checked: no
- * triangle dropped, the camera above the floor, outside every SOLID column
+ * triangle dropped, the camera above the floor, above every cell column
  * (with E_NEAR of clearance along X and Z), and not too close to the head.
  *
  * Set E_TEST_PPM_DIR to a directory to also save a few frames as PPM images

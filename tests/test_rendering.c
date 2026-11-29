@@ -488,7 +488,7 @@ E_TEST(render_other_views)
     for (k = 0; k < E_ARRAY_COUNT(views); k++) {
         present_log log;
         const e_stats *s;
-        /* With the player box at the spawn point, as the game will draw it. */
+        /* With the player box at the spawn point, as the game draws it. */
         s = render_view(&g_game_data, views[k].pos, views[k].target, 1, &log);
         E_REQUIRE(s != NULL);
         write_ppm(views[k].name);
