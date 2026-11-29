@@ -4,9 +4,12 @@ use std::fmt::Write as _;
 
 use anyhow::{Result, bail};
 
+use crate::compile::{Compiled, PvsStats};
 use crate::emit_c;
 use crate::ir::{FOG_LEVELS, IrGame, IrRoads, IrScene, LIGHT_LEVELS, PVS_EYE_HEIGHTS_M};
+use crate::source::project::Budget;
 
+/// The budgets a compiled game is checked against.
 #[derive(Debug, Clone, Copy)]
 pub struct Limits {
     pub flash_bytes: usize,
@@ -14,10 +17,38 @@ pub struct Limits {
     pub max_verts_per_object: u32,
 }
 
+impl From<&Budget> for Limits {
+    /// The limits of a project's `budget`.
+    fn from(b: &Budget) -> Self {
+        Self {
+            flash_bytes: b.flash_kb as usize * 1024,
+            max_tris_per_object: b.max_tris_per_object,
+            max_verts_per_object: b.max_verts_per_object,
+        }
+    }
+}
+
 fn kib(b: usize) -> String {
     format!("{:.1} KiB", b as f64 / 1024.0)
 }
 
+/// The whole report of a compilation: the size of the game ([`report`]), then for each scene
+/// its PVS and road graph lines.
+pub fn full_report(c: &Compiled, limits: &Limits) -> String {
+    let mut o = report(&c.game, limits);
+    for (k, sc) in c.game.scenes.iter().enumerate() {
+        let _ = writeln!(o, "Scene {}:", sc.name);
+        if c.scenes[k].pvs {
+            let _ = writeln!(o, "{}", pvs_line(&c.pvs[k]));
+        }
+        if c.scenes[k].roads {
+            let _ = writeln!(o, "{}", roads_line(&sc.roads));
+        }
+    }
+    o
+}
+
+/// The flash bytes of each section of the game, and the size of each object.
 pub fn report(g: &IrGame, limits: &Limits) -> String {
     let s = emit_c::sizes(g);
     let total = s.total();
@@ -149,7 +180,7 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
 }
 
 /// One line per PVS eye level: how many neighbour chunks the masks cull.
-pub fn pvs_line(s: &crate::pvs::PvsStats) -> String {
+pub fn pvs_line(s: &PvsStats) -> String {
     let mut lines = Vec::new();
     for (l, h) in PVS_EYE_HEIGHTS_M.iter().enumerate() {
         let (c, v) = (s.candidates[l], s.visible[l]);

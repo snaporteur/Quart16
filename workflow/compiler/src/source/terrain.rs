@@ -61,7 +61,9 @@ impl TerrainGrids {
         Ok(Self { ground, corners, flags })
     }
 
-    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells.
+    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells,
+    /// for the tests that write scene files.
+    #[cfg(test)]
     pub fn to_images(&self, w: usize, h: usize) -> [Pgm; 3] {
         let mut heights = vec![0u8; 4 * w * h];
         for (i, c) in self.corners.iter().enumerate() {

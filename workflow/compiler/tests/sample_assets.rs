@@ -114,12 +114,13 @@ fn sample_compiles_without_warnings() {
 #[test]
 fn sample_meshes_face_outward_and_sit_on_their_pivot() {
     let g = sample().game;
-    // The bottom-centre prefabs (the M6 props keep their OBJ origin, see m6_props_*).
+    // The bottom-centre prefabs (the held and placed props have their origin where the game
+    // places them, see `props_have_their_size_pivot_and_lod`).
     // The door is three separate boxes (not convex around one point), checked elsewhere.
     for m in g.meshes.iter().filter(|m| {
         // The door and the limbed characters are several boxes (not convex around one
         // point); each part of a character is checked on its own below.
-        !M6_PROPS.iter().any(|p| m.name.starts_with(p))
+        !PROPS.iter().any(|p| m.name.starts_with(p))
             && m.name != "door"
             && !m.name.starts_with("player")
             && !m.name.starts_with("pedestrian")
@@ -142,12 +143,12 @@ fn sample_meshes_face_outward_and_sit_on_their_pivot() {
     assert_eq!(player.bmax, [64, 456, 31]); // 0.25, 1.78, 0.12 m in 8.8
 }
 
-/// The M6 props, whose origin is where the game places them (not their bottom centre).
-const M6_PROPS: [&str; 5] = ["corpse", "pistol", "rifle", "impact", "streetlamp"];
+/// The props whose origin is where the game places them (not their bottom centre).
+const PROPS: [&str; 5] = ["corpse", "pistol", "rifle", "impact", "streetlamp"];
 
-/// Sizes, origins and LODs of the M6 props.
+/// Sizes, origins and LODs of those props.
 #[test]
-fn m6_props_have_their_size_pivot_and_lod() {
+fn props_have_their_size_pivot_and_lod() {
     let g = sample().game;
     // (name, bmin, bmax) in 8.8 metres: the extents put the pivot where the game needs it.
     let expect: [(&str, [i16; 3], [i16; 3]); 5] = [

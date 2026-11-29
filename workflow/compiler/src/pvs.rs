@@ -181,10 +181,7 @@ fn compute(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
     let (cw, ch) = (i32::from(map.cw), i32::from(map.ch));
     let n = CHUNK_CELLS as i32;
     let (w, h) = (cw * n, ch * n);
-    let cell = |x: i32, z: i32| {
-        let c = &map.chunks[((z / n) * cw + x / n) as usize];
-        c.cells[((z % n) * n + x % n) as usize]
-    };
+    let cell = |x: i32, z: i32| map.cell(x.into(), z.into()).expect("inside the map");
     let top = |x: i32, z: i32| f64::from(cell(x, z).height) * HEIGHT_STEP_M;
     let mut occ = vec![f64::NEG_INFINITY; (w * h) as usize];
     for z in 0..h {

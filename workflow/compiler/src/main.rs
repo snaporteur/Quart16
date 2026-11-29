@@ -1,3 +1,6 @@
+//! The command line of the asset compiler: compiles a project, prints the warnings and the
+//! report, checks the budgets and writes `data.c` / `data.h`.
+
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -37,23 +40,14 @@ fn run(cli: &Cli) -> anyhow::Result<()> {
     for w in &c.warnings {
         eprintln!("warning: {w}");
     }
-    let b = &c.project.budget;
-    let limits = report::Limits {
-        flash_bytes: cli.flash_kb.unwrap_or(b.flash_kb) as usize * 1024,
-        max_tris_per_object: cli.max_tris.unwrap_or(b.max_tris_per_object),
-        max_verts_per_object: cli.max_verts.unwrap_or(b.max_verts_per_object),
-    };
+    // The command line overrides the project's budgets.
+    let mut budget = c.project.budget.clone();
+    budget.flash_kb = cli.flash_kb.unwrap_or(budget.flash_kb);
+    budget.max_tris_per_object = cli.max_tris.unwrap_or(budget.max_tris_per_object);
+    budget.max_verts_per_object = cli.max_verts.unwrap_or(budget.max_verts_per_object);
+    let limits = report::Limits::from(&budget);
     if cli.report {
-        print!("{}", report::report(&c.game, &limits));
-        for (k, sc) in c.game.scenes.iter().enumerate() {
-            println!("Scene {}:", sc.name);
-            if c.scenes[k].pvs {
-                println!("{}", report::pvs_line(&c.pvs[k]));
-            }
-            if c.scenes[k].roads {
-                println!("{}", report::roads_line(&sc.roads));
-            }
-        }
+        print!("{}", report::full_report(&c, &limits));
     }
     report::check(&c.game, &limits)?;
     write_outputs(&c.game, &cli.out)?;
