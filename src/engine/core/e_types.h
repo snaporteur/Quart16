@@ -1,16 +1,16 @@
 /*
  * e_types.h - base types and compiler helpers shared by the whole engine.
  *
- * Contract header (task T0). Every other engine file includes it, directly or
- * through e_engine.h. It must stay plain C99: compiler extensions are only used
- * behind the macros below, with a portable fallback.
+ * Every other engine file includes it, directly or through e_engine.h. It must
+ * stay plain C99: compiler extensions are only used behind the macros below,
+ * with a portable fallback.
  *
  * Contents:
  *   - compiler helpers: E_INLINE, E_HOT, E_LIKELY / E_UNLIKELY, E_ALIGNED,
  *     E_UNUSED, E_ARRAY_COUNT;
  *   - E_STATIC_ASSERT (C99 compatible) and E_ASSERT (debug only);
  *   - e_fx, the 16.16 fixed-point scalar, with the minimal scalar operations
- *     (the vector maths and the LUT-based functions live in e_math.h, task T1);
+ *     (the vector maths and the LUT-based functions live in e_math.h);
  *   - e_color (RGB565) and e_angle (16-bit binary angle).
  */
 #ifndef E_TYPES_H
