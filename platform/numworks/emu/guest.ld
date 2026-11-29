@@ -2,9 +2,9 @@
  * guest.ld - memory map of the emulated calculator (see nwemu.h, change both
  * together). QEMU machine: mps2-an500 (Cortex-M7).
  *
- * The app's .data + .bss must fit NW_RAM_LENGTH, passed by Makefile.numworks:
- * the real external-app RAM of the calculator. A bigger app fails to link, as
- * it fails to install on the device.
+ * The app's .data + .bss must fit NW_RAM_LENGTH, passed by the build
+ * (E_NUMWORKS_RAM_LENGTH): the real external-app RAM of the calculator. A
+ * bigger app fails to link, as it fails to install on the device.
  */
 ENTRY(nw_reset)
 
@@ -20,9 +20,10 @@ SECTIONS
 {
     .vectors : { KEEP(*(.vectors)) } > VECTORS
 
-    /* The emulator's own code first, so that .text below does not take it. */
+    /* The emulator's own code first, so that .text below does not take it. The
+     * pattern names the object of guest.c as CMake does (guest.c.obj). */
     .os : {
-        *guest.o(.text .text.* .rodata .rodata.*)
+        */guest.c.o*(.text .text.* .rodata .rodata.*)
         . = ALIGN(4);
     } > OS
 
@@ -61,3 +62,7 @@ SECTIONS
         end = .;
     } > RAM
 }
+
+/* A pattern that stops matching would put the startup code in the timed flash,
+ * and the run would hang. */
+ASSERT(nw_reset >= ORIGIN(OS), "guest.c is not in the OS region: check the pattern of .os")

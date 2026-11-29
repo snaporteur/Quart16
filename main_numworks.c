@@ -1,9 +1,9 @@
 /*
  * main_numworks.c - NumWorks front-end (external app, EADK).
  *
- * Build: make -f Makefile.numworks (see platform/numworks/README.md).
- * Emulator on the Mac: make -f Makefile.numworks sim-run (N0120 timings,
- * platform/numworks/emu); host-run for a UBSan build (platform/numworks/sim).
+ * Built by CMake (see platform/numworks/README.md): the preset numworks for the
+ * app, numworks-emu for the N0120 emulator (platform/numworks/emu), and
+ * numworks-host for a UBSan build on this computer (platform/numworks/sim).
  *
  * Screen. The display is 320x240 and the top 18 rows are the status bar, so
  * the 320x222 engine frame goes right below it, at y 18..239. present_band()
@@ -23,6 +23,7 @@
  */
 #include "e_engine.h"
 #include "data.h"
+#include "frontend.h"
 
 #include <eadk.h>
 
@@ -50,8 +51,6 @@ E_STATIC_ASSERT(VIEW_Y + E_SCREEN_H <= EADK_SCREEN_HEIGHT, numworks_frame_fits_b
 #define OVERLAY_COLS     44               /* small font: 7 px per char */
 #define STATS_WINDOW_US  500000u          /* overlay refresh period */
 
-#define MAX_DT_US        100000u          /* clamp dt after a stall */
-
 /* ------------------------------------------------------------------------- */
 /* Time                                                                      */
 /* ------------------------------------------------------------------------- */
@@ -63,55 +62,9 @@ uint32_t e_platform_time_us(void)
     return (uint32_t)eadk_timing_millis() * 1000u;
 }
 
-/* Frame duration -> engine time step, in e_fx seconds. 4295 / 65536 is
- * 65536 / 1e6 to 8 ppm, and MAX_DT_US * 4295 fits in 32 bits. */
-static e_fx frame_dt(uint32_t frame_us)
-{
-    if (frame_us == 0u) {
-        return E_FX_FRAC(1, 60);   /* a frame faster than the 1 ms clock */
-    }
-    if (frame_us > MAX_DT_US) {
-        frame_us = MAX_DT_US;
-    }
-    return (e_fx)((frame_us * 4295u) >> 16);
-}
-
 /* ------------------------------------------------------------------------- */
-/* Text helpers (no printf)                                                  */
+/* Text                                                                      */
 /* ------------------------------------------------------------------------- */
-
-/* Writes v in decimal at p and returns the end; no terminator. */
-static char *put_u(char *p, uint32_t v)
-{
-    char digits[10];
-    int n = 0;
-
-    do {
-        digits[n++] = (char)('0' + v % 10u);
-        v /= 10u;
-    } while (v != 0u);
-    while (n > 0) {
-        *p++ = digits[--n];
-    }
-    return p;
-}
-
-/* Writes v10 / 10 with one decimal ("12.3"); no terminator. */
-static char *put_tenths(char *p, uint32_t v10)
-{
-    p = put_u(p, v10 / 10u);
-    *p++ = '.';
-    *p++ = (char)('0' + v10 % 10u);
-    return p;
-}
-
-static char *put_s(char *p, const char *s)
-{
-    while (*s != '\0') {
-        *p++ = *s++;
-    }
-    return p;
-}
 
 static void draw_text(const char *text, int x, int y, bool large, eadk_color_t fg)
 {
@@ -194,15 +147,15 @@ static int overlay_add(overlay *o, uint32_t frame_us, const e_stats *st,
 
     /* "23.9fps 41.8ms eng 38.1ms heap 121/150K" */
     p = text;
-    p = put_tenths(p, (uint32_t)(((uint64_t)o->frames * 10000000u) / o->wall_us));
-    p = put_s(p, "fps ");
-    p = put_tenths(p, o->wall_us / (o->frames * 100u));
-    p = put_s(p, "ms eng ");
-    p = put_tenths(p, o->engine_us / (o->frames * 100u));
-    p = put_s(p, "ms heap ");
-    p = put_u(p, heap_peak_kb);
+    p = fe_put_tenths(p, (uint32_t)(((uint64_t)o->frames * 10000000u) / o->wall_us));
+    p = fe_put_s(p, "fps ");
+    p = fe_put_tenths(p, o->wall_us / (o->frames * 100u));
+    p = fe_put_s(p, "ms eng ");
+    p = fe_put_tenths(p, o->engine_us / (o->frames * 100u));
+    p = fe_put_s(p, "ms heap ");
+    p = fe_put_u(p, heap_peak_kb);
     *p++ = '/';
-    p = put_u(p, st->heap_capacity / 1024u);
+    p = fe_put_u(p, st->heap_capacity / 1024u);
     *p++ = 'K';
 
     /* Pad with spaces so a shorter line erases the end of the previous one. */
@@ -259,9 +212,9 @@ void e_assert_fail(const char *expr, const char *file, int line)
     if (n > 36u) {
         file += n - 36u;
     }
-    p = put_s(where, file);
+    p = fe_put_s(where, file);
     *p++ = ':';
-    p = put_u(p, (uint32_t)line);
+    p = fe_put_u(p, (uint32_t)line);
     *p = '\0';
 
     show_message("Assertion failed", expr, where,
@@ -289,11 +242,8 @@ int main(int argc, char *argv[])
     engine = e_init(&g_game_data);
     if (engine == NULL) {
         char text[48];
-        char *p = put_s(text, "data version ");
-        p = put_u(p, (uint32_t)g_game_data.version);
-        p = put_s(p, ", engine ");
-        p = put_u(p, (uint32_t)E_ASSETS_VERSION);
-        *p = '\0';
+
+        *fe_put_versions(text, (uint32_t)g_game_data.version) = '\0';
         show_message("e_init failed", text, "(or the heap is too small)",
                      "Press Back or Home to quit.");
         for (;;) {
@@ -328,7 +278,8 @@ int main(int argc, char *argv[])
         frame_us = t_now - t_prev;
         t_prev = t_now;
 
-        e_update(engine, &input, frame_dt(frame_us));
+        /* frame_us is 0 for a frame faster than the 1 ms clock. */
+        e_update(engine, &input, fe_frame_dt(frame_us, E_FX_FRAC(1, 60)));
         e_render(engine, present_band, NULL);
 
         if (overlay_add(&stats, frame_us, e_get_stats(engine), line)) {

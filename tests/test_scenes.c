@@ -1,5 +1,5 @@
 /*
- * test_scenes.c - scenes (docs/formats.md step 5, assets version 7) on the
+ * test_scenes.c - scenes (docs/formats.md) on the
  * small test project: the test map and the test room.
  *
  * The test map has a door (object `door`, zone tagged door) at (6, 58) m
@@ -33,10 +33,10 @@ static void step(e_engine *e, int use)
     e_update(e, &in, E_FX_FRAC(1, 30));
 }
 
-static int active_characters(void)
+static int active_characters(e_engine *e)
 {
     int i, n = 0;
-    for (i = 0; i < G_MAX_CHARACTERS; i++) n += (g_character_get(i)->flags & G_CHAR_ACTIVE) != 0;
+    for (i = 0; i < G_MAX_CHARACTERS; i++) n += (e_actor_get(e, i)->flags & E_ACTOR_ACTIVE) != 0;
     return n;
 }
 
@@ -82,15 +82,15 @@ E_TEST(set_scene_needs_the_same_game)
 E_TEST(doors_take_only_the_player_along)
 {
     e_engine *e = e_init(&g_game_data);
-    g_character *p;
+    e_actor *p;
     int i, others;
     E_REQUIRE(e != NULL);
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
     for (i = 0; i < 90; i++) step(e, 0); /* the AI fills the map */
-    others = active_characters() - 1;
+    others = active_characters(e) - 1;
     p = g_player();
     p->health = 40;
-    p->ammo[0] = 7;
+    arms_of(p)->ammo[0] = 7;
     /* USE away from the door: nothing happens. */
     step(e, 1);
     E_CHECK(e_engine_world(e)->data == &g_game_data);
@@ -104,13 +104,13 @@ E_TEST(doors_take_only_the_player_along)
     E_CHECK_EQ_INT(p->body.x, E_FX(16));
     E_CHECK_EQ_INT(p->body.z, E_FX(18));
     E_CHECK_EQ_INT(p->health, 40);
-    E_CHECK_EQ_INT(p->ammo[0], 7);
-    E_CHECK_EQ_INT(active_characters(), 1);
-    for (i = 0; i < G_MAX_VEHICLES; i++) E_CHECK(!(g_vehicle_get(i)->flags & G_VEH_ACTIVE));
+    E_CHECK_EQ_INT(arms_of(p)->ammo[0], 7);
+    E_CHECK_EQ_INT(active_characters(e), 1);
+    for (i = 0; i < G_MAX_VEHICLES; i++) E_CHECK(!(e_vehicle_get(e, i)->flags & E_VEHICLE_ACTIVE));
     printf("  %d other characters left behind\n", others);
     /* The room's camera: 3 m from the head. */
     for (i = 0; i < 30; i++) step(e, 0);
-    E_CHECK(g_get_state()->cam_dist <= E_FX(3));
+    E_CHECK(g_get_state()->cam.dist <= E_FX(3));
     e_render(e, present_band, NULL);
     E_CHECK_EQ_INT(e_get_stats(e)->tris_dropped, 0);
     E_CHECK(g_frame[0] == g_scene_test_room.sky_color);
@@ -125,7 +125,7 @@ E_TEST(doors_take_only_the_player_along)
     E_CHECK_EQ_INT(p->body.z, g_game_data.spawns[DATA_SPAWN_TEST_FROM_ROOM].pos[2]);
     E_CHECK_EQ_INT(p->heading, E_ANGLE_HALF);
     E_CHECK_EQ_INT(p->health, 40);
-    E_CHECK_EQ_INT(g_get_state()->cam_foot_dist, G_CAM_DIST);
+    E_CHECK_EQ_INT(g_get_state()->cam.full_dist, G_CAM_DIST);
     /* An invalid scene or spawn changes nothing. */
     E_CHECK(!g_scene_switch(e, DATA_SCENE_COUNT, 0));
     E_CHECK(!g_scene_switch(e, DATA_SCENE_TEST_ROOM, 5));

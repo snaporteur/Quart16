@@ -1,5 +1,5 @@
 /*
- * test_world.c - tests for src/e_world.h: cells and borders, height and slopes,
+ * test_world.c - tests for src/engine/world/e_world.h: cells and borders, height and slopes,
  * active chunks, box movement and collisions, raycast.
  *
  * The maps are hand-written here with the real e_assets.h types. Map A is 2 x 2
@@ -30,8 +30,8 @@
 #define SLOPE(top, i) { (top), 2, E_CELL_SLOPED, (i) }
 #define STEEP(top, i) { (top), 2, E_CELL_SLOPED | E_CELL_STEEP, (i) }
 
-/* Corners {nw, ne, sw, se} of the sloped cells: the staircases of version 4
- * (E_CELL_STAIR) as the compiler converts them. */
+/* Corners {nw, ne, sw, se} of the sloped cells: staircases as the compiler
+ * emits them. */
 static const e_slope slopes_a_00[4] = {
     { { 0, 3, 0, 3 }, { 255, 255 } }, { { 3, 5, 3, 5 }, { 255, 255 } },
     { { 5, 7, 5, 7 }, { 255, 255 } }, { { 7, 8, 7, 8 }, { 255, 255 } },
@@ -632,7 +632,7 @@ E_TEST(move_random_never_inside)
 /* ------------------------------------------------------------------------- */
 
 /* ------------------------------------------------------------------------- */
-/* Volumes (version 6)                                                       */
+/* Volumes                                                                   */
 /* ------------------------------------------------------------------------- */
 
 /* Map D: one flat chunk (ground 0) with

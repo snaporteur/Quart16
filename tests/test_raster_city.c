@@ -1,7 +1,7 @@
 /*
- * test_raster_city.c - the T10 raster paths on the city of data.c: the cached
+ * test_raster_city.c - the raster paths on the city of data.c: the cached
  * setup with guard-band clipping at bin time (the default), the same without
- * the cache (the full-arena fallback) and the pre-T10 path (e_raster_tri_* in
+ * the cache (the full-arena fallback) and the immediate path (e_raster_tri_* in
  * every band) draw byte-identical frames, for thousands of random views and
  * with the frame arena too small for the cache; a band target with a row
  * stride gets the same pixels and nothing outside the band.
@@ -13,7 +13,7 @@
 #include "e_engine.h"
 #include "e_rendering.h"
 
-#include "../data.c"
+#include "city/data.c"
 #include "game_unity.h"
 
 #include <math.h>
@@ -116,7 +116,7 @@ static long frame_diff(const e_color *a, const e_color *b)
     return n;
 }
 
-/* Every path draws the same pixels as the pre-T10 one. */
+/* Every path draws the same pixels as the immediate one. */
 E_TEST(raster_paths_are_pixel_identical)
 {
     g_cutscene_set_intro(0);
@@ -125,14 +125,14 @@ E_TEST(raster_paths_are_pixel_identical)
     long bad[NPATHS] = { 0, 0, 0 }, clipped_frames = 0, tris = 0;
     int n, k;
     E_REQUIRE(e != NULL);
-    g_ai_set_enabled(0);
+    e_ai_set_enabled(e, 0);
     renderers_init();
     cam = *e_engine_camera(e);
     for (n = 0; n < 3000; n++) {
         random_camera(e_engine_world(e), &cam);
         for (k = 0; k < NPATHS; k++) render_path(k, e, &cam, n % 2);
         for (k = 0; k < NPATHS - 1; k++) {
-            long diff = frame_diff(g_frame[k], g_frame[E_RASTER_PATH_LEGACY]);
+            long diff = frame_diff(g_frame[k], g_frame[E_RASTER_PATH_IMMEDIATE]);
             if (diff != 0) {
                 if (bad[k] < 3)
                     fprintf(stderr, "    path %d: %ld pixels differ at (%.2f, %.2f, %.2f) yaw %u "
@@ -144,7 +144,7 @@ E_TEST(raster_paths_are_pixel_identical)
         }
         /* Clipping at bin time adds vertices (and fan pieces) to the frame. */
         clipped_frames += g_st[E_RASTER_PATH_CACHED].verts_drawn >
-                          g_st[E_RASTER_PATH_LEGACY].verts_drawn;
+                          g_st[E_RASTER_PATH_IMMEDIATE].verts_drawn;
         tris += (long)g_st[E_RASTER_PATH_CACHED].tris_drawn;
         E_CHECK_EQ_INT(g_st[E_RASTER_PATH_CACHED].verts_drawn,
                        g_st[E_RASTER_PATH_NOCACHE].verts_drawn);
@@ -154,7 +154,7 @@ E_TEST(raster_paths_are_pixel_identical)
     E_CHECK_EQ_INT(bad[E_RASTER_PATH_CACHED], 0);
     E_CHECK_EQ_INT(bad[E_RASTER_PATH_NOCACHE], 0);
     E_CHECK(clipped_frames > n / 20);
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
 }
 
 /* With a frame arena too small for the whole setup cache, or for any of it,
@@ -167,7 +167,7 @@ E_TEST(a_full_arena_only_slows_the_cache_down)
     e_camera cam;
     int n, tested = 0;
     E_REQUIRE(e != NULL);
-    g_ai_set_enabled(0);
+    e_ai_set_enabled(e, 0);
     renderers_init();
     cam = *e_engine_camera(e);
     for (n = 0; n < 400; n++) {
@@ -196,7 +196,7 @@ E_TEST(a_full_arena_only_slows_the_cache_down)
     renderers_init();
     printf("  %d views with the arena cut between the two peaks\n", tested);
     E_CHECK(tested > 50);
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
 }
 
 /* Band target with a row stride (e_target_fn): a 396-pixel wide image, the
@@ -238,7 +238,7 @@ E_TEST(band_target_with_a_stride)
     e_camera cam;
     int n, x, y;
     E_REQUIRE(e != NULL);
-    g_ai_set_enabled(0);
+    e_ai_set_enabled(e, 0);
     renderers_init();
     cam = *e_engine_camera(e);
     for (n = 0; n < 200; n++) {
@@ -267,5 +267,5 @@ E_TEST(band_target_with_a_stride)
         E_CHECK_EQ_INT(diff, 0);
         E_CHECK_EQ_INT(outside, 0);
     }
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
 }

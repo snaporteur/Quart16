@@ -1,71 +1,110 @@
 # NumWorks port
 
-The external app is `main_numworks.c` (at the repository root) plus the engine, built by
-`Makefile.numworks` (also at the root) with `arm-none-eabi-gcc` and
-[nwlink](https://www.npmjs.com/package/nwlink), the NumWorks SDK. The build follows
-NumWorks' [epsilon-sample-app-c](https://github.com/numworks/epsilon-sample-app-c).
+The external app is `main_numworks.c` (at the repository root) plus the engine and the game,
+cross compiled with `arm-none-eabi-gcc` and linked with
+[nwlink](https://www.npmjs.com/package/nwlink), the NumWorks SDK. The build follows NumWorks'
+[epsilon-sample-app-c](https://github.com/numworks/epsilon-sample-app-c) and is part of the
+repository's CMake project (`cmake/TinyEngineNumWorks*.cmake`).
 
 | File | Role |
 |---|---|
-| `../../Makefile.numworks` | Builds `platform/numworks/build/tinyengine.nwa`, and the emulators |
-| `icon.png` | Launcher icon, 55×56 (a placeholder: redraw it when you like) |
+| `icon.png` | launcher icon, 55×56 (a placeholder: redraw it when you like) |
 | `emu/` | N0120 emulator: runs the device code on an emulated Cortex-M7, timed at 550 MHz |
 | `sim/eadk.h`, `sim/eadk_sim.c` | EADK on raylib: the emulator's screen and keys, and the host (UBSan) build |
+| `../common/` | code shared with the Casio front-end |
 
 ## Install the tools (once)
 
 ```bash
-brew install numworks/tap/arm-none-eabi-gcc node
+brew install cmake ninja numworks/tap/arm-none-eabi-gcc node
+brew install qemu raylib pkg-config        # for the emulator and the host build
 ```
 
 Any `arm-none-eabi-gcc` that ships newlib (`--specs=nano.specs`) works. You do not install
-nwlink yourself:
-the Makefile runs it with `npx`, which downloads the version pinned in `NWLINK_VERSION`
-(1.0.0) on first use. nwlink provides `eadk.h`, the device compiler flags, the linker
-scripts, the icon converter and the USB installer.
+nwlink yourself: CMake runs it with `npx`, which downloads the version pinned in
+`E_NUMWORKS_NWLINK_VERSION` (1.0.0) on first use. nwlink provides `eadk.h`, the device
+compiler flags, the linker scripts, the icon converter and the USB installer. The asset
+compiler also needs a Rust toolchain ([build requirements](../../docs/build.md#requirements)).
 
-The calculator must run an Epsilon version that accepts external apps (any recent official
-firmware).
+The calculator must run an Epsilon version that accepts external apps.
 
 ## Build
 
 From the repository root:
 
 ```bash
-make -f Makefile.numworks          # -> platform/numworks/build/tinyengine.nwa
-make -f Makefile.numworks check    # also links the final .bin, to catch missing symbols
-make -f Makefile.numworks size     # links the final ELF (nwlink nwa-elf), prints its sections
-make -f Makefile.numworks clean
+cmake --preset numworks
+cmake --build --preset numworks           # build/numworks/tinyengine.nwa and tinyengine.bin
+cmake --build --preset numworks-size      # builds tinyengine.elf and prints its sections
 ```
 
-Useful variables: `OPT=-Os` (default `-O2`), `LTO=1` (off by default, like NumWorks' C sample
-and the owner's app that runs on the calculator; LTO builds but was never run on a device),
-`NWLINK_VERSION=...` (1.0.0; 0.0.16 crashes under a recent Node), `Q=` (show the commands).
+nwlink's linker script provides `_start`, which copies `.data` and zeroes `.bss` before
+`main`, so static variables start at zero as in C. RAM used = `.data` + `.bss` of
+`numworks-size`; the `.heap` line is what is left of the external-app RAM the ELF is linked
+against (`E_NUMWORKS_RAM_START` and `_LENGTH`: 149 080 B on Epsilon 22.2.8). nwlink alone
+links against 256 KB and relinks against the calculator's range at installation, so the `.bin`
+is linked against the real range for the build to fail first.
 
-nwlink's linker script provides `_start`, which copies `.data` and zeroes `.bss` before `main`,
-so static variables start at zero as in C. RAM = `.data` + `.bss` of `make ... size`; the
-`.heap` line is what nwlink leaves up to the end of the external-app RAM it links against (a
-placeholder at build time; `install-nwa` relinks against the range the calculator reports, and
-fails if the app does not fit).
+Options (cache variables, with `-D`): `E_NUMWORKS_OPT` (`-O2`), `E_NUMWORKS_LTO` (off, like
+NumWorks' C sample; an LTO build has never run on a calculator, and the emulator does not link
+with it), `E_NUMWORKS_GC` (on), `E_NUMWORKS_NWLINK` (a command instead of `npx`),
+`E_NUMWORKS_EADK_CFLAGS` and `_LDFLAGS` (instead of asking nwlink). Their effect on size and
+speed is in [Compiling efficiently](../../docs/build.md#compiling-efficiently).
+
+## Install on the calculator
+
+Either:
+
+- plug the calculator in over USB and run `cmake --build --preset numworks-install`
+  (`nwlink install-nwa`; this **replaces the external apps already installed**), or
+- upload `build/numworks/tinyengine.nwa` from Chrome at <https://my.numworks.com/apps>.
+
+The app shows up on the home screen as **TinyEngine**.
+
+## Use
+
+| Key | Engine button |
+|---|---|
+| Arrows | UP / DOWN / LEFT / RIGHT |
+| OK | A |
+| Back | B |
+| Shift | X |
+| Alpha | Y |
+| x,n,t / var | L / R |
+| EXE | START |
+| Toolbox | SELECT |
+| Home | quit the app |
+
+What the demo game does with each button is in the
+[controls table](../../docs/gameplay.md#the-demo-game).
+
+The 320×222 image sits below the 18-pixel status bar. The status bar shows the overlay,
+averaged over half a second: fps, wall time per frame, engine time per frame (from
+`e_get_stats()`) and the engine heap peak / capacity in KB.
+
+EADK only has a millisecond clock, so every time on the NumWorks has a 1 ms resolution. Use the
+Casio for fine profiling.
 
 ## Run on the Mac: the N0120 emulator
 
 ```bash
-make -f Makefile.numworks sim-run     # window, 2x, at the calculator's speed; keys below
-make -f Makefile.numworks sim-shots   # scripted run: timing report, PNGs in build-emu/shots/
+cmake --preset numworks-emu && cmake --build --preset numworks-emu
+cmake --build --preset numworks-emu-run       # window, 2x, at the calculator's speed
+cmake --build --preset numworks-emu-shots     # scripted run: report, PNGs in build/numworks-emu/shots/
 ```
 
-It needs `brew install qemu raylib` (capstone and glib come with qemu) and the device
-toolchain above.
+It needs `brew install qemu raylib pkg-config` (capstone and glib come with qemu) and the
+device toolchain above. The `numworks-emu` preset builds the emulator by default; the
+`numworks` preset builds it only when its targets are asked for.
 
-What runs is the **device code**: the same objects as the `.nwa` (same compiler and flags),
-linked for QEMU's Cortex-M7 board with the calculator's RAM limit (`NW_RAM_LENGTH`).
+What runs is the **device code**: the same objects as the app (same compiler and flags), linked
+for QEMU's Cortex-M7 board with the calculator's RAM limit (`E_NUMWORKS_RAM_LENGTH`).
 
 | File (`emu/`) | Role |
 |---|---|
-| `nwemu.h` | Memory map and protocol shared by the three parts |
-| `guest.c`, `guest.ld` | In QEMU: startup, EADK calls, memory map |
-| `timing.c`, `timing.h` | The time model, and its hardware numbers (`nw_timing_defaults`) |
+| `nwemu.h` | memory map and protocol shared by the three parts |
+| `guest.c`, `guest.ld` | in QEMU: startup, EADK calls, memory map |
+| `timing.c`, `timing.h` | the time model and its hardware numbers (`nw_timing_defaults`) |
 | `plugin.c` | QEMU plugin: feeds the model, serves the EADK calls, guards the memory |
 | `host.c` | `nwemu`: starts QEMU, shows the window, holds frames to the device's speed |
 
@@ -90,67 +129,74 @@ hardware timing. Interrupts, DMA, the OS running in the background and wait stat
 peripherals are not modelled. This is not an emulator of Epsilon or of the STM32H725's
 peripherals: the OS calls are replaced by `guest.c`.
 
-The hardware numbers alone give 78 fps on the `sim-shots` script and peaks near 97 fps, while
-the owner remembers about **70 fps at most** on an N0120 (30 to 60 otherwise).
-`NW_CPU_FACTOR` closes that gap: it multiplies the time of the instructions, branches and
-cache misses (not of the screen). It is not a frame rate cap, every frame still costs what it
-executes, but it is a fitted number standing for unknowns (the clock Epsilon sets, wait
-states, the model's optimism). `NW_CPU_FACTOR=1` gives the uncalibrated model.
+`NW_CPU_FACTOR` multiplies the time of the instructions, branches and cache misses (not of the
+screen). It is not a frame rate cap, every frame still costs what it executes, but it is a
+fitted number standing for unknowns (the clock Epsilon sets, wait states, the model's
+optimism). It closes the gap between the uncalibrated model, which peaked near 97 fps when it
+was fitted, and what the owner remembers on an N0120: about 70 fps at most, 30 to 60
+otherwise. `NW_CPU_FACTOR=1` gives the uncalibrated model.
 
 | Variable | Default | Where it comes from |
 |---|---|---|
-| `NW_CPU_MHZ` | 550 | Maximum of the STM32H725 (ST datasheet). The clock Epsilon sets while an app runs is not published |
-| `NW_CPU_FACTOR` | 1.8 | Calibration on the owner's "70 fps at most" |
-| `NW_FLASH_MBPS` | 50 | Assumption: quad SPI, 100 MHz, single data rate |
-| `NW_FLASH_LATENCY_NS` | 200 | Assumption: command, address and dummy clocks |
-| `NW_RAM_LATENCY_NS` | 36 | Assumption: about 20 CPU cycles per cache line |
-| `NW_LCD_PIXEL_NS` | 66 | Assumption: minimum parallel write cycle of an ST7789 panel controller |
-| `NW_OS_CALL_NS` | 2000 | Assumption |
+| `NW_CPU_MHZ` | 550 | maximum of the STM32H725 (ST datasheet). The clock Epsilon sets while an app runs is not published |
+| `NW_CPU_FACTOR` | 1.8 | calibration |
+| `NW_FLASH_MBPS` | 50 | assumption: quad SPI, 100 MHz, single data rate |
+| `NW_FLASH_LATENCY_NS` | 200 | assumption: command, address and dummy clocks |
+| `NW_RAM_LATENCY_NS` | 36 | assumption: about 20 CPU cycles per cache line |
+| `NW_LCD_PIXEL_NS` | 66 | assumption: minimum parallel write cycle of an ST7789 panel controller |
+| `NW_OS_CALL_NS` | 2000 | assumption |
 
-Measured on the emulator (2026-11-28):
+`QEMU=<path>` picks another `qemu-system-arm`. For example:
 
-| Script | Average | Slowest to fastest frame |
+```bash
+NW_CPU_FACTOR=2 cmake --build --preset numworks-emu-shots
+```
+
+Measured on the current build (2026-11-29):
+
+| Script | Average | Fastest to slowest frame |
 |---|---|---|
-| Standing at the spawn point, 199 frames | 56.4 fps | 55 to 58 fps |
-| `sim-shots`, 239 frames | 51.8 fps | 43 to 58 fps |
-| Three longer walks, 1575 to 1859 frames | 53 to 55 fps | 40 to 71 fps |
+| Default `numworks-emu-shots`, 239 frames | 50.0 fps (19.99 ms) | 18.17 to 21.97 ms |
+| Standing at the spawn point, 199 frames (`E_SIM_INPUT="1:toolbox;199:none"`, `E_SIM_FRAMES=200`) | 49.3 fps | 18.17 to 21.97 ms |
 
-Sensitivity on the `sim-shots` script:
+Sensitivity of the default script:
 
 | Change | fps |
 |---|---|
-| CPU factor 1 / 2.5 | 77.8 / 41.2 |
-| CPU 216 MHz | 27.7 |
-| Screen 33 ns / 132 ns per pixel | 58.7 / 42.2 |
-| Flash 25 / 100 MB/s | 48.3 / 53.6 |
-| RAM line 72 ns | 49.3 |
+| CPU factor 1 / 2.5 | 73.4 / 38.8 |
+| CPU 216 MHz | 26.5 |
+| Screen 33 / 132 ns per pixel | 56.2 / 40.6 |
+| Flash 25 / 100 MB/s | 46.3 / 52.1 |
+| RAM line 72 ns | 47.8 |
 
 **To calibrate properly:** run the app on the calculator, stand still at the spawn point, note
-the overlay (fps, ms), then do the same in `sim-run`. One figure fixes only one unknown;
-separate measures of the CPU, the memories and the screen on the device would replace the
-factor and the assumptions. Put confirmed values in `nw_timing_defaults()`.
-
-```bash
-NW_CPU_FACTOR=2 make -f Makefile.numworks sim-run
-```
+the overlay (fps, ms), then do the same in the emulator's window. One figure fixes only one
+unknown; separate measures of the CPU, the memories and the screen on the device would replace
+the factor and the assumptions. Put confirmed values in `nw_timing_defaults()`.
 
 ## Run on the Mac: the host build (UBSan)
 
-`sim/` reimplements the EADK calls on raylib, so `main_numworks.c` and the engine also build
-for the Mac's own CPU (`E_TARGET_NUMWORKS`: the same heap and limits, plus UBSan). Use it to
-catch undefined behaviour; **its speed says nothing about the calculator**.
+`sim/` reimplements the EADK calls on raylib, so `main_numworks.c`, the engine and the game
+also build for the Mac's own CPU with `E_TARGET_NUMWORKS` (the same heap and limits) and UBSan,
+as do the unit tests. Use it to catch undefined behaviour; **its speed says nothing about the
+calculator**.
 
 ```bash
-make -f Makefile.numworks host-run     # window, 2x
-make -f Makefile.numworks host-shots   # scripted run, PNGs in platform/numworks/build-sim/shots/
+cmake --preset numworks-host && cmake --build --preset numworks-host
+cmake --build --preset numworks-host-run      # window, 2x
+cmake --build --preset numworks-host-shots    # scripted run, PNGs in build/numworks-host/shots/
+ctest --preset numworks-host
 ```
 
-## Keys and scripted runs (both)
+## Keys and scripted runs (emulator and host build)
 
-Emulator keys: arrows, Enter = OK, Backspace = Back, Esc or H = Home (quits), Left Shift = Shift,
+Keys: arrows, Enter = OK, Backspace = Back, Esc or H = Home (quits), Left Shift = Shift,
 Left Ctrl = Alpha, X = x,n,t, V = var, E = EXE, T = Toolbox.
 
-Scripted runs are driven by environment variables (all documented at the top of
+The scripted runs (`-shots`) are set by CMake cache variables: `E_SIM_FRAMES`, `E_SIM_INPUT`
+("count:keys;…", the default starts by skipping the intro with Toolbox, then stands, walks,
+turns, runs and orbits), `E_SIM_SHOT_AT` and, for the host build, `E_SIM_DT_MS`. CMake turns
+them into the environment variables read by the programs (documented at the top of
 `sim/eadk_sim.c`):
 
 | Variable | Meaning |
@@ -159,41 +205,6 @@ Scripted runs are driven by environment variables (all documented at the top of
 | `EADK_SIM_DT_MS=K` | host build only: virtual clock, K ms per frame (engine times then read 0) |
 | `EADK_SIM_INPUT="20:none;60:up;25:up+left"` | keys held for a number of frames |
 | `EADK_SIM_SHOT=prefix`, `EADK_SIM_SHOT_AT=20,105` | save `prefix_<frame>.png` at those frames |
-| `EADK_SIM_HEADLESS=1` | no window at all (text drawn as boxes); otherwise a scripted run uses a hidden window |
+| `EADK_SIM_HEADLESS=1` | no window at all (text drawn as boxes); otherwise a scripted run uses a hidden window, falling back to headless without a display |
 
-With make, the script of `sim-shots` and `host-shots` is `SIM_FRAMES`, `SIM_INPUT` and
-`SIM_SHOT_AT`.
-
-## Install on the calculator
-
-Either:
-
-- plug the calculator in over USB and run `make -f Makefile.numworks run`
-  (`nwlink install-nwa`; this **replaces the external apps already installed**), or
-- upload `platform/numworks/build/tinyengine.nwa` from Chrome at
-  <https://my.numworks.com/apps>.
-
-The app shows up on the home screen as **TinyEngine**.
-
-## Use
-
-| Key | Engine button |
-|---|---|
-| Arrows | UP / DOWN / LEFT / RIGHT |
-| OK | A |
-| Back | B |
-| Shift | X |
-| Alpha | Y |
-| x,n,t / var | L / R |
-| EXE | START |
-| Toolbox | SELECT |
-| Home | quit the app |
-
-The 320×222 image sits below the 18-pixel status bar. The status bar shows the overlay,
-averaged over half a second: fps, wall time per frame, engine time per frame (from
-`e_get_stats()`) and the engine heap peak / capacity in KB.
-
-EADK only has a millisecond clock, so every time on NumWorks has a 1 ms resolution. Use the
-Casio for fine profiling.
-
-See [docs/devices.md](../../docs/devices.md) for what is untested on hardware.
+What is untested on hardware: [docs/devices.md](../../docs/devices.md).

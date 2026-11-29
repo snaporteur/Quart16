@@ -1,14 +1,16 @@
 /*
- * test_game.c - the gameplay of game.c (task T8) on the sample city of data.c:
+ * test_game.c - the gameplay of the demo game on the small test map:
  * input sequences over many frames through e_init / e_update / e_render.
  *
  * Neither the game (game.c, g_*.c) nor data.c is linked into the tests
- * (CMakeLists.txt), so they are built here by inclusion (game_unity.h); that
+ * (tests/CMakeLists.txt), so they are built here by inclusion (game_unity.h); that
  * also gives these tests the real g_init and g_update hooks, the static state
  * of game.c through g_get_state() and the player character through g_player().
+ * (The movement and the cameras it checks are the engine's, with the demo's
+ * values of g_defs.h.)
  *
  * Every simulated frame is rendered into a dummy present and checked: no
- * triangle dropped, the camera above the floor, outside every SOLID column
+ * triangle dropped, the camera above the floor, above every cell column
  * (with E_NEAR of clearance along X and Z), and not too close to the head.
  *
  * Set E_TEST_PPM_DIR to a directory to also save a few frames as PPM images
@@ -88,7 +90,7 @@ static void check_camera(e_engine *e)
     const e_world *w = e_engine_world(e);
     const e_camera *cam = e_engine_camera(e);
     const g_state *s = g_get_state();
-    const g_character *pl = g_player();
+    const e_actor *pl = g_player();
     e_vec3 p = cam->pos;
     double dx, dy, dz, d;
     int bad = 0;
@@ -186,7 +188,7 @@ static void place(e_engine *e, double x, double z, e_angle yaw)
 E_TEST(spawn_on_the_floor_camera_behind)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     const e_camera *cam;
     E_REQUIRE(e != NULL);
     cam = e_engine_camera(e);
@@ -215,7 +217,7 @@ E_TEST(spawn_on_the_floor_camera_behind)
 E_TEST(walk_forward_along_the_heading)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     e_fx x0, z0;
     E_REQUIRE(e != NULL);
     x0 = p->body.x;
@@ -244,7 +246,7 @@ E_TEST(walk_forward_along_the_heading)
 E_TEST(turning_changes_the_heading)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     const e_camera *cam;
     e_fx x0, z0;
     E_REQUIRE(e != NULL);
@@ -270,7 +272,7 @@ E_TEST(turning_changes_the_heading)
 E_TEST(climbs_the_curb)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     E_REQUIRE(e != NULL);
 
     /* From the road (x 31) east onto the sidewalk (x >= 36, 0.25 m). */
@@ -290,7 +292,7 @@ E_TEST(climbs_the_curb)
 E_TEST(cannot_walk_through_a_building)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     E_REQUIRE(e != NULL);
 
     /* Building at cells (22..24, 6..8): x in [44, 50), z in [12, 18). */
@@ -318,7 +320,7 @@ E_TEST(camera_rises_with_a_wall_behind)
 {
     e_engine *e = start();
     const g_state *s = g_get_state();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     const e_camera *cam;
     E_REQUIRE(e != NULL);
     cam = e_engine_camera(e);
@@ -331,14 +333,14 @@ E_TEST(camera_rises_with_a_wall_behind)
     run(e, 0, FPS);
     E_CHECK(cam->pos.x < E_FX(44));
     E_CHECK(cam->pos.y > p->body.y + G_PLAYER_HEAD + E_FX(1));
-    E_CHECK((int16_t)s->cam_elev > (int16_t)G_CAM_ELEV);
+    E_CHECK((int16_t)s->cam.elev > (int16_t)G_CAM_ELEV);
     write_ppm("game_wall.ppm");
 
     /* Walk away: the camera comes back down behind. */
     run(e, E_BTN_UP, 2 * FPS);
     run(e, 0, 3 * FPS);
-    E_CHECK(abs((int16_t)(e_angle)(s->cam_elev - G_CAM_ELEV)) < E_ANGLE_DEG(1));
-    E_CHECK_NEAR(TO_D(s->cam_dist), TO_D(G_CAM_DIST), 0.05);
+    E_CHECK(abs((int16_t)(e_angle)(s->cam.elev - G_CAM_ELEV)) < E_ANGLE_DEG(1));
+    E_CHECK_NEAR(TO_D(s->cam.dist), TO_D(G_CAM_DIST), 0.05);
 
     /* Along the wall, the camera turned towards it (orbit 90 deg). */
     place(e, 43.5, 15, YAW_NORTH);
@@ -351,7 +353,7 @@ E_TEST(camera_rises_with_a_wall_behind)
 E_TEST(climbs_the_ramp_and_drops_off)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     e_fx prev, top = E_FX_FRAC(9, 4);
     int i, monotonic = 1;
     E_REQUIRE(e != NULL);
@@ -391,7 +393,7 @@ E_TEST(climbs_the_ramp_and_drops_off)
 E_TEST(jump_and_fall_back)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     e_fx y0, peak;
     int i, air_jump_ignored = 1;
     E_REQUIRE(e != NULL);
@@ -430,14 +432,14 @@ E_TEST(orbit_with_l_and_r)
 {
     e_engine *e = start();
     const g_state *s = g_get_state();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     const e_camera *cam;
     E_REQUIRE(e != NULL);
     cam = e_engine_camera(e);
 
     run(e, E_BTN_R, FPS * 3 / 4); /* -90 deg orbit offset */
     run(e, 0, 2 * FPS);
-    E_CHECK(abs((int16_t)(e_angle)(s->cam_orbit + E_ANGLE_QUARTER)) < E_ANGLE_DEG(3));
+    E_CHECK(abs((int16_t)(e_angle)(s->cam.orbit + E_ANGLE_QUARTER)) < E_ANGLE_DEG(3));
     E_CHECK(abs((int16_t)(e_angle)(cam->yaw - (e_angle)(p->heading - E_ANGLE_QUARTER))) <
             E_ANGLE_DEG(3));
     /* Heading south with -90 deg: the camera looks west, from the east. */
@@ -449,7 +451,7 @@ E_TEST(debug_free_camera)
 {
     e_engine *e = start();
     const g_state *s = g_get_state();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     e_camera *cam;
     e_vec3 p0, c0;
     E_REQUIRE(e != NULL);
@@ -479,11 +481,11 @@ E_TEST(debug_free_camera)
 E_TEST(respawn_with_select_in_debug_mode)
 {
     e_engine *e = start();
-    const g_character *p = g_player();
+    const e_actor *p = g_player();
     E_REQUIRE(e != NULL);
     run(e, E_BTN_UP | E_BTN_LEFT, FPS);
     E_CHECK(p->body.x != g_game_data.spawn_pos[0]);
-    run(e, E_BTN_START, 1);   /* SELECT respawns in debug mode (M6) */
+    run(e, E_BTN_START, 1);   /* SELECT respawns in debug mode */
     run(e, E_BTN_SELECT, 1);
     run(e, E_BTN_START, 1);
     E_CHECK_EQ_INT(p->body.x, g_game_data.spawn_pos[0]);

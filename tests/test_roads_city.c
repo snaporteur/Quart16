@@ -1,5 +1,5 @@
 /*
- * test_roads_city.c - the road graph of the city (data.c, task T12): drives a
+ * test_roads_city.c - the road graph of the city (city/data.c): drives a
  * point along random lane transitions and checks that it never leaves the road
  * cells, and that the lane queries agree with the graph everywhere.
  * test_roads.c covers the queries in detail on the small map.
@@ -8,7 +8,7 @@
 #include "e_roads.h"
 
 /* The generated city data is not linked into the tests: build it here. */
-#include "../data.c"
+#include "city/data.c"
 
 #include <math.h>
 

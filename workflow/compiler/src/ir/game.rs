@@ -1,0 +1,109 @@
+//! The root of the representation: the scenes and the whole game (`e_game_data`).
+
+use crate::color::Rgb;
+
+use super::{
+    IrCutscene, IrFont, IrGround, IrMap, IrMaterial, IrMesh, IrPrefab, IrRoads, IrTexture,
+    LIGHT_LEVELS,
+};
+
+/// A place where the player can appear (`e_spawn`).
+#[derive(Debug, Clone, Copy)]
+pub struct IrSpawn {
+    /// World position, 16.16 metres.
+    pub pos: [i32; 3],
+    /// Counter-clockwise `e_angle`, 0 = facing -Z.
+    pub yaw: u16,
+}
+
+/// One scene: its world, its environment and its spawns.
+#[derive(Debug, Clone)]
+pub struct IrScene {
+    pub name: String,
+    pub sky: Rgb,
+    /// Colour of full fog (the shade LUT blends towards it).
+    pub fog_color: Rgb,
+    /// View depths where the fog starts and where it is full, 16.16 metres.
+    pub fog_start: i32,
+    pub fog_end: i32,
+    /// Index into [`IrGame::luts`].
+    pub lut: usize,
+    pub map: IrMap,
+    /// Road graph; empty when the scene has no road or disables it.
+    pub roads: IrRoads,
+    /// The default spawn (`start`, else the first one): `e_game_data.spawn_pos`.
+    pub spawn: IrSpawn,
+    /// Every spawn, alphabetical: `DATA_SPAWN_<SCENE>_<NAME>` is the index.
+    pub spawns: Vec<(String, IrSpawn)>,
+    /// Follow camera distance, 16.16 metres; 0 = the game's default.
+    pub camera_dist: i32,
+}
+
+/// The packed shade LUT (`e_palette.shade` / `rows`, see `palette.rs`): the rows
+/// (deduplicated, `ncolors` entries each) and, for each of the `FOG_LEVELS × LIGHT_LEVELS`
+/// rows, its offset in `shade`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShadeLut {
+    pub shade: Vec<u16>,
+    pub rows: Vec<u16>,
+    pub ncolors: usize,
+}
+
+impl ShadeLut {
+    /// Row `(fog, light)` as a slice of `ncolors` colours.
+    pub fn row(&self, fog: usize, light: usize) -> &[u16] {
+        let o = usize::from(self.rows[fog * LIGHT_LEVELS + light]);
+        &self.shade[o..o + self.ncolors]
+    }
+}
+
+/// A shade LUT and the fog colour it blends to.
+#[derive(Debug, Clone)]
+pub struct IrLut {
+    pub fog: Rgb,
+    pub lut: ShadeLut,
+}
+
+/// A compiled game: everything the C files hold.
+#[derive(Debug, Clone)]
+pub struct IrGame {
+    /// RGB565 palette, always [`PALETTE_SIZE`](super::PALETTE_SIZE) entries; entry 0 is
+    /// transparent (holds the sky).
+    pub palette: Vec<u16>,
+    /// Number of palette entries actually used (the rest are padding).
+    pub palette_used: usize,
+    /// One shade LUT per distinct fog colour (scenes without fog share the first).
+    pub luts: Vec<IrLut>,
+    /// Unit vector pointing towards the sun, 16.16.
+    pub sun_dir: [i32; 3],
+    /// Ambient light, 0–255.
+    pub ambient: u8,
+    pub textures: Vec<IrTexture>,
+    pub materials: Vec<IrMaterial>,
+    pub meshes: Vec<IrMesh>,
+    pub prefabs: Vec<IrPrefab>,
+    /// Terrain materials of every scene (for `data.h` names; cells store the material).
+    pub grounds: Vec<IrGround>,
+    pub player_prefab: u16,
+    /// The project's font, if it names one.
+    pub font: Option<IrFont>,
+    /// `(name, text)` in alphabetical order (`DATA_TEXT_<NAME>`).
+    pub texts: Vec<(String, String)>,
+    /// Cutscenes of the compiled scenes, alphabetical (`DATA_CUTSCENE_<NAME>`).
+    pub cutscenes: Vec<IrCutscene>,
+    /// Event names of the cutscenes, alphabetical (`DATA_EVENT_<NAME>`).
+    pub events: Vec<String>,
+    /// The cutscene played when the game starts (`start.cutscene`).
+    pub intro: Option<usize>,
+    /// Scenes in alphabetical order (`DATA_SCENE_<NAME>`).
+    pub scenes: Vec<IrScene>,
+    /// Index of the start scene (`g_game_data`).
+    pub start: usize,
+}
+
+impl IrGame {
+    /// The start scene.
+    pub fn start(&self) -> &IrScene {
+        &self.scenes[self.start]
+    }
+}

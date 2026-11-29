@@ -1,0 +1,142 @@
+//! `data.h`: the declarations of the scenes and the `DATA_*` names of the assets.
+
+use std::collections::HashSet;
+use std::fmt::Write as _;
+
+use anyhow::{Result, bail};
+
+use super::literals::macro_name;
+use super::scene::scene_symbol;
+use super::{ASSETS_INCLUDE, HEADER};
+use crate::ir::{CELL_SIZE_M, CHUNK_CELLS, HEIGHT_STEP_M, IrGame};
+
+/// Emits `data.h`. Fails when two names map to the same macro.
+pub fn emit_data_h(g: &IrGame) -> Result<String> {
+    let mut o = String::new();
+    let st = g.start();
+    o.push_str(HEADER);
+    let _ = writeln!(o, "#ifndef DATA_H\n#define DATA_H\n\n#include \"{ASSETS_INCLUDE}\"\n");
+    let _ = writeln!(
+        o,
+        "/* Root of all game content, in flash: the start scene. Pass it to e_init. */"
+    );
+    let _ = writeln!(o, "extern const e_game_data g_game_data;");
+    let _ =
+        writeln!(o, "/* The other scenes (e_set_scene), and every scene in DATA_SCENE_* order. */");
+    for k in (0..g.scenes.len()).filter(|&k| k != g.start) {
+        let _ = writeln!(o, "extern const e_game_data {};", scene_symbol(g, k));
+    }
+    let _ = writeln!(o, "extern const e_game_data *const g_scenes[{}];\n", g.scenes.len());
+    let _ = writeln!(
+        o,
+        "/* Start scene size in cells ({} m and {} m per cell and height step; scene {}x{}). */",
+        CELL_SIZE_M, HEIGHT_STEP_M, st.map.src_width, st.map.src_height
+    );
+    let _ = writeln!(o, "#define DATA_MAP_CELLS_W {}", usize::from(st.map.cw) * CHUNK_CELLS);
+    let _ = writeln!(o, "#define DATA_MAP_CELLS_H {}\n", usize::from(st.map.ch) * CHUNK_CELLS);
+
+    let mut seen = HashSet::new();
+    let mut define = |o: &mut String, m: String, v: String| -> Result<()> {
+        if !seen.insert(m.clone()) {
+            bail!("two asset names map to the same C macro {m}");
+        }
+        let _ = writeln!(o, "#define {m} {v}");
+        Ok(())
+    };
+    let _ = writeln!(
+        o,
+        "/* Prefab indices (e_game_data.prefabs): one per object file, in alphabetical order. */"
+    );
+    for (i, p) in g.prefabs.iter().enumerate() {
+        define(&mut o, format!("DATA_PREFAB_{}", macro_name(&p.name)), i.to_string())?;
+    }
+    define(&mut o, "DATA_PREFAB_COUNT".into(), g.prefabs.len().to_string())?;
+    define(&mut o, "DATA_PLAYER_PREFAB".into(), g.player_prefab.to_string())?;
+    let _ = writeln!(o, "\n/* Animations of the limbed characters (e_draw_prefab_anim). */");
+    for p in &g.prefabs {
+        for (i, a) in p.character.iter().flat_map(|c| c.anims.iter()).enumerate() {
+            define(
+                &mut o,
+                format!("DATA_ANIM_{}_{}", macro_name(&p.name), macro_name(&a.name)),
+                i.to_string(),
+            )?;
+        }
+    }
+    let _ = writeln!(
+        o,
+        "\n/* Ground types: the e_cell.ground value (a material index) of the cells of each \
+         terrain\n * material of the scenes, e.g. cell->ground == DATA_GROUND_SIDEWALK. */"
+    );
+    for gr in &g.grounds {
+        define(&mut o, format!("DATA_GROUND_{}", macro_name(&gr.name)), gr.material.to_string())?;
+    }
+    let _ = writeln!(
+        o,
+        "\n/* Road graph size of the start scene (g_game_data.roads, NULL when both are 0). */"
+    );
+    define(&mut o, "DATA_ROAD_NODE_COUNT".into(), st.roads.nodes.len().to_string())?;
+    define(&mut o, "DATA_ROAD_LANE_COUNT".into(), st.roads.lanes.len().to_string())?;
+    let _ = writeln!(o, "\n/* Zone tags (e_volume.tag, e_world_zone.tag), from 1. */");
+    for (i, t) in st.map.tags.iter().enumerate() {
+        define(&mut o, format!("DATA_TAG_{}", macro_name(t)), (i + 1).to_string())?;
+    }
+    let _ = writeln!(o, "\n/* Prop keys (e_prop.key, e_world_prop). */");
+    for (i, k) in st.map.prop_keys.iter().enumerate() {
+        define(&mut o, format!("DATA_PROP_{}", macro_name(k)), i.to_string())?;
+    }
+    let _ = writeln!(o, "\n/* Texts of the project (e_text, instance props). */");
+    define(&mut o, "DATA_TEXT_COUNT".into(), g.texts.len().to_string())?;
+    for (i, (name, _)) in g.texts.iter().enumerate() {
+        define(&mut o, format!("DATA_TEXT_{}", macro_name(name)), i.to_string())?;
+    }
+    let _ = writeln!(
+        o,
+        "\n/* Cutscenes (e_cutscene_play) and their events (e_cutscene_event). \
+         DATA_INTRO_CUTSCENE,\n * when defined, is the one the game starts with. */"
+    );
+    define(&mut o, "DATA_CUTSCENE_COUNT".into(), g.cutscenes.len().to_string())?;
+    for (i, c) in g.cutscenes.iter().enumerate() {
+        define(&mut o, format!("DATA_CUTSCENE_{}", macro_name(&c.name)), i.to_string())?;
+    }
+    define(&mut o, "DATA_EVENT_COUNT".into(), g.events.len().to_string())?;
+    for (i, name) in g.events.iter().enumerate() {
+        define(&mut o, format!("DATA_EVENT_{}", macro_name(name)), i.to_string())?;
+    }
+    if let Some(i) = g.intro {
+        define(&mut o, "DATA_INTRO_CUTSCENE".into(), i.to_string())?;
+    }
+    let _ =
+        writeln!(o, "\n/* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */");
+    define(&mut o, "DATA_SCENE_COUNT".into(), g.scenes.len().to_string())?;
+    for (k, sc) in g.scenes.iter().enumerate() {
+        define(&mut o, format!("DATA_SCENE_{}", macro_name(&sc.name)), k.to_string())?;
+    }
+    for sc in &g.scenes {
+        for (i, (name, _)) in sc.spawns.iter().enumerate() {
+            define(
+                &mut o,
+                format!("DATA_SPAWN_{}_{}", macro_name(&sc.name), macro_name(name)),
+                i.to_string(),
+            )?;
+        }
+    }
+    let _ = writeln!(
+        o,
+        "\n/* Instances by id (index into the scene's instances, e_world_instance). */"
+    );
+    let ninst: usize = st.map.chunks.iter().map(|c| c.instances.len()).sum();
+    define(&mut o, "DATA_INSTANCE_COUNT".into(), ninst.to_string())?;
+    for sc in &g.scenes {
+        let mut ids = sc.map.instance_ids.clone();
+        ids.sort();
+        for (id, i) in ids {
+            define(
+                &mut o,
+                format!("DATA_INSTANCE_{}_{}", macro_name(&sc.name), macro_name(&id)),
+                i.to_string(),
+            )?;
+        }
+    }
+    let _ = writeln!(o, "\n#endif /* DATA_H */");
+    Ok(o)
+}
