@@ -689,10 +689,10 @@ static int grid_raycast(const e_world *w, e_vec3 from, e_vec3 to, e_fx *hit_t)
     int64_t ax = dx >= 0 ? (int64_t)dx : -(int64_t)dx;
     int64_t az = dz >= 0 ? (int64_t)dz : -(int64_t)dz;
     /* Distance along each axis from `from` to the next boundary crossed. */
-    int64_t distx = dx > 0 ? ((int64_t)(cx + 1) << E_CELL_SHIFT) - from.x
-                           : (int64_t)from.x - ((int64_t)cx << E_CELL_SHIFT);
-    int64_t distz = dz > 0 ? ((int64_t)(cz + 1) << E_CELL_SHIFT) - from.z
-                           : (int64_t)from.z - ((int64_t)cz << E_CELL_SHIFT);
+    int64_t distx = dx > 0 ? (int64_t)(cx + 1) * E_CELL_SIZE - from.x
+                           : (int64_t)from.x - (int64_t)cx * E_CELL_SIZE;
+    int64_t distz = dz > 0 ? (int64_t)(cz + 1) * E_CELL_SIZE - from.z
+                           : (int64_t)from.z - (int64_t)cz * E_CELL_SIZE;
     int64_t in_n = 0, in_d = 1, out_n, out_d;
     int32_t steps = (int32_t)((ex > cx ? ex - cx : cx - ex) + (ez > cz ? ez - cz : cz - ez));
 
