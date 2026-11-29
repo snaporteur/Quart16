@@ -18,6 +18,23 @@ pub struct Problem {
     pub text: String,
     /// The file it is about, when the text names one.
     pub file: Option<PathBuf>,
+    /// The cell of the scene it names.
+    pub cell: Option<[usize; 2]>,
+}
+
+impl Problem {
+    /// As it is shown and copied.
+    pub fn line(&self) -> String {
+        format!("{}: {}", if self.error { "error" } else { "warning" }, self.text)
+    }
+}
+
+/// The last cell a message names: `cell (x, z)`, or the first of `cells (x, z)-(x, z)`.
+fn cell(text: &str) -> Option<[usize; 2]> {
+    let at = ["cell (", "cells ("].iter().filter_map(|k| Some(text.rfind(k)? + k.len())).max()?;
+    let (x, rest) = text[at..].split_once(", ")?;
+    let (z, _) = rest.split_once(')')?;
+    Some([x.parse().ok()?, z.parse().ok()?])
 }
 
 /// The result of a check.
@@ -33,7 +50,10 @@ fn locate(text: &str, files: &[PathBuf]) -> Option<PathBuf> {
         let path = f.display().to_string();
         let file = f.file_name()?.to_str()?;
         let (name, kind) = file.strip_suffix(".json")?.split_once('.')?;
-        [path, format!("{kind} {name:?}")].iter().filter_map(|s| text.find(s.as_str())).min()
+        [path, format!("{kind} {name:?}"), format!("{kind} {name}:")]
+            .iter()
+            .filter_map(|s| text.find(s.as_str()))
+            .min()
     };
     let found = files.iter().filter_map(|f| Some((quoted(f)?, f)));
     found.min_by_key(|m| m.0).map(|m| m.1.clone())
@@ -52,7 +72,8 @@ fn check(dir: &Path, project: &str, files: &[PathBuf]) -> Report {
     .unwrap_or_else(|_| Err(anyhow::anyhow!("the compiler failed unexpectedly")));
     let problem = |error, text: String| {
         let file = locate(&text, files);
-        Problem { error, text, file }
+        let cell = cell(&text);
+        Problem { error, text, file, cell }
     };
     let (problems, details) = match result {
         Err(e) => (vec![problem(true, format!("{e:#}"))], String::new()),
@@ -133,6 +154,17 @@ mod tests {
         assert_eq!(r.problems.len(), 1);
         assert!(r.problems[0].error && r.problems[0].text.contains("nothing"));
         assert_eq!(r.problems[0].file, Some(file));
+    }
+
+    #[test]
+    fn a_message_names_a_cell() {
+        let text = "scene city: roads: the road segment at cells (64, 48)-(67, 51) ends against \
+                    cell (64, 52), which is not part of one junction";
+        assert_eq!(cell(text), Some([64, 52]));
+        assert_eq!(cell("cells (2, 0)-(11, 3) is not"), Some([2, 0]));
+        assert_eq!(cell("no place"), None);
+        let files = [PathBuf::from("a/city.scene.json"), PathBuf::from("a/car.object.json")];
+        assert_eq!(locate(text, &files), Some(files[0].clone()));
     }
 
     #[test]

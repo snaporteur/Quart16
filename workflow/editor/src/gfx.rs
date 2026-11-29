@@ -31,12 +31,33 @@ pub struct Asked {
     pub looking: bool,
 }
 
+/// The system's clipboard.
+struct Clipboard(arboard::Clipboard);
+
+impl imgui::ClipboardBackend for Clipboard {
+    fn get(&mut self) -> Option<String> {
+        self.0.get_text().ok()
+    }
+
+    fn set(&mut self, value: &str) {
+        let _ = self.0.set_text(value);
+    }
+}
+
 /// The ImGui context, with the font for `scale` pixels per point.
-pub fn imgui_context(scale: f32) -> imgui::Context {
+pub fn imgui_context(scale: f32, layout: Option<&str>) -> imgui::Context {
     let mut ctx = imgui::Context::create();
     ctx.set_ini_filename(None);
+    ctx.io_mut().config_flags |= imgui::ConfigFlags::DOCKING_ENABLE;
+    ctx.io_mut().config_windows_move_from_title_bar_only = true;
+    if let Ok(c) = arboard::Clipboard::new() {
+        ctx.set_clipboard_backend(Clipboard(c));
+    }
     apply_style(&mut ctx);
     set_font(&mut ctx, scale);
+    if let Some(l) = layout {
+        ctx.load_ini_settings(l);
+    }
     ctx
 }
 
@@ -79,7 +100,8 @@ impl Gfx {
         cursor: impl FnOnce(&imgui::Ui),
     ) -> Result<Asked> {
         let ui = ctx.new_frame();
-        let input = Input { views: self.views.textures(), images: &self.images, keys };
+        let textures = self.views.textures();
+        let input = Input { views: &textures, images: &self.images, keys };
         let out = editor.frame(ui, input);
         cursor(ui);
         let mut encoder = self.device.create_command_encoder(&Default::default());
@@ -136,7 +158,7 @@ pub fn screenshot(mut editor: Editor, [w, h]: [u32; 2], path: &Path) -> Result<(
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
         .context("no graphics adapter")?;
-    let mut ctx = imgui_context(1.0);
+    let mut ctx = imgui_context(1.0, None);
     ctx.io_mut().display_size = [w as f32, h as f32];
     let format = wgpu::TextureFormat::Rgba8Unorm;
     let mut gfx = Gfx::new(&adapter, &mut ctx, format)?;

@@ -17,7 +17,7 @@ use crate::geom::grid::{self, Weight};
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const DEPTH: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
 
-/// Views on screen at once.
+/// Views of a document.
 pub const SLOTS: usize = 4;
 
 #[repr(C)]
@@ -69,8 +69,12 @@ impl Layer {
 /// A view to draw this frame.
 #[derive(Clone)]
 pub struct Request {
-    /// Which texture it is drawn into.
+    /// Its number in its document, and the texture it is drawn into.
     pub slot: usize,
+    pub texture: usize,
+    /// Where it is on screen, in points.
+    #[cfg_attr(not(test), expect(dead_code))]
+    pub pos: Vec2,
     pub kind: Kind,
     /// Size in points, and pixels per point.
     pub size: Vec2,
@@ -304,13 +308,6 @@ impl ViewRenderer {
                 cache: None,
             })
         };
-        let slots = (0..SLOTS)
-            .map(|_| Slot {
-                id: imgui.textures.insert(make_color(device, imgui, [1, 1])),
-                depth: make_depth(device, [1, 1]),
-                size: [1, 1],
-            })
-            .collect();
         let mut out = Self {
             lines_2d: pipeline(false, false),
             lines_3d: pipeline(false, true),
@@ -321,15 +318,27 @@ impl ViewRenderer {
             sampler,
             images: HashMap::new(),
             layers: HashMap::new(),
-            slots,
+            slots: Vec::new(),
         };
+        out.add_slots(device, imgui, SLOTS);
         out.add_image(device, queue, 0, [1, 1], &[255; 4]);
         out
     }
 
     /// The ImGui textures of the slots; they stay the same when a view is resized.
-    pub fn textures(&self) -> [TextureId; SLOTS] {
-        std::array::from_fn(|i| self.slots[i].id)
+    pub fn textures(&self) -> Vec<TextureId> {
+        self.slots.iter().map(|s| s.id).collect()
+    }
+
+    /// Makes sure there are `n` textures.
+    fn add_slots(&mut self, device: &wgpu::Device, imgui: &mut Renderer, n: usize) {
+        while self.slots.len() < n {
+            self.slots.push(Slot {
+                id: imgui.textures.insert(make_color(device, imgui, [1, 1])),
+                depth: make_depth(device, [1, 1]),
+                size: [1, 1],
+            });
+        }
     }
 
     fn add_image(
@@ -409,7 +418,8 @@ impl ViewRenderer {
     ) {
         let limit = device.limits().max_texture_dimension_2d;
         let size = [r.size.x, r.size.y].map(|s| ((s * r.scale).round() as u32).clamp(1, limit));
-        let slot = &mut self.slots[r.slot];
+        self.add_slots(device, imgui, r.texture + 1);
+        let slot = &mut self.slots[r.texture];
         if slot.size != size {
             imgui.textures.replace(slot.id, make_color(device, imgui, size));
             slot.depth = make_depth(device, size);
@@ -437,7 +447,7 @@ impl ViewRenderer {
             layout: &self.globals,
             entries: &[wgpu::BindGroupEntry { binding: 0, resource: uniform.as_entire_binding() }],
         });
-        let slot = &self.slots[r.slot];
+        let slot = &self.slots[r.texture];
         let Some(target) = imgui.textures.get(slot.id) else { return };
         let [red, green, blue] = if is_3d { r.sky.map(f64::from) } else { [0.0; 3] };
         let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {

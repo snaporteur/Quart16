@@ -1,69 +1,26 @@
-//! The bottom dock: the content browser, the problems and the console.
+//! The windows Content, Problems and Console.
 
-use std::path::PathBuf;
+use imgui::{MouseButton, StyleColor, Ui};
 
-use imgui::{MouseButton, MouseCursor, StyleColor, StyleVar, TabBar, TabItem, Ui};
-
-use super::dialogs::{Dialog, color_of};
+use super::dialogs::{Dialog, button, color_of};
 use super::{Editor, Input, Output, Pick, texture};
+use crate::check::Problem;
 use crate::doc::files;
 use crate::doc::project::{Asset, AssetKind};
 
-const GRIP: f32 = 4.0;
 /// Size of an asset in the browser: its picture, then its name.
 const CARD: [f32; 2] = [92.0, 84.0];
 const PICTURE: f32 = 64.0;
 
+#[derive(Default)]
 pub struct Dock {
-    pub height: f32,
     /// The type shown, none for all.
     filter: Option<AssetKind>,
     search: String,
-    /// Bring the console to the front at the next frame.
-    pub show_console: bool,
-}
-
-impl Default for Dock {
-    fn default() -> Self {
-        Self { height: 210.0, filter: None, search: String::new(), show_console: false }
-    }
 }
 
 impl Editor {
-    /// The grip above the dock, which resizes it. Takes [`GRIP`] points.
-    pub(super) fn dock(&mut self, ui: &Ui, width: f32, input: Input, out: &mut Output) {
-        ui.invisible_button("##dock_grip", [width, GRIP]);
-        if ui.is_item_hovered() || ui.is_item_active() {
-            ui.set_mouse_cursor(Some(MouseCursor::ResizeNS));
-        }
-        if ui.is_item_active() {
-            let max = (ui.io().display_size[1] - 200.0).max(80.0);
-            self.dock.height = (self.dock.height - ui.io().mouse_delta[1]).clamp(80.0, max);
-        }
-        let _padding = ui.push_style_var(StyleVar::WindowPadding([8.0, 6.0]));
-        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
-        let size = [width, self.dock.height - GRIP];
-        ui.child_window("dock").size(size).always_use_window_padding(true).build(|| {
-            TabBar::new("dock_tabs").build(ui, || {
-                TabItem::new("Content").build(ui, || self.browser(ui, input, out));
-                let errors = self.problems.iter().filter(|p| p.error).count();
-                let label = match (self.checker.running(), self.problems.len()) {
-                    (true, _) => "Problems (checking)###problems".to_string(),
-                    (_, 0) => "Problems###problems".into(),
-                    (_, n) => format!("Problems ({errors} / {n})###problems"),
-                };
-                TabItem::new(label).build(ui, || self.problem_list(ui));
-                let mut flags = imgui::TabItemFlags::empty();
-                flags.set(
-                    imgui::TabItemFlags::SET_SELECTED,
-                    std::mem::take(&mut self.dock.show_console),
-                );
-                TabItem::new("Console").flags(flags).build(ui, || self.console_text(ui));
-            });
-        });
-    }
-
-    fn browser(&mut self, ui: &Ui, input: Input, out: &mut Output) {
+    pub(super) fn browser(&mut self, ui: &Ui, input: Input, out: &mut Output) {
         if self.project.is_none() {
             ui.text_disabled("No project is open");
             return;
@@ -125,6 +82,8 @@ impl Editor {
         for (i, asset) in shown.iter().enumerate() {
             let _id = ui.push_id(format!("{:?}{}", asset.kind, asset.name));
             let [x, y] = ui.cursor_screen_pos();
+            #[cfg(test)]
+            super::tests::record(&asset.name, [x + 40.0, y + 30.0]);
             ui.invisible_button("card", CARD);
             let hovered = ui.is_item_hovered();
             if ui.is_item_active()
@@ -240,34 +199,66 @@ impl Editor {
         }
     }
 
-    fn problem_list(&mut self, ui: &Ui) {
+    pub(super) fn problem_list(&mut self, ui: &Ui) {
         if self.problems.is_empty() {
             ui.text_disabled(if self.checker.running() { "Checking..." } else { "No problem" });
             return;
         }
-        let mut open: Option<PathBuf> = None;
-        ui.child_window("problems").build(|| {
+        if button(ui, "Copy all") {
+            let all: Vec<String> = self.problems.iter().map(|p| p.line()).collect();
+            ui.set_clipboard_text(all.join("\n"));
+        }
+        ui.same_line();
+        ui.text_disabled("Double-click: go there. Right-click: copy");
+        let mut open = None;
+        ui.child_window("problems").horizontal_scrollbar(true).build(|| {
             for (i, p) in self.problems.iter().enumerate() {
+                let _id = ui.push_id_usize(i);
                 let color = if p.error { [1.0, 0.45, 0.4, 1.0] } else { [1.0, 0.8, 0.35, 1.0] };
-                let _c = ui.push_style_color(StyleColor::Text, color);
-                let kind = if p.error { "error" } else { "warning" };
-                let label = format!("{kind}: {}##{i}", p.text.replace('\n', " "));
+                let c = ui.push_style_color(StyleColor::Text, color);
+                let label = p.line().replace('\n', " ");
                 ui.selectable_config(label).allow_double_click(true).build();
+                c.pop();
                 if ui.is_item_hovered() && ui.is_mouse_double_clicked(MouseButton::Left) {
-                    open = p.file.clone();
+                    open = Some(p.clone());
+                }
+                if let Some(_m) = ui.begin_popup_context_item()
+                    && ui.menu_item("Copy")
+                {
+                    ui.set_clipboard_text(p.line());
                 }
             }
         });
-        if let Some(path) = open {
-            let r = self.open_tab(&path);
-            self.report(r);
+        if let Some(p) = open {
+            self.go_to(&p);
         }
     }
 
-    fn console_text(&mut self, ui: &Ui) {
+    /// Opens the file a problem is about, and looks at the cell it names.
+    pub(super) fn go_to(&mut self, p: &Problem) {
+        let Some(path) = &p.file else { return };
+        let r = self.open_tab(path);
+        self.report(r);
+        self.look_at_cell = p.cell.zip(self.select);
+    }
+
+    /// The text can be selected with the mouse, and copied.
+    pub(super) fn console_text(&mut self, ui: &Ui) {
+        if button(ui, "Copy") {
+            ui.set_clipboard_text(&self.console);
+        }
+        ui.same_line();
+        if button(ui, "Clear") {
+            self.console.clear();
+        }
         ui.child_window("console").horizontal_scrollbar(true).build(|| {
             let bottom = ui.scroll_y() >= ui.scroll_max_y();
-            ui.text(&self.console);
+            // As big as the text, so that the window scrolls and follows the last line.
+            let [w, h] = ui.calc_text_size(&self.console);
+            let [aw, ah] = ui.content_region_avail();
+            let size = [(w + 20.0).max(aw), (h + 2.0 * ui.text_line_height() + 16.0).max(ah)];
+            let _flat = ui.push_style_color(StyleColor::FrameBg, [0.0; 4]);
+            ui.input_text_multiline("##text", &mut self.console, size).read_only(true).build();
             if bottom {
                 ui.set_scroll_here_y_with_ratio(1.0);
             }

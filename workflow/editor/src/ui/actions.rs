@@ -9,6 +9,7 @@ use tinyengine_formats::project::{Material, ProjectFile};
 
 use super::dialogs::{After, Dialog};
 use super::map::Tool;
+use super::shell::Panel;
 use super::{Editor, Keys, Pick};
 use crate::check::run;
 use crate::doc::content::{Content, Image};
@@ -102,6 +103,7 @@ impl Editor {
         self.docs.list.clear();
         self.views.clear();
         self.maps.clear();
+        self.inspector = None;
         self.objects.clear();
         self.models.clear();
         self.problems.clear();
@@ -287,7 +289,8 @@ impl Editor {
         let r = run::write_project(&p.path, &name, &spawn);
         if let Some(project) = self.report(r) {
             self.print(&format!("Run {name} at {spawn}"));
-            self.dock.show_console = true;
+            self.shown_panels[Panel::Console as usize] = true;
+            self.front = Some(Panel::Console);
             self.runner.start(project, Vec::new(), self.wake.clone());
         }
     }

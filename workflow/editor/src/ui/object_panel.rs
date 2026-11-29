@@ -1,35 +1,27 @@
-//! The sidebar of the object editor: what the current tool needs, and what is shown.
+//! The window "Tool" of the object editor: what the current tool needs, and what is shown.
 
-use imgui::StyleVar;
 use imgui::Ui;
 
 use super::Editor;
 use super::map::Tool;
 use super::object::{MESH, ROLES};
-use super::sidebar::SIDEBAR_W;
 use crate::doc::object::{self as ops, Face, Keep, Mapping, Part, Shape};
 
 const WIDE: [f32; 2] = [-1.0, 0.0];
 
 impl Editor {
-    pub(super) fn object_sidebar(&mut self, ui: &Ui, id: usize, h: f32) {
-        let _padding = ui.push_style_var(StyleVar::WindowPadding([10.0, 10.0]));
-        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 5.0]));
-        ui.child_window("sidebar").size([SIDEBAR_W, h]).always_use_window_padding(true).build(
-            || {
-                match self.tool {
-                    Tool::Block => self.block_panel(ui, id),
-                    Tool::Clip => self.clip_panel(ui, id),
-                    Tool::Vertex => self.vertex_panel(ui, id),
-                    Tool::Texture => self.face_panel(ui, id),
-                    _ => self.part_panel(ui, id),
-                }
-                ui.separator();
-                ui.text_disabled("Show");
-                ui.checkbox("Meshes", &mut self.show_meshes);
-                ui.checkbox("Collisions and volumes", &mut self.show_collisions);
-            },
-        );
+    pub(super) fn object_panel(&mut self, ui: &Ui, id: usize) {
+        match self.tool {
+            Tool::Block => self.block_panel(ui, id),
+            Tool::Clip => self.clip_panel(ui, id),
+            Tool::Vertex => self.vertex_panel(ui, id),
+            Tool::Texture => self.face_panel(ui, id),
+            _ => self.part_panel(ui, id),
+        }
+        ui.separator();
+        ui.text_disabled("Show");
+        ui.checkbox("Meshes", &mut self.show_meshes);
+        ui.checkbox("Collisions and volumes", &mut self.show_collisions);
     }
 
     fn selection(&self, id: usize) -> Vec<Part> {

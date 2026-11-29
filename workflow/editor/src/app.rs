@@ -76,7 +76,7 @@ struct Win {
 }
 
 impl Win {
-    fn new(event_loop: &ActiveEventLoop) -> Result<Self> {
+    fn new(event_loop: &ActiveEventLoop, layout: Option<&str>) -> Result<Self> {
         let attributes = Window::default_attributes()
             .with_title("tinyengine editor")
             .with_inner_size(LogicalSize::new(1440.0, 900.0))
@@ -104,7 +104,7 @@ impl Win {
                 matches!(f, wgpu::TextureFormat::Bgra8Unorm | wgpu::TextureFormat::Rgba8Unorm)
             })
             .context("the window has no 8-bit format")?;
-        let mut ctx = imgui_context(window.scale_factor() as f32);
+        let mut ctx = imgui_context(window.scale_factor() as f32, layout);
         let mut platform = WinitPlatform::new(&mut ctx);
         platform.attach_window(ctx.io_mut(), &window, HiDpiMode::Default);
         let gfx = Gfx::new(&adapter, &mut ctx, config.format)?;
@@ -195,6 +195,12 @@ impl Win {
             platform.prepare_render(ui, window);
         })?;
         frame.present();
+        if self.ctx.io().want_save_ini_settings {
+            let mut text = String::new();
+            self.ctx.save_ini_settings(&mut text);
+            editor.save_layout(&text);
+            self.ctx.io_mut().want_save_ini_settings = false;
+        }
         self.keys = Keys {
             finer: false,
             coarser: false,
@@ -242,7 +248,7 @@ fn pick(pick: Pick, window: &Window, proxy: EventLoopProxy<Wake>) {
 impl ApplicationHandler<Wake> for App {
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.win.is_none() {
-            match Win::new(event_loop) {
+            match Win::new(event_loop, self.editor.layout()) {
                 Ok(w) => self.win = Some(w),
                 Err(e) => self.fail(event_loop, e),
             }
@@ -256,6 +262,9 @@ impl ApplicationHandler<Wake> for App {
             match win.draw(&mut self.editor) {
                 Ok(asked) => {
                     if asked.quit {
+                        let mut text = String::new();
+                        win.ctx.save_ini_settings(&mut text);
+                        self.editor.save_layout(&text);
                         event_loop.exit();
                     }
                     if let Some(p) = asked.pick {

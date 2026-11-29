@@ -255,6 +255,7 @@ impl Editor {
         ui: &Ui,
         id: usize,
         panes: &[PaneInput],
+        first: usize,
         out: &mut Output,
     ) -> String {
         let Some(o) = self.object(id) else { return String::new() };
@@ -287,7 +288,7 @@ impl Editor {
         // The tools may have changed the object, and what is selected of it.
         let Some(o) = self.object(id) else { return String::new() };
         state.keep_existing(&o);
-        for r in &mut out.views {
+        for r in &mut out.views[first..] {
             r.sky = [0.16, 0.19, 0.23];
             r.layers = vec![state.layer.clone()];
             self.object_overlay(&o, &state, r.kind, r.ortho.zoom, r.slot, panes, &mut r.overlay);
@@ -759,7 +760,7 @@ impl Editor {
         state: &mut ObjState,
         panes: &[PaneInput],
     ) {
-        if ui.io().want_text_input {
+        if ui.io().want_text_input || self.panel_focused || self.active != Some(id) {
             return;
         }
         if ui.is_key_pressed(K::Escape) {

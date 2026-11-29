@@ -18,6 +18,8 @@ use crate::doc::content::{Content, Scene, group_files};
 use crate::doc::map::{self, Key};
 use crate::doc::project::AssetKind;
 
+/// Height kept for the buttons under a form.
+pub(super) const FOOTER: f32 = 54.0;
 /// Column of the values in the forms.
 const VALUE_X: f32 = 150.0;
 const VALUE_W: f32 = 330.0;
@@ -231,8 +233,10 @@ fn read_scene(path: &std::path::Path) -> Option<Scene> {
 pub(super) fn label(ui: &Ui, text: &str) {
     ui.align_text_to_frame_padding();
     ui.text(text);
-    ui.same_line_with_pos(VALUE_X);
-    ui.set_next_item_width(VALUE_W);
+    // The window may be docked in a narrow column.
+    let wide = ui.window_content_region_max()[0];
+    ui.same_line_with_pos(VALUE_X.min(wide * 0.45));
+    ui.set_next_item_width(VALUE_W.min(ui.content_region_avail()[0]).max(60.0));
 }
 
 /// A list to choose from that also takes what is typed.
@@ -283,9 +287,12 @@ fn typed(ui: &Ui, id: &str, ty: &str, v: &mut Value, names: &Names, scene: &str)
 
 #[derive(Clone)]
 pub struct EntityForm {
-    doc: usize,
+    pub doc: usize,
     /// Its identifier when the dialog was opened.
-    id: String,
+    pub id: String,
+    /// The entity it was made from, and what OK would write without a change.
+    from: Instance,
+    unchanged: String,
     i: Instance,
     name: String,
     names: Arc<Names>,
@@ -294,13 +301,79 @@ pub struct EntityForm {
 
 impl EntityForm {
     pub fn new(e: &Editor, doc: usize, s: &Scene, i: &Instance) -> Self {
-        Self {
+        let mut f = Self {
             doc,
             id: i.id.clone(),
+            from: i.clone(),
+            unchanged: String::new(),
             name: i.name.clone().unwrap_or_default(),
             i: i.clone(),
             names: Arc::new(Names::new(e, doc, s, Some(i))),
             new_prop: String::new(),
+        };
+        f.unchanged = f.result();
+        f
+    }
+
+    /// What OK would write.
+    fn result(&self) -> String {
+        format!("{:?}", self.clone().finish(!self.i.object.is_empty()))
+    }
+
+    #[cfg(test)]
+    pub fn pos(&self) -> [f64; 3] {
+        self.i.pos
+    }
+
+    pub fn modified(&self) -> bool {
+        self.result() != self.unchanged
+    }
+
+    /// The entity changed outside of the form (moved, undone): the form takes what it did not
+    /// change itself.
+    pub fn refresh(&mut self, s: &Scene) {
+        let Some(new) = map::entity(s, &self.id) else { return };
+        if format!("{new:?}") == format!("{:?}", self.from) {
+            return;
+        }
+        if !self.modified() {
+            self.i = new.clone();
+            self.name = new.name.clone().unwrap_or_default();
+        } else {
+            let old = &self.from;
+            let same = |a: f64, b: f64| a == b || (a.is_nan() && b.is_nan());
+            if (0..3).all(|k| same(self.i.pos[k], old.pos[k])) {
+                self.i.pos = new.pos;
+            }
+            for (mine, old, new) in [
+                (&mut self.i.yaw, old.yaw, new.yaw),
+                (&mut self.i.pitch, old.pitch, new.pitch),
+                (&mut self.i.roll, old.roll, new.roll),
+            ] {
+                if *mine == old {
+                    *mine = new;
+                }
+            }
+        }
+        self.from = new.clone();
+        let clean =
+            Self { i: new.clone(), name: new.name.clone().unwrap_or_default(), ..self.clone() };
+        self.unchanged = clean.result();
+    }
+
+    /// Another object: an identifier that was generated from the old one follows it. One that is
+    /// aimed at keeps its name, or what aims at it would miss.
+    pub fn set_object(&mut self, s: &Scene, object: &str) {
+        let generated = !self.i.object.is_empty()
+            && self
+                .i
+                .id
+                .strip_prefix(&self.i.object)
+                .and_then(|r| r.strip_prefix('_'))
+                .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()));
+        self.i.object = object.into();
+        if generated && !object.is_empty() && self.names.inputs.is_empty() {
+            self.i.id = map::new_id(s, object);
         }
     }
 
@@ -312,7 +385,7 @@ impl EntityForm {
     }
 
     /// Why it cannot be accepted.
-    fn problem(&self, s: &Scene) -> Option<String> {
+    pub fn problem(&self, s: &Scene) -> Option<String> {
         if check_name(&self.i.id).is_err() {
             return Some("The identifier takes lower-case letters, digits and _".into());
         }
@@ -380,7 +453,10 @@ impl Editor {
         TabBar::new("properties").build(ui, || {
             let body = |name: &str, draw: &mut dyn FnMut()| {
                 TabItem::new(name).build(ui, || {
-                    ui.child_window("body").size([700.0, 380.0]).build(draw);
+                    ui.child_window("body")
+                        .size([0.0, -FOOTER])
+                        .horizontal_scrollbar(true)
+                        .build(draw);
                 });
             };
             body("Class", &mut || self.class_tab(ui, &mut f));
@@ -418,31 +494,69 @@ impl Editor {
             return Step::Stay(Dialog::Entity(f));
         }
         act(move |e| {
-            let (doc, id) = (f.doc, f.id.clone());
-            let has_zone = !f.i.object.is_empty();
-            let new = f.finish(has_zone);
-            let new_id = new.id.clone();
-            let same = map::entity(&scene, &id)
-                .is_some_and(|old| format!("{old:?}") == format!("{new:?}"));
-            if !same {
-                e.edit_scene(doc, |s| {
-                    if let Some(i) = map::entity_mut(s, &id) {
-                        *i = new;
-                    }
-                });
-            }
-            if let Some(m) = e.maps.get_mut(&doc) {
-                for k in &mut m.selection {
-                    if *k == Key::Entity(id.clone()) {
-                        *k = Key::Entity(new_id.clone());
-                    }
-                }
-            }
+            let doc = f.doc;
+            let id = e.apply_entity(*f);
             if apply && let Some(s) = e.scene(doc) {
-                let form = map::entity(&s, &new_id).map(|i| EntityForm::new(e, doc, &s, i));
-                e.dialog = form.map(|f| Dialog::Entity(Box::new(f)));
+                e.dialog = e.form_of(doc, &s, &Key::Entity(id));
             }
         })
+    }
+
+    /// Writes the entity of a form. Returns its identifier.
+    pub(super) fn apply_entity(&mut self, f: EntityForm) -> String {
+        let (doc, id) = (f.doc, f.id.clone());
+        let has_zone = !f.i.object.is_empty();
+        let new = f.finish(has_zone);
+        let new_id = new.id.clone();
+        let same = self
+            .scene(doc)
+            .and_then(|s| Some(format!("{:?}", map::entity(&s, &id)?)))
+            .is_some_and(|old| old == format!("{new:?}"));
+        if !same {
+            self.edit_scene(doc, |s| {
+                if let Some(i) = map::entity_mut(s, &id) {
+                    *i = new;
+                }
+            });
+        }
+        if let Some(m) = self.maps.get_mut(&doc) {
+            for k in &mut m.selection {
+                if *k == Key::Entity(id.clone()) {
+                    *k = Key::Entity(new_id.clone());
+                }
+            }
+        }
+        new_id
+    }
+
+    pub(super) fn apply_spawn(&mut self, f: SpawnForm) {
+        let Some(s) = self.scene(f.doc) else { return };
+        let taken = f.name != f.old && s.file.spawns.contains_key(&f.name);
+        if taken || check_name(&f.name).is_err() || !f.modified() {
+            return;
+        }
+        let (old, new) = (f.old.clone(), f.name.clone());
+        self.edit_scene(f.doc, |s| {
+            s.file.spawns.remove(&old);
+            s.file.spawns.insert(new.clone(), f.spawn);
+        });
+        if let Some(m) = self.maps.get_mut(&f.doc) {
+            m.selection = vec![Key::Spawn(new)];
+        }
+    }
+
+    /// The form of something selected on a map.
+    pub(super) fn form_of(&self, id: usize, s: &Scene, key: &Key) -> Option<Dialog> {
+        match key {
+            Key::Entity(e) => {
+                let i = map::entity(s, e)?;
+                Some(Dialog::Entity(Box::new(EntityForm::new(self, id, s, i))))
+            }
+            Key::Spawn(n) => {
+                let sp = s.file.spawns.get(n)?;
+                Some(Dialog::Spawn(Box::new(SpawnForm::new(id, n, sp))))
+            }
+        }
     }
 
     fn class_tab(&self, ui: &Ui, f: &mut EntityForm) {
@@ -471,13 +585,19 @@ impl Editor {
         label(ui, "Object");
         let shown = if f.i.object.is_empty() { "(no object)" } else { &f.i.object };
         if let Some(_c) = ui.begin_combo("##object", shown) {
+            let mut pick = None;
             if ui.selectable_config("(no object)").selected(f.i.object.is_empty()).build() {
-                f.i.object.clear();
+                pick = Some(String::new());
             }
             for o in &names.objects {
                 if ui.selectable_config(o).selected(*o == f.i.object).build() {
-                    f.i.object = o.clone();
+                    pick = Some(o.clone());
                 }
+            }
+            if let Some(o) = pick.filter(|o| *o != f.i.object)
+                && let Some(s) = self.scene(f.doc)
+            {
+                f.set_object(&s, &o);
             }
         }
         label(ui, "Position");
@@ -553,16 +673,7 @@ impl Editor {
             button(ui, "OK")
         };
         if ok {
-            return act(move |e| {
-                let (old, new) = (f.old.clone(), f.name.clone());
-                e.edit_scene(f.doc, |s| {
-                    s.file.spawns.remove(&old);
-                    s.file.spawns.insert(new.clone(), f.spawn.clone());
-                });
-                if let Some(m) = e.maps.get_mut(&f.doc) {
-                    m.selection = vec![Key::Spawn(new)];
-                }
-            });
+            return act(move |e| e.apply_spawn(*f));
         }
         ui.same_line();
         if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Spawn(f)) }
@@ -620,7 +731,7 @@ fn props(ui: &Ui, list: &mut Map<String, Value>, new: &mut String) {
         let _id = ui.push_id(k.as_str());
         label(ui, k);
         let mut text = v.as_str().map_or_else(|| v.to_string(), str::to_string);
-        ui.set_next_item_width(VALUE_W - 70.0);
+        ui.set_next_item_width((VALUE_W.min(ui.content_region_avail()[0]) - 70.0).max(60.0));
         if ui.input_text("##value", &mut text).build() {
             *v = text.parse::<i32>().map_or_else(|_| json!(text), |n| json!(n));
         }
@@ -633,7 +744,7 @@ fn props(ui: &Ui, list: &mut Map<String, Value>, new: &mut String) {
         list.remove(&k);
     }
     label(ui, "New prop");
-    ui.set_next_item_width(VALUE_W - 70.0);
+    ui.set_next_item_width((VALUE_W.min(ui.content_region_avail()[0]) - 70.0).max(60.0));
     ui.input_text("##new", new).build();
     ui.same_line();
     let valid = check_name(new).is_ok() && !list.contains_key(new.as_str());
@@ -717,15 +828,31 @@ fn outputs_tab(ui: &Ui, f: &mut EntityForm) {
 
 #[derive(Clone)]
 pub struct SpawnForm {
-    doc: usize,
-    old: String,
+    pub doc: usize,
+    pub old: String,
+    from: String,
     name: String,
     spawn: Spawn,
 }
 
 impl SpawnForm {
     pub fn new(doc: usize, name: &str, spawn: &Spawn) -> Self {
-        Self { doc, old: name.into(), name: name.into(), spawn: spawn.clone() }
+        let from = format!("{spawn:?}");
+        Self { doc, old: name.into(), from, name: name.into(), spawn: spawn.clone() }
+    }
+
+    pub fn modified(&self) -> bool {
+        self.name != self.old || format!("{:?}", self.spawn) != self.from
+    }
+
+    /// The spawn changed outside of the form.
+    pub fn refresh(&mut self, s: &Scene) {
+        let Some(new) = s.file.spawns.get(&self.old) else { return };
+        let now = format!("{new:?}");
+        if now != self.from {
+            self.spawn = new.clone();
+            self.from = now;
+        }
     }
 }
 

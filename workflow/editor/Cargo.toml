@@ -11,7 +11,8 @@ bytemuck = { version = "1.25", features = ["derive"] }
 clap = { version = "4.6.10", features = ["derive"] }
 glam = "0.30"
 image = { version = "0.25.10", default-features = false, features = ["png"] }
-imgui = "=0.12.0"
+arboard = { version = "3.6", default-features = false, features = ["wayland-data-control"] }
+imgui = { version = "=0.12.0", features = ["docking"] }
 imgui-wgpu = "=0.28.0"
 imgui-winit-support = "=0.13.0"
 pollster = "0.4"

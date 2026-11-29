@@ -1,16 +1,13 @@
-//! The columns around the views: the tools on the left, and on the right what the scene editor
-//! needs at hand: what to place, the properties and the loadgroups.
+//! The tool bar of the views, and the windows "Class to place", "LoadGroups" and "Tool".
 
 use imgui::{StyleColor, StyleVar, Ui};
 
+use super::Editor;
 use super::dialogs::Dialog;
-use super::map::{INFO_SPAWN, ObjectUse, PROP_STATIC, Tool};
-use super::{Editor, Input};
-use crate::doc::project::AssetKind;
+use super::map::{INFO_SPAWN, PROP_STATIC, Tool};
 use crate::doc::{Kind, map};
 
 pub const TOOLS_W: f32 = 44.0;
-pub const SIDEBAR_W: f32 = 230.0;
 const ICON: f32 = 34.0;
 
 /// The strokes of a tool's icon, on 22 x 22 points.
@@ -124,37 +121,46 @@ impl Editor {
         }
     }
 
-    pub(super) fn scene_sidebar(&mut self, ui: &Ui, id: usize, h: f32, _: Input) {
-        let _padding = ui.push_style_var(StyleVar::WindowPadding([10.0, 10.0]));
-        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 5.0]));
-        ui.child_window("sidebar").size([SIDEBAR_W, h]).always_use_window_padding(true).build(
-            || {
-                match self.tool {
-                    Tool::Displacement => return self.displacement_panel(ui, id),
-                    Tool::Texture => return self.paint_panel(ui),
-                    _ => {}
-                }
-                self.placing_form(ui);
-                let selected = self.maps.get(&id).is_some_and(|m| !m.selection.is_empty());
-                {
-                    let _d = ui.begin_disabled(!selected);
-                    if ui.button_with_size("Edit Properties", [-1.0, 0.0]) {
-                        self.properties();
-                    }
-                }
-                ui.checkbox("Show collisions", &mut self.show_collisions);
-                ui.separator();
-                ui.text("LoadGroups");
-                self.load_groups(ui, id);
-            },
-        );
+    /// The window "Class to place".
+    pub(super) fn place_panel(&mut self, ui: &Ui, scene: Option<usize>) {
+        let Some(id) = scene else {
+            ui.text_disabled("Open a scene");
+            return;
+        };
+        self.placing_form(ui);
+        let selected = self.maps.get(&id).is_some_and(|m| !m.selection.is_empty());
+        {
+            let _d = ui.begin_disabled(!selected);
+            if super::dialogs::wide_button(ui, "Edit Properties") {
+                self.properties();
+            }
+        }
+        ui.checkbox("Show collisions", &mut self.show_collisions);
     }
 
-    /// What the entity tool places: a class, and its object when it has one.
+    /// The window "LoadGroups".
+    pub(super) fn groups_panel(&mut self, ui: &Ui, scene: Option<usize>) {
+        match scene {
+            Some(id) => self.load_groups(ui, id),
+            None => ui.text_disabled("Open a scene"),
+        }
+    }
+
+    /// The window "Tool": the settings of the current tool.
+    pub(super) fn tool_panel(&mut self, ui: &Ui) {
+        let Some(id) = self.active else { return };
+        match (self.docs.get(id).map(|d| d.kind), self.tool) {
+            (Some(Kind::Scene), Tool::Displacement) => self.displacement_panel(ui, id),
+            (Some(Kind::Scene), Tool::Texture) => self.paint_panel(ui),
+            (Some(Kind::Object), _) => self.object_panel(ui, id),
+            _ => ui.text_disabled("This tool has no setting"),
+        }
+    }
+
+    /// The class the entity tool places. Its object is changed in the properties.
     fn placing_form(&mut self, ui: &Ui) {
         let Some(p) = &self.project else { return };
         let mut tool = self.tool;
-        ui.text_disabled("Class to place");
         ui.set_next_item_width(-1.0);
         if let Some(_c) = ui.begin_combo("##class", &self.placing) {
             let classes = p.classes.classes.iter().map(|c| c.name.as_str());
@@ -164,33 +170,6 @@ impl Editor {
                     self.placing = n.to_string();
                     tool = Tool::Entity;
                 }
-            }
-        }
-        let need = self.object_use(&self.placing);
-        ui.text_disabled("Object");
-        ui.set_next_item_width(-1.0);
-        let _d = ui.begin_disabled(need == ObjectUse::Never);
-        let shown = match (need, self.placing_object.as_str()) {
-            (ObjectUse::Never, _) | (ObjectUse::Maybe, "") => "(none)",
-            (ObjectUse::Always, "") => "(choose)",
-            (_, o) => o,
-        };
-        if let Some(_c) = ui.begin_combo("##object", shown) {
-            let mut pick = None;
-            if need == ObjectUse::Maybe
-                && ui.selectable_config("(none)").selected(self.placing_object.is_empty()).build()
-            {
-                pick = Some(String::new());
-            }
-            for a in p.assets.iter().filter(|a| a.kind == AssetKind::Object) {
-                let chosen = a.name == self.placing_object;
-                if ui.selectable_config(&a.name).selected(chosen).build() {
-                    pick = Some(a.name.clone());
-                }
-            }
-            if let Some(o) = pick {
-                self.placing_object = o;
-                tool = Tool::Entity;
             }
         }
         self.tool = tool;

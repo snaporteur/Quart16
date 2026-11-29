@@ -217,9 +217,10 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `view/` | the `wgpu` renderer of the views |
 | `ui/mod.rs` | `Editor`, the state of the program; the tests that simulate the mouse and the keys |
 | `ui/actions.rs`, `ui/dialogs.rs` | what menus, shortcuts and dialogs do; the dialogs |
-| `ui/shell.rs`, `ui/views.rs`, `ui/style.rs` | menus, tabs and status bar; the four views; colours and spacing |
+| `ui/shell.rs`, `ui/docking.rs` | menus, windows of the documents and around them (`Panel`), status bar; where they dock at first |
+| `ui/views.rs`, `ui/style.rs` | the four views; colours and spacing |
 | `ui/map.rs`, `ui/sidebar.rs` | what the views show of a scene, the selection, **the tools**; tool bar, class to place, LoadGroups |
-| `ui/object.rs`, `ui/object_panel.rs`, `ui/object_forms.rs` | the tools of the object editor, its sidebar, its dialogs |
+| `ui/object.rs`, `ui/object_panel.rs`, `ui/object_forms.rs` | the tools of the object editor, its Tool window, its properties |
 | `ui/terrain.rs` | the displacement and painting tools, their panels |
 | `ui/properties.rs` | the properties of entities, spawns and maps: **a new type of key goes in `typed`** |
 | `ui/dock.rs`, `ui/texture.rs` | content browser, problems, console; the texture viewer |

@@ -1,17 +1,46 @@
-//! The frame of the window: menu bar, document tabs, document area, dock, status bar.
+//! The frame of the window: the menu bar, the dock space with the documents and the windows
+//! around them, the status bar.
 
-use imgui::{Condition, StyleVar, TabBarFlags, TabItem, TabItemFlags, Ui, WindowFlags};
+use imgui::{Condition, StyleVar, Ui, WindowFlags, WindowFocusedFlags};
 
 use super::dialogs::Dialog;
 use super::map::Tool;
 use super::properties::MapForm;
-use super::sidebar::{SIDEBAR_W, TOOLS_W};
+use super::sidebar::TOOLS_W;
 use super::views::Views;
-use super::{Editor, Input, Output, Pick};
+use super::{Editor, Input, Output, Pick, docking};
 use crate::doc::Kind;
 use crate::geom::grid;
+use crate::view::SLOTS;
 
 const STATUS_H: f32 = 24.0;
+
+/// A window around the documents.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Panel {
+    Tool,
+    Place,
+    Groups,
+    Content,
+    Problems,
+    Console,
+}
+
+impl Panel {
+    pub const ALL: [Panel; 6] =
+        [Panel::Tool, Panel::Place, Panel::Groups, Panel::Content, Panel::Problems, Panel::Console];
+
+    fn label(self) -> &'static str {
+        match self {
+            Panel::Tool => "Tool",
+            Panel::Place => "Class to place",
+            Panel::Groups => "LoadGroups",
+            Panel::Content => "Content",
+            Panel::Problems => "Problems",
+            Panel::Console => "Console",
+        }
+    }
+}
 
 /// The name of a shortcut on this system.
 fn shortcut(key: &str) -> String {
@@ -30,26 +59,134 @@ impl Editor {
             | WindowFlags::NO_MOVE
             | WindowFlags::NO_SAVED_SETTINGS
             | WindowFlags::NO_BRING_TO_FRONT_ON_FOCUS
+            | WindowFlags::NO_DOCKING
             | WindowFlags::NO_NAV;
+        let status = std::mem::take(&mut self.status_text);
+        let reset = std::mem::take(&mut self.reset_layout);
         let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
-        let spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
-        ui.window("##main")
+        let node = ui
+            .window("##main")
             .position([0.0, top], Condition::Always)
             .size([w.max(1.0), (h - top).max(1.0)], Condition::Always)
             .flags(flags)
             .build(|| {
-                self.tabs(ui);
                 let [aw, ah] = ui.content_region_avail();
-                let area = [aw, (ah - STATUS_H - self.dock.height).max(64.0)];
                 let [x, y] = ui.cursor_screen_pos();
-                let status = self.document(ui, area, input, out);
-                ui.set_cursor_screen_pos([x, y + area[1]]);
-                self.dock(ui, aw, input, out);
+                let node = docking::space(ui, [aw, ah - STATUS_H], reset);
+                if self.docs.list.iter().all(|d| !d.tab) {
+                    ui.set_cursor_screen_pos([x, y]);
+                    self.welcome(ui, [aw * 0.8, ah * 0.7]);
+                }
                 ui.set_cursor_screen_pos([x + 10.0, y + ah - STATUS_H + 5.0]);
                 ui.text(status);
+                node
             });
-        spacing.pop();
         padding.pop();
+        self.documents(ui, node.unwrap_or(0), reset, input, out);
+        self.panel_focused = false;
+        self.panels(ui, reset, input, out);
+        self.inspector(ui);
+    }
+
+    /// A window for each open document.
+    fn documents(&mut self, ui: &Ui, node: u32, reset: bool, input: Input, out: &mut Output) {
+        let select = self.select.take();
+        let list: Vec<_> = self
+            .docs
+            .list
+            .iter()
+            .filter(|d| d.tab)
+            .map(|d| (d.id, format!("{}###doc {}", d.title, d.path.display()), d.history.dirty()))
+            .collect();
+        if self.active.is_none_or(|a| list.iter().all(|d| d.0 != a)) {
+            self.active = list.first().map(|d| d.0);
+        }
+        for (id, label, dirty) in list {
+            let mut open = true;
+            docking::first_place(node, reset);
+            let padding = ui.push_style_var(StyleVar::WindowPadding([0.0, 0.0]));
+            let spacing = ui.push_style_var(StyleVar::ItemSpacing([0.0, 0.0]));
+            let mut window = ui
+                .window(label)
+                .opened(&mut open)
+                .unsaved_document(dirty)
+                .scroll_bar(false)
+                .scrollable(false)
+                .size([900.0, 600.0], Condition::FirstUseEver);
+            if select == Some(id) {
+                window = window.focused(true);
+            }
+            window.build(|| {
+                let focused =
+                    ui.is_window_focused_with_flags(WindowFocusedFlags::ROOT_AND_CHILD_WINDOWS);
+                if focused || select == Some(id) {
+                    self.active = Some(id);
+                }
+                let area = ui.content_region_avail();
+                let status = self.document(ui, id, area, input, out);
+                if self.active == Some(id) {
+                    self.status_text = status;
+                }
+            });
+            spacing.pop();
+            padding.pop();
+            if !open {
+                self.request_close(id);
+            }
+        }
+    }
+
+    /// The windows around the documents, each shown or not (the Window menu).
+    fn panels(&mut self, ui: &Ui, reset: bool, input: Input, out: &mut Output) {
+        let errors = self.problems.iter().filter(|p| p.error).count();
+        let problems = match (self.checker.running(), self.problems.len()) {
+            (true, _) => "Problems (checking)".to_string(),
+            (_, 0) => "Problems".into(),
+            (_, n) => format!("Problems ({errors} / {n})"),
+        };
+        let problems = format!("{problems}{}", docking::PROBLEMS);
+        // A window that was just docked cannot come to the front yet.
+        let front = if reset || ui.frame_count() < 3 { None } else { self.front.take() };
+        out.animating |= self.front.is_some();
+        for p in Panel::ALL {
+            if !self.shown_panels[p as usize] {
+                continue;
+            }
+            let label = match p {
+                Panel::Content => docking::CONTENT,
+                Panel::Problems => &problems,
+                Panel::Console => docking::CONSOLE,
+                Panel::Place => docking::PLACE,
+                Panel::Groups => docking::GROUPS,
+                Panel::Tool => docking::TOOL,
+            };
+            let mut open = true;
+            let mut window =
+                ui.window(label).opened(&mut open).size([320.0, 360.0], Condition::FirstUseEver);
+            if front == Some(p) {
+                window = window.focused(true);
+            }
+            window.build(|| {
+                let focused =
+                    ui.is_window_focused_with_flags(WindowFocusedFlags::ROOT_AND_CHILD_WINDOWS);
+                let scene = self.active.filter(|&id| self.scene(id).is_some());
+                match p {
+                    Panel::Content => self.browser(ui, input, out),
+                    Panel::Problems => self.problem_list(ui),
+                    Panel::Console => self.console_text(ui),
+                    Panel::Place => self.place_panel(ui, scene),
+                    Panel::Groups => self.groups_panel(ui, scene),
+                    Panel::Tool => self.tool_panel(ui),
+                }
+                // The keys of the views do not act on what another window shows.
+                if focused && matches!(p, Panel::Content | Panel::Problems | Panel::Console) {
+                    self.panel_focused = true;
+                }
+            });
+            if !open {
+                self.shown_panels[p as usize] = false;
+            }
+        }
     }
 
     fn menus(&mut self, ui: &Ui) {
@@ -146,6 +283,23 @@ impl Editor {
                 self.grid = grid::coarser(self.grid);
             }
         }
+        if let Some(_m) = ui.begin_menu("Window") {
+            for p in Panel::ALL {
+                let shown = self.shown_panels[p as usize];
+                if ui.menu_item_config(p.label()).selected(shown).build() {
+                    self.shown_panels[p as usize] = !shown;
+                }
+            }
+            if ui.menu_item_config("Properties").shortcut(shortcut("Enter")).build() {
+                self.properties();
+            }
+            ui.separator();
+            if ui.menu_item("Reset the layout") {
+                self.reset_layout = true;
+                self.front = Some(Panel::Content);
+                self.shown_panels = [true; Panel::ALL.len()];
+            }
+        }
         if let Some(_m) = ui.begin_menu("Tools")
             && ui.menu_item_config("Check project").enabled(self.project.is_some()).build()
         {
@@ -153,38 +307,17 @@ impl Editor {
         }
     }
 
-    fn tabs(&mut self, ui: &Ui) {
-        let mut closed = None;
-        let select = self.select.take();
-        let flags = TabBarFlags::REORDERABLE | TabBarFlags::FITTING_POLICY_SCROLL;
-        if let Some(_bar) = ui.tab_bar_with_flags("documents", flags) {
-            for d in self.docs.list.iter().filter(|d| d.tab) {
-                let mut open = true;
-                let label = format!("{}###doc{}", d.title, d.id);
-                let mut flags = TabItemFlags::empty();
-                flags.set(TabItemFlags::UNSAVED_DOCUMENT, d.history.dirty());
-                flags.set(TabItemFlags::SET_SELECTED, select == Some(d.id));
-                if let Some(_t) = TabItem::new(label).opened(&mut open).flags(flags).begin(ui) {
-                    self.active = Some(d.id);
-                }
-                if !open {
-                    closed = Some(d.id);
-                }
-            }
-        }
-        if let Some(id) = closed {
-            self.request_close(id);
-        }
-    }
-
-    /// The editor of the selected document. Returns the text of the status bar.
-    fn document(&mut self, ui: &Ui, area: [f32; 2], input: Input, out: &mut Output) -> String {
-        let found = self.active.and_then(|id| self.docs.get(id)).filter(|d| d.tab);
-        let Some(d) = found else {
-            self.welcome(ui, area);
-            return String::new();
-        };
-        let (id, kind, path) = (d.id, d.kind, d.path.display().to_string());
+    /// The editor of a document. Returns the text of the status bar.
+    fn document(
+        &mut self,
+        ui: &Ui,
+        id: usize,
+        area: [f32; 2],
+        input: Input,
+        out: &mut Output,
+    ) -> String {
+        let Some(d) = self.docs.get(id) else { return String::new() };
+        let (kind, path) = (d.kind, d.path.display().to_string());
         if kind == Kind::Texture {
             self.texture_viewer(ui, id, area, input, out);
             return path;
@@ -198,23 +331,21 @@ impl Editor {
             self.views.len() - 1
         });
         let [x, y] = ui.cursor_screen_pos();
-        if !self.tool.fits(kind) {
+        if self.active == Some(id) && !self.tool.fits(kind) {
             self.tool = Tool::Select;
         }
         self.tool_bar(ui, kind);
-        let view = [(area[0] - TOOLS_W - SIDEBAR_W).max(64.0), area[1]];
+        let view = [(area[0] - TOOLS_W).max(64.0), area[1].max(64.0)];
         ui.set_cursor_screen_pos([x + TOOLS_W, y]);
-        let panes = self.views[i].1.show(ui, view, input.views, input.keys, self.grid, out);
-        let status = match kind {
-            Kind::Scene => self.map_tools(ui, id, &panes, out),
-            _ => self.object_tools(ui, id, &panes, out),
-        };
-        ui.set_cursor_screen_pos([x + TOOLS_W + view[0], y]);
+        // Another document may be shown at the same time: each one has its own textures.
+        let first = out.views.len();
+        let grid = self.grid;
+        let views = &mut self.views[i].1;
+        let panes = views.show(ui, view, input.views, i * SLOTS, input.keys, grid, out);
         match kind {
-            Kind::Scene => self.scene_sidebar(ui, id, area[1], input),
-            _ => self.object_sidebar(ui, id, area[1]),
+            Kind::Scene => self.map_tools(ui, id, &panes, first, out),
+            _ => self.object_tools(ui, id, &panes, first, out),
         }
-        status
     }
 
     /// Shown without a document: how to open a project.

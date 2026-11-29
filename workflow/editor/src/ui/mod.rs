@@ -4,6 +4,7 @@
 mod actions;
 mod dialogs;
 mod dock;
+mod docking;
 mod map;
 mod object;
 mod object_forms;
@@ -30,9 +31,10 @@ use crate::doc::object::{Clip as PartClip, Keep, Mapping, Shape};
 use crate::doc::project::Project;
 use crate::doc::terrain::{Brush, Mode};
 use crate::settings::Settings;
-use crate::view::{Request, SLOTS};
+use crate::view::Request;
 use dialogs::Dialog;
 use dock::Dock;
+use shell::Panel;
 use views::Views;
 
 pub use style::apply as apply_style;
@@ -88,7 +90,8 @@ pub struct Output {
 /// What the interface gets from outside, for one frame.
 #[derive(Clone, Copy)]
 pub struct Input<'a> {
-    pub views: [TextureId; SLOTS],
+    /// The textures of the views, see [`Request::texture`].
+    pub views: &'a [TextureId],
     pub images: &'a Images,
     pub keys: Keys,
 }
@@ -120,9 +123,8 @@ pub struct Editor {
     models: map::Models,
     models_stamp: Vec<usize>,
     tool: map::Tool,
-    /// The class the entity tool places, and its object, empty for none.
+    /// The class the entity tool places.
     placing: String,
-    placing_object: String,
     /// The object dragged from the content browser.
     dragged: Option<String>,
     clip: Clip,
@@ -139,9 +141,18 @@ pub struct Editor {
     grid: f32,
     dock: Dock,
     dialog: Option<Dialog>,
-    /// Position and size of the dialog at the last frame, for the tests.
-    #[cfg(test)]
-    dialog_rect: [[f32; 2]; 2],
+    /// The window of the properties.
+    inspector: Option<Dialog>,
+    focus_inspector: bool,
+    /// The windows around the documents that are shown, and one to bring to the front.
+    shown_panels: [bool; Panel::ALL.len()],
+    front: Option<Panel>,
+    /// A window that is not a view has the focus.
+    panel_focused: bool,
+    reset_layout: bool,
+    status_text: String,
+    /// A cell a problem names, to look at in a document.
+    look_at_cell: Option<([usize; 2], usize)>,
     checker: Checker,
     problems: Vec<Problem>,
     console: String,
@@ -152,6 +163,7 @@ pub struct Editor {
 
 impl Editor {
     pub fn new(settings: Settings) -> Self {
+        let front = settings.layout.is_none().then_some(Panel::Content);
         Self {
             docs: Documents::default(),
             project: None,
@@ -174,7 +186,6 @@ impl Editor {
             models_stamp: Vec::new(),
             tool: map::Tool::default(),
             placing: map::PROP_STATIC.into(),
-            placing_object: String::new(),
             dragged: None,
             clip: Clip::default(),
             brush: Brush { mode: Mode::Raise, radius: 6.0, force: 0.25, weld: true },
@@ -187,8 +198,14 @@ impl Editor {
             grid: 1.0,
             dock: Dock::default(),
             dialog: None,
-            #[cfg(test)]
-            dialog_rect: [[0.0; 2]; 2],
+            inspector: None,
+            focus_inspector: false,
+            shown_panels: [true; Panel::ALL.len()],
+            front,
+            panel_focused: false,
+            reset_layout: false,
+            status_text: String::new(),
+            look_at_cell: None,
             checker: Checker::default(),
             problems: Vec::new(),
             console: String::new(),
@@ -196,6 +213,15 @@ impl Editor {
             pick: None,
             quit: false,
         }
+    }
+
+    /// The layout of the windows saved by the last run.
+    pub fn layout(&self) -> Option<&str> {
+        self.settings.layout.as_deref()
+    }
+
+    pub fn save_layout(&self, text: &str) {
+        self.settings.save_layout(text);
     }
 
     /// What background threads call to have a frame drawn.
@@ -231,6 +257,7 @@ fn texture(images: &Images, image: &Image, out: &mut Output) -> Option<TextureId
 
 #[cfg(test)]
 mod tests {
+    use std::cell::RefCell;
     use std::path::PathBuf;
     use std::sync::{Mutex, MutexGuard};
 
@@ -244,6 +271,21 @@ mod tests {
     use crate::doc::project::{Asset, AssetKind};
     use crate::doc::tests::assets;
     use crate::geom::camera::Kind;
+
+    thread_local! {
+        /// Where things are on screen.
+        static MARKS: RefCell<Vec<(String, [f32; 2])>> = const { RefCell::new(Vec::new()) };
+    }
+
+    pub(super) fn record(name: &str, at: [f32; 2]) {
+        MARKS.with_borrow_mut(|m| m.push((name.to_string(), at)));
+    }
+
+    /// Records the last item of ImGui.
+    pub(super) fn record_item(ui: &Ui, name: &str) {
+        let (a, b) = (ui.item_rect_min(), ui.item_rect_max());
+        record(name, [(a[0] + b[0]) * 0.5, (a[1] + b[1]) * 0.5]);
+    }
 
     /// A process has a single ImGui context at a time.
     static IMGUI: Mutex<()> = Mutex::new(());
@@ -269,6 +311,7 @@ mod tests {
             }
             let mut ctx = Context::create();
             ctx.set_ini_filename(None);
+            ctx.io_mut().config_flags |= imgui::ConfigFlags::DOCKING_ENABLE;
             apply_style(&mut ctx);
             ctx.fonts().build_rgba32_texture();
             ctx.io_mut().display_size = [1440.0, 900.0];
@@ -279,8 +322,8 @@ mod tests {
         fn frame(&mut self) -> Output {
             self.ctx.io_mut().delta_time = 0.05;
             let ui = self.ctx.new_frame();
-            let views = std::array::from_fn(|i| TextureId::new(i + 1));
-            let input = Input { views, images: &self.images, keys: self.keys };
+            let views: Vec<_> = (1..=16).map(TextureId::new).collect();
+            let input = Input { views: &views, images: &self.images, keys: self.keys };
             let out = self.editor.frame(ui, input);
             self.ctx.render();
             for i in &out.uploads {
@@ -303,30 +346,17 @@ mod tests {
             self.drag(MouseButton::Left, p, Vec2::ZERO);
         }
 
-        /// The centre of the button `label`: buttons are 100 points wide, 6 apart, in one row.
+        /// The centre of the button `label`, or of what is recorded under that name.
         fn find_button(&mut self, label: &str) -> Vec2 {
-            let order = match self.editor.dialog.as_ref().expect("a dialog is open") {
-                Dialog::Unsaved(_) => vec!["Save", "Discard", "Cancel"],
-                Dialog::Changed(_) => vec!["Reload", "Keep mine"],
-                Dialog::Error(_) => vec!["OK"],
-                Dialog::Material(_) => vec!["OK", "Cancel"],
-                Dialog::Delete(..) => vec!["Delete", "Cancel"],
-                Dialog::Entity(_) => vec!["OK", "Apply", "Cancel"],
-                Dialog::Part(_) | Dialog::Object(_) => vec!["OK", "Cancel"],
-                Dialog::Group(..) => vec!["OK", "Delete", "Cancel"],
-                _ => vec!["do", "Cancel"],
-            };
-            let i = order.iter().position(|l| *l == label).unwrap();
             self.settle();
-            // The row of buttons is the last of the window.
-            let (pos, size) = self.modal_rect();
-            pos + Vec2::new(12.0 + 50.0 + 106.0 * i as f32, size.y - 12.0 - 11.0)
+            self.mark(label).unwrap_or_else(|| panic!("{label:?} is not on screen"))
         }
 
-        /// Position and size of the dialog on screen.
-        fn modal_rect(&self) -> (Vec2, Vec2) {
-            let [pos, size] = self.editor.dialog_rect;
-            (pos.into(), size.into())
+        /// Where something is, if the next frame shows it.
+        fn mark(&mut self, label: &str) -> Option<Vec2> {
+            MARKS.with_borrow_mut(|m| m.clear());
+            self.frame();
+            MARKS.with_borrow(|m| m.iter().rev().find(|m| m.0 == label).map(|m| m.1.into()))
         }
 
         fn text(&mut self, s: &str) {
@@ -388,7 +418,7 @@ mod tests {
         let start = d.settle();
         assert_eq!(kinds(&start), all);
         assert!(!start.animating && !start.quit);
-        let (camera, top) = (Vec2::new(360.0, 180.0), Vec2::new(1080.0, 180.0));
+        let (camera, top) = (Vec2::new(360.0, 180.0), Vec2::new(900.0, 180.0));
 
         // The camera turns with the right button and flies with the keys.
         let out = d.drag(MouseButton::Right, camera, Vec2::new(40.0, 0.0));
@@ -432,12 +462,12 @@ mod tests {
         assert_eq!(kinds(&out), all);
 
         // The gap between the views resizes them.
-        let gap = Vec2::new(44.0 + out.views[0].size.x + 2.0, 160.0);
+        let gap = out.views[0].pos + Vec2::new(out.views[0].size.x + 2.0, 110.0);
         let wide = d.drag(MouseButton::Left, gap, Vec2::new(200.0, 0.0));
         assert!((wide.views[0].size.x - out.views[0].size.x - 200.0).abs() < 8.0);
 
         // The name of a view opens the menu that changes it.
-        let label = Vec2::new(44.0 + wide.views[0].size.x + 14.0, 56.0);
+        let label = wide.views[1].pos + Vec2::new(10.0, 10.0);
         d.drag(MouseButton::Left, label, Vec2::ZERO);
         let front = label + Vec2::new(30.0, 8.0 + 4.0 * 17.0 + 6.0);
         let out = d.drag(MouseButton::Left, front, Vec2::ZERO);
@@ -561,7 +591,7 @@ mod tests {
         let asset = |name: &str| Asset { kind: AssetKind::Object, name: name.into() };
         d.editor.dialog = Some(Dialog::Rename(asset("crate"), "box".into()));
         d.settle();
-        d.press("do");
+        d.press("Rename");
         assert!(d.dir.join("objects/box.object.json").is_file());
         assert!(!d.dir.join("objects/crate.object.json").exists());
         assert!(d.editor.active.is_none(), "its file is gone");
@@ -582,8 +612,7 @@ mod tests {
         let n = d.editor.materials().len();
         d.editor.dialog = Some(Dialog::new_material());
         d.settle();
-        let (pos, _) = d.modal_rect();
-        d.drag(MouseButton::Left, pos + Vec2::new(40.0, 42.0), Vec2::ZERO);
+        d.press("Name");
         d.text("gold");
         d.press("OK");
         assert!(d.editor.dialog.is_none());
@@ -614,11 +643,8 @@ mod tests {
         let out = d.frame();
         assert!(out.animating || !out.uploads.is_empty() || !d.images.is_empty());
         d.settle();
-        d.editor.dock.height = 600.0;
-        d.settle();
         assert!(!d.images.is_empty(), "the textures are shown");
-        // The first card, under the row of filters.
-        let p = Vec2::new(50.0, 900.0 - 24.0 - 600.0 + 110.0);
+        let p = d.find_button("city");
         for _ in 0..2 {
             d.ctx.io_mut().add_mouse_pos_event(p.to_array());
             d.frame();
@@ -655,17 +681,19 @@ mod tests {
         let r = out.views.iter().find(|v| v.slot == slot).unwrap();
         let ndc = r.matrix().project_point3(p);
         let local = Vec2::new(ndc.x + 1.0, 1.0 - ndc.y) * 0.5 * r.size;
-        // The views start after the tool bar, under the menu and the tabs, 4 points apart.
-        let first = out.views[0].size;
-        let origin = Vec2::new(44.0, 46.0);
-        let cell = Vec2::new((slot % 2) as f32, (slot / 2) as f32);
-        origin + cell * (first + 4.0) + local
+        r.pos + local
     }
 
     impl Driver {
+        fn form(&mut self) -> &mut properties::EntityForm {
+            match &mut self.editor.inspector {
+                Some(Dialog::Entity(f)) => f,
+                _ => panic!("no form"),
+            }
+        }
+
         fn map() -> Self {
             let mut d = Self::new(&["test.project.json", "scenes/test.scene.json"]);
-            d.editor.dock.height = 120.0;
             d.settle();
             d
         }
@@ -810,12 +838,14 @@ mod tests {
         let at = Vec3::new(31.0, 0.0, 30.0);
         d.look(at);
         d.editor.tool = super::map::Tool::Entity;
-        // Scenery needs an object before it is placed.
+        // Scenery is always the same object at first. Its properties change it, and the
+        // identifier made from it.
         d.click(1, at);
-        assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))));
+        assert_eq!(d.state().selection, [e("block_long_001")]);
+        d.shortcut('\n', false);
+        let s = d.scene();
+        d.form().set_object(&s, "streetlamp");
         d.press("OK");
-        d.editor.placing_object = "streetlamp".into();
-        d.click(1, at);
         assert_eq!(d.state().selection, [e("streetlamp_001")]);
         let p = d.pos("streetlamp_001");
         assert_eq!((p.x, p.z), (31.0, 30.0));
@@ -824,7 +854,7 @@ mod tests {
 
         // In the camera view, on what is under the mouse.
         d.click(0, Vec3::new(28.0, 0.0, 30.0));
-        let p = d.pos("streetlamp_002");
+        let p = d.pos("block_long_001");
         assert!((p - Vec3::new(28.0, p.y, 30.0)).length() < 1.01, "{p}");
 
         d.editor.placing = super::map::INFO_SPAWN.into();
@@ -832,7 +862,6 @@ mod tests {
         assert_eq!(d.scene().file.spawns["spawn_001"].pos, [31.0, 33.0]);
 
         d.state().group = Some("mission_01".into());
-        d.editor.placing_object.clear();
         d.editor.placing = "logic_relay".into();
         d.click(1, at + Vec3::X * 3.0);
         assert!(d.editor.dialog.is_none(), "nothing to ask");
@@ -850,14 +879,14 @@ mod tests {
         assert_eq!(mapdoc::entity(&s, "npc_spawner_001").unwrap().keys["type"], "player");
         d.editor.placing = "trigger_changescene".into();
         d.click(1, at - Vec3::Z * 3.0);
-        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))), "it needs a scene");
+        assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))), "it needs a scene");
         d.key(Key::Escape);
         d.key(Key::Delete);
 
         // The button opens the properties of the selection.
         d.select(&["streetlamp_001"]);
-        d.drag(MouseButton::Left, Vec2::new(1325.0, 159.0), Vec2::ZERO);
-        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))));
+        d.press("Edit Properties");
+        assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))));
         d.key(Key::Escape);
 
         // What was placed compiles.
@@ -873,9 +902,9 @@ mod tests {
             d.select(&[id]);
             let before = format!("{:?}", mapdoc::entity(&d.scene(), id));
             d.shortcut('\n', false);
-            assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))), "{id}");
+            assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))), "{id}");
             d.press("OK");
-            assert!(d.editor.dialog.is_none(), "{id}");
+            assert!(d.editor.inspector.is_none(), "{id}");
             assert_eq!(format!("{:?}", mapdoc::entity(&d.scene(), id)), before, "{id}");
         }
         assert!(!d.active().history.dirty(), "nothing to save");
@@ -883,7 +912,7 @@ mod tests {
         // Without a selection, the map's.
         d.select(&[]);
         d.shortcut('\n', false);
-        assert!(matches!(d.editor.dialog, Some(Dialog::Map(_))));
+        assert!(matches!(d.editor.inspector, Some(Dialog::Map(_))));
         d.key(Key::Escape);
 
         // A double click opens them too.
@@ -897,7 +926,7 @@ mod tests {
                 d.frame();
             }
         }
-        assert!(matches!(d.editor.dialog, Some(Dialog::Entity(_))));
+        assert!(matches!(d.editor.inspector, Some(Dialog::Entity(_))));
     }
 
     #[test]
@@ -905,8 +934,7 @@ mod tests {
         let mut d = Driver::map();
         d.select(&["building_a_001"]);
         d.shortcut('\n', false);
-        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
-        f.set("prop_dynamic", "landmark");
+        d.form().set("prop_dynamic", "landmark");
         d.press("OK");
         let s = d.scene();
         let i = mapdoc::entity(&s, "building_a_001").unwrap();
@@ -915,8 +943,7 @@ mod tests {
 
         // Back to scenery: nothing of the entity stays.
         d.shortcut('\n', false);
-        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
-        f.set("prop_static", "landmark");
+        d.form().set("prop_static", "landmark");
         d.press("OK");
         let s = d.scene();
         let i = mapdoc::entity(&s, "building_a_001").unwrap();
@@ -925,15 +952,108 @@ mod tests {
         // A class that needs a zone gets one, and a required key is asked for.
         d.select(&["text_done"]);
         d.shortcut('\n', false);
-        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
-        f.set("trigger_once", "");
+        d.form().set("trigger_once", "");
         d.press("OK");
         assert!(mapdoc::entity(&d.scene(), "text_done").unwrap().zone.is_some());
         d.shortcut('\n', false);
-        let Some(Dialog::Entity(f)) = &mut d.editor.dialog else { panic!() };
-        f.set("npc_spawner", "");
+        d.form().set("npc_spawner", "");
         d.press("OK");
-        assert!(d.editor.dialog.is_some(), "the type of actor is missing");
+        assert!(d.editor.inspector.is_some(), "the type of actor is missing");
+    }
+
+    #[test]
+    fn an_identifier_follows_the_object_only_when_it_was_generated() {
+        let mut d = Driver::map();
+        let s = d.scene();
+        let has = |d: &Driver, id: &str| mapdoc::entity(&d.scene(), id).is_some();
+        d.select(&["building_a_001"]);
+        d.shortcut('\n', false);
+        d.form().set_object(&s, "streetlamp");
+        d.form().set_object(&s, "ramp");
+        let wanted = mapdoc::new_id(&s, "ramp");
+        d.press("OK");
+        assert!(has(&d, &wanted) && wanted != "ramp_001", "{wanted}");
+        assert!(!has(&d, "building_a_001"));
+
+        // One that was written stays.
+        d.select(&["door_room"]);
+        d.shortcut('\n', false);
+        let s = d.scene();
+        d.form().set_object(&s, "ramp");
+        d.press("OK");
+        assert!(has(&d, "door_room"));
+    }
+
+    #[test]
+    fn the_properties_stay_open_and_follow_the_selection() {
+        let mut d = Driver::map();
+        d.select(&["building_a_001"]);
+        d.shortcut('\n', false);
+        let start = d.form().clone().pos();
+        // What moves on the map moves in the form.
+        let id = d.editor.active.unwrap();
+        let k = [e("building_a_001")];
+        d.editor.edit_scene(id, |s| mapdoc::translate(s, &k, Vec3::X * 2.0));
+        d.settle();
+        assert_eq!(d.form().pos()[0], start[0] + 2.0);
+        // Another selection: what was typed is applied.
+        d.form().set("prop_dynamic", "tower");
+        d.select(&["ramp_001"]);
+        assert_eq!(d.form().id, "ramp_001");
+        let s = d.scene();
+        let i = mapdoc::entity(&s, "building_a_001").unwrap();
+        assert_eq!(i.name.as_deref(), Some("tower"));
+        assert_eq!(i.pos[0], start[0] + 2.0);
+        // Undone, it is followed too, and closing it changes nothing.
+        d.press("Cancel");
+        assert!(d.editor.inspector.is_none());
+        // The keys of the map answer again once the map has the focus.
+        let at = d.pos("ramp_001");
+        d.look(at);
+        d.click(1, at);
+        d.key(Key::Delete);
+        assert!(mapdoc::entity(&d.scene(), "ramp_001").is_none());
+    }
+
+    #[test]
+    fn documents_are_shown_side_by_side_where_the_layout_puts_them() {
+        let mut d = Driver::new(&["scenes/test.scene.json", "objects/car.object.json"]);
+        let title = |n: &str| format!("###doc {}", d.dir.join(n).display());
+        let ini = format!(
+            "[Window][{}]\nPos=20,60\nSize=500,300\n\n[Window][{}]\nPos=540,60\nSize=500,300\n\n",
+            title("scenes/test.scene.json"),
+            title("objects/car.object.json")
+        );
+        d.ctx.load_ini_settings(&ini);
+        let out = d.settle();
+        assert_eq!(out.views.len(), 8);
+        let mut textures: Vec<_> = out.views.iter().map(|v| v.texture).collect();
+        textures.sort();
+        textures.dedup();
+        assert_eq!(textures.len(), 8, "each view has its own");
+        // The one that is clicked is the one the menus act on.
+        for (first, name) in [(0, "test.scene"), (4, "car.object")] {
+            let at = out.views[first + 1].pos + out.views[first + 1].size * 0.5;
+            d.drag(MouseButton::Left, at, Vec2::ZERO);
+            assert_eq!(d.active().title, name);
+        }
+        d.editor.reset_layout = true;
+        d.settle();
+        assert_eq!(d.settle().views.len(), 4, "back in the same tabs");
+    }
+
+    #[test]
+    fn a_problem_leads_to_its_cell() {
+        let mut d = Driver::map();
+        d.editor.go_to(&Problem {
+            error: true,
+            text: String::new(),
+            file: Some(d.dir.join("scenes/test.scene.json")),
+            cell: Some([4, 7]),
+        });
+        let out = d.settle();
+        let c = out.views[1].ortho.center;
+        assert_eq!((c.x, c.z), (9.0, 15.0));
     }
 
     #[test]
@@ -942,7 +1062,7 @@ mod tests {
         let id = d.editor.active.unwrap();
         d.editor.dialog = Some(Dialog::NewGroup(id, "extra".into()));
         d.settle();
-        d.press("do");
+        d.press("Create");
         assert_eq!(d.state().group.as_deref(), Some("extra"));
         d.editor.edit_scene(id, |s| mapdoc::set_group(s, &[e("ramp_001")], Some("extra")));
         d.shortcut('s', false);
@@ -1028,8 +1148,7 @@ mod tests {
         let mut d = Driver::new(&["project.json"]);
         d.editor.dialog = Some(Dialog::New(AssetKind::Scene, "valley".into()));
         d.settle();
-        d.press("do");
-        d.editor.dock.height = 120.0;
+        d.press("Create");
         assert_eq!(d.active().title, "valley.scene");
         d.look(Vec3::new(32.0, 4.0, 32.0));
         let paint = |d: &mut Driver, m: &str| {
@@ -1076,8 +1195,7 @@ mod tests {
             let mut d = Self::new(&["project.json"]);
             d.editor.dialog = Some(Dialog::New(AssetKind::Object, "made".into()));
             d.settle();
-            d.press("do");
-            d.editor.dock.height = 120.0;
+            d.press("Create");
             d.settle();
             let id = d.editor.active.unwrap();
             d.editor.edit_object(id, |o| {
@@ -1263,14 +1381,14 @@ mod tests {
         d.editor.make_collisions(id, |o, l| Ok(ops::collision_boxes(o, l, false)));
         assert_eq!(d.object().volumes[0].role, "collision");
         d.shortcut('\n', false);
-        assert!(matches!(d.editor.dialog, Some(Dialog::Part(_))));
+        assert!(matches!(d.editor.inspector, Some(Dialog::Part(_))));
         let before = format!("{:?}", d.object());
         d.press("OK");
         assert!(d.editor.dialog.is_none());
         assert_eq!(format!("{:?}", d.object()), before, "OK without a change");
         d.obj().selection.clear();
         d.shortcut('\n', false);
-        assert!(matches!(d.editor.dialog, Some(Dialog::Object(_))));
+        assert!(matches!(d.editor.inspector, Some(Dialog::Object(_))));
         d.press("OK");
         assert_eq!(format!("{:?}", d.object()), before);
         d.saved_and_valid();

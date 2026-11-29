@@ -11,13 +11,16 @@ use tinyengine_formats::object::{FarMesh, Object};
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button};
 use super::object::{MESH, ROLES};
-use super::properties::label;
+use super::properties::{FOOTER, label};
 use crate::doc::object::{self as ops, Part};
 
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 pub struct PartForm {
-    doc: usize,
-    part: Part,
+    pub doc: usize,
+    pub part: Part,
+    /// The part it was made from, and the form without a change.
+    made_from: String,
+    unchanged: String,
     name: String,
     role: String,
     tag: String,
@@ -39,9 +42,11 @@ impl PartForm {
             Part::Mesh(i) => o.meshes[i].name.clone(),
             Part::Volume(_) => String::new(),
         };
-        Self {
+        let mut f = Self {
             doc,
             part,
+            made_from: describe(o, part),
+            unchanged: String::new(),
             name,
             role: v.as_ref().map_or(MESH.into(), |v| v.role.clone()),
             tag: v.as_ref().and_then(|v| v.tag.clone()).unwrap_or_else(|| "zone".into()),
@@ -49,22 +54,54 @@ impl PartForm {
             low: from.0.to_array(),
             size,
             from,
+        };
+        f.unchanged = format!("{f:?}");
+        f
+    }
+
+    pub fn modified(&self) -> bool {
+        let clean = Self { unchanged: String::new(), ..self.clone() };
+        format!("{clean:?}") != self.unchanged
+    }
+
+    /// Why it cannot be applied.
+    pub fn problem(&self, o: &Object) -> Option<&'static str> {
+        if let Part::Mesh(i) = self.part {
+            let taken = o.meshes.iter().enumerate().any(|(k, m)| k != i && m.name == self.name);
+            if taken || self.name.is_empty() {
+                return Some("The name is empty, or is another mesh's");
+            }
+        } else {
+            if self.role == "zone" && check_name(&self.tag).is_err() {
+                return Some("The tag takes lower-case letters, digits and _");
+            }
+            if matches!(self.role.as_str(), "solid" | "detail") && self.uv_scale <= 0.0 {
+                return Some("The scale must be positive");
+            }
         }
+        self.size.iter().any(|v| *v < 0.0).then_some("A size cannot be negative")
+    }
+
+    /// The part changed outside of the form.
+    pub fn stale(&self, o: &Object) -> bool {
+        ops::exists(o, self.part) && describe(o, self.part) != self.made_from
+    }
+}
+
+fn describe(o: &Object, part: Part) -> String {
+    match part {
+        Part::Mesh(i) => format!("{:?}", o.meshes.get(i)),
+        Part::Volume(i) => format!("{:?}", o.volumes.get(i)),
     }
 }
 
 impl Editor {
     pub(super) fn part_form(&self, ui: &Ui, mut f: Box<PartForm>) -> Step {
         let Some(o) = self.object(f.doc) else { return Step::Close };
-        let mut problem = None;
         match f.part {
-            Part::Mesh(i) => {
+            Part::Mesh(_) => {
                 label(ui, "Mesh");
                 ui.input_text("##name", &mut f.name).build();
-                let taken = o.meshes.iter().enumerate().any(|(k, m)| k != i && m.name == f.name);
-                if taken || f.name.is_empty() {
-                    problem = Some("The name is empty, or is another mesh's");
-                }
             }
             Part::Volume(_) => {
                 label(ui, "Role");
@@ -78,16 +115,10 @@ impl Editor {
                 if f.role == "zone" {
                     label(ui, "Tag");
                     ui.input_text("##tag", &mut f.tag).build();
-                    if check_name(&f.tag).is_err() {
-                        problem = Some("The tag takes lower-case letters, digits and _");
-                    }
                 }
                 if matches!(f.role.as_str(), "solid" | "detail") {
                     label(ui, "Metres per repeat");
                     ui.input_scalar("##uv", &mut f.uv_scale).display_format("%.2f").build();
-                    if f.uv_scale <= 0.0 {
-                        problem = Some("The scale must be positive");
-                    }
                 }
             }
         }
@@ -95,50 +126,54 @@ impl Editor {
         ui.input_scalar_n("##low", &mut f.low).display_format("%.3f").build();
         label(ui, "Size");
         ui.input_scalar_n("##size", &mut f.size).display_format("%.3f").build();
-        if f.size.iter().any(|v| *v < 0.0) {
-            problem = Some("A size cannot be negative");
-        }
+        let problem = f.problem(&o);
         ui.text_disabled(problem.unwrap_or(" "));
         let ok = {
             let _d = ui.begin_disabled(problem.is_some());
             button(ui, "OK")
         };
         if ok {
-            return act(move |e| {
-                let material = e.some_material();
-                let before = format!("{o:?}");
-                let mut new = o;
-                let low = DVec3::from(f.low);
-                let to = (low, low + DVec3::from(f.size));
-                if (to.0 - f.from.0).length() + (to.1 - f.from.1).length() > 1e-4 {
-                    ops::resize(&mut new, &[f.part], f.from, to);
-                }
-                match f.part {
-                    Part::Mesh(i) if new.meshes[i].name != f.name => {
-                        ops::rename_mesh(&mut new, i, &f.name);
-                    }
-                    Part::Mesh(_) => {}
-                    Part::Volume(i) => {
-                        let v = &mut new.volumes[i];
-                        ops::set_role(v, &f.role, &material);
-                        if v.tag.is_some() {
-                            v.tag = Some(f.tag);
-                        }
-                        if v.material.is_some() {
-                            v.uv_scale = Some(f.uv_scale).filter(|s| *s != ops::SCALE);
-                        }
-                    }
-                }
-                if format!("{new:?}") != before {
-                    e.edit_object(f.doc, |o| {
-                        *o = new;
-                        Ok(())
-                    });
-                }
-            });
+            return act(move |e| e.apply_part(*f));
         }
         ui.same_line();
         if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Part(f)) }
+    }
+
+    pub(super) fn apply_part(&mut self, f: PartForm) {
+        let Some(o) = self.object(f.doc).filter(|o| ops::exists(o, f.part)) else { return };
+        if f.problem(&o).is_some() {
+            return;
+        }
+        let material = self.some_material();
+        let before = format!("{o:?}");
+        let mut new = o;
+        let low = DVec3::from(f.low);
+        let to = (low, low + DVec3::from(f.size));
+        if (to.0 - f.from.0).length() + (to.1 - f.from.1).length() > 1e-4 {
+            ops::resize(&mut new, &[f.part], f.from, to);
+        }
+        match f.part {
+            Part::Mesh(i) if new.meshes[i].name != f.name => {
+                ops::rename_mesh(&mut new, i, &f.name);
+            }
+            Part::Mesh(_) => {}
+            Part::Volume(i) => {
+                let v = &mut new.volumes[i];
+                ops::set_role(v, &f.role, &material);
+                if v.tag.is_some() {
+                    v.tag = Some(f.tag);
+                }
+                if v.material.is_some() {
+                    v.uv_scale = Some(f.uv_scale).filter(|s| *s != ops::SCALE);
+                }
+            }
+        }
+        if format!("{new:?}") != before {
+            self.edit_object(f.doc, |o| {
+                *o = new;
+                Ok(())
+            });
+        }
     }
 }
 
@@ -214,7 +249,10 @@ impl Editor {
         TabBar::new("object").build(ui, || {
             let body = |name: &str, draw: &mut dyn FnMut()| {
                 TabItem::new(name).build(ui, || {
-                    ui.child_window("body").size([620.0, 320.0]).build(draw);
+                    ui.child_window("body")
+                        .size([0.0, -FOOTER])
+                        .horizontal_scrollbar(true)
+                        .build(draw);
                 });
             };
             body("Levels of detail", &mut || levels(ui, &mut f));

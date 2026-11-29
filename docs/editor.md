@@ -29,55 +29,65 @@ The second form draws one frame without a window.
 | UI | Dear ImGui through `imgui-rs`, rendered with `wgpu` |
 | Platforms | Windows, macOS, Linux |
 | Language of the UI and of the code | English only |
-| Style | Valve Hammer, modern but sparse: dialogs rather than docked panels |
+| Style | Valve Hammer, modern but sparse: few windows, docked or floating as one likes |
 | Scope | all the content of a game: maps, objects (meshes included), cutscenes, gamestates, textures. Game rules stay in C |
 | C code | editor work never changes C. A need for a C change is reported to the owner ([§10](#10-changes-needed-outside-the-editor)) |
 | Simplicity | the plainest behaviour wins: no extra logic for a feature of doubtful use |
 
-Left out on purpose: a calculator preview, a scene outliner, a docked property panel, node
+Left out on purpose: a calculator preview, a scene outliner, node
 graphs, texture painting, a C code editor.
 
 ## 2. Window
 
+At first; every window can be moved, docked elsewhere, grouped in tabs or left floating by
+dragging its title or its tab:
+
 ```
 +----------------------------------------------------------------------+
 | Menu bar                                                             |
-| Toolbar            file, undo, grid, snap, group, texture lock, Run  |
-| Document tabs      city.scene | car.object | story.gamestate | …     |
-+------+--------------------------------------------------+------------+
-| Tool |                                                  | Sidebar    |
-| bar  |                 Document area                    |            |
-|      |                                                  |            |
-+------+--------------------------------------------------+------------+
-| Bottom dock        Content | Cinematic or Animation | Problems | Console |
-| Status bar         selection, coordinates, size, snap, grid, budgets |
++------+------------------------------------------------+--------------+
+|      city.scene | car.object | story.gamestate | …    | Class to     |
+| Tool |                                                | place        |
+| bar  |                 Documents                      +--------------+
+|      |                                                | Tool         |
++------+------------------------------------------------+--------------+
+| Content | Cinematic or Animation | Problems | Console | LoadGroups   |
++-------------------------------------------------------+--------------+
+| Status bar         selection, coordinates, size, grid, budgets       |
 +----------------------------------------------------------------------+
 ```
 
-- **One tab per open file.** The file's type picks the editor. A dot marks unsaved changes.
-- The layout is fixed; panes can be resized. No free docking.
+- **One window per open file**, in tabs at first; several can be visible at once. The file's type
+  picks the editor. A dot marks unsaved changes. Menus and panels act on the last one used.
+- The layout is saved beside the list of recent projects (`layout.ini`). The **Window** menu shows
+  or hides each window, and resets the layout.
+- The **properties** are a window too: work goes on next to it. What asks a question (unsaved
+  changes, deletion, a name, an error) stays a dialog over everything.
+- The keys of the views do nothing while Content, Problems, Console or the properties have the focus.
 - Opening a project means opening a project file (`project.json`, `test.project.json`); the
   scenes, root gamestates and budgets come from it.
 
-| Tab | Tool bar | Document area | Sidebar | Extra dock tab |
+| Document | Tool bar | Document area | Windows around | Extra window |
 |---|---|---|---|---|
-| Scene | map tools | four views | current texture, class to place, Edit Properties, LoadGroups | Cinematic |
-| Object | object tools | four views | current texture, block options, display | Animation |
+| Scene | map tools | four views | Class to place (Edit Properties), Tool (brush, current texture), LoadGroups | Cinematic |
+| Object | object tools | four views | Tool (current texture, block options, display) | Animation |
 | Gamestate | none | tree, states, rules | none | none |
 | Texture | none | enlarged image | information, Replace | none |
 | Project Settings | none | form (§8) | none | none |
 
-**Content browser** (dock): the files and materials of the project, filtered by type (scenes,
+**Content browser**: the files and materials of the project, filtered by type (scenes,
 objects, materials, textures, gamestates) and by name; double click opens, drag onto a view
 places an object. It also creates, duplicates, renames and deletes. A rename updates every
 reference; a deletion lists the references first. Sub-gamestates are reached through their main
 gamestate and are not listed. Map blocks are not listed (§4.4).
 
 **Materials** are entries of the project file, created and edited from the content browser:
-double click opens a dialog with the name, a colour or a texture, `unlit` and `no_fog`.
+double click opens their properties, with the name, a colour or a texture, `unlit` and `no_fog`.
 
-**Problems** (dock): errors and warnings of the compiler and of the editor's own checks, double
-click to go to the source. **Console**: output of the build and of the running game.
+**Problems**: errors and warnings of the compiler and of the editor's own checks. Double click
+opens the file, at the cell the message names. "Copy all" copies them, a right click copies one.
+**Console**: output of the build and of the running game; its text can be selected, copied
+("Copy" takes all of it) and cleared.
 
 ## 3. Common behaviour
 
@@ -86,8 +96,10 @@ click to go to the source. **Console**: output of the build and of the running g
 - **Navigation:** 2D views: wheel zooms, middle or right drag pans. Camera view: right drag looks,
   movement keys fly. Keys are read by physical position, so AZERTY gets ZQSD.
 - **Grid:** 1/16 m to 16 m, `[` and `]`. Snapping on by default.
-- **Properties:** the "Edit Properties" button of the sidebar, double click or `Ctrl+Enter` (`Cmd+Enter` on macOS) opens the dialog of the
-  selection. With nothing selected it opens the document's properties.
+- **Properties:** the "Edit Properties" button, double click or `Ctrl+Enter` (`Cmd+Enter` on macOS)
+  opens the properties of the selection; with nothing selected, the document's. The window follows
+  the selection: what was changed in it is then applied if it is valid. What moves in the views
+  moves in it.
 - **Undo and redo:** one history per tab. Material edits belong to the history of the project
   file, the one of the Project Settings tab. Creating, duplicating, renaming and deleting files
   save every document first, are confirmed and cannot be undone. C code that names an asset is
@@ -120,8 +132,9 @@ out. Camera: click in a 2D view moves the free camera there, a drag turns it.
 
 ### 4.1 Entities
 
-- There is **one placement tool**. It places the class chosen in the sidebar ("Class to place"), with
-  the object chosen under it for the classes that have one. `prop_static` is scenery; changing the
+- There is **one placement tool**. It places the class chosen in "Class to place". A
+  class that has an object gets the first one of the project; the properties change it. An object
+  dragged from Content is placed as it is. `prop_static` is scenery; changing the
   class in the properties makes an entity of it, and back. A class gets what it needs: a default
   zone, the first value of an enum; its properties open when another key has no default.
 - A class without an object places a point of logic (`logic_relay`, `logic_timer`…), shown as a small
@@ -132,11 +145,12 @@ out. Camera: click in a 2D view moves the free camera there, a drag turns it.
 - A block given a class that needs a zone (`trigger_*`, `func_button`) is saved as an entity with a
   `zone`, without an object.
 - Identifiers are generated (`<object>_001`), unique in the scene and its loadgroups, and never
-  renumbered. The order of the entities in a file is preserved.
+  renumbered. Changing the object in the properties regenerates an identifier that was
+  `<old object>_<number>`; one that was written, or that something targets, stays. The order of the entities in a file is preserved.
 - Objects rotate in yaw; pitch and roll are offered only for objects without blocking volumes or
   zones. **There is no scale** in the format.
 
-**Properties dialog** (as Hammer's):
+**Properties** (as Hammer's):
 
 | Tab | Content |
 |---|---|
@@ -149,7 +163,7 @@ Map properties (nothing selected): size, sky, fog, camera distance, `pvs`, `road
 
 ### 4.2 LoadGroups
 
-A sidebar tab listing `world` (the scene file) and one entry per loadgroup file of the scene:
+A window listing `world` (the scene file) and one entry per loadgroup file of the scene:
 visibility check boxes, new, edit (`start_loaded`; deletion when empty), "Move here" for the
 selection, show all. The highlighted one receives what is placed. Renaming a loadgroup is not done.
 Moving an entity moves it between files. These are the engine's loadgroups; there is no
@@ -162,7 +176,7 @@ editor-only grouping of this kind.
 - "Weld neighbouring corners" on gives smooth slopes; off makes kerbs and cliffs.
 - Cells steeper than 45° are highlighted: going up, they are walls.
 - It works in the top and camera views. A stroke is one step to undo; Shift swaps raise and lower;
-  Ctrl + wheel changes the radius. The sidebar shows the sloped cells of the fullest chunk (256 at
+  Ctrl + wheel changes the radius. The Tool window shows the sloped cells of the fullest chunk (256 at
   most).
 - The texture tool paints the cells with the current material (from its list, or clicked in the
   content browser) and completes `terrain.materials`. `nodraw` sets the "do not draw" flag. Alt+click
@@ -187,7 +201,7 @@ editor: a mesh, whose faces are textured one by one, with its collision box; its
 
 ### 4.5 Cinematics
 
-The **Cinematic** dock tab, in place of the content browser.
+The **Cinematic** window, in place of the content browser.
 
 - Choose or create a cutscene of the open scene.
 - Tracks: camera, one per actor (the player included), events, subtitles. Keys are added, moved,
@@ -211,7 +225,7 @@ toolchain (CMake, a C compiler, raylib). Starting at the free camera needs a C c
 
 Four views and the tools of §3. An object is made of **meshes** (drawn, never blocking) and of
 **volumes** with a role: `collision` (orange), `zone` (yellow), `solid` (white), `detail` (grey),
-`occluder` (purple). The sidebar shows or hides each kind; what is hidden cannot be picked. Alt+click
+`occluder` (purple). The Tool window shows or hides each kind; what is hidden cannot be picked. Alt+click
 selects the next part under the mouse.
 
 - **Selection:** move (Shift copies), resize with the handles, turn after a second click, mirror. A
@@ -233,7 +247,7 @@ selects the next part under the mouse.
   The map shows them too ("Show collisions"). An object with collisions cannot be tilted.
 - **Properties:** of a part (name, role, tag, place and size), or of the object (levels of detail, sprite,
   the parts of a character with their joints). The authored far mesh is kept, not edited.
-- The **Animation** dock tab, for characters, comes with the time line (M8).
+- The **Animation** window, for characters, comes with the time line (M8).
 
 ## 6. Gamestate editor
 

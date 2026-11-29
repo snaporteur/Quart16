@@ -1,7 +1,7 @@
 //! The four views of a scene or an object: layout, navigation, the menu of each view.
 
 use glam::{Vec2, Vec3};
-use imgui::{ButtonFlags, MouseButton, MouseCursor, StyleVar, TextureId, Ui};
+use imgui::{ButtonFlags, ItemHoveredFlags, MouseButton, MouseCursor, StyleVar, TextureId, Ui};
 
 use super::{Keys, Output};
 use crate::geom::camera::{Free, Kind, Ortho};
@@ -28,6 +28,8 @@ pub struct PaneInput {
     /// From the top left corner of the view, in points.
     pub mouse: Vec2,
     pub hovered: bool,
+    /// Over it even while something else is dragged.
+    pub over: bool,
     /// The left button: pressed this frame, held since it was pressed here, released.
     pub pressed: bool,
     pub held: bool,
@@ -89,12 +91,14 @@ impl Views {
     }
 
     /// Shows the views in the rectangle of size `area` at the cursor. Returns what the mouse
-    /// does over each.
+    /// does over each. Their textures are the ones from `first` on.
+    #[expect(clippy::too_many_arguments)]
     pub fn show(
         &mut self,
         ui: &Ui,
         area: [f32; 2],
-        textures: [TextureId; SLOTS],
+        textures: &[TextureId],
+        first: usize,
         keys: Keys,
         grid: f32,
         out: &mut Output,
@@ -103,7 +107,8 @@ impl Views {
         let area = Vec2::from(area).max(Vec2::splat(64.0));
         let mut over = None;
         let mut all = Vec::new();
-        for (i, texture) in textures.into_iter().enumerate() {
+        for i in 0..SLOTS {
+            let texture = (first + i, textures.get(first + i).copied());
             if self.maximized.is_some_and(|m| m != i) {
                 continue;
             }
@@ -165,7 +170,7 @@ impl Views {
         slot: usize,
         pos: Vec2,
         size: Vec2,
-        texture: TextureId,
+        (texture, image): (usize, Option<TextureId>),
         keys: Keys,
         grid: f32,
         out: &mut Output,
@@ -189,6 +194,8 @@ impl Views {
             | ButtonFlags::MOUSE_BUTTON_MIDDLE;
         ui.invisible_button_flags("view", size.to_array(), buttons);
         let (hovered, active) = (ui.is_item_hovered(), ui.is_item_active());
+        let over =
+            ui.is_item_hovered_with_flags(ItemHoveredFlags::ALLOW_WHEN_BLOCKED_BY_ACTIVE_ITEM);
         let released = ui.is_item_deactivated() && ui.is_mouse_released(MouseButton::Left);
         let io = ui.io();
         let mouse = Vec2::from(io.mouse_pos) - pos;
@@ -229,7 +236,11 @@ impl Views {
         }
 
         let draw = ui.get_window_draw_list();
-        draw.add_image(texture, a, b).build();
+        match image {
+            Some(t) => draw.add_image(t, a, b).build(),
+            // The texture exists from the next frame on.
+            None => out.animating = true,
+        }
         if hovered || active {
             draw.add_rect(a, b, [0.24, 0.435, 0.706, 1.0]).build();
         }
@@ -252,6 +263,8 @@ impl Views {
         let (kind, ortho) = (pane.kind, pane.ortho);
         out.views.push(Request {
             slot,
+            texture,
+            pos,
             kind,
             size,
             scale,
@@ -269,6 +282,7 @@ impl Views {
             size,
             mouse,
             hovered,
+            over,
             pressed: hovered && ui.is_mouse_clicked(MouseButton::Left),
             held: active && ui.is_mouse_down(MouseButton::Left),
             released,

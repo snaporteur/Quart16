@@ -552,6 +552,7 @@ impl Editor {
         ui: &Ui,
         id: usize,
         panes: &[PaneInput],
+        first: usize,
         out: &mut Output,
     ) -> String {
         let Some(scene) = self.scene(id) else { return String::new() };
@@ -574,8 +575,15 @@ impl Editor {
             self.map_keys(ui, id, &mut state, panes);
         }
         let brush = self.brush_ring(&scene, &state, panes);
+        if let Some(([x, z], _)) = self.look_at_cell.take_if(|c| c.1 == id)
+            && let Some(v) = self.views.iter_mut().find(|v| v.0 == id)
+        {
+            let (x, z) = (x as f32 * 2.0 + 1.0, z as f32 * 2.0 + 1.0);
+            v.1.look_at(Vec3::new(x, map::ground(&scene, x, z), z));
+            out.animating = true;
+        }
         let sky = parse_color(&scene.file.environment.sky).unwrap_or([0.5; 3]);
-        for r in &mut out.views {
+        for r in &mut out.views[first..] {
             r.floor = false;
             r.sky = sky;
             r.layers = state.ground.iter().map(|g| g.1.clone()).collect();
@@ -612,7 +620,7 @@ impl Editor {
     }
 
     fn pane_tool(&mut self, ui: &Ui, id: usize, s: &Scene, state: &mut MapState, p: &PaneInput) {
-        if p.hovered && self.dragged.is_some() && ui.is_mouse_released(imgui::MouseButton::Left) {
+        if p.over && self.dragged.is_some() && ui.is_mouse_released(imgui::MouseButton::Left) {
             if let Some(object) = self.dragged.take() {
                 self.place_at(id, s, state, p, PROP_STATIC, &object);
             }
@@ -626,8 +634,8 @@ impl Editor {
             Tool::Displacement | Tool::Texture => self.brush_tool(ui, id, s, state, p),
             Tool::Entity => {
                 if p.pressed {
-                    let (class, object) = (self.placing.clone(), self.placing_object.clone());
-                    self.place_at(id, s, state, p, &class, &object);
+                    let class = self.placing.clone();
+                    self.place_at(id, s, state, p, &class, "");
                 }
             }
         }
@@ -846,6 +854,14 @@ impl Editor {
         }
     }
 
+    /// The object of what is placed, until another one is chosen in the properties: the first
+    /// of the project.
+    fn default_object(&self) -> String {
+        let mut all = self.project.iter().flat_map(|p| &p.assets);
+        let first = all.find(|a| a.kind == crate::doc::project::AssetKind::Object);
+        first.map(|a| a.name.clone()).unwrap_or_default()
+    }
+
     /// Adds something of the class `class` where the mouse is. `object` is empty for none.
     #[allow(clippy::too_many_arguments)]
     fn place_at(
@@ -858,8 +874,10 @@ impl Editor {
         object: &str,
     ) {
         let need = self.object_use(class);
+        let default = self.default_object();
+        let object = if object.is_empty() && need == ObjectUse::Always { &default } else { object };
         if need == ObjectUse::Always && object.is_empty() {
-            self.dialog = Some(Dialog::Error(format!("Choose the object of this {class} first")));
+            self.dialog = Some(Dialog::Error("The project has no object yet".into()));
             return;
         }
         let at = if p.kind == Kind::Camera {
@@ -917,21 +935,15 @@ impl Editor {
     }
 
     pub(super) fn open_properties(&mut self, id: usize, s: &Scene, state: &MapState) {
-        self.dialog =
-            match state.selection.last() {
-                Some(Key::Entity(e)) => map::entity(s, e).map(|i| {
-                    Dialog::Entity(Box::new(super::properties::EntityForm::new(self, id, s, i)))
-                }),
-                Some(Key::Spawn(n)) => s.file.spawns.get(n).map(|sp| {
-                    Dialog::Spawn(Box::new(super::properties::SpawnForm::new(id, n, sp)))
-                }),
-                None => Some(Dialog::Map(Box::new(super::properties::MapForm::new(id, s)))),
-            };
+        self.dialog = match state.selection.last() {
+            Some(key) => self.form_of(id, s, key),
+            None => Some(Dialog::Map(Box::new(super::properties::MapForm::new(id, s)))),
+        };
     }
 
     /// The keys of the map editor.
     fn map_keys(&mut self, ui: &Ui, id: usize, state: &mut MapState, panes: &[PaneInput]) {
-        if ui.io().want_text_input {
+        if ui.io().want_text_input || self.panel_focused || self.active != Some(id) {
             return;
         }
         let list = state.selection.clone();
