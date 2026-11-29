@@ -92,7 +92,7 @@ fn path() -> std::ffi::OsString {
 
 fn build_and_run(
     project: &Path,
-    args: &[String],
+    args: Option<&[String]>,
     current: &Current,
     say: &(impl Fn(String) + Sync),
 ) -> Result<()> {
@@ -125,7 +125,9 @@ fn build_and_run(
     let exe = format!("tinyengine{}", std::env::consts::EXE_SUFFIX);
     let exe =
         [build.join(&exe), build.join("Release").join(&exe)].into_iter().find(|p| p.is_file());
-    let mut game = command(&exe.context("the game was not built (is raylib installed?)")?);
+    let exe = exe.context("the game was not built (is raylib installed?)")?;
+    let Some(args) = args else { return Ok(()) };
+    let mut game = command(&exe);
     game.args(args);
     step(game, current, say)
 }
@@ -141,8 +143,8 @@ impl Runner {
         self.running.is_some()
     }
 
-    /// Builds the game of a project file, then starts it with `args`.
-    pub fn start(&mut self, project: PathBuf, args: Vec<String>, wake: Wake) {
+    /// Builds the game of a project file, then starts it with `args`, if there are some.
+    pub fn start(&mut self, project: PathBuf, args: Option<Vec<String>>, wake: Wake) {
         let (tx, rx) = channel();
         self.running = Some(rx);
         self.current = Current::default();
@@ -158,7 +160,7 @@ impl Runner {
                     send(Line::Text(text));
                 }
             };
-            let r = build_and_run(&project, &args, &current, &say);
+            let r = build_and_run(&project, args.as_deref(), &current, &say);
             send(Line::End(r));
         });
     }
@@ -257,18 +259,31 @@ mod tests {
         let shot = dir.join("shot.png");
         let args = ["--frames", "60", "--screenshot"].map(String::from);
         let args = [&args[..], &[shot.display().to_string()]].concat();
-        let mut r = Runner::default();
-        r.start(project, args, Arc::new(|| ()));
-        let mut log = Vec::new();
-        let end = loop {
-            let (lines, end) = r.poll();
-            log.extend(lines);
-            if let Some(e) = end {
-                break e;
+        let go = |args| {
+            let mut r = Runner::default();
+            r.start(project.clone(), args, Arc::new(|| ()));
+            let mut log = Vec::new();
+            loop {
+                let (lines, end) = r.poll();
+                log.extend(lines);
+                if let Some(e) = end {
+                    return (e, log.join("\n"));
+                }
+                std::thread::sleep(std::time::Duration::from_millis(20));
             }
-            std::thread::sleep(std::time::Duration::from_millis(20));
         };
-        end.unwrap_or_else(|e| panic!("{e:#}\n{}", log.join("\n")));
+        // Building alone starts nothing, and says what does not compile.
+        let (end, log) = go(None);
+        end.unwrap_or_else(|e| panic!("{e:#}\n{log}"));
+        assert!(!shot.exists());
+        let material = dir.join("project.json");
+        let good = std::fs::read_to_string(&material).unwrap();
+        std::fs::write(&material, good.replacen("\"grass\"", "\"gone\"", 1)).unwrap();
+        let (end, log) = go(None);
+        assert!(end.is_err() && log.contains("grass"), "{log}");
+        std::fs::write(&material, good).unwrap();
+        let (end, log) = go(Some(args));
+        end.unwrap_or_else(|e| panic!("{e:#}\n{log}"));
         assert!(image::open(&shot).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
     }

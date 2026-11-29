@@ -40,7 +40,7 @@ impl Editor {
             }
         }
         if keys.run {
-            self.run_map();
+            self.run_map(true);
         }
         if ui.io().key_shift && !keys.modifier {
             let tool = Tool::ALL.into_iter().find(|t| ui.is_key_pressed_no_repeat(t.2));
@@ -265,9 +265,9 @@ impl Editor {
         self.maps.insert(id, state);
     }
 
-    /// Saves, then builds and starts the game in the open scene: at the selected spawn, else at
+    /// Saves, then builds the game and, with `play`, starts it in the open scene: at the selected spawn, else at
     /// `start`, else at the first one.
-    pub(super) fn run_map(&mut self) {
+    pub(super) fn run_map(&mut self, play: bool) {
         let Some(id) = self.active else { return };
         if self.runner.running() || !self.save_all() {
             return;
@@ -288,10 +288,14 @@ impl Editor {
         };
         let r = run::write_project(&p.path, &name, &spawn);
         if let Some(project) = self.report(r) {
-            self.print(&format!("Run {name} at {spawn}"));
+            match play {
+                true => self.print(&format!("Run {name} at {spawn}")),
+                false => self.print(&format!("Build {name}")),
+            }
+            self.building = !play;
             self.shown_panels[Panel::Console as usize] = true;
             self.front = Some(Panel::Console);
-            self.runner.start(project, Vec::new(), self.wake.clone());
+            self.runner.start(project, play.then(Vec::new), self.wake.clone());
         }
     }
 
@@ -299,7 +303,9 @@ impl Editor {
         let (lines, end) = self.runner.poll();
         lines.iter().for_each(|l| self.print(l));
         match end {
+            Some(Ok(())) if self.building => self.print("Build succeeded"),
             Some(Ok(())) => self.print("The game ended"),
+            Some(Err(e)) if self.building => self.print(&format!("Build: {e:#}")),
             Some(Err(e)) => self.print(&format!("Run: {e:#}")),
             None => {}
         }

@@ -317,8 +317,12 @@ impl Editor {
         }
         if let Some(_m) = ui.begin_menu("Map") {
             let scene = self.active.filter(|&id| self.scene(id).is_some());
-            if ui.menu_item_config("Run map").shortcut("F9").enabled(scene.is_some()).build() {
-                self.run_map();
+            let free = scene.is_some() && !self.runner.running();
+            if ui.menu_item_config("Build map").enabled(free).build() {
+                self.run_map(false);
+            }
+            if ui.menu_item_config("Run map").shortcut("F9").enabled(free).build() {
+                self.run_map(true);
             }
             if ui.menu_item_config("Stop").enabled(self.runner.running()).build() {
                 self.runner.stop();

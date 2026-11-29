@@ -220,6 +220,9 @@ The **Cinematic** window, in place of the content browser.
 
 ### 4.6 Run
 
+**Map > Build map** does what Run does without starting the game: the console says what does not
+compile, or that the build succeeded.
+
 **Run map** (`F9`) saves, builds the desktop preset in the editor's own build directory and
 starts the game; the output goes to the Console (Map > Stop ends it). For this it writes a temporary project file next
 to the open one (`.run.project.json`, not committed) that compiles every scene and starts in the open

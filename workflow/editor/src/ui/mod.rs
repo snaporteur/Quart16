@@ -134,6 +134,8 @@ pub struct Editor {
     no_draw: bool,
     paint_radius: f32,
     runner: Runner,
+    /// What the runner does is a build alone.
+    building: bool,
     /// Zoom of the texture viewer, and whether it repeats the image.
     zoom: f32,
     tiled: bool,
@@ -198,6 +200,7 @@ impl Editor {
             no_draw: false,
             paint_radius: 0.0,
             runner: Runner::default(),
+            building: false,
             zoom: 8.0,
             tiled: false,
             grid: 1.0,
