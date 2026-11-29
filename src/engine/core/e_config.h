@@ -182,7 +182,7 @@
  * and each region has one mask of the active window per eye level: level 0
  * is valid for cameras up to E_PVS_EYE_LOW (world Y), level 1 up to
  * E_PVS_EYE_MAX. Above that (a free debug camera) the renderer ignores the
- * PVS. The follow camera of game.c is ~2.8 m above the feet, up to ~6 m when
+ * PVS. The follow camera of the demo game is ~2.8 m above the feet, up to ~6 m when
  * a wall pushes it up, and the highest floor of the sample city is 2.25 m.
  * Flash: E_PVS_MASKS * 2 B = 64 B per chunk. The compiler uses the same
  * values (workflow/compiler/src/ir.rs).

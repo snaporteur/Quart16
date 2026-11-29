@@ -1,23 +1,20 @@
 /*
- * g_weapon.c - weapons (M6, task T17): a pistol and a rifle, hitscan with a
- * soft auto-aim, impact markers and the weapon drawn in hand. See g_weapon.h
- * for the model.
+ * g_weapon.c - weapons: a pistol and a rifle, hitscan with a soft auto-aim,
+ * impact markers and the weapon drawn in hand. See g_weapon.h for the model.
  *
- * Cost (per shot): one pass over the G_MAX_CHARACTERS characters with integer
- * maths only (a box reject, a squared distance, and a cone test by cross and
- * dot products against sin / cos of the cone: no division, no square root, no
- * atan2 per candidate), then at most G_WPN_LOS_TRIES calls of e_world_raycast
- * on the nearest candidates, or one raycast for a straight shot. The two
- * divisions of e_vec2_normalize are paid once per hit, for the impact marker.
+ * Cost (per shot): one pass over the characters with integer maths only (a box
+ * reject, a squared distance, and a cone test by cross and dot products against
+ * sin / cos of the cone: no division, no square root, no atan2 per candidate),
+ * then at most G_WPN_LOS_TRIES calls of e_world_raycast on the nearest
+ * candidates, or one raycast for a straight shot. The two divisions of
+ * e_vec2_normalize are paid once per hit, for the impact marker.
  *
- * RAM: the impact ring (G_WPN_MAX_IMPACTS x 16 bytes) and a 16-bit tick
- * accumulator; the per-character state lives in g_character (weapon, ammo,
- * fire_cd).
+ * RAM: the arms (G_MAX_CHARACTERS x 6 bytes), the impact ring
+ * (G_WPN_MAX_IMPACTS x 16 bytes) and a 16-bit tick accumulator.
  *
- * Prefabs: the `pistol`, `rifle` and `impact` prefabs come from T15
- * (DATA_PREFAB_PISTOL, DATA_PREFAB_RIFLE, DATA_PREFAB_IMPACT in data.h). Data
- * without them still builds: the weapon in hand and the impact markers are
- * then not drawn (G_WPN_NO_PREFAB), the shots work the same.
+ * Prefabs: `pistol`, `rifle` and `impact` (DATA_PREFAB_PISTOL, _RIFLE, _IMPACT
+ * in data.h). Data without them still builds: the weapon in hand and the impact
+ * markers are then not drawn (G_WPN_NO_PREFAB), the shots work the same.
  */
 #include "game.h"
 #include "data.h"
@@ -103,6 +100,7 @@ typedef struct g_wpn_impact {
     uint8_t pad[3];
 } g_wpn_impact;
 
+static g_arms       g_wpn_arms[G_MAX_CHARACTERS];   /* by actor slot */
 static g_wpn_impact g_wpn_impacts[G_WPN_MAX_IMPACTS];
 static uint8_t      g_wpn_next_impact;   /* ring slot of the next marker */
 static uint16_t     g_wpn_tick_acc;      /* dt left over below one tick, fx */
@@ -123,34 +121,54 @@ void g_weapons_reset(void)
     g_wpn_tick_acc = 0;
 }
 
-void g_weapon_give(g_character *ch, int w, int rounds)
+g_arms *g_weapon_arms(int actor)
 {
-    const g_weapon_def *d = g_weapon_get_def(w);
-    uint32_t n;
-    if (ch == NULL || d == NULL || rounds <= 0) {
+    return (actor >= 0 && actor < G_MAX_CHARACTERS) ? &g_wpn_arms[actor] : NULL;
+}
+
+void g_weapon_on_event(const e_play_event *ev)
+{
+    g_arms *a = g_weapon_arms(ev->actor);
+    if (a == NULL) {
         return;
     }
-    n = (uint32_t)ch->ammo[w - 1] + (uint32_t)rounds;
-    ch->ammo[w - 1] = (uint16_t)(n > d->max_ammo ? d->max_ammo : n);
-    if (ch->weapon == G_WPN_NONE) {
-        ch->weapon = (uint8_t)w;
+    if (ev->kind == E_PLAY_ACTOR_SPAWNED) {
+        memset(a, 0, sizeof(*a));
+    } else if (ev->kind == E_PLAY_ACTOR_REVIVED) {
+        a->fire_cd = 0;
     }
 }
 
-void g_weapon_next(g_character *ch)
+void g_weapon_give(int actor, int w, int rounds)
 {
-    int i, w;
-    if (ch == NULL) {
+    const g_weapon_def *d = g_weapon_get_def(w);
+    g_arms *a = g_weapon_arms(actor);
+    uint32_t n;
+    if (a == NULL || d == NULL || rounds <= 0) {
         return;
     }
-    w = ch->weapon;
+    n = (uint32_t)a->ammo[w - 1] + (uint32_t)rounds;
+    a->ammo[w - 1] = (uint16_t)(n > d->max_ammo ? d->max_ammo : n);
+    if (a->weapon == G_WPN_NONE) {
+        a->weapon = (uint8_t)w;
+    }
+}
+
+void g_weapon_next(int actor)
+{
+    g_arms *a = g_weapon_arms(actor);
+    int i, w;
+    if (a == NULL) {
+        return;
+    }
+    w = a->weapon;
     for (i = 0; i < G_WPN_COUNT; i++) {
         w = (w + 1) % G_WPN_COUNT;
-        if (w == G_WPN_NONE || ch->ammo[w - 1] > 0) {
+        if (w == G_WPN_NONE || a->ammo[w - 1] > 0) {
             break;
         }
     }
-    ch->weapon = (uint8_t)w;
+    a->weapon = (uint8_t)w;
 }
 
 /* ------------------------------------------------------------------------- */
@@ -168,7 +186,7 @@ static void g_wpn_add_impact(e_vec3 p)
 
 /* The chest of a character: G_WPN_MUZZLE_Y above its feet, the point the
  * shots leave from and aim at. */
-static e_vec3 g_wpn_chest(const g_character *ch)
+static e_vec3 g_wpn_chest(const e_actor *ch)
 {
     return e_v3(ch->body.x, ch->body.y + G_WPN_MUZZLE_Y, ch->body.z);
 }
@@ -180,7 +198,7 @@ static e_vec3 g_wpn_chest(const g_character *ch)
  * the muzzle. One pass keeps the two nearest candidates, then at most
  * G_WPN_LOS_TRIES raycasts.
  */
-static int g_wpn_find_target(e_engine *e, int si, const g_character *shooter,
+static int g_wpn_find_target(e_engine *e, int si, const e_actor *shooter,
                              const g_weapon_def *d)
 {
     const e_world *w = e_engine_world(e);
@@ -198,10 +216,10 @@ static int g_wpn_find_target(e_engine *e, int si, const g_character *shooter,
         best_d2[k] = r2 + 1;
     }
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
-        const g_character *t = g_character_get(i);
+        const e_actor *t = e_actor_get(e, i);
         e_fx dx, dz;
         int64_t d2, dot, cross;
-        if (i == si || !g_character_alive(t) || (t->flags & G_CHAR_IN_VEHICLE)) {
+        if (i == si || !e_actor_alive(t) || (t->flags & E_ACTOR_IN_VEHICLE)) {
             continue;
         }
         dx = t->body.x - shooter->body.x;
@@ -236,7 +254,7 @@ static int g_wpn_find_target(e_engine *e, int si, const g_character *shooter,
         best[k] = i;
     }
     for (k = 0; k < G_WPN_LOS_TRIES && best[k] >= 0; k++) {
-        if (!e_world_raycast(w, muzzle, g_wpn_chest(g_character_get(best[k])), NULL)) {
+        if (!e_world_raycast(w, muzzle, g_wpn_chest(e_actor_get(e, best[k])), NULL)) {
             return best[k];
         }
     }
@@ -245,32 +263,33 @@ static int g_wpn_find_target(e_engine *e, int si, const g_character *shooter,
 
 int g_weapon_fire(e_engine *e, int shooter)
 {
-    g_character *ch = g_character_get(shooter);
+    const e_actor *ch = e_actor_get(e, shooter);
+    g_arms *arms = g_weapon_arms(shooter);
     const g_weapon_def *d;
     e_vec3 muzzle;
     int target;
 
-    if (!g_character_alive(ch) || (ch->flags & G_CHAR_IN_VEHICLE)) {
+    if (!e_actor_alive(ch) || (ch->flags & E_ACTOR_IN_VEHICLE)) {
         return -2;
     }
-    d = g_weapon_get_def(ch->weapon);
-    if (d == NULL || ch->ammo[ch->weapon - 1] == 0) {
+    d = g_weapon_get_def(arms->weapon);
+    if (d == NULL || arms->ammo[arms->weapon - 1] == 0) {
         return -2;
     }
-    ch->ammo[ch->weapon - 1]--;
+    arms->ammo[arms->weapon - 1]--;
     muzzle = g_wpn_chest(ch);
-    g_ai_alert(e, ch->body.x, ch->body.z, G_WPN_ALARM_RADIUS);
+    e_ai_alert(e, ch->body.x, ch->body.z, G_WPN_ALARM_RADIUS);
 
     target = g_wpn_find_target(e, shooter, ch, d);
     if (target >= 0) {
-        const g_character *t = g_character_get(target);
+        const e_actor *t = e_actor_get(e, target);
         /* The marker on the target's chest, on the shooter's side. */
         e_vec2 dir = e_vec2_normalize(e_v2(ch->body.x - t->body.x, ch->body.z - t->body.z));
         e_vec3 p = g_wpn_chest(t);
         p.x += e_fxmul(dir.x, G_WPN_BODY_GAP);
         p.z += e_fxmul(dir.y, G_WPN_BODY_GAP);
         g_wpn_add_impact(p);
-        (void)g_character_damage(e, target, d->damage, shooter);
+        (void)e_actor_damage(e, target, d->damage, shooter);
         return target;
     } else {
         /* Straight shot along the heading, to the first wall or the range. */
@@ -319,30 +338,31 @@ void g_weapon_update(e_engine *e, e_fx dt)
     }
 
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
-        g_character *ch = g_character_get(i);
+        const e_actor *ch = e_actor_get(e, i);
+        g_arms *arms = &g_wpn_arms[i];
         const g_weapon_def *d;
         int over;
-        if (!g_character_alive(ch) || (ch->flags & G_CHAR_IN_VEHICLE)) {
+        if (!e_actor_alive(ch) || (ch->flags & E_ACTOR_IN_VEHICLE)) {
             continue;
         }
-        if (ch->fire_cd > ticks) {
-            ch->fire_cd = (uint8_t)(ch->fire_cd - ticks);
+        if (arms->fire_cd > ticks) {
+            arms->fire_cd = (uint8_t)(arms->fire_cd - ticks);
             continue;
         }
         /* Ready. When the cooldown ran out during this frame, the ticks past
          * its end count towards the next one, so that the rate is exact on
          * average at any frame rate (at most one shot per frame). A
          * character that was already ready shoots now, with no credit. */
-        over = ch->fire_cd > 0 ? ticks - ch->fire_cd : 0;
-        ch->fire_cd = 0;
+        over = arms->fire_cd > 0 ? ticks - arms->fire_cd : 0;
+        arms->fire_cd = 0;
         if (!(ch->intent.buttons & G_INTENT_FIRE)) {
             continue;
         }
-        d = g_weapon_get_def(ch->weapon);
+        d = g_weapon_get_def(arms->weapon);
         if (d == NULL || g_weapon_fire(e, i) == -2) {
             continue;
         }
-        ch->fire_cd = (uint8_t)(d->period > over ? d->period - over : 1);
+        arms->fire_cd = (uint8_t)(d->period > over ? d->period - over : 1);
     }
 }
 
@@ -350,7 +370,7 @@ void g_weapon_update(e_engine *e, e_fx dt)
 /* Drawing                                                                   */
 /* ------------------------------------------------------------------------- */
 
-e_vec3 g_weapon_hand_pos(const g_character *ch)
+e_vec3 g_weapon_hand_pos(const e_actor *ch)
 {
     /* forward = (-sin h, -cos h), right = forward turned a quarter clockwise
      * seen from above = (cos h, -sin h) (heading 0: forward -Z, right +X;
@@ -361,13 +381,14 @@ e_vec3 g_weapon_hand_pos(const g_character *ch)
                 ch->body.z - e_fxmul(s, G_WPN_HAND_RIGHT) - e_fxmul(c, G_WPN_HAND_FORWARD));
 }
 
-/* Queues the weapon in the right hand of character ch, if it has one and the
- * data has its prefab. */
-static void g_wpn_draw_in_hand(e_engine *e, const g_character *ch)
+/* Queues the weapon in the right hand of character `i`, if it has one it can
+ * show and the data has its prefab. */
+static void g_wpn_draw_in_hand(e_engine *e, int i)
 {
-    const g_weapon_def *d = g_weapon_get_def(ch->weapon);
-    if (d == NULL || d->prefab == G_WPN_NO_PREFAB || !g_character_alive(ch) ||
-        (ch->flags & G_CHAR_IN_VEHICLE)) {
+    const e_actor *ch = e_actor_get(e, i);
+    const g_weapon_def *d = g_weapon_get_def(g_weapon_arms(i)->weapon);
+    if (d == NULL || d->prefab == G_WPN_NO_PREFAB || !e_actor_alive(ch) ||
+        (ch->flags & E_ACTOR_IN_VEHICLE)) {
         return;
     }
     e_draw_prefab(e, d->prefab, g_weapon_hand_pos(ch), ch->heading);
@@ -376,19 +397,18 @@ static void g_wpn_draw_in_hand(e_engine *e, const g_character *ch)
 void g_weapon_draw(e_engine *e)
 {
     int i, drawn = 0;
-    int player = g_get_state()->player;
-    const g_character *pl = g_character_get(player);
+    int player = e_actors_player(e);
 
     /* The player's weapon first, so it is never the one the budget drops. */
-    if (g_character_alive(pl) && pl->weapon != G_WPN_NONE) {
-        g_wpn_draw_in_hand(e, pl);
+    if (e_actor_alive(e_actor_get(e, player)) && g_weapon_arms(player)->weapon != G_WPN_NONE) {
+        g_wpn_draw_in_hand(e, player);
         drawn++;
     }
     for (i = 0; i < G_MAX_CHARACTERS && drawn < G_WPN_MAX_DRAWN; i++) {
-        const g_character *ch = g_character_get(i);
-        if (i != player && g_character_alive(ch) && ch->weapon != G_WPN_NONE &&
-            !(ch->flags & G_CHAR_IN_VEHICLE)) {
-            g_wpn_draw_in_hand(e, ch);
+        const e_actor *ch = e_actor_get(e, i);
+        if (i != player && e_actor_alive(ch) && g_weapon_arms(i)->weapon != G_WPN_NONE &&
+            !(ch->flags & E_ACTOR_IN_VEHICLE)) {
+            g_wpn_draw_in_hand(e, i);
             drawn++;
         }
     }

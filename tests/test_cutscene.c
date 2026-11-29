@@ -1,5 +1,5 @@
 /*
- * test_cutscene.c - cutscenes (docs/formats.md step 8, assets version 13) on
+ * test_cutscene.c - cutscenes (docs/formats.md) on
  * the small test map: the engine's player (e_cutscene_*), driven both by the
  * compiled cutscene `talk` (assets/cutscenes/talk.cutscene.json) and by
  * cutscenes written here in C, and the game's side of it (g_cutscene.c).
@@ -28,7 +28,7 @@ static void present_band(void *user, int y, int h, const e_color *pixels)
 static e_engine *start(void)
 {
     e_engine *e = e_init(&g_game_data);
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
     return e;
 }
 
@@ -295,12 +295,12 @@ static void frame(e_engine *e, uint32_t held, uint32_t pressed)
     e_render(e, present_band, NULL);
 }
 
-static int despawnable(void)
+static int despawnable(e_engine *e)
 {
     int i, n = 0;
     for (i = 0; i < G_MAX_CHARACTERS; i++) {
-        const g_character *c = g_character_get(i);
-        n += (c->flags & G_CHAR_ACTIVE) && g_character_can_despawn(c);
+        const e_actor *c = e_actor_get(e, i);
+        n += (c->flags & E_ACTOR_ACTIVE) && e_actor_can_despawn(c);
     }
     return n;
 }
@@ -308,42 +308,42 @@ static int despawnable(void)
 E_TEST(the_game_freezes_the_world_and_takes_it_back)
 {
     e_engine *e = start();
-    g_character *p;
+    e_actor *p;
     int i, friend_i;
     e_fx friend_z;
     E_REQUIRE(e != NULL);
     E_CHECK(!g_get_state()->cutscene); /* the test project has no intro */
     for (i = 0; i < 120; i++) frame(e, 0, 0);
-    E_CHECK(despawnable() > 0);
-    friend_i = g_character_spawn(e, E_FX(20), E_FX(24), 0, G_CTRL_SCRIPT, G_CHAR_PERSISTENT);
+    E_CHECK(despawnable(e) > 0);
+    friend_i = e_actor_spawn(e, G_ACTOR_PLAYER, E_FX(20), E_FX(24), 0, E_CTRL_SCRIPT, E_ACTOR_PERSISTENT);
     E_REQUIRE(friend_i >= 0);
-    g_character_get(friend_i)->intent.move = E_FX_ONE;
+    e_actor_get(e, friend_i)->intent.move = E_FX_ONE;
 
     frame(e, E_BTN_START, E_BTN_START); /* debug camera: the cutscene ends it */
-    friend_z = g_character_get(friend_i)->body.z;
+    friend_z = e_actor_get(e, friend_i)->body.z;
     E_REQUIRE(g_cutscene_play(e, DATA_CUTSCENE_TALK));
     E_CHECK(!g_get_state()->debug);
     E_CHECK(!g_cutscene_play(e, DATA_CUTSCENE_TALK));
-    E_CHECK_EQ_INT(despawnable(), 0);
-    for (i = 0; i < G_MAX_VEHICLES; i++) E_CHECK(!(g_vehicle_get(i)->flags & G_VEH_ACTIVE));
+    E_CHECK_EQ_INT(despawnable(e), 0);
+    for (i = 0; i < G_MAX_VEHICLES; i++) E_CHECK(!(e_vehicle_get(e, i)->flags & E_VEHICLE_ACTIVE));
     p = g_player();
     /* One second held forward: nobody moves, the buttons of the game are dead
      * and the HUD is gone. */
     for (i = 0; i < 21; i++) frame(e, E_BTN_UP | E_BTN_X, i == 0 ? E_BTN_START : 0);
     E_CHECK_EQ_INT(p->body.z, g_game_data.spawn_pos[2]);
-    E_CHECK_EQ_INT(g_character_get(friend_i)->body.z, friend_z);
+    E_CHECK_EQ_INT(e_actor_get(e, friend_i)->body.z, friend_z);
     E_CHECK(!g_get_state()->debug);
-    E_CHECK_EQ_INT(p->ammo[0], 70); /* the first event */
+    E_CHECK_EQ_INT(arms_of(p)->ammo[0], 70); /* the first event */
     E_CHECK(g_frame[G_HUD_EDGE * W + G_HUD_EDGE] != G_HUD_BG);
     E_CHECK_EQ_INT(e_get_stats(e)->tris_dropped, 0);
 
     /* SELECT skips: the same frame goes on without it. */
     frame(e, E_BTN_SELECT, E_BTN_SELECT);
     E_CHECK(!g_get_state()->cutscene);
-    E_CHECK_EQ_INT(p->ammo[0], 80);
+    E_CHECK_EQ_INT(arms_of(p)->ammo[0], 80);
     /* The ammo put the pistol in the empty hands; SELECT did not go on to the
      * rifle. */
-    E_CHECK_EQ_INT(p->weapon, G_WPN_PISTOL);
+    E_CHECK_EQ_INT(arms_of(p)->weapon, G_WPN_PISTOL);
     E_CHECK_EQ_INT(p->body.x, E_FX(31));
     E_CHECK_EQ_INT(p->body.z, E_FX(28));
     E_CHECK_EQ_INT(p->heading, E_ANGLE_HALF);
@@ -351,25 +351,25 @@ E_TEST(the_game_freezes_the_world_and_takes_it_back)
     /* Behind the player (it faces south), and the world moves again. */
     E_CHECK(e_engine_camera(e)->pos.z < p->body.z);
     frame(e, 0, 0);
-    E_CHECK(g_character_get(friend_i)->body.z != friend_z);
+    E_CHECK(e_actor_get(e, friend_i)->body.z != friend_z);
 }
 
 E_TEST(the_game_ends_with_the_cutscene)
 {
     e_engine *e = start();
-    g_character *p;
+    e_actor *p;
     int i, car;
     E_REQUIRE(e != NULL);
-    g_ai_set_enabled(0);
+    e_ai_set_enabled(e, 0);
     p = g_player();
     /* From the wheel: the player gets out and its car stays. */
-    car = g_vehicle_spawn(e, E_FX(33), E_FX(24), 0, 0);
+    car = e_vehicle_spawn(e, G_VEHICLE_CAR, E_FX(33), E_FX(24), 0, 0);
     E_REQUIRE(car >= 0);
     frame(e, G_BTN_USE, G_BTN_USE);
-    E_REQUIRE(p->flags & G_CHAR_IN_VEHICLE);
+    E_REQUIRE(p->flags & E_ACTOR_IN_VEHICLE);
     E_REQUIRE(g_cutscene_play(e, DATA_CUTSCENE_TALK));
-    E_CHECK(!(p->flags & G_CHAR_IN_VEHICLE));
-    E_CHECK(g_vehicle_get(car)->flags & G_VEH_ACTIVE);
+    E_CHECK(!(p->flags & E_ACTOR_IN_VEHICLE));
+    E_CHECK(e_vehicle_get(e, car)->flags & E_VEHICLE_ACTIVE);
     /* A press every second runs it to its natural end. */
     for (i = 0; i < 200 && g_get_state()->cutscene; i++) {
         uint32_t a = i % 20 == 19 ? E_BTN_A : 0;
@@ -377,7 +377,7 @@ E_TEST(the_game_ends_with_the_cutscene)
     }
     E_CHECK(i > 80 && i < 200);
     E_CHECK_EQ_INT(p->body.z, E_FX(28));
-    E_CHECK_EQ_INT(p->ammo[0], 80);
+    E_CHECK_EQ_INT(arms_of(p)->ammo[0], 80);
 
     /* Ended from outside the game: it notices at the next update. */
     g_place(e, E_FX(31), E_FX(24), 0);
@@ -386,10 +386,10 @@ E_TEST(the_game_ends_with_the_cutscene)
     frame(e, 0, 0);
     E_CHECK(!g_get_state()->cutscene);
     E_CHECK_EQ_INT(p->body.z, E_FX(28));
-    E_CHECK_EQ_INT(p->ammo[0], 100);
+    E_CHECK_EQ_INT(arms_of(p)->ammo[0], 100);
 
     /* A corpse watches no cutscene. */
-    g_character_kill(e, g_get_state()->player, -1);
+    e_actor_kill(e, g_player_index(), -1);
     E_CHECK(!g_cutscene_play(e, DATA_CUTSCENE_TALK));
-    g_ai_set_enabled(1);
+    e_ai_set_enabled(e, 1);
 }

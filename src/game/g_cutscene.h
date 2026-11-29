@@ -10,9 +10,9 @@
  *
  * While it plays:
  *   - the world stands still: no AI, no movement, no weapon;
- *   - the AI's pedestrians and cars are removed to clear the stage (the spawner
- *     brings new ones afterwards); the player leaves its car; the story
- *     characters, parked cars and corpses stay, frozen and drawn;
+ *   - the AI's pedestrians and cars are removed to clear the stage (e_ai_clear;
+ *     the spawner brings new ones afterwards); the player leaves its car; the
+ *     story characters, parked cars and corpses stay, frozen and drawn;
  *   - the only buttons are E_CUTSCENE_BTN_NEXT (A: past a waiting subtitle) and
  *     E_CUTSCENE_BTN_SKIP (SELECT: skip it all); the HUD is hidden;
  *   - a `player` actor replaces the player's character on screen.

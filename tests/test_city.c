@@ -1,5 +1,5 @@
 /*
- * test_city.c - the open world (task T9) on the 256 m city of data.c: the PVS
+ * test_city.c - the open world on the 256 m city of data.c: the PVS
  * never hides a visible pixel, the active chunks follow the camera across the
  * map, and the engine RAM does not depend on the map.
  *
@@ -105,7 +105,7 @@ static long render_refs(e_engine *e, int player)
         t.next_y = 0;
         t.bad = 0;
         if (player) {
-            const g_character *pl = g_player();
+            const e_actor *pl = g_player();
             e_renderer_submit(&g_r[k], DATA_PLAYER_PREFAB, e_v3(pl->body.x, pl->body.y, pl->body.z),
                               pl->heading);
         }
@@ -254,7 +254,7 @@ E_TEST(frames_of_the_city)
         g_cutscene_set_intro(0);
         e_engine *e = e_init(&g_game_data);
         g_state *s = g_get_state();
-        g_character *pl = g_player();
+        e_actor *pl = g_player();
         e_input in;
         const e_stats *st;
         target t;
@@ -317,7 +317,7 @@ E_TEST(drive_across_the_city)
     g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     g_state *s = g_get_state();
-    g_character *pl = g_player();
+    e_actor *pl = g_player();
     const e_world *w;
     e_input in;
     int seg, prev_x0 = -1, prev_z0 = -1;
@@ -433,7 +433,7 @@ E_TEST(camera_never_climbs_onto_a_roof)
 {
     g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
-    g_character *pl = g_player();
+    e_actor *pl = g_player();
     const e_world *w;
     const e_camera *cam;
     e_input in;

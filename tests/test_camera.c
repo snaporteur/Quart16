@@ -1,6 +1,6 @@
 /*
- * test_camera.c - camera placement, view basis, projection and frustum tests
- * (task T7).
+ * test_camera.c - camera placement, view basis, projection and frustum
+ * tests.
  */
 #include "e_test.h"
 #include "e_camera.h"

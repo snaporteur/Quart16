@@ -1,6 +1,6 @@
 /*
- * e_camera.c - camera placement, view setup, projection and frustum tests
- * (task T7). Conventions in e_camera.h.
+ * e_camera.c - camera placement, view setup, projection and frustum tests.
+ * Conventions in e_camera.h.
  */
 #include "e_camera.h"
 

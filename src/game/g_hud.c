@@ -75,7 +75,8 @@ static void g_hud_box(e_engine *e, char lines[][G_HUD_LINE], int n, int right)
 static void g_hud_player(e_engine *e)
 {
     const e_game_data *d = e_engine_world(e)->data;
-    const g_character *p = g_player();
+    const e_actor *p = e_actor_player(e);
+    const g_arms *arms = g_weapon_arms(e_actors_player(e));
     char lines[2][G_HUD_LINE];
     char *s;
     int n = 1;
@@ -84,15 +85,15 @@ static void g_hud_player(e_engine *e)
     s = g_hud_put(s, lines[0] + G_HUD_LINE - 1, " ");
     g_hud_put_uint(s, lines[0] + G_HUD_LINE - 1, p->health);
 
-    if (!(p->flags & G_CHAR_IN_VEHICLE)) {
+    if (!(p->flags & E_ACTOR_IN_VEHICLE)) {
         const char *end = lines[1] + G_HUD_LINE - 1;
-        int id = p->weapon == G_WPN_PISTOL  ? DATA_TEXT_WEAPON_PISTOL
-                 : p->weapon == G_WPN_RIFLE ? DATA_TEXT_WEAPON_RIFLE
-                                            : DATA_TEXT_WEAPON_NONE;
+        int id = arms->weapon == G_WPN_PISTOL  ? DATA_TEXT_WEAPON_PISTOL
+                 : arms->weapon == G_WPN_RIFLE ? DATA_TEXT_WEAPON_RIFLE
+                                               : DATA_TEXT_WEAPON_NONE;
         s = g_hud_put(lines[1], end, e_text(d, id));
-        if (p->weapon == G_WPN_PISTOL || p->weapon == G_WPN_RIFLE) {
+        if (arms->weapon == G_WPN_PISTOL || arms->weapon == G_WPN_RIFLE) {
             s = g_hud_put(s, end, " ");
-            g_hud_put_uint(s, end, p->ammo[p->weapon - 1]);
+            g_hud_put_uint(s, end, arms->ammo[arms->weapon - 1]);
         }
         n = 2;
     }

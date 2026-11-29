@@ -1,5 +1,5 @@
 /*
- * test_lamps_city.c - the M6 props of data.c (task T15): the street lamps of
+ * test_lamps_city.c - the props of data.c: the street lamps of
  * the 256 m city stand on the kerbs with their arm over the road, their light
  * is unlit, and the corpse, the weapons and the impact marker render next to
  * a lamp.
