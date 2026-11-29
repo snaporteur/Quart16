@@ -22,12 +22,18 @@ source formats, shell, map, terrain, objects, blocks of maps, gamestates, cinema
 
 Known limits of the editor, beside M9:
 
-- **Roads**: what the compiler refuses shows only when building, not while painting; and Problems
-  checks the scenes of the project only. Between two turns a road needs at least 9 cells, the turns
-  included (a shorter side is taken for the width of a road): the message does not say so.
 - Renames are not followed everywhere: a cutscene in other scenes, an animation in cutscenes, names
   in another main gamestate, and nothing in C. A loadgroup cannot be renamed.
 - Painting the faces of blocks takes a click per face. The far mesh of an object is not edited.
+
+## Roads and materials
+
+Planned by the owner, design to settle:
+
+- **Traffic AI**: files that say where cars can pass, in place of the road graph derived from the
+  ground's cells.
+- **Materials**: the system is likely to be reworked. Names with a meaning (`road`, `sidewalk`) are
+  impractical to define roads.
 
 ## Types in JSON
 
