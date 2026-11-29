@@ -15,7 +15,9 @@ use super::object_forms::{ObjectForm, PartForm};
 use super::views::PaneInput;
 use super::{Editor, Output};
 use crate::doc::content::Content;
+use crate::doc::map::Key;
 use crate::doc::object::{self as ops, Face, Keep, Part, Vertex};
+use crate::doc::shapes::{self, Owner};
 use crate::geom::camera::Kind;
 use crate::geom::grid::snap;
 use crate::geom::mesh::Tri;
@@ -91,13 +93,30 @@ pub struct ObjState {
     layer: Arc<Layer>,
     camera_slot: Option<usize>,
     started: bool,
+    /// The tools work on the blocks and the zones of a scene.
+    pub scene: bool,
+    /// Of a scene: the loadgroup of what is made, and the entities to select next.
+    pub group: Option<String>,
+    pub select: Option<Vec<Key>>,
+    pub owners: Vec<Owner>,
+    /// What the triangles of a scene were made from.
+    pub tris_of: Option<Arc<shapes::Shapes>>,
     /// What the camera view picks.
-    tris: Vec<(Face, Tri)>,
+    pub tris: Vec<(Face, Tri)>,
 }
 
 impl ObjState {
+    /// Drops what the tool has in progress. Returns whether it had something.
+    pub fn cancel(&mut self) -> bool {
+        self.drag.take().is_some() | self.block.take().is_some() | self.line.take().is_some()
+    }
+
+    pub fn drawing(&self) -> bool {
+        self.drag.as_ref().is_some_and(|d| d.what == What::Draw && d.moving)
+    }
+
     /// Forgets what the object does not have any more.
-    fn keep_existing(&mut self, o: &Object) {
+    pub(super) fn keep_existing(&mut self, o: &Object) {
         self.selection.retain(|&p| ops::exists(o, p));
         self.faces.retain(|f| match *f {
             Face::Mesh(i, k) => o.meshes.get(i).is_some_and(|m| k < m.faces.len()),
@@ -123,7 +142,7 @@ pub fn part_of(f: Face) -> Part {
 }
 
 /// The triangles of the drawn faces, with the face each belongs to.
-fn triangles(o: &Object) -> Vec<(Face, Tri, String)> {
+pub(super) fn triangles(o: &Object) -> Vec<(Face, Tri, String)> {
     let mut out = Vec::new();
     let v3 = |p: [f64; 3]| Vec3::from(p.map(|x| x as f32));
     let v2 = |p: [f64; 2]| Vec2::from(p.map(|x| x as f32));
@@ -170,6 +189,11 @@ impl Editor {
         }
     }
 
+    /// What the tools of objects work on: an object, or the blocks and the zones of a scene.
+    pub(super) fn worked_on(&self, id: usize) -> Option<Object> {
+        self.shapes(id).map(|s| s.object.clone()).or_else(|| self.object(id))
+    }
+
     /// Changes an object, and gives the faces of textured materials what they need. Nothing is
     /// changed when `f` fails.
     pub(super) fn edit_object<T>(
@@ -177,12 +201,23 @@ impl Editor {
         id: usize,
         f: impl FnOnce(&mut Object) -> anyhow::Result<T>,
     ) -> Option<T> {
-        let mut o = self.object(id)?;
+        let shapes = self.shapes(id);
+        let mut o = match &shapes {
+            Some(s) => s.object.clone(),
+            None => self.object(id)?,
+        };
         let r = f(&mut o);
         let out = self.report(r)?;
         let textured: Vec<String> =
             self.materials().into_iter().filter(|m| m.1.texture.is_some()).map(|m| m.0).collect();
         ops::complete(&mut o, |m| textured.iter().any(|t| t == m));
+        if let Some(old) = shapes {
+            let mut s = self.scene(id)?;
+            let r = shapes::store(&mut s, &old, &o);
+            self.report(r)?;
+            self.edit_scene(id, |x| *x = s);
+            return Some(out);
+        }
         self.docs.get_mut(id)?.history.edit(|c| *c = Content::Object(o));
         Some(out)
     }
@@ -332,6 +367,12 @@ impl Editor {
             .collect();
         found.sort_by(|a, b| a.0.total_cmp(&b.0));
         found.into_iter().map(|f| f.1).collect()
+    }
+
+    /// The face of a block or of an object under the mouse of the camera view, and how far.
+    pub(super) fn hit_distance(&self, state: &ObjState, p: &PaneInput) -> Option<f32> {
+        let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
+        state.tris.iter().filter_map(|(_, t)| ray.triangle(t)).reduce(f32::min)
     }
 
     fn hit_face(&self, state: &ObjState, p: &PaneInput) -> Option<Face> {
@@ -486,7 +527,7 @@ impl Editor {
         }
     }
 
-    fn block_tool(&mut self, ui: &Ui, state: &mut ObjState, p: &PaneInput) {
+    pub(super) fn block_tool(&mut self, ui: &Ui, state: &mut ObjState, p: &PaneInput) {
         let (u, v) = p.kind.axes();
         let at = p.plane();
         let on = |b: (DVec3, DVec3)| {
@@ -545,6 +586,20 @@ impl Editor {
     pub(super) fn create_block(&mut self, id: usize, state: &mut ObjState) {
         let Some((a, b)) = state.block.take() else { return };
         let (shape, role, material) = (self.shape, self.role.clone(), self.some_material());
+        if state.scene {
+            let (group, solid) = (state.group.clone(), self.block_solid);
+            let textured =
+                self.materials().iter().any(|m| m.0 == material && m.1.texture.is_some());
+            let mut o = shapes::empty();
+            ops::add_mesh(&mut o, shape, a, b, &material);
+            ops::complete(&mut o, |_| textured);
+            let new = self.edit_scene(id, |s| {
+                let group = group.filter(|g| s.groups.iter().any(|x| x.0 == *g));
+                shapes::add(s, group.as_deref(), o.meshes, solid)
+            });
+            state.select = new.map(|n| vec![Key::Entity(n)]);
+            return;
+        }
         let part = self.edit_object(id, |o| {
             Ok(match role.as_str() {
                 MESH => ops::add_mesh(o, shape, a, b, &material),
@@ -556,7 +611,7 @@ impl Editor {
         self.show_collisions |= role != MESH;
     }
 
-    fn clip_tool(&mut self, state: &mut ObjState, p: &PaneInput) {
+    pub(super) fn clip_tool(&mut self, state: &mut ObjState, p: &PaneInput) {
         let at = snap(p.plane(), self.grid);
         if p.pressed {
             let grab = 2.0 * GRAB / p.ortho.zoom;
@@ -600,6 +655,20 @@ impl Editor {
 
     pub(super) fn apply_cut(&mut self, id: usize, state: &mut ObjState) {
         let Some((kind, l)) = state.line else { return };
+        if let Some(all) = self.shapes(id) {
+            let (n, d) = Self::cut_plane(kind, l);
+            let Some(mut s) = self.scene(id) else { return };
+            let r = match state.selection.is_empty() {
+                true => Err(anyhow::anyhow!("Select the blocks or the zones to cut first")),
+                false => shapes::cut(&mut s, &all, &state.selection, n, d, self.keep),
+            };
+            if let Some(new) = self.report(r) {
+                self.edit_scene(id, |x| *x = s);
+                state.select = Some(new.into_iter().map(Key::Entity).collect());
+                state.line = None;
+            }
+            return;
+        }
         let Some(o) = self.object(id) else { return };
         let list = match state.selection.is_empty() {
             true => self.visible(&o),
@@ -613,7 +682,14 @@ impl Editor {
         }
     }
 
-    fn vertex_tool(&mut self, ui: &Ui, id: usize, o: &Object, state: &mut ObjState, p: &PaneInput) {
+    pub(super) fn vertex_tool(
+        &mut self,
+        ui: &Ui,
+        id: usize,
+        o: &Object,
+        state: &mut ObjState,
+        p: &PaneInput,
+    ) {
         let io = ui.io();
         let add = if cfg!(target_os = "macos") { io.key_super } else { io.key_ctrl };
         let (u, v) = p.kind.axes();
@@ -693,7 +769,7 @@ impl Editor {
                     list.iter().map(|x| (x.0, ops::points(o, x.0)[x.1] + d)).collect();
                 self.edit_object(id, |o| ops::move_vertices(o, &list, d));
                 // The vertices may have other numbers: they are found again by their place.
-                if let Some(o) = self.object(id) {
+                if let Some(o) = self.worked_on(id) {
                     state.verts = find(&o, &moved);
                 }
             }
@@ -704,13 +780,14 @@ impl Editor {
     /// The vertices the vertex tool shows: those of the selection, else of everything shown.
     fn all_vertices(&self, o: &Object, state: &ObjState) -> Vec<Vertex> {
         let parts = match state.selection.is_empty() {
+            true if state.scene => Vec::new(),
             true => self.visible(o),
             false => state.selection.clone(),
         };
         parts.into_iter().flat_map(|p| (0..ops::points(o, p).len()).map(move |k| (p, k))).collect()
     }
 
-    fn face_tool(&mut self, ui: &Ui, id: usize, state: &mut ObjState, p: &PaneInput) {
+    pub(super) fn face_tool(&mut self, ui: &Ui, id: usize, state: &mut ObjState, p: &PaneInput) {
         if p.kind != Kind::Camera || !p.pressed {
             return;
         }
@@ -726,7 +803,7 @@ impl Editor {
             return;
         }
         if io.key_alt
-            && let Some(m) = hit.and_then(|f| ops::material(&self.object(id)?, f))
+            && let Some(m) = hit.and_then(|f| ops::material(&self.worked_on(id)?, f))
         {
             self.material = m;
             return;
@@ -820,7 +897,7 @@ impl Editor {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn object_overlay(
+    pub(super) fn object_overlay(
         &self,
         o: &Object,
         state: &ObjState,
@@ -964,7 +1041,7 @@ impl Editor {
 }
 
 /// The vertices at given places.
-fn find(o: &Object, list: &[(Part, DVec3)]) -> Vec<Vertex> {
+pub(super) fn find(o: &Object, list: &[(Part, DVec3)]) -> Vec<Vertex> {
     let mut out = Vec::new();
     for (part, p) in list.iter().filter(|x| ops::exists(o, x.0)) {
         let pts = ops::points(o, *part);
@@ -989,7 +1066,7 @@ fn toggle<T: PartialEq + Copy>(list: &mut Vec<T>, hit: Option<T>, add: bool) {
 }
 
 /// The handle of a rectangle under a point: which sides it moves.
-fn side(a: Vec2, b: Vec2, at: Vec2, zoom: f32) -> Option<[i8; 2]> {
+pub(super) fn side(a: Vec2, b: Vec2, at: Vec2, zoom: f32) -> Option<[i8; 2]> {
     let r = (GRAB + 2.0) / zoom;
     let c = (a + b) * 0.5;
     let x = [(a.x, -1), (c.x, 0), (b.x, 1)];
@@ -1004,7 +1081,7 @@ fn side(a: Vec2, b: Vec2, at: Vec2, zoom: f32) -> Option<[i8; 2]> {
     None
 }
 
-fn resize_cursor(s: [i8; 2]) -> MouseCursor {
+pub(super) fn resize_cursor(s: [i8; 2]) -> MouseCursor {
     match s {
         [0, _] => MouseCursor::ResizeNS,
         [_, 0] => MouseCursor::ResizeEW,
@@ -1014,7 +1091,7 @@ fn resize_cursor(s: [i8; 2]) -> MouseCursor {
 }
 
 /// A box with the sides a handle moves at a point of the view. It keeps at least one grid step.
-fn dragged_box(
+pub(super) fn dragged_box(
     (a, b): (DVec3, DVec3),
     side: [i8; 2],
     to: Vec2,

@@ -61,6 +61,7 @@ impl Editor {
             Some(('x', false)) => self.active.into_iter().for_each(|id| self.cut(id)),
             Some(('v', false)) => self.active.into_iter().for_each(|id| self.paste(id)),
             Some(('\n', false)) => self.properties(),
+            Some(('g', false)) => self.active.into_iter().for_each(|id| self.group_blocks(id)),
             Some(('q', false)) => self.request_quit(),
             _ => {}
         }
@@ -105,6 +106,8 @@ impl Editor {
         self.maps.clear();
         (self.inspector, self.popup, self.popup_open) = (None, None, false);
         self.objects.clear();
+        self.shapes_of.clear();
+        self.block_models.clear();
         self.models.clear();
         self.problems.clear();
         self.active = None;
@@ -356,6 +359,7 @@ impl Editor {
         self.views.retain(|v| v.0 != id);
         self.maps.remove(&id);
         self.objects.remove(&id);
+        self.shapes_of.remove(&id);
         if self.active == Some(id) {
             self.active = None;
         }

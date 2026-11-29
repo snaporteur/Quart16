@@ -5,6 +5,7 @@ use imgui::{StyleColor, StyleVar, Ui};
 use super::Editor;
 use super::dialogs::Dialog;
 use super::map::{INFO_SPAWN, PROP_STATIC, Tool};
+use crate::doc::project::{Asset, AssetKind};
 use crate::doc::{Kind, map};
 
 pub const TOOLS_W: f32 = 44.0;
@@ -135,7 +136,21 @@ impl Editor {
                 self.properties();
             }
         }
+        if let Some(object) = self.library_object(id)
+            && super::dialogs::wide_button(ui, "Open object")
+        {
+            self.open_asset(&Asset { kind: AssetKind::Object, name: object });
+        }
         ui.checkbox("Show collisions", &mut self.show_collisions);
+    }
+
+    /// The object of the only selected thing, when it has a file of its own to open.
+    fn library_object(&self, id: usize) -> Option<String> {
+        let [map::Key::Entity(e)] = &self.maps.get(&id)?.selection[..] else { return None };
+        let s = self.scene(id)?;
+        let name = map::entity(&s, e)?.object.clone();
+        let asset = Asset { kind: AssetKind::Object, name };
+        self.project.as_ref()?.assets.contains(&asset).then_some(asset.name)
     }
 
     /// The window "LoadGroups".
@@ -151,7 +166,16 @@ impl Editor {
         let Some(id) = self.active else { return };
         match (self.docs.get(id).map(|d| d.kind), self.tool) {
             (Some(Kind::Scene), Tool::Displacement) => self.displacement_panel(ui, id),
-            (Some(Kind::Scene), Tool::Texture) => self.paint_panel(ui),
+            (Some(Kind::Scene), Tool::Texture) => {
+                // Faces of blocks, else the ground.
+                match self.objects.get(&id).is_some_and(|s| !s.faces.is_empty()) {
+                    true => self.face_panel(ui, id),
+                    false => self.paint_panel(ui),
+                }
+            }
+            (Some(Kind::Scene), Tool::Block) => self.block_panel(ui, id),
+            (Some(Kind::Scene), Tool::Clip) => self.clip_panel(ui, id),
+            (Some(Kind::Scene), Tool::Vertex) => self.vertex_panel(ui, id),
             (Some(Kind::Object), _) => self.object_panel(ui, id),
             _ => ui.text_disabled("This tool has no setting"),
         }

@@ -14,7 +14,7 @@ use tinyengine_formats::scene::{GroupFile, SCENE_SUFFIX, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
 use tinyengine_formats::write;
 
-use super::content::{Image, grid_files, group_files};
+use super::content::{Image, block_dir, block_files, grid_files, group_files};
 use super::project::{Asset, AssetKind, Project};
 use super::refs;
 
@@ -59,6 +59,11 @@ fn each_file(
     for (_, path) in files("objects", OBJECT_SUFFIX)? {
         file!(path, Object::read, refs::object);
     }
+    for (_, scene) in files("scenes", SCENE_SUFFIX)? {
+        for (_, path) in block_files(&scene)? {
+            file!(path, Object::read, refs::object);
+        }
+    }
     for (_, path) in files("cutscenes", CUTSCENE_SUFFIX)? {
         file!(path, Cutscene::read, refs::cutscene);
     }
@@ -92,11 +97,66 @@ pub fn users(p: &Project, asset: &Asset) -> Result<Vec<String>> {
     Ok(out)
 }
 
+/// A block of a scene has this name.
+fn is_block(p: &Project, name: &str) -> Result<bool> {
+    let scenes = p.assets.iter().filter(|a| a.kind == AssetKind::Scene);
+    for s in scenes {
+        if block_files(&p.file(s))?.iter().any(|b| b.0 == name) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// Copies the blocks of a scene for the one it was renamed or copied to: their names start with
+/// the scene's.
+fn copy_blocks(p: &Project, from: &Asset, to: &Asset) -> Result<()> {
+    let (old, new) = (p.file(from), p.file(to));
+    let mut names = Vec::new();
+    for (name, path) in block_files(&old)? {
+        let rest = name.strip_prefix(&from.name).unwrap_or(&name).trim_start_matches('_');
+        let copy = format!("{}_{rest}", to.name);
+        std::fs::create_dir_all(block_dir(&new))?;
+        let file = block_dir(&new).join(format!("{copy}{OBJECT_SUFFIX}"));
+        std::fs::copy(&path, &file).with_context(|| format!("cannot copy {}", path.display()))?;
+        names.push((name, copy));
+    }
+    if names.is_empty() {
+        return Ok(());
+    }
+    let rename = |list: &mut Vec<tinyengine_formats::scene::Instance>| {
+        for i in list {
+            if let Some((_, n)) = names.iter().find(|n| n.0 == i.object) {
+                i.object = n.clone();
+            }
+        }
+    };
+    let mut s = SceneFile::read(&new)?;
+    rename(&mut s.entities);
+    write::save(&new, &s)?;
+    for (_, path) in group_files(&new)? {
+        let mut g = GroupFile::read(&path)?;
+        rename(&mut g.entities);
+        write::save(&path, &g)?;
+    }
+    Ok(())
+}
+
+fn delete_blocks(scene: &Path) -> Result<()> {
+    for (_, f) in block_files(scene)? {
+        std::fs::remove_file(&f).with_context(|| format!("cannot delete {}", f.display()))?;
+    }
+    // Only when it is empty.
+    let _ = std::fs::remove_dir(block_dir(scene));
+    Ok(())
+}
+
 fn exists(p: &Project, asset: &Asset) -> Result<bool> {
     Ok(match asset.kind {
         AssetKind::Material => {
             ProjectFile::read(&p.materials)?.materials.is_some_and(|m| m.get(&asset.name).is_some())
         }
+        AssetKind::Object => p.file(asset).exists() || is_block(p, &asset.name)?,
         _ => p.file(asset).exists(),
     })
 }
@@ -161,6 +221,10 @@ pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     for (a, b) in moves {
         std::fs::rename(&a, &b).with_context(|| format!("cannot rename {}", a.display()))?;
     }
+    if asset.kind == AssetKind::Scene {
+        copy_blocks(p, asset, &to)?;
+        delete_blocks(&p.file(asset))?;
+    }
     Ok(())
 }
 
@@ -170,6 +234,9 @@ pub fn duplicate(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     check_new(p, &to)?;
     for (a, b) in moves(p, asset, &to)? {
         std::fs::copy(&a, &b).with_context(|| format!("cannot copy {}", a.display()))?;
+    }
+    if asset.kind == AssetKind::Scene {
+        copy_blocks(p, asset, &to)?;
     }
     Ok(())
 }
@@ -184,6 +251,7 @@ pub fn delete(p: &Project, asset: &Asset) -> Result<()> {
     if asset.kind == AssetKind::Scene {
         files.extend(grid_files(&path).into_iter().filter(|f| f.exists()));
         files.extend(group_files(&path)?.into_iter().map(|g| g.1));
+        delete_blocks(&path)?;
     }
     for f in files {
         std::fs::remove_file(&f).with_context(|| format!("cannot delete {}", f.display()))?;

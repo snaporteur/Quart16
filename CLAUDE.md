@@ -26,7 +26,7 @@ header opens with a comment describing its module.
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
   compiler and its source formats (version 1, scenes 2; assets version 14), entities with
   messages, loadgroups and gamestates, the demo game on the engine's
-  modules, the source formats read and written, the editor up to its object editor (milestones M0 to M5, dockable windows), one CMake build for every target, the NumWorks emulator, the VS Code
+  modules, the source formats read and written, the editor up to the blocks of maps (milestones M0 to M6, dockable windows), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
 - **Verified 2026-11-29:** 28/28 tests (presets `desktop`, `desktop-debug`, `strict`,
   `numworks-host` with UBSan); `bench_city` hashes `cb48ac5a` (drive), `a33569fc` (random);

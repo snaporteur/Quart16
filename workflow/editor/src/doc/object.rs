@@ -1066,7 +1066,7 @@ pub fn collision_boxes(o: &mut Object, list: &[Part], each: bool) -> Vec<Part> {
 }
 
 /// The convex hull of points, counter-clockwise.
-fn hull(mut pts: Vec<DVec2>) -> Vec<DVec2> {
+pub fn hull(mut pts: Vec<DVec2>) -> Vec<DVec2> {
     pts.sort_by(|a, b| a.x.total_cmp(&b.x).then(a.y.total_cmp(&b.y)));
     pts.dedup_by(|a, b| a.distance(*b) < EPS);
     if pts.len() < 3 {
@@ -1092,13 +1092,9 @@ fn hull(mut pts: Vec<DVec2>) -> Vec<DVec2> {
     out
 }
 
-/// Adds a collision that follows the outline of the meshes seen from above, with at most 8
-/// sides.
-pub fn collision_hull(o: &mut Object, list: &[Part]) -> Result<Part> {
-    let list = shapes(o, list);
-    let (a, b) = bounds(o, &list).context("there is no mesh")?;
-    let all = list.iter().flat_map(|&p| points(o, p));
-    let mut base = hull(all.map(|p| DVec2::new(p.x, p.z)).collect());
+/// The outline of points: their hull, with at most the 8 corners a prism can have.
+pub fn outline(pts: Vec<DVec2>) -> Vec<DVec2> {
+    let mut base = hull(pts);
     while base.len() > MAX_BASE {
         // The corner that takes the least away.
         let n = base.len();
@@ -1109,6 +1105,44 @@ pub fn collision_hull(o: &mut Object, list: &[Part]) -> Result<Part> {
         let i = (0..n).min_by(|&i, &j| area(i).total_cmp(&area(j))).unwrap_or(0);
         base.remove(i);
     }
+    base
+}
+
+/// Adds the collision of a mesh: the mesh itself when it is an upright prism, whose top and
+/// bottom may slope, else its outline.
+pub fn collision_of(o: &mut Object, i: usize) {
+    let pts = points(o, Part::Mesh(i));
+    let base = hull(pts.iter().map(|p| DVec2::new(p.x, p.z)).collect());
+    let column = |b: &DVec2| {
+        let on = pts.iter().filter(|p| DVec2::new(p.x, p.z).distance(*b) < 1e-3).map(|p| p.y);
+        (on.clone().fold(f64::MAX, f64::min), on.fold(f64::MIN, f64::max))
+    };
+    let ends: Vec<(f64, f64)> = base.iter().map(column).collect();
+    let low = |y: &f64| ends.iter().any(|e| e.0 <= y + EPS);
+    let high = |y: &f64| ends.iter().any(|e| e.1 >= y - EPS);
+    let whole = pts.iter().all(|p| low(&p.y) && high(&p.y));
+    if (3..=MAX_BASE).contains(&base.len()) && whole {
+        let at = |k: usize, y: f64| DVec3::new(base[k].x, y, base[k].y);
+        let bottom = ends.iter().enumerate().map(|(k, e)| at(k, e.0));
+        let top = ends.iter().enumerate().map(|(k, e)| at(k, e.1));
+        let mut v = volume("collision", "");
+        set_volume_points(&mut v, &bottom.chain(top).collect::<Vec<_>>());
+        if v.check().is_ok() {
+            o.volumes.push(v);
+            return;
+        }
+    }
+    // A flat mesh has none.
+    let _ = collision_hull(o, &[Part::Mesh(i)]);
+}
+
+/// Adds a collision that follows the outline of the meshes seen from above, with at most 8
+/// sides.
+pub fn collision_hull(o: &mut Object, list: &[Part]) -> Result<Part> {
+    let list = shapes(o, list);
+    let (a, b) = bounds(o, &list).context("there is no mesh")?;
+    let all = list.iter().flat_map(|&p| points(o, p));
+    let base = outline(all.map(|p| DVec2::new(p.x, p.z)).collect());
     let at = |y: f64| base.iter().map(move |p| DVec3::new(p.x, y, p.y));
     let mut v = volume("collision", "");
     set_volume_points(&mut v, &at(a.y).chain(at(b.y)).collect::<Vec<_>>());

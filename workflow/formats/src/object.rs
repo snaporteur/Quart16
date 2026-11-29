@@ -25,6 +25,10 @@ pub const OBJECT_FORMAT: &str = "tinyengine.object";
 /// File name suffix of an object.
 pub const OBJECT_SUFFIX: &str = ".object.json";
 
+/// Folder of `objects/` with one subfolder per scene: the objects drawn in the map editor, which
+/// belong to that scene. They are compiled with it only.
+pub const MAP_BLOCKS: &str = "maps";
+
 /// Full meshes with at most this many triangles get no generated far mesh.
 pub const BOX_LOD_MIN_TRIS: usize = 12;
 

@@ -35,6 +35,7 @@ assets/
   scenes/<name>.scene.heights.pgm  terrain: four corner heights of each cell
   scenes/<name>.scene.flags.pgm    terrain: flags of each cell (optional)
   objects/<name>.object.json    one model: shapes, collisions, zones, levels of detail
+  objects/maps/<scene>/<name>.object.json   a block drawn in a scene, compiled with it only
   scenes/<scene>.<name>.group.json  a loadgroup of a scene (§9.4)
   classes.json                  the game's entity classes (§9.3, optional)
   gamestates/<name>.gamestate.json  a state machine (§10)

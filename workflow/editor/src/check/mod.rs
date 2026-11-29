@@ -50,10 +50,12 @@ fn locate(text: &str, files: &[PathBuf]) -> Option<PathBuf> {
         let path = f.display().to_string();
         let file = f.file_name()?.to_str()?;
         let (name, kind) = file.strip_suffix(".json")?.split_once('.')?;
-        [path, format!("{kind} {name:?}"), format!("{kind} {name}:")]
-            .iter()
-            .filter_map(|s| text.find(s.as_str()))
-            .min()
+        let mut all = vec![path, format!("{kind} {name:?}"), format!("{kind} {name}:")];
+        if kind == "scene" {
+            // Its blocks are part of it.
+            all.extend([format!("maps/{name}/"), format!("\"{name}_block_")]);
+        }
+        all.iter().filter_map(|s| text.find(s.as_str())).min()
     };
     let found = files.iter().filter_map(|f| Some((quoted(f)?, f)));
     found.min_by_key(|m| m.0).map(|m| m.1.clone())

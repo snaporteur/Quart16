@@ -7,8 +7,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result, bail};
 use serde::Serialize;
+use tinyengine_formats::file::scan;
 use tinyengine_formats::logic::Gamestate;
-use tinyengine_formats::object::Object;
+use tinyengine_formats::object::{MAP_BLOCKS, OBJECT_SUFFIX, Object};
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
@@ -26,6 +27,27 @@ pub struct Scene {
     pub grids: Arc<TerrainGrids>,
     /// The loadgroups by name, alphabetical.
     pub groups: Vec<(String, GroupFile)>,
+    /// Its name, which the names of its blocks start with.
+    pub name: String,
+    /// The objects drawn in the map, alphabetical. Each belongs to one entity.
+    pub blocks: Vec<(String, Arc<Object>)>,
+}
+
+/// The folder of the blocks of a scene file.
+pub fn block_dir(scene: &Path) -> PathBuf {
+    let file = scene.file_name().and_then(|f| f.to_str()).unwrap_or_default();
+    let assets = scene.parent().and_then(Path::parent).unwrap_or(Path::new("."));
+    assets.join("objects").join(MAP_BLOCKS).join(file.trim_end_matches(SCENE_SUFFIX))
+}
+
+/// The files of the blocks of a scene file, `(name, path)`.
+pub fn block_files(scene: &Path) -> Result<Vec<(String, PathBuf)>> {
+    let dir = block_dir(scene);
+    if dir.is_dir() { scan(&dir, OBJECT_SUFFIX) } else { Ok(Vec::new()) }
+}
+
+fn block_path(scene: &Path, block: &str) -> PathBuf {
+    block_dir(scene).join(format!("{block}{OBJECT_SUFFIX}"))
 }
 
 /// A PNG image, with its pixels.
@@ -129,7 +151,13 @@ impl Content {
                     .into_iter()
                     .map(|(name, p)| Ok((name, GroupFile::read(&p)?)))
                     .collect::<Result<_>>()?;
-                Self::Scene(Scene { file, grids: Arc::new(grids), groups })
+                let blocks = block_files(path)?
+                    .into_iter()
+                    .map(|(name, p)| Ok((name, Arc::new(Object::read(&p)?))))
+                    .collect::<Result<_>>()?;
+                let name = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
+                let name = name.trim_end_matches(SCENE_SUFFIX).to_string();
+                Self::Scene(Scene { file, grids: Arc::new(grids), groups, name, blocks })
             }
         })
     }
@@ -142,6 +170,14 @@ impl Content {
             (Self::Gamestate(a), Self::Gamestate(b)) => save_json(path, a, Some(b)),
             (Self::Texture(a), _) => write::save_bytes(path, &a.png),
             (Self::Scene(a), Self::Scene(b)) => {
+                // What the scene names is there before it, and goes after it.
+                for (name, o) in &a.blocks {
+                    let old = b.blocks.iter().find(|x| x.0 == *name).map(|x| &x.1);
+                    if old.is_none_or(|old| !Arc::ptr_eq(old, o)) {
+                        std::fs::create_dir_all(block_dir(path))?;
+                        save_json(&block_path(path, name), &**o, old.map(|o| &**o))?;
+                    }
+                }
                 save_json(path, &a.file, Some(&b.file))?;
                 for (name, g) in &a.groups {
                     let old = b.groups.iter().find(|o| o.0 == *name).map(|o| &o.1);
@@ -149,6 +185,11 @@ impl Content {
                 }
                 for (name, _) in b.groups.iter().filter(|o| a.groups.iter().all(|g| g.0 != o.0)) {
                     let file = group_path(path, name);
+                    std::fs::remove_file(&file)
+                        .with_context(|| format!("cannot delete {}", file.display()))?;
+                }
+                for (name, _) in b.blocks.iter().filter(|o| a.blocks.iter().all(|x| x.0 != o.0)) {
+                    let file = block_path(path, name);
                     std::fs::remove_file(&file)
                         .with_context(|| format!("cannot delete {}", file.display()))?;
                 }
@@ -168,6 +209,7 @@ impl Content {
         if let Self::Scene(s) = self {
             out.extend(grid_files(path));
             out.extend(s.groups.iter().map(|g| group_path(path, &g.0)));
+            out.extend(s.blocks.iter().map(|b| block_path(path, &b.0)));
         }
         out
     }

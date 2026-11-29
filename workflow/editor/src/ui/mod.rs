@@ -115,6 +115,12 @@ pub struct Editor {
     /// The block tool: its shape, what a block becomes, and the box of the last one by axis.
     shape: Shape,
     role: String,
+    /// A block drawn on a map gets collisions.
+    block_solid: bool,
+    /// The blocks and the zones of the open scenes, and what they were made from.
+    shapes_of: HashMap<usize, map::ShapesOf>,
+    /// The models of the blocks of the scenes, by name.
+    block_models: HashMap<String, map::BlockModel>,
     block_depth: [(f64, f64); 3],
     keep: Keep,
     mapping: Mapping,
@@ -184,6 +190,9 @@ impl Editor {
             show_collisions: true,
             shape: Shape::Box,
             role: object::MESH.into(),
+            block_solid: true,
+            shapes_of: HashMap::new(),
+            block_models: HashMap::new(),
             block_depth: [(-1.0, 1.0), (0.0, 2.0), (-1.0, 1.0)],
             keep: Keep::Front,
             mapping: Mapping::default(),
@@ -1289,6 +1298,133 @@ mod tests {
         let k = c.game.scenes.iter().position(|s| s.name == "valley").unwrap();
         assert!(!c.game.scenes[k].roads.lanes.is_empty(), "roads");
         assert!(c.game.scenes[k].map.chunks.iter().any(|c| !c.slopes.is_empty()), "relief");
+    }
+
+    /// Milestone M6: blocks in a map.
+    #[test]
+    fn blocks_are_drawn_edited_and_built_in_a_map() {
+        use super::map::Tool as T;
+        let mut d = Driver::map();
+        d.editor.grid = 1.0;
+        d.look(Vec3::new(31.0, 0.0, 30.0));
+        d.editor.material = "concrete".into();
+        d.editor.tool = T::Block;
+        let y = mapdoc::ground(&d.scene(), 29.0, 28.0);
+        d.drag_world(1, Vec3::new(29.0, 0.0, 28.0), Vec3::new(33.0, 0.0, 30.0));
+        assert!(d.scene().blocks.is_empty(), "not before it is confirmed");
+        d.key(Key::Enter);
+        let b = e("block_001");
+        assert!(d.state().selection.iter().eq([&b]));
+        let size = |d: &mut Driver, k: &DocKey| {
+            let id = d.editor.active.unwrap();
+            let all = d.editor.shapes(id).unwrap();
+            ops::bounds(&all.object, &all.parts(std::slice::from_ref(k))).unwrap()
+        };
+        let y = f64::from(y);
+        let v = glam::DVec3::new;
+        assert_eq!(size(&mut d, &b), (v(29.0, y, 28.0), v(33.0, y + 2.0, 30.0)));
+        // It is drawn, and picked, like any object.
+        d.editor.tool = T::Select;
+        d.settle();
+        assert!(d.editor.model("test_block_001").is_some());
+
+        // A handle stretches it; the rest moves it on the grid.
+        d.drag_world(1, Vec3::new(33.0, 0.0, 29.0), Vec3::new(35.0, 0.0, 29.0));
+        assert_eq!(size(&mut d, &b).1.x, 35.0);
+        d.drag_world(1, Vec3::new(32.0, 0.0, 29.5), Vec3::new(33.0, 0.0, 29.5));
+        assert_eq!(size(&mut d, &b).0.x, 30.0, "its corners are on the grid");
+        d.shortcut('z', false);
+        d.shortcut('z', false);
+        assert_eq!(size(&mut d, &b).1.x, 33.0);
+
+        // Cut in two entities.
+        d.editor.tool = T::Clip;
+        d.editor.keep = ops::Keep::Both;
+        d.drag_world(1, Vec3::new(31.0, 0.0, 32.0), Vec3::new(31.0, 0.0, 26.0));
+        d.key(Key::Enter);
+        assert_eq!(d.state().selection.len(), 2);
+        assert_eq!(d.scene().blocks.len(), 2);
+
+        // A vertex: the collision follows the mesh.
+        d.editor.tool = T::Select;
+        let b = d.state().selection[0].clone();
+        d.state().selection = vec![b.clone()];
+        d.editor.tool = T::Vertex;
+        d.settle();
+        let (lo, hi) = size(&mut d, &b);
+        let top = Vec3::new(lo.x as f32, hi.y as f32, hi.z as f32);
+        d.drag_world(2, top, top + Vec3::Y);
+        assert_eq!(size(&mut d, &b).1.y, hi.y + 1.0);
+        let DocKey::Entity(id) = &b else { panic!() };
+        let o = crate::doc::shapes::block(&d.scene(), id).unwrap().clone();
+        let heights = o.volumes[0].check().unwrap().top;
+        assert!(heights.contains(&3.0) && heights.contains(&2.0), "{heights:?}");
+
+        // A face is textured from the camera view, the ground beside it painted.
+        d.editor.tool = T::Texture;
+        d.editor.material = "road".into();
+        d.settle();
+        let c = (lo + hi) * 0.5;
+        let face = Vec3::new(c.x as f32, (y + 2.5) as f32, c.z as f32);
+        d.ctx.io_mut().add_key_event(Key::ModShift, true);
+        d.click(0, face);
+        d.ctx.io_mut().add_key_event(Key::ModShift, false);
+        let painted = |d: &Driver| {
+            let o = crate::doc::shapes::block(&d.scene(), id).unwrap().clone();
+            o.meshes.iter().flat_map(|m| &m.faces).filter(|f| f.material == "road").count()
+        };
+        assert_eq!(painted(&d), 1);
+        assert!(
+            d.scene().blocks.iter().any(|b| b.1.meshes[0].faces.iter().any(|f| f.uv.is_some()))
+        );
+
+        // Copies have their own object, and are grouped in one.
+        d.editor.tool = T::Select;
+        d.settle();
+        d.shortcut('c', false);
+        d.shortcut('v', false);
+        assert_eq!(d.scene().blocks.len(), 3);
+        let copy = d.state().selection[0].clone();
+        d.state().selection = vec![b.clone(), copy];
+        d.shortcut('g', false);
+        assert_eq!(d.scene().blocks.len(), 2);
+        assert!(d.state().selection.iter().eq([&b]));
+
+        // A class that needs a zone makes one of a block.
+        let other = d.scene().blocks[1].0.clone();
+        let other =
+            mapdoc::entities(&d.scene()).find(|x| x.1.object == other).unwrap().1.id.clone();
+        let other = if e(&other) == b {
+            let first = d.scene().blocks[0].0.clone();
+            mapdoc::entities(&d.scene()).find(|x| x.1.object == first).unwrap().1.id.clone()
+        } else {
+            other
+        };
+        let before = size(&mut d, &e(&other));
+        d.select(&[&other]);
+        d.shortcut('\n', false);
+        d.form().set("trigger_once", "");
+        d.press("OK");
+        let s = d.scene();
+        let i = mapdoc::entity(&s, &other).unwrap();
+        assert!(i.zone.is_some() && i.object.is_empty());
+        assert_eq!(s.blocks.len(), 1);
+        assert_eq!(size(&mut d, &e(&other)), before);
+
+        d.shortcut('s', false);
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
+        let files = std::fs::read_dir(d.dir.join("objects/maps/test")).unwrap().count();
+        assert_eq!(files, 1);
+        // Undo after saving brings the files back.
+        d.shortcut('z', false);
+        d.shortcut('s', false);
+        assert_eq!(std::fs::read_dir(d.dir.join("objects/maps/test")).unwrap().count(), 2);
+        d.select(&[]);
+        d.editor.tool = T::Clip;
+        d.drag_world(1, Vec3::new(31.0, 0.0, 32.0), Vec3::new(31.0, 0.0, 26.0));
+        d.key(Key::Enter);
+        assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))), "nothing to cut");
     }
 
     impl Driver {

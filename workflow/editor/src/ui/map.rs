@@ -3,20 +3,24 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{Mat4, Quat, Vec2, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use imgui::{Key as K, MouseCursor, Ui};
 use tinyengine_formats::object::Object;
 use tinyengine_formats::project::{Material, Project as Merged, Sun};
 use tinyengine_formats::terrain::TerrainGrids;
 
 use super::dialogs::{Dialog, color_of, parse_color};
-use super::object::role_color;
+use super::object::{
+    ObjState, dragged_box, find, part_of, resize_cursor, role_color, side, triangles,
+};
 use super::terrain::Work;
 use super::views::PaneInput;
 use super::{Editor, Output};
 use crate::doc::Kind as DocKind;
 use crate::doc::content::{Content, Image, Scene};
 use crate::doc::map::{self, Clip, Key};
+use crate::doc::object::{self as ops, Face};
+use crate::doc::shapes::{self, Shapes};
 use crate::geom::camera::Kind;
 use crate::geom::grid::snap;
 use crate::geom::mesh::{Ground, Model, Tri, chunks, prism_edges, same_chunk};
@@ -76,8 +80,8 @@ impl Tool {
     pub fn fits(self, kind: DocKind) -> bool {
         match self {
             Tool::Select | Tool::Magnify | Tool::Camera | Tool::Texture => true,
+            Tool::Block | Tool::Clip | Tool::Vertex => true,
             Tool::Entity | Tool::Displacement => kind == DocKind::Scene,
-            Tool::Block | Tool::Clip | Tool::Vertex => kind == DocKind::Object,
         }
     }
 }
@@ -125,6 +129,12 @@ enum What {
         angle: f32,
     },
     Marquee,
+    /// Stretching blocks and zones: the sides that move, and the box before and after.
+    Resize {
+        side: [i8; 2],
+        from: (DVec3, DVec3),
+        to: (DVec3, DVec3),
+    },
 }
 
 /// The map editor of a document.
@@ -156,6 +166,10 @@ pub struct MapState {
     layer: Arc<Layer>,
     started: bool,
 }
+
+/// The shapes of a scene, with what they were made from.
+pub type ShapesOf = (Arc<Content>, Vec<Option<String>>, Arc<Shapes>);
+pub type BlockModel = (Arc<Object>, Arc<Model>);
 
 /// The models of the objects, each with what it was read from.
 pub type Models = HashMap<String, (usize, Option<Arc<Model>>)>;
@@ -379,6 +393,7 @@ impl Editor {
         self.docs.get_mut(id)?.history.edit(|c| {
             if let Content::Scene(s) = c {
                 out = Some(f(s));
+                shapes::prune(s);
             }
         });
         out
@@ -424,7 +439,82 @@ impl Editor {
     }
 
     pub(super) fn model(&self, name: &str) -> Option<Arc<Model>> {
-        self.models.get(name).and_then(|m| m.1.clone())
+        let model = self.models.get(name).and_then(|m| m.1.clone());
+        model.or_else(|| self.block_models.get(name).map(|b| b.1.clone()))
+    }
+
+    /// Makes the models of the blocks that changed.
+    fn refresh_blocks(&mut self, s: &Scene) {
+        for (name, o) in &s.blocks {
+            if self.block_models.get(name).is_none_or(|b| !Arc::ptr_eq(&b.0, o)) {
+                let model = Arc::new(Model::new(o));
+                self.block_models.insert(name.clone(), (o.clone(), model));
+            }
+        }
+    }
+
+    /// The blocks and the zones of a scene; none for another document.
+    pub(super) fn shapes(&self, id: usize) -> Option<Arc<Shapes>> {
+        let now = &self.docs.get(id)?.history.now;
+        let Content::Scene(s) = &**now else { return None };
+        let known = self.shapes_of.get(&id);
+        Some(match known.filter(|k| Arc::ptr_eq(&k.0, now)) {
+            Some(k) => k.2.clone(),
+            None => Arc::new(Shapes::new(s, known.map_or(&[], |k| &k.1))),
+        })
+    }
+
+    fn refresh_shapes(&mut self, id: usize, hidden: &[Option<String>]) -> Option<Arc<Shapes>> {
+        let now = self.docs.get(id)?.history.now.clone();
+        let Content::Scene(s) = &*now else { return None };
+        let known = self.shapes_of.get(&id);
+        if let Some(k) = known.filter(|k| Arc::ptr_eq(&k.0, &now) && k.1 == hidden) {
+            return Some(k.2.clone());
+        }
+        let new = Arc::new(Shapes::new(s, hidden));
+        self.shapes_of.insert(id, (now.clone(), hidden.to_vec(), new.clone()));
+        Some(new)
+    }
+
+    /// The state the tools of objects have on a scene, made to fit what it is now.
+    fn tool_state(&mut self, id: usize, s: &Scene, state: &mut MapState) -> ObjState {
+        let mut t = self.objects.remove(&id).unwrap_or_default();
+        if let Some(list) = t.select.take() {
+            state.selection = list.into_iter().filter(|k| map::exists(s, k)).collect();
+            state.rotating = false;
+        }
+        (t.scene, t.group) = (true, state.group.clone());
+        let Some(all) = self.refresh_shapes(id, &state.hidden) else { return t };
+        if t.owners != all.owners {
+            t.owners = all.owners.clone();
+            t.faces.clear();
+            t.verts.clear();
+        }
+        t.selection = all.parts(&state.selection);
+        t.keep_existing(&all.object);
+        if self.tool != Tool::Texture {
+            t.faces.clear();
+        } else if t.tris_of.as_ref().is_none_or(|o| !Arc::ptr_eq(o, &all)) {
+            let seen = |f: &Face| all.owner(part_of(*f)).is_some_and(|o| !o.zone);
+            let tris = triangles(&all.object).into_iter().map(|(f, t, _)| (f, t));
+            t.tris = tris.filter(|x| seen(&x.0)).collect();
+            t.tris_of = Some(all.clone());
+        }
+        if self.tool != Tool::Vertex {
+            t.verts.clear();
+        }
+        t
+    }
+
+    /// Merges the selected blocks into one object.
+    pub(super) fn group_blocks(&mut self, id: usize) {
+        let Some(mut s) = self.scene(id) else { return };
+        let list = self.maps.get(&id).map(|m| m.selection.clone()).unwrap_or_default();
+        let r = shapes::group(&mut s, &list);
+        if let Some(new) = self.report(r) {
+            self.edit_scene(id, |x| *x = s);
+            self.maps.entry(id).or_default().selection = vec![Key::Entity(new)];
+        }
     }
 
     /// Builds the layers again when something they show changed.
@@ -443,6 +533,9 @@ impl Editor {
             state.shown = Some(content.clone());
             state.shown_hidden = state.hidden.clone();
             state.shown_collisions = self.show_collisions;
+            if let Content::Scene(s) = &*content {
+                self.refresh_blocks(s);
+            }
             self.build_layers(&mut state, &content);
         }
         self.maps.insert(id, state);
@@ -568,11 +661,18 @@ impl Editor {
                 out.animating = true;
             }
         }
+        let mut tools = self.tool_state(id, &scene, &mut state);
         if self.dialog.is_none() {
             for p in panes {
-                self.pane_tool(ui, id, &scene, &mut state, p);
+                self.pane_tool(ui, id, &scene, &mut state, &mut tools, p);
             }
-            self.map_keys(ui, id, &mut state, panes);
+            self.map_keys(ui, id, &mut state, &mut tools, panes);
+        }
+        // The tools may have changed the blocks.
+        let shapes = self.shapes(id);
+        let drawn = matches!(self.tool, Tool::Block | Tool::Clip | Tool::Vertex | Tool::Texture);
+        if let Some(s) = &shapes {
+            tools.keep_existing(&s.object);
         }
         let brush = self.brush_ring(&scene, &state, panes);
         if let Some(([x, z], _)) = self.look_at_cell.take_if(|c| c.1 == id)
@@ -582,6 +682,7 @@ impl Editor {
             v.1.look_at(Vec3::new(x, map::ground(&scene, x, z), z));
             out.animating = true;
         }
+        let stretch = self.stretch(id, &state).is_some();
         let sky = parse_color(&scene.file.environment.sky).unwrap_or([0.5; 3]);
         for r in &mut out.views[first..] {
             r.floor = false;
@@ -594,10 +695,29 @@ impl Editor {
                 }
             }
             r.overlay.extend(brush.iter().copied());
-            overlay(&state, r.kind, r.ortho.zoom, r.slot, panes, &mut r.overlay);
+            overlay(
+                &state,
+                self.tool,
+                stretch,
+                r.kind,
+                r.ortho.zoom,
+                r.slot,
+                panes,
+                &mut r.overlay,
+            );
+            if let Some(s) = shapes.as_ref().filter(|_| drawn) {
+                let (kind, zoom, slot) = (r.kind, r.ortho.zoom, r.slot);
+                self.object_overlay(&s.object, &tools, kind, zoom, slot, panes, &mut r.overlay);
+            }
         }
         out.animating |= state.work.is_some();
-        let status = self.status(panes, Some(&state));
+        let mut status = self.status(panes, Some(&state));
+        if let Some((a, b)) = tools.block {
+            let d = b - a;
+            status = format!("Block {:.2} x {:.2} x {:.2} m    {status}", d.x, d.y, d.z);
+        }
+        out.animating |= tools.select.is_some();
+        self.objects.insert(id, tools);
         self.maps.insert(id, state);
         status
     }
@@ -619,7 +739,15 @@ impl Editor {
         format!("{selection}{size}{at}Grid: {} m", self.grid)
     }
 
-    fn pane_tool(&mut self, ui: &Ui, id: usize, s: &Scene, state: &mut MapState, p: &PaneInput) {
+    fn pane_tool(
+        &mut self,
+        ui: &Ui,
+        id: usize,
+        s: &Scene,
+        state: &mut MapState,
+        tools: &mut ObjState,
+        p: &PaneInput,
+    ) {
         if p.over && self.dragged.is_some() && ui.is_mouse_released(imgui::MouseButton::Left) {
             if let Some(object) = self.dragged.take() {
                 self.place_at(id, s, state, p, PROP_STATIC, &object);
@@ -630,7 +758,29 @@ impl Editor {
             Tool::Select => self.select_tool(ui, id, s, state, p),
             Tool::Magnify => self.magnify(ui, id, p),
             Tool::Camera => self.camera_tool(id, &mut state.camera_slot, p),
+            Tool::Block if p.kind != Kind::Camera => {
+                self.block_tool(ui, tools, p);
+                self.stand_block(s, tools, p);
+            }
+            Tool::Clip if p.kind != Kind::Camera => self.clip_tool(tools, p),
+            Tool::Vertex if p.kind != Kind::Camera => {
+                if let Some(all) = self.shapes(id) {
+                    tools.keep_existing(&all.object);
+                    self.vertex_tool(ui, id, &all.object, tools, p);
+                }
+            }
             Tool::Block | Tool::Clip | Tool::Vertex => {}
+            Tool::Texture if p.kind == Kind::Camera && p.pressed => {
+                // A block in front of the ground is clicked, else the ground is painted.
+                let ray = Ray::through(p.free.matrix(p.size), p.size, p.mouse);
+                let ground = state.ground_hit(&ray).unwrap_or(f32::MAX);
+                if self.hit_distance(tools, p).is_some_and(|d| d < ground) {
+                    self.face_tool(ui, id, tools, p);
+                } else {
+                    tools.faces.clear();
+                    self.brush_tool(ui, id, s, state, p);
+                }
+            }
             Tool::Displacement | Tool::Texture => self.brush_tool(ui, id, s, state, p),
             Tool::Entity => {
                 if p.pressed {
@@ -638,6 +788,26 @@ impl Editor {
                     self.place_at(id, s, state, p, &class, "");
                 }
             }
+        }
+    }
+
+    /// Puts a block that is being drawn on the ground, or at the depth the view shows.
+    fn stand_block(&mut self, s: &Scene, tools: &mut ObjState, p: &PaneInput) {
+        if !tools.drawing() {
+            return;
+        }
+        let Some((a, b)) = &mut tools.block else { return };
+        let size = *b - *a;
+        if p.kind == Kind::Top {
+            a.y = f64::from(map::ground(s, a.x as f32, a.z as f32));
+            b.y = a.y + size.y;
+        } else {
+            let k = depth(p.kind).as_dvec3();
+            let middle =
+                snap(Vec2::splat((p.ortho.center * depth(p.kind)).element_sum()), self.grid);
+            let low = f64::from(middle.x) - size.dot(k) * 0.5;
+            *a = *a * (DVec3::ONE - k) + k * low;
+            *b = *a + size;
         }
     }
 
@@ -703,8 +873,15 @@ impl Editor {
             let grab = GRAB / p.ortho.zoom;
             (at.cmpge(a - grab).all() && at.cmple(b + grab).all()).then_some((a, b))
         };
+        let stretch = self.stretch(id, state);
+        let handle = stretch.and_then(|(a, b)| {
+            let (a, b) = rect(a.as_vec3(), b.as_vec3(), u, v);
+            side(a, b, at, p.ortho.zoom)
+        });
         if p.hovered && self.on_handle(state, p) {
             ui.set_mouse_cursor(Some(MouseCursor::Hand));
+        } else if let Some(h) = handle.filter(|_| p.hovered) {
+            ui.set_mouse_cursor(Some(resize_cursor(h)));
         } else if p.hovered && in_selection().is_some() {
             ui.set_mouse_cursor(Some(MouseCursor::ResizeAll));
         }
@@ -714,8 +891,11 @@ impl Editor {
             return;
         }
         if p.pressed {
-            let what =
-                if self.on_handle(state, p) { What::Rotate { angle: 0.0 } } else { What::Press };
+            let what = match (self.on_handle(state, p), handle, stretch) {
+                (true, ..) => What::Rotate { angle: 0.0 },
+                (_, Some(side), Some(from)) => What::Resize { side, from, to: from },
+                _ => What::Press,
+            };
             let moving = what != What::Press;
             state.drag = Some(Drag { slot: p.slot, mouse: p.mouse, from: at, moving, what });
         }
@@ -740,12 +920,20 @@ impl Editor {
         }
         match &mut d.what {
             What::Move { d: delta, .. } if p.held => {
-                // The first selected thing lands on the grid.
-                let first = state.selected().next().map(|i| i.m.transform_point3(Vec3::ZERO));
+                // The first selected thing lands on the grid: the corner of a block or a zone,
+                // the origin of anything else.
+                let shapes = self.shapes(id);
+                let first = state.selected().next().map(|i| {
+                    let shape = shapes.as_ref().is_some_and(|s| s.has(&i.key));
+                    if shape { i.min } else { i.m.transform_point3(Vec3::ZERO) }
+                });
                 let o = first.unwrap_or_default();
                 let o = Vec2::new(o.dot(u), o.dot(v));
                 let to = snap(o + at - d.from, self.grid) - o;
                 *delta = u * to.x + v * to.y;
+            }
+            What::Resize { side, from, to } if p.held => {
+                *to = dragged_box(*from, *side, snap(at, self.grid), u, v, self.grid);
             }
             What::Rotate { angle } if p.held => {
                 let c = state.pivot();
@@ -786,6 +974,14 @@ impl Editor {
                     .collect();
                 state.selection.extend(new);
             }
+            What::Resize { from, to, .. } if from != to => {
+                if let Some(parts) = self.shapes(id).map(|s| s.parts(&list)) {
+                    self.edit_object(id, |o| {
+                        ops::resize(o, &parts, from, to);
+                        Ok(())
+                    });
+                }
+            }
             What::Move { d, copy } if d != Vec3::ZERO => {
                 if copy {
                     let clip = map::copy(s, &list);
@@ -824,6 +1020,13 @@ impl Editor {
             }
             _ => {}
         }
+    }
+
+    /// The box the handles stretch: the selection has blocks and zones only.
+    fn stretch(&self, id: usize, state: &MapState) -> Option<(DVec3, DVec3)> {
+        let all = self.shapes(id)?;
+        let can = !state.rotating && state.selection.iter().all(|k| all.has(k));
+        ops::bounds(&all.object, &all.parts(&state.selection)).filter(|_| can)
     }
 
     /// The mouse is on a handle that rotates the selection.
@@ -942,34 +1145,80 @@ impl Editor {
     }
 
     /// The keys of the map editor.
-    fn map_keys(&mut self, ui: &Ui, id: usize, state: &mut MapState, panes: &[PaneInput]) {
+    fn map_keys(
+        &mut self,
+        ui: &Ui,
+        id: usize,
+        state: &mut MapState,
+        tools: &mut ObjState,
+        panes: &[PaneInput],
+    ) {
         if ui.io().want_text_input || self.panel_focused || self.active != Some(id) {
             return;
         }
         let list = state.selection.clone();
         if ui.is_key_pressed(K::Escape) {
-            match state.drag.take() {
-                Some(_) => {}
-                None => state.select(None, false),
+            let busy = state.drag.take().is_some() || tools.cancel();
+            let picked = !tools.faces.is_empty() || !tools.verts.is_empty();
+            tools.faces.clear();
+            tools.verts.clear();
+            if !busy && !picked {
+                state.select(None, false);
             }
+        }
+        let enter =
+            ui.is_key_pressed_no_repeat(K::Enter) && !ui.io().key_super && !ui.io().key_ctrl;
+        match self.tool {
+            Tool::Block if enter => self.create_block(id, tools),
+            Tool::Clip if enter => self.apply_cut(id, tools),
+            _ => {}
+        }
+        let delete = ui.is_key_pressed(K::Delete) || ui.is_key_pressed(K::Backspace);
+        if !tools.faces.is_empty() && delete {
+            let faces = std::mem::take(&mut tools.faces);
+            self.edit_object(id, |o| {
+                ops::delete_faces(o, &faces);
+                Ok(())
+            });
+            return;
+        }
+        let over = panes.iter().find(|p| p.hovered && p.kind != Kind::Camera);
+        if !tools.verts.is_empty() {
+            let Some((u, v)) = over.map(|p| p.kind.axes()) else { return };
+            let d = self.nudge(ui, u, v).as_dvec3();
+            if d != DVec3::ZERO
+                && let Some(all) = self.shapes(id)
+            {
+                let verts = tools.verts.clone();
+                let at = |x: &ops::Vertex| (x.0, ops::points(&all.object, x.0)[x.1] + d);
+                let moved: Vec<_> = verts.iter().map(at).collect();
+                self.edit_object(id, |o| ops::move_vertices(o, &verts, d));
+                if let Some(all) = self.shapes(id) {
+                    tools.verts = find(&all.object, &moved);
+                }
+            }
+            return;
         }
         if list.is_empty() {
             return;
         }
-        if ui.is_key_pressed(K::Delete) || ui.is_key_pressed(K::Backspace) {
+        if delete && self.tool != Tool::Vertex {
             self.edit_scene(id, |s| map::remove(s, &list));
             state.selection.clear();
         }
-        let over = panes.iter().find(|p| p.hovered && p.kind != Kind::Camera);
         if let Some((u, v)) = over.map(|p| p.kind.axes()) {
-            let arrows =
-                [(K::LeftArrow, -u), (K::RightArrow, u), (K::UpArrow, v), (K::DownArrow, -v)];
-            let moved = arrows.into_iter().filter(|a| ui.is_key_pressed(a.0));
-            let d: Vec3 = moved.map(|a| a.1 * self.grid).sum();
+            let d = self.nudge(ui, u, v);
             if d != Vec3::ZERO {
                 self.edit_scene(id, |s| map::translate(s, &list, d));
             }
         }
+    }
+
+    /// What the arrows move by, in a view.
+    fn nudge(&self, ui: &Ui, u: Vec3, v: Vec3) -> Vec3 {
+        let arrows = [(K::LeftArrow, -u), (K::RightArrow, u), (K::UpArrow, v), (K::DownArrow, -v)];
+        let pressed = arrows.into_iter().filter(|a| ui.is_key_pressed(a.0));
+        pressed.map(|a| a.1 * self.grid).sum()
     }
 
     pub(super) fn copy(&mut self, id: usize) {
@@ -1000,7 +1249,7 @@ impl Editor {
     pub(super) fn cut(&mut self, id: usize) {
         self.copy(id);
         let parts = self.objects.get_mut(&id).map(|s| std::mem::take(&mut s.selection));
-        if let Some(list) = parts.filter(|l| !l.is_empty()) {
+        if let Some(list) = parts.filter(|l| !l.is_empty() && self.object(id).is_some()) {
             self.edit_object(id, |o| {
                 crate::doc::object::remove(o, &list);
                 Ok(())
@@ -1018,8 +1267,11 @@ pub(super) fn corners(a: Vec2, b: Vec2) -> [Vec2; 4] {
 }
 
 /// The selection and what a drag would do, over a view.
+#[allow(clippy::too_many_arguments)]
 fn overlay(
     state: &MapState,
+    tool: Tool,
+    stretch: bool,
     kind: Kind,
     zoom: f32,
     slot: usize,
@@ -1035,6 +1287,13 @@ fn overlay(
             let p = state.pivot();
             Mat4::from_translation(p) * Mat4::from_quat(q) * Mat4::from_translation(-p)
         }
+        Some(Drag { what: What::Resize { from, to, .. }, .. }) => {
+            let (a, size) = (from.0.as_vec3(), (from.1 - from.0).as_vec3().max(Vec3::splat(1e-6)));
+            let s = (to.1 - to.0).as_vec3() / size;
+            Mat4::from_translation(to.0.as_vec3())
+                * Mat4::from_scale(s)
+                * Mat4::from_translation(-a)
+        }
         _ => Mat4::IDENTITY,
     };
     for e in state.selected().flat_map(|i| &i.edges) {
@@ -1045,13 +1304,21 @@ fn overlay(
     }
     let (u, v) = kind.axes();
     if let Some((a, b)) = state.selection_box() {
+        let (a, b) = match state.drag.as_ref().map(|d| &d.what) {
+            Some(What::Resize { to, .. }) => (to.0.as_vec3(), to.1.as_vec3()),
+            _ => (a, b),
+        };
         let d = match state.drag.as_ref().map(|d| &d.what) {
             Some(What::Move { d, .. }) => *d,
             _ => Vec3::ZERO,
         };
         let (a, b) = rect(a + d, b + d, u, v);
         let r = GRAB / zoom;
-        for c in corners(a, b) {
+        let corners = corners(a, b).into_iter().filter(|_| tool == Tool::Select);
+        let c = (a + b) * 0.5;
+        let middles = [(c.x, a.y), (c.x, b.y), (a.x, c.y), (b.x, c.y)].map(Vec2::from);
+        let middles = middles.into_iter().filter(|_| tool == Tool::Select && stretch);
+        for c in corners.chain(middles) {
             if state.rotating && kind == Kind::Top {
                 let p = |k: i32| {
                     let t = k as f32 / 8.0 * std::f32::consts::TAU;
@@ -1065,7 +1332,6 @@ fn overlay(
                 outline(out, kind, c - r * 0.75, c + r * 0.75, [1.0; 3]);
             }
         }
-        let c = (a + b) * 0.5;
         for d in [Vec2::ONE, Vec2::new(1.0, -1.0)] {
             let (a, b) = (c - d * r, c + d * r);
             line(out, u * a.x + v * a.y, u * b.x + v * b.y, RED);

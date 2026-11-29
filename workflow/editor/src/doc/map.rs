@@ -4,6 +4,7 @@
 use std::sync::Arc;
 
 use glam::{EulerRot, Mat4, Quat, Vec2, Vec3};
+use tinyengine_formats::object::Object;
 use tinyengine_formats::scene::{GroupFile, Instance, Spawn, Zone};
 use tinyengine_formats::terrain::{CELL_M, TerrainGrids, surface_at};
 
@@ -26,11 +27,11 @@ pub fn vec3(p: [f64; 3]) -> Vec3 {
 }
 
 /// Positions are written in 1/256 m, what the engine stores: no noise in the file.
-fn metres(v: f32) -> f64 {
+pub fn metres(v: f32) -> f64 {
     (f64::from(v) * 256.0).round() / 256.0
 }
 
-fn array(v: Vec3) -> [f64; 3] {
+pub fn array(v: Vec3) -> [f64; 3] {
     v.to_array().map(metres)
 }
 
@@ -265,7 +266,8 @@ pub fn set_group(s: &mut Scene, list: &[Key], group: Option<&str>) {
 /// What is copied: entities with their loadgroup, and spawns.
 #[derive(Debug, Clone, Default)]
 pub struct Clip {
-    entities: Vec<(Option<String>, Instance)>,
+    /// With the object of those that are blocks: a copy has its own.
+    entities: Vec<(Option<String>, Instance, Option<Arc<Object>>)>,
     spawns: Vec<Spawn>,
 }
 
@@ -281,7 +283,10 @@ pub fn copy(s: &Scene, list: &[Key]) -> Clip {
         match k {
             Key::Entity(id) => {
                 let found = entities(s).find(|e| e.1.id == *id);
-                c.entities.extend(found.map(|(g, i)| (g.map(str::to_string), i.clone())));
+                c.entities.extend(found.map(|(g, i)| {
+                    let block = s.blocks.iter().find(|b| b.0 == i.object).map(|b| b.1.clone());
+                    (g.map(str::to_string), i.clone(), block)
+                }));
             }
             Key::Spawn(n) => c.spawns.extend(s.file.spawns.get(n).cloned()),
         }
@@ -300,11 +305,14 @@ fn base(id: &str) -> &str {
 /// Adds copies under new identifiers. Returns them.
 pub fn paste(s: &mut Scene, clip: &Clip, d: Vec3) -> Vec<Key> {
     let mut out = Vec::new();
-    for (group, i) in &clip.entities {
+    for (group, i, block) in &clip.entities {
         let id = new_id(s, base(&i.id));
         let mut i = Instance { id: id.clone(), ..i.clone() };
         if placed(&i) {
             i.pos = array(vec3(i.pos) + d);
+        }
+        if let Some(o) = block {
+            i.object = super::shapes::add_block(s, o.clone());
         }
         let group = group.as_deref().filter(|g| s.groups.iter().any(|x| x.0 == *g));
         let group = group.map(str::to_string);

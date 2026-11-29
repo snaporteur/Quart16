@@ -79,11 +79,16 @@ impl Editor {
         }
     }
 
-    fn block_panel(&mut self, ui: &Ui, id: usize) {
+    pub(super) fn block_panel(&mut self, ui: &Ui, id: usize) {
         ui.text("Block");
-        ui.text_disabled("The block becomes");
-        ui.set_next_item_width(-1.0);
-        if let Some(_c) = ui.begin_combo("##role", &self.role) {
+        let scene = self.scene(id).is_some();
+        if scene {
+            ui.checkbox("It collides", &mut self.block_solid);
+        } else {
+            ui.text_disabled("The block becomes");
+            ui.set_next_item_width(-1.0);
+        }
+        if !scene && let Some(_c) = ui.begin_combo("##role", &self.role) {
             for r in ROLES {
                 if ui.selectable_config(r).selected(r == self.role).build() {
                     self.role = r.into();
@@ -100,7 +105,7 @@ impl Editor {
                 }
             }
         }
-        if [MESH, "solid", "detail"].contains(&self.role.as_str()) {
+        if scene || [MESH, "solid", "detail"].contains(&self.role.as_str()) {
             self.material_list(ui);
         }
         let ready = self.objects.get(&id).is_some_and(|s| s.block.is_some());
@@ -111,12 +116,32 @@ impl Editor {
             self.create_block(id, &mut s);
             self.objects.insert(id, s);
         }
+        drop(_d);
+        if scene {
+            self.selected_blocks(ui, id);
+        }
     }
 
-    fn clip_panel(&mut self, ui: &Ui, id: usize) {
+    /// What is done to the blocks selected on a map.
+    fn selected_blocks(&mut self, ui: &Ui, id: usize) {
+        let list = self.maps.get(&id).map(|m| m.selection.clone()).unwrap_or_default();
+        ui.separator();
+        ui.text("Selected blocks");
+        let _d = ui.begin_disabled(list.is_empty());
+        if ui.button_with_size("Group into one object", WIDE) {
+            self.group_blocks(id);
+        }
+        for (label, solid) in [("Collide", true), ("Do not collide", false)] {
+            if ui.button_with_size(label, WIDE) {
+                self.edit_scene(id, |s| crate::doc::shapes::set_solid(s, &list, solid));
+            }
+        }
+    }
+
+    pub(super) fn clip_panel(&mut self, ui: &Ui, id: usize) {
         ui.text("Clipping");
         ui.text_disabled(
-            "Draw a line in a 2D view.\nIt cuts the selection, else\neverything shown.",
+            "Draw a line in a 2D view.\nIt cuts the selection; in an\nobject without one, everything.",
         );
         for (k, label) in [
             (Keep::Front, "Keep the left"),
@@ -137,7 +162,7 @@ impl Editor {
         }
     }
 
-    fn vertex_panel(&mut self, ui: &Ui, id: usize) {
+    pub(super) fn vertex_panel(&mut self, ui: &Ui, id: usize) {
         ui.text("Vertices");
         let verts = self.objects.get(&id).map(|s| s.verts.clone()).unwrap_or_default();
         ui.text_disabled(format!("{} selected", verts.len()));
@@ -153,7 +178,7 @@ impl Editor {
         }
     }
 
-    fn face_panel(&mut self, ui: &Ui, id: usize) {
+    pub(super) fn face_panel(&mut self, ui: &Ui, id: usize) {
         ui.text("Texture application");
         let faces = self.objects.get(&id).map(|s| s.faces.clone()).unwrap_or_default();
         ui.text_disabled(format!("{} face(s) selected", faces.len()));
@@ -206,7 +231,7 @@ impl Editor {
 
     fn is_double(&self, id: usize, f: Face) -> bool {
         let Face::Mesh(i, k) = f else { return false };
-        self.object(id)
+        self.worked_on(id)
             .and_then(|o| Some(o.meshes.get(i)?.faces.get(k)?.double_sided))
             .unwrap_or(false)
     }

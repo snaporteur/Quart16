@@ -70,14 +70,16 @@ impl Panel {
 
 impl Editor {
     /// The windows on the side depend on the document: the maps have their own, and the tool's
-    /// settings are there for objects, and for the two tools of maps that have some.
+    /// settings are there for objects, and for the tools of maps that have some.
     fn panel_fits(&self, p: Panel) -> bool {
         let kind = self.active.and_then(|id| self.docs.get(id)).map(|d| d.kind);
         match p {
             Panel::Place | Panel::Groups => kind == Some(Kind::Scene),
             Panel::Tool => match kind {
                 Some(Kind::Object) => true,
-                Some(Kind::Scene) => matches!(self.tool, Tool::Displacement | Tool::Texture),
+                Some(Kind::Scene) => {
+                    !matches!(self.tool, Tool::Select | Tool::Magnify | Tool::Camera | Tool::Entity)
+                }
                 _ => false,
             },
             Panel::Content | Panel::Problems | Panel::Console | Panel::Properties => true,
@@ -337,6 +339,12 @@ impl Editor {
                 && let Some((id, s)) = scene.and_then(|id| Some((id, self.scene(id)?)))
             {
                 self.dialog = Some(Dialog::Map(Box::new(MapForm::new(id, &s))));
+            }
+            let group = ui.menu_item_config("Group blocks").shortcut(shortcut("G"));
+            if group.enabled(scene.is_some()).build()
+                && let Some(id) = scene
+            {
+                self.group_blocks(id);
             }
             ui.separator();
             if ui.menu_item_config("Finer grid").shortcut("[").build() {

@@ -3,8 +3,8 @@
 Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
 with document tabs and the four views), M1 (the source formats, read and written), M2 (the
 shell: project, content browser, undo, saving, problems, textures), M3 (the map: views, selection,
-placement, properties, LoadGroups, Run) and M4 (the terrain: displacement, painting)
-and M5 (the objects: modelling, collisions). Gamestates and the project
+placement, properties, LoadGroups, Run), M4 (the terrain: displacement, painting)
+M5 (the objects: modelling, collisions) and M6 (blocks drawn in maps, zones). Gamestates and the project
 settings have no editor yet.
 
 ```bash
@@ -60,8 +60,8 @@ dragging its title or its tab:
 - **One window per open file**, in tabs at first; several can be visible at once. The file's type
   picks the editor. A dot marks unsaved changes. Menus and panels act on the last one used.
 - The windows on the side depend on the document in use: "Class to place" and "LoadGroups" for a
-  scene, "Tool" for an object. "Tool" also shows for a scene with the displacement and texture
-  tools, which have settings. A hidden window keeps its place.
+  scene, "Tool" for an object. "Tool" also shows for a scene with the tools that have settings
+  (block, texture, clipping, vertex, displacement). A hidden window keeps its place.
 - The layout is saved beside the list of recent projects (`layout.ini`). The **Window** menu shows
   or hides each window, and resets the layout.
 - The **properties** are windows too: work goes on next to them. The one "Edit Properties" opens
@@ -191,16 +191,32 @@ editor-only grouping of this kind.
 ### 4.4 Blocks in a map
 
 The format has no map brushes, so **each block drawn in a map is an object** created by the
-editor: a mesh, whose faces are textured one by one, with its collision box; its origin at the bottom centre, and one instance.
+editor: a mesh, whose faces are textured one by one, with its collision; its origin at the bottom
+centre, and one entity.
 
-- Block shapes: box, wedge, cylinder (at most 8 sides).
+- **Block** tool: draw in a 2D view (in the top view it stands on the ground), adjust with the
+  handles, then Enter or "Create". Shapes: box, wedge, cylinder (8 sides). "It collides" is on at
+  first.
+- **Selection** tool: handles on the sides and the corners stretch blocks and zones; their corners,
+  not their origin, land on the grid.
+- **Clipping** and **vertex** work on the selected blocks and zones, in all of them at once. With
+  both sides kept, a cut makes two entities.
+- **Texture**: in the camera view, a click on a block selects its face (Shift paints it, Alt takes
+  its material) and the Tool window shows the mapping; a click on the ground paints it.
+- A block that was turned and is then edited keeps its shape, with a yaw of 0.
+- **Collisions** follow the mesh: the prism itself when it is upright (its top and bottom may
+  slope), else its outline, one per mesh. "Collide" and "Do not collide" change those selected.
 - **Copying a block copies it entirely:** the copy has its own object file. Blocks never share an
   object. Deleting a block deletes its file when the scene is saved.
-- Block files go to `objects/maps/<scene>/` and are hidden from the content browser. Names stay
-  unique across all object folders.
+- Block files are `objects/maps/<scene>/<scene>_block_001.object.json`, hidden from the content
+  browser. They are part of the scene's document (undo, save, rename, duplicate, delete) and
+  compiled only with their scene.
+- A block whose class needs a zone (`trigger_once`…) becomes that zone. The base of every zone is
+  edited with the same tools.
 - The compiler merges the geometry **inside one object**, not between objects: every block is one
-  of the 128 instances drawn per frame. "Group into object" merges several blocks into one
-  object. The compiler warns above 16 m.
+  of the 128 instances drawn per frame. **Map > Group blocks** (`Ctrl+G`, `Cmd+G`) merges the
+  selected blocks into the first one; only that one may have a class. There is no ungrouping but
+  undo. The compiler warns above 16 m.
 - A library object (placed from the content browser) stays shared by its instances, and copying
   one adds an instance. It is not edited in the map: "Open object" opens its tab.
 

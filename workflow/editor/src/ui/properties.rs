@@ -17,6 +17,7 @@ use super::dialogs::{Dialog, Step, act, button, format_color, parse_color};
 use crate::doc::content::{Content, Scene, group_files};
 use crate::doc::map::{self, Key};
 use crate::doc::project::AssetKind;
+use crate::doc::shapes;
 
 /// Height kept for the buttons under a form.
 pub(super) const FOOTER: f32 = 54.0;
@@ -227,7 +228,7 @@ fn read_scene(path: &std::path::Path) -> Option<Scene> {
     let groups = groups
         .filter_map(|(n, p)| Some((n, tinyengine_formats::scene::GroupFile::read(&p).ok()?)))
         .collect();
-    Some(Scene { file, grids: Arc::default(), groups })
+    Some(Scene { file, grids: Arc::default(), groups, name: String::new(), blocks: Vec::new() })
 }
 
 pub(super) fn label(ui: &Ui, text: &str) {
@@ -364,11 +365,13 @@ impl EntityForm {
     /// Another object: an identifier that was generated from the old one follows it. One that is
     /// aimed at keeps its name, or what aims at it would miss.
     pub fn set_object(&mut self, s: &Scene, object: &str) {
+        let block = s.blocks.iter().any(|b| b.0 == self.i.object);
+        let base = if block { shapes::BASE } else { &self.i.object };
         let generated = !self.i.object.is_empty()
             && self
                 .i
                 .id
-                .strip_prefix(&self.i.object)
+                .strip_prefix(base)
                 .and_then(|r| r.strip_prefix('_'))
                 .is_some_and(|n| !n.is_empty() && n.bytes().all(|c| c.is_ascii_digit()));
         self.i.object = object.into();
@@ -509,7 +512,14 @@ impl Editor {
     pub(super) fn apply_entity(&mut self, f: EntityForm) -> String {
         let (doc, id) = (f.doc, f.id.clone());
         let has_zone = !f.i.object.is_empty();
-        let new = f.finish(has_zone);
+        let mut new = f.finish(has_zone);
+        // A block whose class needs a zone is one.
+        let class = self.project.as_ref().and_then(|p| p.classes.find(class_of(&new)).ok());
+        if class.is_some_and(|c| c.1.zone && !c.1.object)
+            && let Some(s) = self.scene(doc)
+        {
+            shapes::to_zone(&s, &mut new);
+        }
         let new_id = new.id.clone();
         let same = self
             .scene(doc)

@@ -40,7 +40,7 @@ use anyhow::{Context, Result, bail};
 
 use self::cutscene::Cutscene;
 use self::logic::{Classes, Gamestate};
-use self::object::{OBJECT_SUFFIX, Object};
+use self::object::{MAP_BLOCKS, OBJECT_SUFFIX, Object};
 use self::project::Project;
 use self::scene::{SCENE_SUFFIX, Scene};
 
@@ -86,7 +86,7 @@ pub struct Sources {
     pub scenes: Vec<SceneSource>,
     /// Index of the start scene in `scenes`.
     pub start: usize,
-    /// Every file of `objects/`, in alphabetical order: the prefab index order.
+    /// Every file of `objects/` and of `objects/maps/<scene>/` for each of `scenes`, in alphabetical order: the prefab index order.
     pub objects: Vec<ObjectSource>,
     /// The cutscenes of the compiled scenes, in alphabetical order.
     pub cutscenes: Vec<CutsceneSource>,
@@ -102,7 +102,7 @@ impl Sources {
     pub fn load(assets_dir: &Path, project_name: &str) -> Result<Self> {
         let project = Project::load(&assets_dir.join(project_name))?;
         let (mut scenes, start) = load_scenes(&assets_dir.join("scenes"), &project)?;
-        let objects = load_objects(&assets_dir.join("objects"))?;
+        let objects = load_objects(&assets_dir.join("objects"), &scenes)?;
         let cutscenes = cutscene::load_all(assets_dir, &scenes)?;
         assign_entities(&mut scenes);
         let classes = Classes::load(assets_dir)?;
@@ -165,8 +165,19 @@ fn load_scenes(dir: &Path, project: &Project) -> Result<(Vec<SceneSource>, usize
     Ok((scenes, start))
 }
 
-fn load_objects(dir: &Path) -> Result<Vec<ObjectSource>> {
-    file::scan(dir, OBJECT_SUFFIX)?
+fn load_objects(dir: &Path, scenes: &[SceneSource]) -> Result<Vec<ObjectSource>> {
+    let mut files = file::scan(dir, OBJECT_SUFFIX)?;
+    for s in scenes {
+        let blocks = dir.join(MAP_BLOCKS).join(&s.name);
+        if blocks.is_dir() {
+            files.extend(file::scan(&blocks, OBJECT_SUFFIX)?);
+        }
+    }
+    files.sort();
+    if let Some(w) = files.windows(2).find(|w| w[0].0 == w[1].0) {
+        bail!("two objects are named {:?}: {} and {}", w[0].0, w[0].1.display(), w[1].1.display());
+    }
+    files
         .into_iter()
         .map(|(name, path)| {
             let object = Object::load(&path)?;
