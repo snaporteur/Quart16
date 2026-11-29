@@ -116,8 +116,8 @@ Open design questions:
 
 - No calculator test of the current build.
 - The VS Code files have not been tried in the editor.
-- The desktop window and its screenshot option have not been checked on the current build (no
-  display was available).
+- The desktop window has not been tried by hand on the current build (only its screenshot
+  option: frame 60 is pixel-identical to the previous build's).
 - CMake 3.20, the stated minimum, has not been tried (4.4.3 was used).
 - The ccache path of the build (ccache is not installed on the development Mac).
 - An LTO NumWorks build on a calculator.

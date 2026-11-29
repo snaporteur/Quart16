@@ -182,7 +182,8 @@ Build notes:
 - `E_TEST_PPM_DIR=<dir>` before running a test writes its frames as PPM.
 
 ### Environment pitfalls (dev Mac)
-- **No display for agents:** raylib cannot open a window. Verify rendering with
+- **No display while the Mac sleeps:** raylib cannot open a window and the desktop program
+  crashes, `--screenshot` included. Verify rendering with
   `E_TEST_PPM_DIR`, `numworks-emu-shots` or `numworks-host-shots`, and look at the PNG.
 - **ASan hangs at startup on this Mac.** Use UBSan; redo ASan runs on another machine.
 - **No official Epsilon simulator** is installed. The emulators are our own
