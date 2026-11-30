@@ -29,7 +29,7 @@ pub struct IrScene {
     /// Index into [`IrGame::luts`].
     pub lut: usize,
     pub map: IrMap,
-    /// Road graph; empty when the scene has no road or disables it.
+    /// Road graph; empty when the scene has no traffic.
     pub roads: IrRoads,
     /// The default spawn (`start`, else the first one): `e_game_data.spawn_pos`.
     pub spawn: IrSpawn,

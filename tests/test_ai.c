@@ -100,8 +100,8 @@ static int cell_ground(e_engine *e, e_fx x, e_fx z)
 
 static int on_sidewalk(e_engine *e, const e_actor *ch)
 {
-    const e_cell *c = e_world_cell_at_pos(world(e), ch->body.x, ch->body.z);
-    return c->ground == DATA_GROUND_SIDEWALK && !(c->flags & E_CELL_SOLID);
+    /* Walkable: the pavement, and the crossings. */
+    return (e_world_cell_at_pos(world(e), ch->body.x, ch->body.z)->flags & E_CELL_WALK) != 0;
 }
 
 static double dist(e_fx ax, e_fx az, e_fx bx, e_fx bz)
@@ -828,7 +828,7 @@ E_TEST(cost_with_full_pools)
     for (i = 0; i < 4; i++) {
         e_fx along = 0, x, z;
         e_angle h;
-        int lane = e_road_nearest_lane(&g_game_data, p->body.x + FX(10 * i), p->body.z,
+        int lane = e_road_nearest_lane(&g_game_data, p->body.x + FX(10 * i), 0, p->body.z,
                                        (e_angle)(i % 2 ? E_ANGLE_3QUARTER : E_ANGLE_QUARTER),
                                        E_FX(20), &along);
         if (lane < 0) continue;

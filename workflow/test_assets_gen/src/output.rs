@@ -17,6 +17,8 @@ enum Content {
     Texture(RgbaImage),
     /// A binary PGM image.
     Grid(Grid),
+    /// Any other file, compared byte by byte.
+    Bytes(Vec<u8>),
     /// Nothing: an optional file that the generated map does without.
     NoFile,
 }
@@ -48,6 +50,10 @@ impl Asset {
         Self { path, content: Content::Grid(grid) }
     }
 
+    pub fn bytes(path: String, bytes: Vec<u8>) -> Self {
+        Self { path, content: Content::Bytes(bytes) }
+    }
+
     pub fn no_file(path: String) -> Self {
         Self { path, content: Content::NoFile }
     }
@@ -71,6 +77,8 @@ impl Asset {
             (_, None) => State::Missing,
             (Content::Texture(image), Some(bytes)) => compare_texture(image, &bytes),
             (Content::Grid(grid), Some(bytes)) => compare_grid(grid, &bytes),
+            (Content::Bytes(want), Some(bytes)) if *want == bytes => State::UpToDate,
+            (Content::Bytes(_), Some(_)) => State::Differs("other bytes".into()),
         })
     }
 
@@ -88,6 +96,7 @@ impl Asset {
         match &self.content {
             Content::Texture(image) => image.save_with_format(&file, ImageFormat::Png)?,
             Content::Grid(grid) => std::fs::write(&file, grid.to_pgm())?,
+            Content::Bytes(bytes) => std::fs::write(&file, bytes)?,
             Content::NoFile => {}
         }
         Ok(())

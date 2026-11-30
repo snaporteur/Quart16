@@ -87,14 +87,10 @@ const e_vehicles_config g_vehicles_config = {
 /* AI and traffic                                                            */
 /* ------------------------------------------------------------------------- */
 
-static const uint8_t g_walk_grounds[] = { DATA_GROUND_SIDEWALK };
-static const uint8_t g_road_grounds[] = { DATA_GROUND_ROAD };
 static const uint8_t g_walker_types[] = { G_ACTOR_PEDESTRIAN };
 static const uint8_t g_traffic_types[] = { G_VEHICLE_CAR };
 
 const e_ai_config g_ai_config = {
-    .walk_grounds = g_walk_grounds,
-    .nwalk_grounds = E_ARRAY_COUNT(g_walk_grounds),
     .walker_types = g_walker_types,
     .nwalker_types = E_ARRAY_COUNT(g_walker_types),
     .walkers = G_AI_PEDESTRIANS,
@@ -125,8 +121,6 @@ const e_ai_config g_ai_config = {
 };
 
 const e_traffic_config g_traffic_config = {
-    .road_grounds = g_road_grounds,
-    .nroad_grounds = E_ARRAY_COUNT(g_road_grounds),
     .vehicle_types = g_traffic_types,
     .nvehicle_types = E_ARRAY_COUNT(g_traffic_types),
     .driver_types = g_walker_types,   /* pedestrians drive */

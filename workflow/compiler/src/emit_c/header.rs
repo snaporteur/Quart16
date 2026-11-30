@@ -65,7 +65,7 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     let _ = writeln!(
         o,
         "\n/* Ground types: the e_cell.ground value (a material index) of the cells of each \
-         terrain\n * material of the scenes, e.g. cell->ground == DATA_GROUND_SIDEWALK. */"
+         terrain\n * material of the scenes, e.g. cell->ground == DATA_GROUND_GRASS. */"
     );
     for gr in &g.grounds {
         define(&mut o, format!("DATA_GROUND_{}", macro_name(&gr.name)), gr.material.to_string())?;

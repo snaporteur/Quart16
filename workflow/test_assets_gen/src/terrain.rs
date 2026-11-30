@@ -7,6 +7,10 @@
 
 use std::ops::Range;
 
+use tinyengine_formats::traffic::Traffic;
+
+use crate::roads;
+
 /// Height of the road surface.
 pub const ROAD_HEIGHT: u8 = 0;
 /// Height of everything beside the roads (sidewalks, lawns, building ground): one step up.
@@ -207,6 +211,17 @@ impl Terrain {
         let north = z.checked_sub(1).expect("the platform needs a row north of its ramp");
         let platform = Rect::new(top..top + platform_width, north..z + RAMP_WIDTH + 1);
         self.flat(platform, Ground::Concrete, PLATFORM);
+    }
+
+    /// The traffic and the `walk` grid (`None` without any walkable cell) the materials give.
+    pub fn ways(&self) -> anyhow::Result<(Traffic, Option<Grid>)> {
+        let (w, h) = (self.width, self.depth);
+        let is = |g: Ground| move |i: usize| self.cells[i].ground == g;
+        let corners: Vec<_> = self.cells.iter().map(|c| c.corners).collect();
+        let (road, pavement) = (is(Ground::Road), is(Ground::Sidewalk));
+        let (traffic, walk) = roads::derive(w, h, &road, &pavement, &corners)?;
+        let any = walk.iter().any(|&v| v != 0);
+        Ok((traffic, any.then_some(Grid { width: w, height: h, pixels: walk })))
     }
 
     /// The images of the terrain.

@@ -14,25 +14,16 @@ static const int8_t e_walk_dir_z[4] = { -1, 0, 1, 0 };
 /* The ground                                                                */
 /* ------------------------------------------------------------------------- */
 
+int e_ai_walkable(e_engine *e, int cx, int cz)
+{
+    return e_ai__walkable(e_engine_world(e), cx, cz);
+}
+
 /* Highest surface at the centre of cell (cx, cz): the cell top, or an object's
  * blocking volume over it (a building). */
 static e_fx e_walk_top(const e_world *w, int cx, int cz)
 {
     return e_world_height_at(w, e_ai_cell_centre(cx), e_ai_cell_centre(cz));
-}
-
-int e_ai__walkable(const struct e_ai *ai, const e_world *w, int cx, int cz)
-{
-    const e_cell *c = e_world_cell_at(w, cx, cz);
-    return e_ai__listed(ai->cfg->walk_grounds, ai->cfg->nwalk_grounds, c->ground) &&
-           !(c->flags & (E_CELL_SOLID | E_CELL_WATER)) &&
-           e_walk_top(w, cx, cz) <= e_cell_top(c) + E_STEP_MAX;
-}
-
-int e_ai_walkable(e_engine *e, int cx, int cz)
-{
-    const struct e_ai *ai = e_ai__module(e);
-    return ai != NULL && e_ai__walkable(ai, e_engine_world(e), cx, cz);
 }
 
 /* A cell an actor cannot walk into from floor height y. */
@@ -55,7 +46,7 @@ typedef struct e_walk_ctx {
 
 static int e_walk_ok(const e_walk_ctx *k, int cx, int cz)
 {
-    return e_ai__walkable(k->ai, k->w, cx, cz);
+    return e_ai__walkable(k->w, cx, cz);
 }
 
 /* The current time of the AI's clock, in ticks. */
@@ -402,7 +393,6 @@ void e_ai_think(e_engine *e, e_actor *a)
 
 void e_ai__reflex(e_engine *e, e_actor *a)
 {
-    const struct e_ai *ai = e_ai__module(e);
     const e_world *w = e_engine_world(e);
     e_vec3 f;
     e_fx reach;
@@ -423,8 +413,8 @@ void e_ai__reflex(e_engine *e, e_actor *a)
     if (px == cx && pz == cz) {
         return;
     }
-    if (e_ai__walkable(ai, w, cx, cz)) {
-        ok = e_ai__walkable(ai, w, px, pz);
+    if (e_ai__walkable(w, cx, cz)) {
+        ok = e_ai__walkable(w, px, pz);
     } else {
         ok = !e_walk_blocked(w, px, pz, a->body.y);
     }

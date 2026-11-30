@@ -257,8 +257,12 @@ mod tests {
 
     #[test]
     fn the_ground_faces_up_and_has_walls_where_heights_differ() {
-        let g =
-            TerrainGrids { ground: vec![0, 1], corners: vec![[4; 4], [8; 4]], flags: vec![0, 0] };
+        let g = TerrainGrids {
+            ground: vec![0, 1],
+            corners: vec![[4; 4], [8; 4]],
+            flags: vec![0, 0],
+            walk: vec![0; 2],
+        };
         let m = Ground::region(&g, [2, 1], [0, 0], [2, 1]);
         let up = m.tris.iter().filter(|t| t.normal().y > 0.99).count();
         assert_eq!((up, m.tris.len()), (4, 8), "two cells, a wall seen from both sides");

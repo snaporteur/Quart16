@@ -6,7 +6,7 @@ use std::collections::{HashMap, HashSet};
 use anyhow::{Context, Result, bail};
 
 use crate::color::Rgb;
-use crate::ir::{IrGround, IrMap, IrRoads, IrScene, IrSpawn, to_fx};
+use crate::ir::{IrGround, IrScene, IrSpawn, to_fx};
 use crate::light::Lighting;
 use crate::map::{self, MapContext, Sphere};
 use crate::prefab::{Prefabs, Resources};
@@ -14,9 +14,6 @@ use crate::pvs::{self, PrefabBox, PvsStats};
 use crate::roads;
 use crate::source::scene::Scene;
 use crate::source::volume::Volume;
-
-/// Name of the terrain material whose cells make the road graph.
-const ROAD_GROUND: &str = "road";
 
 /// The default spawn of a scene other than the start one, when it has it.
 const DEFAULT_SPAWN: &str = "start";
@@ -117,7 +114,8 @@ impl<'a> Inputs<'a> {
             text_names: &self.text_names,
         };
         let mut map = map::build_map(scene, &map_ctx).with_context(ctx)?;
-        let roads = road_graph(name, scene, grounds, &map)?;
+        let roads =
+            roads::build(&scene.traffic, &map).with_context(|| format!("scene {name}: traffic"))?;
         let stats = if scene.pvs {
             pvs::compute_visibility(&mut map, &self.boxes)
         } else {
@@ -162,23 +160,4 @@ impl<'a> Inputs<'a> {
         };
         Ok((ir, stats))
     }
-}
-
-/// The road graph from the cells of the terrain material named [`ROAD_GROUND`]; empty when
-/// the scene disables it.
-fn road_graph(name: &str, scene: &Scene, grounds: &[IrGround], map: &IrMap) -> Result<IrRoads> {
-    let road = grounds.iter().find(|g| g.name == ROAD_GROUND).map(|g| g.material);
-    if let Some(m) = road
-        && let Some(other) = grounds.iter().find(|g| g.material == m && g.name != ROAD_GROUND)
-    {
-        bail!(
-            "scene {name}: terrain material {:?} is the same as {ROAD_GROUND:?}, so the road \
-             graph cannot tell their cells apart; give it another colour or texture",
-            other.name
-        );
-    }
-    if !scene.roads {
-        return Ok(IrRoads::default());
-    }
-    roads::build(map, road).with_context(|| format!("scene {name}"))
 }

@@ -145,7 +145,11 @@ static void e_ai_spawn_walker(e_engine *e, const e_view *view)
         e_fx x = e_ai_cell_centre(cx), z = e_ai_cell_centre(cz);
         e_angle heading;
         int i;
-        if (!e_ai__walkable(ai, w, cx, cz) ||
+        /* Nothing that can disappear stands there (the compiler left out the
+         * cells the scenery fills). */
+        if ((e_world_cell_at(w, cx, cz)->flags & (E_CELL_WALK | E_CELL_CROSSING)) !=
+                E_CELL_WALK ||
+            e_world_height_at(w, x, z) > e_cell_top(e_world_cell_at(w, cx, cz)) + E_STEP_MAX ||
             !e_ai__spawn_place(ai, w, view, x, z, E_FX(2)) ||
             !e_ai__place_free(e, x, z, E_FX(2), E_FX(4))) {
             continue;
@@ -411,7 +415,7 @@ int e_ai_init(e_engine *e, const e_ai_config *cfg)
     int i;
 
     if (cfg == NULL || p->actors == NULL || p->ai != NULL || e_mem_is_sealed() ||
-        cfg->walk_grounds == NULL || cfg->nwalk_grounds == 0 || cfg->walker_types == NULL ||
+        cfg->walker_types == NULL ||
         cfg->nwalker_types == 0 || cfg->spawn_period == 0 ||
         cfg->spawn_max_dist <= cfg->spawn_min_dist || cfg->thinks_per_frame == 0 ||
         cfg->ahead_cells == 0 || cfg->seed == 0) {

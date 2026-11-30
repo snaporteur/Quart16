@@ -12,7 +12,7 @@
 //! and writes them back with [`mod@write`]; the compiler uses [`Sources`].
 //!
 //! One file per format: [`project`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
-//! images), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`mod@file`]
+//! images and its [`traffic`]), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`mod@file`]
 //! holds the rules they share.
 
 /// Cells per chunk side (`E_CHUNK_CELLS`).
@@ -31,6 +31,7 @@ pub mod pgm;
 pub mod project;
 pub mod scene;
 pub mod terrain;
+pub mod traffic;
 pub mod volume;
 pub mod write;
 

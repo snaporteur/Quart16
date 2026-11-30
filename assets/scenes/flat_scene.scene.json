@@ -1,9 +1,8 @@
 {
   "format": "tinyengine.scene",
-  "version": 2,
+  "version": 3,
   "size": [32, 32],
   "pvs": true,
-  "roads": true,
   "environment": { "sky": "#8cb8e0", "fog": { "enabled": true, "start": 12, "end": 26 } },
   "terrain": { "materials": ["grass", "road"] },
   "spawns": { "start": { "pos": [32, 32] } },

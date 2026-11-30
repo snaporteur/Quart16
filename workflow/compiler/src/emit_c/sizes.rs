@@ -24,7 +24,7 @@ pub struct Sizes {
     pub pvs: usize,
     /// Materials, prefabs and `e_game_data`.
     pub tables: usize,
-    /// Road graph: nodes, lanes and the `e_road_graph` header.
+    /// Road graph: nodes, lanes, exits, routes and chunk lists.
     pub roads: usize,
     /// Volumes, their points, the chunks' volume lists and the props.
     pub volumes: usize,
@@ -59,6 +59,8 @@ pub fn roads_bytes(r: &IrRoads) -> usize {
     } else {
         r.nodes.len() * E_ROAD_NODE.size()
             + r.lanes.len() * E_ROAD_LANE.size()
+            + 2 * (r.exits.len() + r.chunk_first.len() + r.chunk_lanes.len())
+            + r.routes.len()
             + E_ROAD_GRAPH.size()
     }
 }

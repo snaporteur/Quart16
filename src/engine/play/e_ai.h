@@ -19,8 +19,8 @@
  * controls, and e_play_update applies it every frame (on foot or at the wheel).
  * Between two decisions the last intent keeps being applied, so a brain thinks
  * only a few times per second.
- *   - Walkers (ctrl == E_CTRL_AI, on foot): walk on the walkable ground (the
- *     config's walk_grounds), turn at corners and edges, flee from a vehicle or
+ *   - Walkers (ctrl == E_CTRL_AI, on foot): walk on the walkable cells (the
+ *     scene's walk grid), turn at corners and edges, flee from a vehicle or
  *     the player that comes close, and from alerts.
  *   - Drivers (ctrl == E_CTRL_AI in a vehicle): follow the right-hand lanes of
  *     the road graph (e_roads.h), keep a gap to what is ahead, choose a lane at
@@ -152,12 +152,6 @@
 
 /* The walkers and the spawner: a const struct of the game's. */
 typedef struct e_ai_config {
-    /* Walkable ground: values of e_cell.ground (the compiler's
-     * DATA_GROUND_*), read in place. A cell is walkable when its ground is
-     * listed, it is not solid or water, and no volume stands on it. */
-    const uint8_t *walk_grounds;
-    uint8_t  nwalk_grounds;     /* >= 1 */
-
     /* Population. */
     const uint8_t *walker_types;  /* actor types the spawner creates, in place */
     uint8_t  nwalker_types;       /* >= 1 */
@@ -202,10 +196,6 @@ typedef struct e_ai_config {
 
 /* The traffic: a const struct of the game's. */
 typedef struct e_traffic_config {
-    /* Road ground values of e_cell.ground (the U-turns stay on them). */
-    const uint8_t *road_grounds;
-    uint8_t  nroad_grounds;       /* >= 1 */
-
     /* Population. */
     const uint8_t *vehicle_types; /* vehicle types spawned, read in place */
     uint8_t  nvehicle_types;      /* >= 1 */
@@ -324,7 +314,8 @@ static E_INLINE e_fx e_ai_cell_centre(int c)
     return (e_fx)((uint32_t)c << E_CELL_SHIFT) + E_CELL_SIZE / 2;
 }
 
-/* 1 when walkers may walk on cell (cx, cz) (see e_ai_config.walk_grounds). */
+/* 1 when walkers may walk on cell (cx, cz) (E_CELL_WALK, from the
+ * scene's walk grid). */
 int e_ai_walkable(e_engine *e, int cx, int cz);
 
 /* 1 for a living AI walker on foot. */

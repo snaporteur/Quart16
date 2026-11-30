@@ -300,6 +300,7 @@ fn read_scene(path: &std::path::Path) -> Option<Scene> {
     Some(Scene {
         file,
         grids: Arc::default(),
+        traffic: Default::default(),
         groups,
         name: String::new(),
         blocks: Vec::new(),
@@ -801,8 +802,6 @@ impl Editor {
         }
         label(ui, "Visibility sets");
         ui.checkbox("##pvs", &mut f.pvs);
-        label(ui, "Road graph");
-        ui.checkbox("##roads", &mut f.roads);
         let problem = f.problem();
         ui.text_disabled(problem.unwrap_or(" "));
         let ok = {
@@ -965,7 +964,6 @@ pub struct MapForm {
     camera: bool,
     distance: f64,
     pvs: bool,
-    roads: bool,
 }
 
 impl MapForm {
@@ -983,7 +981,6 @@ impl MapForm {
             camera: s.file.camera.is_some(),
             distance: s.file.camera.as_ref().map_or(4.5, |c| c.distance),
             pvs: s.file.pvs,
-            roads: s.file.roads,
         }
     }
 
@@ -1015,7 +1012,7 @@ impl MapForm {
         [env.fog.start, env.fog.end] = self.range;
         env.fog.color = self.own_color.then(|| format_color(self.fog_color));
         s.file.camera = self.camera.then_some(Camera { distance: self.distance });
-        (s.file.pvs, s.file.roads) = (self.pvs, self.roads);
+        s.file.pvs = self.pvs;
     }
 }
 

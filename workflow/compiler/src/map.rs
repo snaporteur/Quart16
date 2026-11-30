@@ -84,6 +84,7 @@ pub fn build_map(scene: &Scene, ctx: &MapContext) -> Result<IrMap> {
     };
     map.props = props::build(scene, &placed.index, ctx)?;
     volumes::place(&mut map, scene, &placed, ctx)?;
+    terrain::clear_walk(&mut map);
     Ok(map)
 }
 

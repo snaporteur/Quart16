@@ -41,7 +41,7 @@ pub fn full_report(c: &Compiled, limits: &Limits) -> String {
         if c.scenes[k].pvs {
             let _ = writeln!(o, "{}", pvs_line(&c.pvs[k]));
         }
-        if c.scenes[k].roads {
+        if !sc.roads.nodes.is_empty() {
             let _ = writeln!(o, "{}", roads_line(&sc.roads));
         }
     }

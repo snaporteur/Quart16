@@ -7,15 +7,18 @@
 use anyhow::{Context, Result, bail};
 
 use crate::ir::{
-    CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, HEIGHT_STEP_M, IrCell,
-    IrChunk, IrMap, IrSlope,
+    CELL_CROSSING, CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CELL_WALK, CHUNK_CELLS,
+    HEIGHT_STEP_M, IrCell, IrChunk, IrMap, IrPlane, IrSlope, IrVolume, VOL_BLOCKS,
 };
 use crate::light::Lighting;
 use crate::source::scene::Scene;
-use crate::source::terrain::{SCENE_FLAG_NO_DRAW, surface_at};
+use crate::source::terrain::{SCENE_FLAG_NO_DRAW, WALK_CROSSING, WALK_PAVEMENT, surface_at};
 
 /// Most sloped cells of one chunk (`e_cell.slope` is a byte).
 const MAX_SLOPES_PER_CHUNK: usize = 256;
+/// Room a pedestrian needs above the floor, and the highest step it climbs (`E_STEP_MAX`), m.
+const HEAD_M: f64 = 1.8;
+const STEP_MAX_M: f64 = 0.5;
 
 /// The chunks of a scene with their cells and slopes, row-major (no instances yet).
 /// `materials` is the library material of each `terrain.materials` entry; `light` is the sun,
@@ -31,7 +34,7 @@ pub(super) fn chunks(scene: &Scene, materials: &[u8], light: &Lighting) -> Resul
             let material = *materials.get(usize::from(g)).with_context(|| {
                 format!("ground {g}: terrain.materials has {} entries", t.materials.len())
             })?;
-            let flags = cell_flags(grids.flags[i])?;
+            let flags = cell_flags(grids.flags[i])? | walk_flags(grids.walk[i]);
             Ok(slope_cell(grids.corners[i], material, flags, light))
         })()
         .with_context(|| format!("terrain cell ({x}, {z})"))?;
@@ -100,6 +103,59 @@ pub(super) fn cell_flags(f: u8) -> Result<u8> {
         bail!("flags {f}: only 1 (do not draw) exists");
     }
     Ok(if f & SCENE_FLAG_NO_DRAW != 0 { CELL_NO_FLOOR } else { 0 })
+}
+
+/// Scene `walk` value → `E_CELL_*` bits.
+fn walk_flags(walk: u8) -> u8 {
+    match walk {
+        WALK_PAVEMENT => CELL_WALK,
+        WALK_CROSSING => CELL_WALK | CELL_CROSSING,
+        _ => 0,
+    }
+}
+
+/// Takes the `walk` bits from the cells where nobody can stand: steep ones, and those whose
+/// centre is inside a blocking volume of the scenery. What can disappear takes nothing.
+pub(super) fn clear_walk(map: &mut IrMap) {
+    let cw = usize::from(map.cw);
+    for ci in 0..map.chunks.len() {
+        for k in 0..CHUNK_CELLS * CHUNK_CELLS {
+            let cell = map.chunks[ci].cells[k];
+            if cell.flags & CELL_WALK == 0 {
+                continue;
+            }
+            let (lx, lz) = (k % CHUNK_CELLS, k / CHUNK_CELLS);
+            let centre = |c: usize, l: usize| ((c * CHUNK_CELLS + l) as f64 + 0.5) * CELL_SIZE_M;
+            let (x, z) = (centre(ci % cw, lx), centre(ci / cw, lz));
+            let floor = f64::from(cell.height) * HEIGHT_STEP_M;
+            let inside = |v: &IrVolume| {
+                let plane = |p: &IrPlane| {
+                    let m = |v: i32| f64::from(v) / 65536.0;
+                    m(p.h0) + m(p.gx) * x + m(p.gz) * z
+                };
+                v.flags & VOL_BLOCKS != 0
+                    && v.entity == 0
+                    && contains(&v.pts, x, z)
+                    && plane(&v.bottom) < floor + HEAD_M
+                    && plane(&v.top) > floor + STEP_MAX_M
+            };
+            let chunk = &map.chunks[ci];
+            let blocked = chunk.vols.iter().any(|r| inside(&map.volumes[usize::from(r.volume)]));
+            if blocked || cell.flags & CELL_STEEP != 0 {
+                map.chunks[ci].cells[k].flags &= !(CELL_WALK | CELL_CROSSING);
+            }
+        }
+    }
+}
+
+/// Whether a point is inside a convex base.
+fn contains(pts: &[[i32; 2]], x: f64, z: f64) -> bool {
+    let p = |i: usize| pts[i % pts.len()].map(|v| f64::from(v) / 65536.0);
+    let side = |i: usize| {
+        let (a, b) = (p(i), p(i + 1));
+        (b[0] - a[0]) * (z - a[1]) - (b[1] - a[1]) * (x - a[0])
+    };
+    (0..pts.len()).all(|i| side(i) >= 0.0) || (0..pts.len()).all(|i| side(i) <= 0.0)
 }
 
 /// Height of the terrain surface at (x, z) in metres, or `None` outside the map.

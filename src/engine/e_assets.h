@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 14u
+#define E_ASSETS_VERSION 15u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -375,6 +375,9 @@ typedef struct e_instance {
 #define E_CELL_STEEP    0x20u /* a triangle of the slope rises more than 45
                                  degrees: a wall for movement (e_world.h); only
                                  with E_CELL_SLOPED */
+#define E_CELL_WALK     0x40u /* pedestrians may walk there (the scene's walk
+                                 grid, less the cells the scenery fills) */
+#define E_CELL_CROSSING 0x80u /* a pedestrian crossing, with E_CELL_WALK */
 
 /*
  * One 2 m x 2 m grid cell. 4 bytes.
@@ -535,40 +538,34 @@ typedef struct e_chunk {
 /* ------------------------------------------------------------------------- */
 
 /*
- * The road network the traffic AI drives on, derived by the compiler
- * (workflow/compiler/src/roads.rs) from the cells whose ground is the
- * terrain material named "road". Read in place from flash through e_roads.h.
+ * The road network the traffic AI drives on, made by the compiler
+ * (workflow/compiler/src/roads.rs) from the nodes and links of the scene's
+ * traffic file (docs/formats.md 4.3). Read in place from flash through
+ * e_roads.h.
  *
- * Model (orthogonal street grid):
- *   - a node is a junction (a rectangle of road cells where roads cross, meet
- *     in a T or turn a corner) or a dead end (the last road-width square of a
- *     road that stops at the map edge or at a non-road cell);
- *   - a road segment joins two nodes; it has one lane per direction, with
- *     right-hand traffic: a lane runs along the segment, a quarter of the road
- *     width to the right of the centre line for its direction of travel
- *     (driving east, +X, the lane is on the south, +Z, side);
- *   - a lane starts where its segment leaves its start node (on the edge of a
- *     junction rectangle, or at the centre of a dead end) and ends where it
- *     enters its end node. Inside a node, the straight line from the end of a
- *     lane to the start of any lane leaving that node stays on road cells (the
- *     node area is a rectangle of road): that is how a car crosses a junction
- *     or makes a U-turn;
- *   - lanes are straight. The compiler also makes them axis-aligned (heading
- *     a multiple of E_ANGLE_QUARTER), but code should not rely on that.
+ * Model:
+ *   - a node is a point where roads meet, bend or stop;
+ *   - a road joins two nodes in a straight line, at any angle. It has up to two
+ *     lanes per direction, and keeps right: driving east (+X), the lane is on
+ *     the south (+Z) side of the middle line. One-way roads are centred on it;
+ *   - a lane starts and stops at the radius of its nodes (at the node itself at
+ *     the end of a road). Between the end of a lane and the start of the next
+ *     is the junction, which the driver crosses on its own;
+ *   - the exits of a lane are the lanes it may go on to: those of the other
+ *     roads of its end node, or the way back when there is none;
+ *   - the routes tell, for a lane and a node, the exit that leads there.
  *
  * Units: positions are unsigned, in E_ROAD_POS units of 1/16 m (0 to
- * 4096 m), world X / Z like everything else; directions are unit vectors in
+ * 4096 m), world X / Y / Z like everything else; directions are unit vectors in
  * Q14 (E_ROAD_DIR_ONE = 1.0); headings are e_angles like instance yaws (0
  * faces -Z, counter-clockwise seen from above, so the forward vector of
  * heading h is (-sin h, -cos h)).
  *
  * Layout: nodes are sorted by (z, x) and lanes by (start node, heading), so
  * the lanes leaving node n are lanes[n.first_lane .. n.first_lane + n.nout),
- * by increasing heading. Every lane has a reverse (the same segment driven the
- * other way), every node has at least one outgoing lane, and a node with a
- * single one (its only road's reverse) is flagged E_ROAD_NODE_DEAD_END: the
- * U-turn is the way out.
- * Flash: 12 B per node + 24 B per lane + 12 B (about 4 KB for the city).
+ * by increasing heading.
+ * Flash: 12 B per node, 32 B per lane, 2 B per exit, 1 B per lane and node, and
+ * the lists of the chunks.
  */
 #define E_ROAD_POS_SHIFT 4                       /* 1/16 m */
 #define E_ROAD_POS_ONE   (1 << E_ROAD_POS_SHIFT) /* 1 m */
@@ -585,52 +582,63 @@ typedef struct e_chunk {
 #define E_ROAD_DIR_TO_FX(v) ((e_fx)(v) * (1 << (E_FX_SHIFT - E_ROAD_DIR_SHIFT)))
 
 /* e_road_node.flags */
-#define E_ROAD_NODE_DEAD_END 0x01u /* a single lane leaves the node: the
-                                      reverse of the only lane arriving, i.e.
-                                      the U-turn */
-#define E_ROAD_NODE_JUNCTION 0x02u /* the node is a junction rectangle of road
-                                      cells (crossing, T or corner); without
-                                      it, the node is the U-turn square at the
-                                      end of a road */
+#define E_ROAD_NODE_DEAD_END 0x01u /* a single road reaches it: cars turn round
+                                      there */
+#define E_ROAD_NODE_JUNCTION 0x02u /* three roads or more meet there */
+#define E_ROAD_NODE_NO_TURNS 0x04u /* the drivers do not take turns to cross
+                                      it */
 
-/*
- * A node of the road graph. 12 bytes.
- * The node area, the rectangle [x - hx, x + hx] x [z - hz, z + hz], is made of
- * road cells only: a car may drive anywhere inside it.
- */
+/* e_road_lane.reverse of a one-way road. */
+#define E_ROAD_NO_LANE  0xFFFFu
+/* An entry of e_road_graph.routes: the lane does not lead to the node. */
+#define E_ROAD_NO_ROUTE 0xFFu
+
+/* A node of the road graph. 12 bytes. */
 typedef struct e_road_node {
-    uint16_t x, z;        /* centre of the node area, E_ROAD_POS units */
-    uint16_t hx, hz;      /* half extents of the node area, E_ROAD_POS */
+    uint16_t x, y, z;     /* E_ROAD_POS units */
+    uint16_t radius;      /* of the junction, E_ROAD_POS; half the width of the
+                             road at a dead end */
     uint16_t first_lane;  /* first outgoing lane (index into lanes) */
-    uint8_t  nout;        /* number of outgoing lanes, >= 1 */
+    uint8_t  nout;        /* number of outgoing lanes */
     uint8_t  flags;       /* E_ROAD_NODE_* */
 } e_road_node;
 
 /*
- * One lane: a straight, one-way stretch of a road segment from node `from` to
- * node `to`. 24 bytes.
+ * One lane: a straight, one-way stretch of a road from node `from` to node
+ * `to`. 32 bytes.
  * The point at distance s (0 <= s <= length) along the lane is
  *     (x0, z0) + s * (dx, dz)
  * and (x1, z1) is the point at s = length. A car driving it faces `heading`.
- * The lane is `width` wide (half the road), centred on that line, and lies on
- * road cells entirely.
  */
 typedef struct e_road_lane {
     uint16_t x0, z0;      /* start point, E_ROAD_POS units */
     uint16_t x1, z1;      /* end point, E_ROAD_POS units */
+    uint16_t y0, y1;      /* heights of both, E_ROAD_POS units */
     uint16_t length;      /* E_ROAD_POS units, <= E_ROAD_MAX_LANE_M m */
     e_angle  heading;     /* direction of travel as a yaw */
     int16_t  dx, dz;      /* unit direction of travel, Q14 (E_ROAD_DIR_ONE) */
     uint16_t from, to;    /* start and end nodes (indices into nodes) */
-    uint16_t reverse;     /* the lane of the same segment, the other way */
-    uint8_t  width;       /* lane width, E_ROAD_POS units (half the road) */
-    uint8_t  flags;       /* reserved, 0 */
+    uint16_t reverse;     /* a lane of the same road, the other way, or
+                             E_ROAD_NO_LANE */
+    uint16_t first_exit;  /* exits[first_exit .. first_exit + nexit) */
+    uint8_t  nexit;       /* >= 1 */
+    uint8_t  width;       /* E_ROAD_POS units */
+    uint8_t  speed;       /* limit, m/s; 0: none */
+    uint8_t  pad;
 } e_road_lane;
 
 /* The road graph of a map (e_game_data.roads). */
 typedef struct e_road_graph {
-    const e_road_node *nodes;   /* nnodes nodes */
-    const e_road_lane *lanes;   /* nlanes lanes */
+    const e_road_node *nodes;     /* nnodes nodes */
+    const e_road_lane *lanes;     /* nlanes lanes */
+    const uint16_t *exits;        /* lanes (indices into lanes) */
+    const uint8_t  *routes;       /* routes[lane * nnodes + node]: the exit of
+                                     the lane to take to reach the node (0 when
+                                     the lane ends there), or
+                                     E_ROAD_NO_ROUTE */
+    const uint16_t *chunk_first;  /* one per chunk, and one more */
+    const uint16_t *chunk_lanes;  /* the lanes over chunk c:
+                                     [chunk_first[c] .. chunk_first[c + 1]) */
     uint16_t nnodes;
     uint16_t nlanes;
 } e_road_graph;
@@ -1005,8 +1013,7 @@ typedef struct e_game_data {
     uint16_t pad2;
 
     const e_road_graph *roads;     /* road graph, or NULL when the
-                                      map has no road (or the scene says
-                                      "roads": false); see e_roads.h */
+                                      scene has no traffic; see e_roads.h */
 
     /* Distance fog (the scene's environment.fog). Faces blend towards
      * fog_color from view depth fog_start (fog level 0) to fog_end (the last
@@ -1090,7 +1097,7 @@ E_STATIC_ASSERT(sizeof(e_gs_state) == 20, e_gs_state_is_20_bytes);
 E_STATIC_ASSERT(sizeof(e_gs_machine) == 20, e_gs_machine_is_20_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
-E_STATIC_ASSERT(sizeof(e_road_lane) == 24, e_road_lane_is_24_bytes);
+E_STATIC_ASSERT(sizeof(e_road_lane) == 32, e_road_lane_is_32_bytes);
 E_STATIC_ASSERT(E_LIGHT_LEVELS_LOG2 <= 8 && E_FOG_LEVELS_LOG2 <= 8,
                 light_and_fog_levels_fit_in_a_byte);
 E_STATIC_ASSERT(E_TEXTURE_MAX_LOG2 <= 8, texture_coordinates_fit);

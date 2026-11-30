@@ -10,6 +10,7 @@ use serde_json::Value;
 
 use super::file::{check_header, check_name, check_version, read_json};
 use super::terrain::TerrainGrids;
+use super::traffic::Traffic;
 use super::volume::{Volume, VolumeDef};
 use crate::{CHUNK_CELLS, DRAW_DISTANCE_M};
 
@@ -20,7 +21,7 @@ pub const SCENE_FORMAT: &str = "tinyengine.scene";
 pub const SCENE_SUFFIX: &str = ".scene.json";
 
 /// Version of the scene format.
-pub const SCENE_VERSION: u32 = 2;
+pub const SCENE_VERSION: u32 = 3;
 
 /// `format` value and file name suffix (after `<scene>.<name>`) of a loadgroup file.
 pub const GROUP_FORMAT: &str = "tinyengine.group";
@@ -43,10 +44,6 @@ pub struct SceneFile {
     /// Compute the per-chunk potentially visible sets (default true).
     #[serde(default = "default_true")]
     pub pvs: bool,
-    /// Build the road graph from the cells of the material named `road` (default true). A scene
-    /// without road cells gets an empty graph either way.
-    #[serde(default = "default_true")]
-    pub roads: bool,
     #[serde(default)]
     pub environment: Environment,
     /// The follow camera in this scene (a small interior wants it closer).
@@ -77,7 +74,6 @@ impl SceneFile {
 pub struct Scene {
     pub size: [usize; 2],
     pub pvs: bool,
-    pub roads: bool,
     pub environment: Environment,
     pub camera: Option<Camera>,
     pub terrain: Terrain,
@@ -89,6 +85,8 @@ pub struct Scene {
     /// The loadgroups, alphabetical.
     pub groups: Vec<Group>,
     pub grids: TerrainGrids,
+    /// Where the cars drive.
+    pub traffic: Traffic,
 }
 
 /// The follow camera of a scene.
@@ -357,13 +355,12 @@ fn has_no_pos(p: &[f64; 3]) -> bool {
 }
 
 impl Scene {
-    /// Loads and checks `<name>.scene.json` and the terrain grids next to it.
+    /// Loads and checks `<name>.scene.json`, and the terrain grids and traffic next to it.
     pub fn load(path: &Path) -> Result<Self> {
         let f = SceneFile::read(path)?;
         let mut s = Self {
             size: f.size,
             pvs: f.pvs,
-            roads: f.roads,
             environment: f.environment,
             camera: f.camera,
             terrain: f.terrain,
@@ -372,6 +369,7 @@ impl Scene {
             points: Vec::new(),
             groups: Vec::new(),
             grids: TerrainGrids::default(),
+            traffic: Traffic::default(),
         };
         s.load_groups(path)?;
         s.validate().with_context(|| format!("invalid scene {}", path.display()))?;
@@ -381,6 +379,10 @@ impl Scene {
         let prefix = path.with_extension(""); // <name>.scene
         s.grids = TerrainGrids::load(&prefix, s.size[0], s.size[1])
             .with_context(|| format!("scene {}: terrain", path.display()))?;
+        s.traffic = Traffic::load(&prefix)?;
+        s.traffic
+            .check(s.size)
+            .with_context(|| format!("invalid traffic {}", Traffic::path(&prefix).display()))?;
         Ok(s)
     }
 

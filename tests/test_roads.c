@@ -104,7 +104,7 @@ E_TEST(no_graph_means_no_lane)
     e_game_data d = g_game_data;
     d.roads = NULL;
     E_CHECK_EQ_INT(e_road_lane_count(&d), 0);
-    E_CHECK_EQ_INT(e_road_nearest_lane(&d, FX(31), FX(24), 0x8000u, FX(8), NULL), E_ROAD_NONE);
+    E_CHECK_EQ_INT(e_road_nearest_lane(&d, FX(31), 0, FX(24), 0x8000u, FX(8), NULL), E_ROAD_NONE);
     E_CHECK_EQ_INT(e_road_next_lane(&d, 0, 0), E_ROAD_NONE);
 }
 
@@ -114,38 +114,38 @@ E_TEST(nearest_lane)
     int l;
     /* At the spawn point (31, 24) facing south: the southbound lane, which runs
      * 2 m west of the centre line (x = 30 m) from the north dead end (z = 4). */
-    l = e_road_nearest_lane(D, FX(31), FX(24), 0x8000u, FX(8), &along);
+    l = e_road_nearest_lane(D, FX(31), 0, FX(24), 0x8000u, FX(8), &along);
     E_REQUIRE(l >= 0);
     E_CHECK_EQ_INT(e_road_lane_at(D, l)->heading, 0x8000u);
     E_CHECK_EQ_INT(E_ROAD_POS_TO_FX(e_road_lane_at(D, l)->x0), FX(30));
     E_CHECK_EQ_INT(along, FX(20));
     /* Facing north: the northbound lane on the east side, 4 m from its start. */
-    l = e_road_nearest_lane(D, FX(31), FX(24), 0, FX(8), &along);
+    l = e_road_nearest_lane(D, FX(31), 0, FX(24), 0, FX(8), &along);
     E_REQUIRE(l >= 0);
     E_CHECK_EQ_INT(e_road_lane_at(D, l)->heading, 0);
     E_CHECK_EQ_INT(E_ROAD_POS_TO_FX(e_road_lane_at(D, l)->x0), FX(34));
     E_CHECK_EQ_INT(along, FX(4));
     /* 30 degrees off still finds the southbound lane; 70 degrees does not. */
-    l = e_road_nearest_lane(D, FX(31), FX(24), (e_angle)(0x8000u + E_ANGLE_DEG(30)), FX(8), NULL);
+    l = e_road_nearest_lane(D, FX(31), 0, FX(24), (e_angle)(0x8000u + E_ANGLE_DEG(30)), FX(8), NULL);
     E_REQUIRE(l >= 0);
     E_CHECK_EQ_INT(e_road_lane_at(D, l)->heading, 0x8000u);
-    l = e_road_nearest_lane(D, FX(31), FX(24), (e_angle)(0x8000u + E_ANGLE_DEG(70)), FX(8), NULL);
+    l = e_road_nearest_lane(D, FX(31), 0, FX(24), (e_angle)(0x8000u + E_ANGLE_DEG(70)), FX(8), NULL);
     E_CHECK(l < 0 || e_road_lane_at(D, l)->heading != 0x8000u);
     /* Facing east from there: the eastbound lanes are 10.4 m away or more. */
-    E_CHECK_EQ_INT(e_road_nearest_lane(D, FX(31), FX(24), 0xC000u, FX(8), NULL), E_ROAD_NONE);
-    l = e_road_nearest_lane(D, FX(31), FX(24), 0xC000u, FX(12), &along);
+    E_CHECK_EQ_INT(e_road_nearest_lane(D, FX(31), 0, FX(24), 0xC000u, FX(8), NULL), E_ROAD_NONE);
+    l = e_road_nearest_lane(D, FX(31), 0, FX(24), 0xC000u, FX(12), &along);
     E_REQUIRE(l >= 0);
     E_CHECK_EQ_INT(e_road_lane_at(D, l)->heading, 0xC000u);
     E_CHECK_EQ_INT(along, FX(24)); /* the end of the western branch, at x = 28 */
     /* Far off the map: nothing; a huge radius is clamped, not overflowed. */
-    E_CHECK_EQ_INT(e_road_nearest_lane(D, FX(-500), FX(-500), 0, FX(8), NULL), E_ROAD_NONE);
-    E_CHECK(e_road_nearest_lane(D, FX(-500), FX(-500), 0x8000u, FX(30000), NULL) >= 0);
-    E_CHECK_EQ_INT(e_road_nearest_lane(D, FX(31), FX(24), 0x8000u, -1, NULL), E_ROAD_NONE);
+    E_CHECK_EQ_INT(e_road_nearest_lane(D, FX(-500), 0, FX(-500), 0, FX(8), NULL), E_ROAD_NONE);
+    E_CHECK(e_road_nearest_lane(D, FX(-500), 0, FX(-500), 0x8000u, FX(30000), NULL) >= 0);
+    E_CHECK_EQ_INT(e_road_nearest_lane(D, FX(31), 0, FX(24), 0x8000u, -1, NULL), E_ROAD_NONE);
 }
 
 E_TEST(lane_points)
 {
-    int l = e_road_nearest_lane(D, FX(31), FX(24), 0x8000u, FX(8), NULL);
+    int l = e_road_nearest_lane(D, FX(31), 0, FX(24), 0x8000u, FX(8), NULL);
     e_fx x, z, len;
     e_angle h = 0;
     e_road_lane_info info;
@@ -177,8 +177,8 @@ E_TEST(lane_points)
 
 E_TEST(next_lane)
 {
-    int south = e_road_nearest_lane(D, FX(31), FX(24), 0x8000u, FX(8), NULL);
-    int north = e_road_nearest_lane(D, FX(33), FX(24), 0, FX(8), NULL);
+    int south = e_road_nearest_lane(D, FX(31), 0, FX(24), 0x8000u, FX(8), NULL);
+    int north = e_road_nearest_lane(D, FX(33), 0, FX(24), 0, FX(8), NULL);
     int seen[8] = { 0 };
     unsigned c;
     E_REQUIRE(south >= 0 && north >= 0);
@@ -234,7 +234,7 @@ E_TEST(every_lane_and_node_is_consistent)
 E_TEST(random_drive_stays_on_the_road)
 {
     int visited = 0;
-    int l = e_road_nearest_lane(D, FX(31), FX(24), 0x8000u, FX(8), NULL);
+    int l = e_road_nearest_lane(D, FX(31), 0, FX(24), 0x8000u, FX(8), NULL);
     E_REQUIRE(l >= 0);
     E_CHECK_EQ_INT(drive(D, l, 200, 1u, &visited), 0);
     E_CHECK_EQ_INT(visited, 8); /* every lane of the crossing */

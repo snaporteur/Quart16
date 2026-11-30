@@ -1,8 +1,7 @@
 {
-  "format": "tinyengine.scene", "version": 2,
+  "format": "tinyengine.scene", "version": 3,
   "size": [16, 16],
   "pvs": false,
-  "roads": false,
   "environment": {
     "sky": "#303030",
     "fog": { "enabled": false }

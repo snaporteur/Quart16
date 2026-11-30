@@ -2235,7 +2235,9 @@ dependencies = [
  "anyhow",
  "clap",
  "image",
+ "serde_json",
  "tempfile",
+ "tinyengine-formats",
 ]
 
 [[package]]

@@ -2,7 +2,8 @@
 
 use anyhow::{Result, bail};
 
-use super::MAX_ROAD_WIDTH_CELLS;
+/// Widest road, in cells: a run across a road longer than this is a junction.
+pub(super) const MAX_ROAD_WIDTH_CELLS: usize = 8;
 
 /// What a cell is to the road graph (see the module documentation).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -155,7 +156,7 @@ fn components(class: &[Class], w: usize, h: usize) -> Result<(Vec<usize>, Vec<(C
             bail!(
                 "roads: the {what} at cells ({}, {})-({}, {}) is not a rectangle (cell ({}, {}) \
                  is not part of it): roads must be straight strips of constant width meeting in \
-                 rectangular junctions; fix the map or set roads = false",
+                 rectangular junctions; fix the map",
                 r.x0,
                 r.z0,
                 r.x1,

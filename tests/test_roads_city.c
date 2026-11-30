@@ -97,10 +97,10 @@ E_TEST(nearest_lane_finds_every_lane)
         e_angle h;
         e_fx len = e_road_lane_point(D, i, 0, NULL, NULL, NULL);
         e_road_lane_point(D, i, len / 2, &x, &z, &h);
-        E_CHECK_EQ_INT(e_road_nearest_lane(D, x, z, h, FX(3), &along), i);
+        E_CHECK_EQ_INT(e_road_nearest_lane(D, x, 0, z, h, FX(3), &along), i);
         E_CHECK_EQ_INT(along, len / 2);
         /* Facing the other way: its reverse. */
-        E_CHECK_EQ_INT(e_road_nearest_lane(D, x, z, (e_angle)(h + 0x8000u), FX(5), NULL),
+        E_CHECK_EQ_INT(e_road_nearest_lane(D, x, 0, z, (e_angle)(h + 0x8000u), FX(5), NULL),
                        e_road_lane_at(D, i)->reverse);
     }
 }
@@ -115,6 +115,28 @@ E_TEST(nodes_have_exits)
         const e_road_node *n = e_road_node_at(D, l->from);
         int32_t ex = (int32_t)l->x0 - n->x, ez = (int32_t)l->z0 - n->z;
         E_CHECK(e_road_exit_count(D, i) >= 1);
-        E_CHECK(ex >= -(int32_t)n->hx && ex <= n->hx && ez >= -(int32_t)n->hz && ez <= n->hz);
+        E_CHECK(ex >= -(int32_t)n->radius && ex <= n->radius && ez >= -(int32_t)n->radius &&
+                ez <= n->radius);
     }
+}
+
+/* Following the routes from any lane leads to any node, and no way is longer
+ * than the number of nodes. */
+E_TEST(routes_lead_everywhere)
+{
+    int lane, node, longest = 0;
+    for (lane = 0; lane < DATA_ROAD_LANE_COUNT; lane++) {
+        for (node = 0; node < DATA_ROAD_NODE_COUNT; node++) {
+            int at = lane, steps = 0;
+            while (e_road_lane_at(D, at)->to != node && steps <= DATA_ROAD_NODE_COUNT) {
+                at = e_road_lane_towards(D, at, node);
+                E_REQUIRE(at != E_ROAD_NONE);
+                steps++;
+            }
+            E_CHECK(e_road_lane_at(D, at)->to == node);
+            if (steps > longest) longest = steps;
+        }
+    }
+    printf("  longest way: %d junctions\n", longest);
+    E_CHECK_EQ_INT(e_road_lane_towards(D, 0, DATA_ROAD_NODE_COUNT), E_ROAD_NONE);
 }

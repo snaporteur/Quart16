@@ -2,7 +2,9 @@
 //! hand: the textures and the terrain grids of the scenes.
 //!
 //! - `textures.rs` draws `textures/*.png`.
-//! - `maps/` lays out `scenes/<name>.scene.{ground,heights,flags}.pgm`.
+//! - `maps/` lays out `scenes/<name>.scene.{ground,heights,flags,walk}.pgm` and `.traffic.bin`.
+//! - `roads/` derives these last two from the streets; `--convert` does it once for a scene file
+//!   of version 2.
 //!
 //! The scene and object JSON files, the cutscenes and the font are not generated.
 //!
@@ -12,6 +14,7 @@
 
 mod maps;
 mod output;
+mod roads;
 mod terrain;
 mod textures;
 
@@ -28,7 +31,12 @@ use output::{Asset, State};
 #[command(version)]
 struct Cli {
     /// Assets directory (receives textures/ and scenes/). It must exist.
-    assets_dir: PathBuf,
+    #[arg(required_unless_present = "convert")]
+    assets_dir: Option<PathBuf>,
+    /// Instead: bring scene files of version 2 to version 3, making their traffic and walk
+    /// files from the materials named `road` and `sidewalk`.
+    #[arg(long, num_args = 1.., conflicts_with = "assets_dir")]
+    convert: Vec<PathBuf>,
     /// Write nothing: report each file that differs from the generated one, and fail if any
     /// does.
     #[arg(long)]
@@ -36,7 +44,7 @@ struct Cli {
 }
 
 /// Every file the tool is responsible for.
-fn generated_assets() -> Vec<Asset> {
+fn generated_assets() -> Result<Vec<Asset>> {
     let mut assets = Vec::new();
     for (name, image) in textures::all() {
         assets.push(Asset::texture(format!("textures/{name}.png"), image));
@@ -50,8 +58,18 @@ fn generated_assets() -> Vec<Asset> {
             Some(flags) => Asset::grid(path("flags"), flags),
             None => Asset::no_file(path("flags")),
         });
+        let (traffic, walk) = terrain.ways()?;
+        assets.push(match walk {
+            Some(walk) => Asset::grid(path("walk"), walk),
+            None => Asset::no_file(path("walk")),
+        });
+        let file = format!("scenes/{name}.scene.traffic.bin");
+        assets.push(match traffic.nodes.is_empty() {
+            true => Asset::no_file(file),
+            false => Asset::bytes(file, traffic.to_bytes()),
+        });
     }
-    assets
+    Ok(assets)
 }
 
 /// Compares `dir` with the generated files. Returns whether everything matches.
@@ -103,11 +121,14 @@ fn write(dir: &Path, assets: &[Asset]) -> Result<bool> {
 }
 
 fn run(cli: &Cli) -> Result<bool> {
-    let dir = &cli.assets_dir;
+    for path in &cli.convert {
+        roads::convert(path)?;
+    }
+    let Some(dir) = &cli.assets_dir else { return Ok(true) };
     if !dir.is_dir() {
         bail!("{} is not a directory", dir.display());
     }
-    let assets = generated_assets();
+    let assets = generated_assets()?;
     if cli.check { check(dir, &assets) } else { write(dir, &assets) }
 }
 
@@ -158,8 +179,9 @@ mod tests {
     #[test]
     fn a_missing_assets_directory_is_an_error() {
         let dir = tempfile::tempdir().unwrap();
-        let cli = Cli { assets_dir: dir.path().join("nowhere"), check: false };
+        let cli =
+            Cli { assets_dir: Some(dir.path().join("nowhere")), convert: Vec::new(), check: false };
         assert!(run(&cli).is_err());
-        assert!(!cli.assets_dir.exists());
+        assert!(!dir.path().join("nowhere").exists());
     }
 }

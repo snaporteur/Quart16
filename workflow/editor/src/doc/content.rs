@@ -1,5 +1,5 @@
-//! What a file holds. A scene document is several files: the scene, its terrain grids and its
-//! loadgroups.
+//! What a file holds. A scene document is several files: the scene, its terrain grids, its
+//! traffic and its loadgroups.
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -13,6 +13,7 @@ use tinyengine_formats::object::{MAP_BLOCKS, OBJECT_SUFFIX, Object};
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
+use tinyengine_formats::traffic::Traffic;
 use tinyengine_formats::write;
 
 use super::Kind;
@@ -27,6 +28,8 @@ pub struct Scene {
     pub file: SceneFile,
     /// Shared between the snapshots of the history.
     pub grids: Arc<TerrainGrids>,
+    /// Where the cars drive, shared likewise.
+    pub traffic: Arc<Traffic>,
     /// The loadgroups by name, alphabetical.
     pub groups: Vec<(String, GroupFile)>,
     /// Its name, which the names of its blocks start with.
@@ -125,9 +128,10 @@ pub fn group_files(scene: &Path) -> Result<Vec<(String, PathBuf)>> {
     Ok(out)
 }
 
-/// The grid files of a scene file, whether they exist or not.
-pub fn grid_files(scene: &Path) -> [PathBuf; 3] {
-    ["ground", "heights", "flags"].map(|k| scene.with_extension(format!("{k}.pgm")))
+/// The grid and traffic files of a scene file, whether they exist or not.
+pub fn grid_files(scene: &Path) -> [PathBuf; 5] {
+    ["ground.pgm", "heights.pgm", "flags.pgm", "walk.pgm", "traffic.bin"]
+        .map(|k| scene.with_extension(k))
 }
 
 fn group_path(scene: &Path, group: &str) -> PathBuf {
@@ -158,6 +162,7 @@ impl Content {
                 let [w, h] = file.size;
                 let grids = TerrainGrids::load(&path.with_extension(""), w, h)
                     .with_context(|| format!("scene {}: terrain", path.display()))?;
+                let traffic = Traffic::load(&path.with_extension(""))?;
                 let groups = group_files(path)?
                     .into_iter()
                     .map(|(name, p)| Ok((name, GroupFile::read(&p)?)))
@@ -169,7 +174,15 @@ impl Content {
                 let name = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
                 let name = name.trim_end_matches(SCENE_SUFFIX).to_string();
                 let cutscenes = cutscenes(path, &name);
-                Self::Scene(Scene { file, grids: Arc::new(grids), groups, name, blocks, cutscenes })
+                Self::Scene(Scene {
+                    file,
+                    grids: Arc::new(grids),
+                    traffic: Arc::new(traffic),
+                    groups,
+                    name,
+                    blocks,
+                    cutscenes,
+                })
             }
         })
     }
@@ -225,6 +238,9 @@ impl Content {
                 if a.grids != b.grids {
                     let [w, h] = a.file.size;
                     a.grids.save(&path.with_extension(""), w, h)?;
+                }
+                if a.traffic != b.traffic {
+                    a.traffic.save(&path.with_extension(""))?;
                 }
                 Ok(())
             }

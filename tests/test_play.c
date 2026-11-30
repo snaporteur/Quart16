@@ -78,13 +78,10 @@ static const e_actors_config my_actors = { my_actor_types, MY_NACTORS, MY_ACTORS
                                            MY_INTENT_WAVE };
 static const e_vehicles_config my_vehicles = { my_vehicle_types, MY_NVEHICLES, MY_VEHICLES };
 
-static const uint8_t my_pavement[] = { DATA_GROUND_SIDEWALK };
-static const uint8_t my_road[] = { DATA_GROUND_ROAD };
 static const uint8_t my_walkers[] = { MY_STROLLER, MY_HERO };
 static const uint8_t my_traffic_types[] = { MY_BUGGY, MY_TRUCK };
 
 static const e_ai_config my_ai = {
-    .walk_grounds = my_pavement, .nwalk_grounds = 1,
     .walker_types = my_walkers, .nwalker_types = 2, .walkers = 6, .free_actors = 2,
     .spawn_min_dist = E_FX(18), .spawn_max_dist = E_FX(24), .despawn_dist = E_FX(34),
     .spawn_period = 3, .spawn_tries = 8, .hidden_limit = 60, .corpse_hidden_limit = 10,
@@ -97,7 +94,6 @@ static const e_ai_config my_ai = {
 };
 
 static const e_traffic_config my_traffic = {
-    .road_grounds = my_road, .nroad_grounds = 1,
     .vehicle_types = my_traffic_types, .nvehicle_types = 2,
     .driver_types = my_walkers, .ndriver_types = 1,
     .vehicles = 3, .free_vehicles = 1,

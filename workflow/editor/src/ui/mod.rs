@@ -1291,21 +1291,24 @@ mod tests {
         paint(&mut d, "grass");
         d.editor.paint_radius = 32.0;
         d.click(1, Vec3::new(32.0, 4.0, 32.0));
-        // A straight road of two cells.
-        paint(&mut d, "road");
-        d.editor.paint_radius = 0.0;
         let id = d.editor.active.unwrap();
         d.editor.edit_scene(id, |s| {
-            let mut g = s.grids.clone();
-            let mut m = s.file.terrain.materials.clone();
-            for z in 0..32 {
-                for x in [31.0, 33.0] {
-                    let at = Vec2::new(x, z as f32 * 2.0 + 1.0);
-                    let what = crate::doc::terrain::Paint::Material("road".into());
-                    crate::doc::terrain::paint(&mut g, &mut m, s.file.size, at, 0.0, &what);
-                }
+            let t = Arc::make_mut(&mut s.traffic);
+            let units = tinyengine_formats::traffic::units;
+            for (id, z) in [(1, 4.0), (2, 60.0)] {
+                let (x, z) = (units(32.0), units(z));
+                t.nodes.push(tinyengine_formats::traffic::Node {
+                    id,
+                    flags: 0,
+                    x,
+                    y: 64,
+                    z,
+                    radius: 0,
+                });
             }
-            (s.grids, s.file.terrain.materials) = (g, m);
+            let (width, speed) = (tinyengine_formats::traffic::LANE_WIDTH, 0);
+            let link = tinyengine_formats::traffic::Link { a: 1, b: 2, ab: 1, ba: 1, width, speed };
+            t.links.push(link);
         });
         d.editor.tool = super::map::Tool::Displacement;
         d.editor.brush.force = 2.0;

@@ -270,13 +270,14 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
         AssetKind::Scene => {
             let (w, h) = (32, 32);
             let file: SceneFile = serde_json::from_value(json!({
-                "format": "tinyengine.scene", "version": 2, "size": [w, h],
+                "format": "tinyengine.scene", "version": 3, "size": [w, h],
                 "terrain": { "materials": [material] },
                 "spawns": { "start": { "pos": [w, h] } } }))?;
             let grids = TerrainGrids {
                 ground: vec![0; w * h],
                 corners: vec![[NEW_GROUND; 4]; w * h],
                 flags: vec![0; w * h],
+                walk: vec![0; w * h],
             };
             grids.save(&path.with_extension(""), w, h)?;
             write::save(&path, &file)

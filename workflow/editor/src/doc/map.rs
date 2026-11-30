@@ -365,6 +365,7 @@ pub fn resize(s: &mut Scene, [w, h]: [usize; 2]) {
             g.ground.push(old.ground[i]);
             g.corners.push(if inside { old.corners[i] } else { [edge; 4] });
             g.flags.push(if inside { old.flags[i] } else { 0 });
+            g.walk.push(if inside { old.walk[i] } else { 0 });
         }
     }
     s.grids = Arc::new(g);

@@ -287,9 +287,9 @@ pub(super) const E_ROAD_NODE: CStruct = CStruct {
     name: "e_road_node",
     fields: &[
         ("x", U16),
+        ("y", U16),
         ("z", U16),
-        ("hx", U16),
-        ("hz", U16),
+        ("radius", U16),
         ("first_lane", U16),
         ("nout", U8),
         ("flags", U8),
@@ -302,6 +302,8 @@ pub(super) const E_ROAD_LANE: CStruct = CStruct {
         ("z0", U16),
         ("x1", U16),
         ("z1", U16),
+        ("y0", U16),
+        ("y1", U16),
         ("length", U16),
         ("heading", Angle),
         ("dx", I16),
@@ -309,13 +311,25 @@ pub(super) const E_ROAD_LANE: CStruct = CStruct {
         ("from", U16),
         ("to", U16),
         ("reverse", U16),
+        ("first_exit", U16),
+        ("nexit", U8),
         ("width", U8),
-        ("flags", U8),
+        ("speed", U8),
+        ("pad", U8),
     ],
 };
 pub(super) const E_ROAD_GRAPH: CStruct = CStruct {
     name: "e_road_graph",
-    fields: &[("nodes", Ptr), ("lanes", Ptr), ("nnodes", U16), ("nlanes", U16)],
+    fields: &[
+        ("nodes", Ptr),
+        ("lanes", Ptr),
+        ("exits", Ptr),
+        ("routes", Ptr),
+        ("chunk_first", Ptr),
+        ("chunk_lanes", Ptr),
+        ("nnodes", U16),
+        ("nlanes", U16),
+    ],
 };
 pub(super) const E_GAME_DATA: CStruct = CStruct {
     name: "e_game_data",
@@ -682,8 +696,8 @@ mod tests {
         assert_eq!(E_FONT.size(), 12);
         assert_eq!(E_SPAWN.size(), 16);
         assert_eq!(E_ROAD_NODE.size(), 12);
-        assert_eq!(E_ROAD_LANE.size(), 24);
-        assert_eq!(E_ROAD_GRAPH.size(), 12);
+        assert_eq!(E_ROAD_LANE.size(), 32);
+        assert_eq!(E_ROAD_GRAPH.size(), 28);
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 80);
@@ -692,7 +706,7 @@ mod tests {
         assert_eq!(E_CUT_SUBTITLE.layout(8).0, 24);
         assert_eq!(E_CUTSCENE.layout(8).0, 48);
         assert_eq!(E_FONT.layout(8).0, 24);
-        assert_eq!(E_ROAD_GRAPH.layout(8).0, 24);
+        assert_eq!(E_ROAD_GRAPH.layout(8).0, 56);
     }
 
     #[test]

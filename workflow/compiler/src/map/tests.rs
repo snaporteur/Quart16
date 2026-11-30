@@ -10,8 +10,8 @@ use super::instances::chunk_bounds;
 use super::terrain::cell_flags;
 use super::{MapContext, Sphere, build_map, spawn};
 use crate::ir::{
-    CELL_NO_FLOOR, CELL_SLOPED, CELL_STEEP, CHUNK_CELLS, IrCell, IrChunk, IrInstance, IrMap,
-    IrPlane, IrProp, VOL_BLOCKS, VOL_ZONE, rotate_y, rotate_ypr, to_fx,
+    CELL_CROSSING, CELL_NO_FLOOR, CELL_SLOPED, CELL_STEEP, CELL_WALK, CHUNK_CELLS, IrCell, IrChunk,
+    IrInstance, IrMap, IrPlane, IrProp, VOL_BLOCKS, VOL_ZONE, rotate_y, rotate_ypr, to_fx,
 };
 use crate::light::Lighting;
 use crate::source::pgm::Pgm;
@@ -30,7 +30,7 @@ const TEXT_NAMES: [&str; 2] = ["bakery", "florist"];
 fn scene(w: usize, h: usize, extra: serde_json::Value) -> serde_json::Value {
     let n = w * h;
     let mut s = json!({
-        "format": "tinyengine.scene", "version": 2,
+        "format": "tinyengine.scene", "version": 3,
         "size": [w, h],
         "terrain": {
             "materials": ["road", "sidewalk", "grass", "concrete"],
@@ -55,6 +55,7 @@ fn write(dir: &Path, mut v: serde_json::Value) -> std::path::PathBuf {
         t.remove(k).map(|a| a.as_array().unwrap().clone()).unwrap_or_default()
     };
     let (ground, heights, flags) = (take(t, "ground"), take(t, "heights"), take(t, "flags"));
+    let walk = take(t, "walk");
     let byte = |v: &serde_json::Value| v.as_u64().unwrap() as u8;
     let grids = TerrainGrids {
         ground: ground.iter().map(byte).collect(),
@@ -66,16 +67,20 @@ fn write(dir: &Path, mut v: serde_json::Value) -> std::path::PathBuf {
             })
             .collect(),
         flags: flags.iter().map(byte).collect(),
+        walk: walk.iter().map(byte).collect(),
     };
     let size = v["size"].as_array().unwrap().clone();
     let (w, h) = (size[0].as_u64().unwrap() as usize, size[1].as_u64().unwrap() as usize);
     let path = dir.join("t.scene.json");
     std::fs::write(&path, v.to_string()).unwrap();
-    let [g, hs, fl] = grids.to_images(w, h);
+    let [g, hs, fl, wk] = grids.to_images(w, h);
     g.save(&dir.join("t.scene.ground.pgm")).unwrap();
     hs.save(&dir.join("t.scene.heights.pgm")).unwrap();
     if !grids.flags.is_empty() {
         fl.save(&dir.join("t.scene.flags.pgm")).unwrap();
+    }
+    if !grids.walk.is_empty() {
+        wk.save(&dir.join("t.scene.walk.pgm")).unwrap();
     }
     path
 }
@@ -410,4 +415,25 @@ fn errors_are_clear() {
     assert!(err(scene(16, 16, p)).contains("not a 32-bit integer"));
     let fog = json!({ "environment": { "fog": { "start": 20, "end": 10 } } });
     assert!(err(scene(16, 16, fog)).contains("fog"));
+}
+
+#[test]
+fn walk_becomes_cell_bits_where_one_can_stand() {
+    let mut v = scene(16, 16, json!({}));
+    v["terrain"]["walk"] = json!([1, 2, 0].into_iter().cycle().take(256).collect::<Vec<u8>>());
+    let (_, m) = build(v.clone()).unwrap();
+    let flags = |m: &IrMap, x, z| m.cell(x, z).unwrap().flags & (CELL_WALK | CELL_CROSSING);
+    assert_eq!(flags(&m, 0, 0), CELL_WALK);
+    assert_eq!(flags(&m, 1, 0), CELL_WALK | CELL_CROSSING);
+    assert_eq!(flags(&m, 2, 0), 0);
+    // The wall of a tower takes the cells whose centre it covers, unless it can disappear.
+    v["terrain"]["walk"] = json!(vec![1; 256]);
+    v["entities"] = json!([{ "id": "t", "object": "tower", "pos": [9.0, 0.0, 9.0] }]);
+    let (_, m) = build(v.clone()).unwrap();
+    assert_eq!((flags(&m, 4, 4), flags(&m, 6, 4)), (0, CELL_WALK));
+    // Well above the head, it takes nothing.
+    v["entities"][0]["pos"][1] = json!(2.0);
+    assert_eq!(flags(&build(v.clone()).unwrap().1, 4, 4), CELL_WALK);
+    v["terrain"]["walk"][5] = json!(3);
+    assert!(format!("{:#}", build(v).unwrap_err()).contains("cell (5, 0)"));
 }

@@ -117,6 +117,10 @@ pub const CELL_NO_FLOOR: u8 = 0x04;
 pub const CELL_SLOPED: u8 = 0x10;
 /// `E_CELL_STEEP`: a triangle of the slope rises more than 45 degrees (a wall).
 pub const CELL_STEEP: u8 = 0x20;
+/// `E_CELL_WALK`: pedestrians may walk there.
+pub const CELL_WALK: u8 = 0x40;
+/// `E_CELL_CROSSING`: a pedestrian crossing (with [`CELL_WALK`]).
+pub const CELL_CROSSING: u8 = 0x80;
 /// `E_VOL_BLOCKS`: the volume blocks movement and the ray.
 pub const VOL_BLOCKS: u8 = 0x01;
 /// `E_VOL_ZONE`: the volume is a zone.

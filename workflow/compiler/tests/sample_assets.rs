@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use serde_json::{Value, json};
 use tinyengine_compiler::compile::{Compiled, compile, compile_project};
 use tinyengine_compiler::ir::{
-    FACE_HORIZONTAL, IrGame, MAT_UNLIT, NODE_DEAD_END, NODE_JUNCTION, PVS_MASKS, ROAD_DIR_SHIFT,
-    ROAD_POS_ONE, degrees_to_angle,
+    CELL_CROSSING, CELL_WALK, FACE_HORIZONTAL, IrGame, MAT_UNLIT, NODE_DEAD_END, NODE_JUNCTION,
+    PVS_MASKS, ROAD_DIR_SHIFT, ROAD_POS_ONE, degrees_to_angle,
 };
 use tinyengine_compiler::{emit_c, report};
 
@@ -517,6 +517,9 @@ fn sample_map_has_roads_sidewalks_buildings_and_a_ramp() {
     // Road crossing at height 0, sidewalks one 0.25 m step up.
     assert_eq!((cell(15, 3).height, cell(15, 3).ground), (0, road));
     assert_eq!((cell(12, 3).height, cell(12, 3).ground), (1, sidewalk));
+    // Pedestrians walk on the sidewalk, and cross before the junction.
+    assert_eq!((cell(12, 3).flags, cell(15, 3).flags), (CELL_WALK, 0));
+    assert_eq!(cell(15, 13).flags, CELL_WALK | CELL_CROSSING);
     // A building footprint: ground level, not drawn; the walls are the building's collision
     // volume, 9 m above the kerb (X 8-16, Z 8-16 m).
     assert_eq!((cell(5, 5).height, cell(5, 5).flags), (1, 0x04));
@@ -682,8 +685,8 @@ fn check_road_graph(g: &IrGame) {
         // Every exit is reachable through the end node on road cells.
         let exits = r.exits(i);
         assert!(!exits.is_empty());
-        for e in exits {
-            let s = &r.lanes[e];
+        for &e in exits {
+            let s = &r.lanes[usize::from(e)];
             segment_on_road(g, b, (i64::from(s.x0), i64::from(s.z0)))
                 .unwrap_or_else(|p| panic!("lane {i} -> {e} leaves the road at {p:?}"));
         }
@@ -723,8 +726,8 @@ fn city_road_graph_is_connected_and_stays_on_the_roads() {
             }
             let (px, pz) = (x * 32 + 16, z * 32 + 16);
             let in_node = r.nodes.iter().any(|n| {
-                (px - i64::from(n.x)).abs() <= i64::from(n.hx)
-                    && (pz - i64::from(n.z)).abs() <= i64::from(n.hz)
+                (px - i64::from(n.x)).abs() <= i64::from(n.radius)
+                    && (pz - i64::from(n.z)).abs() <= i64::from(n.radius)
             });
             let near_lane = r.lanes.iter().any(|l| {
                 let (x0, x1) = (i64::from(l.x0.min(l.x1)), i64::from(l.x0.max(l.x1)));
@@ -740,12 +743,38 @@ fn city_road_graph_is_connected_and_stays_on_the_roads() {
 }
 
 #[test]
-fn roads_can_be_disabled() {
-    let c = sample_with(|v| v["roads"] = json!(false)).unwrap();
+fn a_scene_without_the_files_has_no_traffic_and_no_pavement() {
+    let (_d, tmp) = copy_assets();
+    for f in ["traffic.bin", "walk.pgm"] {
+        std::fs::remove_file(tmp.join(format!("scenes/test.scene.{f}"))).unwrap();
+    }
+    let c = compile_project(&tmp, "test.project.json").unwrap();
     assert!(c.game.start().roads.nodes.is_empty());
+    let walk = |c: &tinyengine_compiler::ir::IrCell| c.flags & CELL_WALK != 0;
+    assert!(!c.game.start().map.chunks.iter().flat_map(|c| &c.cells).any(walk));
     let data_c = emit_c::emit_data_c(&c.game);
     assert!(data_c.contains(".roads=NULL"));
     assert!(!data_c.contains("s_road_nodes"));
+}
+
+#[test]
+fn materials_have_no_meaning_for_the_traffic() {
+    let (_d, tmp) = copy_assets();
+    edit(&tmp.join("project.json"), |v| {
+        let m = v["materials"].as_object_mut().unwrap();
+        for (old, new) in [("road", "asphalt"), ("sidewalk", "paving")] {
+            let found = m[old].clone();
+            m.insert(new.into(), found);
+        }
+    });
+    for s in ["test", "city"] {
+        edit(&tmp.join(format!("scenes/{s}.scene.json")), |v| {
+            v["terrain"]["materials"][0] = json!("asphalt");
+            v["terrain"]["materials"][1] = json!("paving");
+        });
+    }
+    let (a, b) = (compile_project(&tmp, "test.project.json").unwrap(), sample());
+    assert_eq!(a.game.start().roads.lanes, b.game.start().roads.lanes);
 }
 
 #[test]
@@ -814,7 +843,7 @@ fn city_lamps_hang_over_straight_road() {
             n += 1;
             let (x, z) = (ox + f64::from(i.x) / 256.0, oz + f64::from(i.z) / 256.0);
             let c = g.start().map.cell((x / 2.0) as i64, (z / 2.0) as i64).unwrap();
-            assert_eq!((c.ground, c.flags), (sidewalk, 0), "lamp at ({x}, {z})");
+            assert_eq!((c.ground, c.flags), (sidewalk, CELL_WALK), "lamp at ({x}, {z})");
             assert_eq!(i.y, i16::from(c.height) * 64, "lamp at ({x}, {z}) on its cell");
             let (dx, dz) = tinyengine_compiler::ir::rotate_y(0.0, -1.3, i.yaw);
             let (tx, tz) = (x + dx, z + dz);
@@ -822,7 +851,8 @@ fn city_lamps_hang_over_straight_road() {
             assert!(on_road(&g, (tx * one) as i64, (tz * one) as i64), "lamp at ({x}, {z}): arm");
             for node in g.start().roads.nodes.iter().filter(|n| n.flags & NODE_JUNCTION != 0) {
                 let (nx, nz) = (f64::from(node.x) / one, f64::from(node.z) / one);
-                let (hx, hz) = (f64::from(node.hx) / one + 2.0, f64::from(node.hz) / one + 2.0);
+                let r = f64::from(node.radius) / one + 2.0;
+                let (hx, hz) = (r, r);
                 assert!(
                     (tx - nx).abs() > hx || (tz - nz).abs() > hz,
                     "lamp at ({x}, {z}): arm over the junction at ({nx}, {nz})"

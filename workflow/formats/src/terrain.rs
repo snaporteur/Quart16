@@ -1,6 +1,7 @@
 //! The terrain grids of a scene (`docs/formats.md` §4.1), binary PGM images next to the scene
 //! file: `<name>.scene.ground.pgm` (one pixel per cell), `<name>.scene.heights.pgm` (a 2 x 2
-//! block of corners `nw ne / sw se` per cell) and the optional `<name>.scene.flags.pgm`.
+//! block of corners `nw ne / sw se` per cell) and the optional `<name>.scene.flags.pgm` and
+//! `<name>.scene.walk.pgm` (where pedestrians may go).
 
 use std::path::{Path, PathBuf};
 
@@ -10,6 +11,11 @@ use super::pgm::Pgm;
 
 /// Scene `flags` bit: do not draw the cell top (an object covers it).
 pub const SCENE_FLAG_NO_DRAW: u8 = 1;
+
+/// Values of the `walk` grid: pedestrians may not go there, may, or may cross a road there.
+pub const WALK_NONE: u8 = 0;
+pub const WALK_PAVEMENT: u8 = 1;
+pub const WALK_CROSSING: u8 = 2;
 
 /// The file of a grid: `<prefix>.<kind>.pgm`, where `prefix` ends with `<name>.scene`.
 fn grid_path(prefix: &Path, kind: &str) -> PathBuf {
@@ -40,11 +46,13 @@ pub struct TerrainGrids {
     pub corners: Vec<[u8; 4]>,
     /// `SCENE_FLAG_*` bits.
     pub flags: Vec<u8>,
+    /// `WALK_*` values.
+    pub walk: Vec<u8>,
 }
 
 impl TerrainGrids {
     /// Reads the grids of `<prefix>.ground.pgm`, `<prefix>.heights.pgm` and the optional
-    /// `<prefix>.flags.pgm`, for a scene of `w` x `h` cells.
+    /// `<prefix>.flags.pgm` and `<prefix>.walk.pgm`, for a scene of `w` x `h` cells.
     pub fn load(prefix: &Path, w: usize, h: usize) -> Result<Self> {
         let file = |kind: &str| grid_path(prefix, kind);
         let sized = |p: Pgm, kind: &str, k: usize| -> Result<Vec<u8>> {
@@ -61,12 +69,21 @@ impl TerrainGrids {
         };
         let ground = sized(Pgm::load(&file("ground"))?, "ground", 1)?;
         let heights = sized(Pgm::load(&file("heights"))?, "heights", 2)?;
-        let flags_path = file("flags");
-        let flags = if flags_path.exists() {
-            sized(Pgm::load(&flags_path)?, "flags", 1)?
-        } else {
-            vec![0; w * h]
+        let optional = |kind: &str| -> Result<Vec<u8>> {
+            let path = file(kind);
+            if path.exists() { sized(Pgm::load(&path)?, kind, 1) } else { Ok(vec![0; w * h]) }
         };
+        let flags = optional("flags")?;
+        let walk = optional("walk")?;
+        if let Some(i) = walk.iter().position(|&v| v > WALK_CROSSING) {
+            bail!(
+                "the walk image holds {} at cell ({}, {}): 0 is forbidden, 1 is pavement, 2 is a \
+                 crossing",
+                walk[i],
+                i % w,
+                i / w
+            );
+        }
         let corners = (0..w * h)
             .map(|i| {
                 let (x, z) = (i % w, i / w);
@@ -74,27 +91,30 @@ impl TerrainGrids {
                 [at(0, 0), at(1, 0), at(0, 1), at(1, 1)]
             })
             .collect();
-        Ok(Self { ground, corners, flags })
+        Ok(Self { ground, corners, flags, walk })
     }
 
-    /// Writes the grids of a scene of `w` x `h` cells. The flags file is left out when every
-    /// flag is 0, unless there is one already.
+    /// Writes the grids of a scene of `w` x `h` cells. The flags and walk files are
+    /// left out when they only hold 0, unless there is one already.
     pub fn save(&self, prefix: &Path, w: usize, h: usize) -> Result<()> {
-        if [self.ground.len(), self.corners.len(), self.flags.len()] != [w * h; 3] {
+        if [self.ground.len(), self.corners.len(), self.flags.len(), self.walk.len()] != [w * h; 4]
+        {
             bail!("the terrain grids do not have {w}x{h} cells");
         }
-        let [ground, heights, flags] = self.to_images(w, h);
+        let [ground, heights, flags, walk] = self.to_images(w, h);
         ground.save(&grid_path(prefix, "ground"))?;
         heights.save(&grid_path(prefix, "heights"))?;
-        let path = grid_path(prefix, "flags");
-        if path.exists() || self.flags.iter().any(|&f| f != 0) {
-            flags.save(&path)?;
+        for (image, kind) in [(flags, "flags"), (walk, "walk")] {
+            let path = grid_path(prefix, kind);
+            if path.exists() || image.pixels.iter().any(|&f| f != 0) {
+                image.save(&path)?;
+            }
         }
         Ok(())
     }
 
-    /// The three images of these grids (`ground`, `heights`, `flags`) for `w` x `h` cells.
-    pub fn to_images(&self, w: usize, h: usize) -> [Pgm; 3] {
+    /// The images of these grids (`ground`, `heights`, `flags`, `walk`) for `w` x `h` cells.
+    pub fn to_images(&self, w: usize, h: usize) -> [Pgm; 4] {
         let mut heights = vec![0u8; 4 * w * h];
         for (i, c) in self.corners.iter().enumerate() {
             let (x, z) = (i % w, i / w);
@@ -106,6 +126,7 @@ impl TerrainGrids {
             Pgm { width: w, height: h, pixels: self.ground.clone() },
             Pgm { width: 2 * w, height: 2 * h, pixels: heights },
             Pgm { width: w, height: h, pixels: self.flags.clone() },
+            Pgm { width: w, height: h, pixels: self.walk.clone() },
         ]
     }
 }

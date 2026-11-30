@@ -1,9 +1,8 @@
 {
   "format": "tinyengine.scene",
-  "version": 2,
+  "version": 3,
   "size": [128, 128],
   "pvs": true,
-  "roads": true,
   "environment": { "sky": "#8cb8e0", "fog": { "enabled": true, "start": 12, "end": 26 } },
   "terrain": { "materials": ["road", "sidewalk", "grass", "concrete", "impact_spark"] },
   "spawns": { "start": { "pos": [131, 108], "yaw": 270 } },

@@ -120,24 +120,15 @@ static E_INLINE int e_ai__cell(e_fx v)
     return (int)(v >> E_CELL_SHIFT);
 }
 
-/* 1 when `ground` is one of the n listed. */
-static E_INLINE int e_ai__listed(const uint8_t *grounds, int n, uint8_t ground)
-{
-    int i;
-    for (i = 0; i < n; i++) {
-        if (grounds[i] == ground) {
-            return 1;
-        }
-    }
-    return 0;
-}
-
 /* ------------------------------------------------------------------------- */
 /* Walkers (e_ai_walk.c)                                                     */
 /* ------------------------------------------------------------------------- */
 
-/* Walkable cell (cx, cz), see e_ai_config.walk_grounds. */
-int e_ai__walkable(const struct e_ai *ai, const e_world *w, int cx, int cz);
+/* Walkable cell (cx, cz): a bit of the cell. */
+static E_INLINE int e_ai__walkable(const e_world *w, int cx, int cz)
+{
+    return (e_world_cell_at(w, cx, cz)->flags & E_CELL_WALK) != 0;
+}
 
 /* Flee mode until at least `seconds` from now (a later deadline already set is
  * kept). */

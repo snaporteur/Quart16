@@ -255,7 +255,12 @@ mod tests {
 
     fn flat(h: u8) -> Arc<TerrainGrids> {
         let n = SIZE[0] * SIZE[1];
-        Arc::new(TerrainGrids { ground: vec![0; n], corners: vec![[h; 4]; n], flags: vec![0; n] })
+        Arc::new(TerrainGrids {
+            ground: vec![0; n],
+            corners: vec![[h; 4]; n],
+            flags: vec![0; n],
+            walk: vec![0; n],
+        })
     }
 
     fn brush(mode: Mode) -> Brush {

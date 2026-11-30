@@ -199,26 +199,29 @@ static void e_traffic_brake(const e_vehicle *v, e_intent *it)
 }
 
 /* 1 when the point `dist` metres ahead of the vehicle's centre (behind when
- * negative) is on a road cell. */
-static int e_traffic_road_at(const e_traffic_config *cfg, const e_world *w, const e_vehicle *v,
-                             e_fx dist)
+ * negative) is on the road that stops at the end node of lane `l`. */
+static int e_traffic_road_at(const e_game_data *d, const e_road_lane_info *l,
+                             const e_vehicle *v, e_fx dist)
 {
+    const e_road_node *n = e_road_node_at(d, l->to);
     e_vec3 f = e_yaw_forward(v->heading);
-    const e_cell *c = e_world_cell_at_pos(w, v->body.x + e_fxmul(f.x, dist),
-                                          v->body.z + e_fxmul(f.z, dist));
-    return e_ai__listed(cfg->road_grounds, cfg->nroad_grounds, c->ground) &&
-           !(c->flags & E_CELL_SOLID);
+    e_fx x = v->body.x + e_fxmul(f.x, dist) - E_ROAD_POS_TO_FX(n->x);
+    e_fx z = v->body.z + e_fxmul(f.z, dist) - E_ROAD_POS_TO_FX(n->z);
+    e_fx r = E_ROAD_POS_TO_FX(n->radius);
+    return e_fxmul(x, l->dx) + e_fxmul(z, l->dz) < r &&
+           e_fxabs(e_fxmul(x, l->dz) - e_fxmul(z, l->dx)) < r;
 }
 
-/* The three-point turn of a dead end, from the heading `from`. Returns 1 while
+/* The three-point turn at the end of lane `from`. Returns 1 while
  * it goes on. */
-static int e_traffic_uturn(e_engine *e, e_vehicle *v, e_intent *it, e_angle from)
+static int e_traffic_uturn(e_engine *e, e_vehicle *v, e_intent *it,
+                           const e_road_lane_info *from)
 {
     const e_traffic_config *cfg = e_ai__module(e)->traffic->cfg;
     const e_vehicle_type *t = e_vehicle_type_of(e, v);
-    const e_world *w = e_engine_world(e);
+    const e_game_data *d = e_engine_world(e)->data;
     e_drive_brain *br = &v->brain;
-    int32_t turned = (int16_t)(e_angle)(v->heading - from);
+    int32_t turned = (int16_t)(e_angle)(v->heading - from->heading);
     const e_fx reach = t->half_l + E_FX(1);
     memset(it, 0, sizeof(*it));
     if (turned < 0) {
@@ -228,7 +231,7 @@ static int e_traffic_uturn(e_engine *e, e_vehicle *v, e_intent *it, e_angle from
         return 0;
     }
     if (br->timer == 0) {
-        if (turned >= E_ANGLE_DEG(85) || !e_traffic_road_at(cfg, w, v, reach)) {
+        if (turned >= E_ANGLE_DEG(85) || !e_traffic_road_at(d, from, v, reach)) {
             br->timer = 1;
         } else {
             it->turn = E_FX_ONE;
@@ -236,7 +239,7 @@ static int e_traffic_uturn(e_engine *e, e_vehicle *v, e_intent *it, e_angle from
             return 1;
         }
     }
-    if (!e_traffic_road_at(cfg, w, v, -reach)) {
+    if (!e_traffic_road_at(d, from, v, -reach)) {
         br->timer = 0;      /* the back is at the edge: forwards again */
         it->turn = E_FX_ONE;
         it->move = e_traffic_speed_move(t, v, cfg->uturn_speed);
@@ -274,7 +277,7 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
     if (br->mode == E_AI_DRIVE_NEW || br->mode == E_AI_DRIVE_LOST || br->lane == E_LANE_NONE ||
         (int)br->lane >= e_road_lane_count(d)) {
         e_fx along = 0;
-        int lane = e_road_nearest_lane(d, v->body.x, v->body.z, v->heading, cfg->lane_search,
+        int lane = e_road_nearest_lane(d, v->body.x, v->body.y, v->body.z, v->heading, cfg->lane_search,
                                        &along);
         if (lane == E_ROAD_NONE) {
             br->mode = E_AI_DRIVE_LOST;
@@ -306,7 +309,7 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
         br->timer = 0;
     }
     if (br->mode == E_AI_DRIVE_UTURN) {
-        if (e_traffic_uturn(e, v, it, path.a.heading)) {
+        if (e_traffic_uturn(e, v, it, &path.a)) {
             return;
         }
         br->lane = br->next_lane;
@@ -560,8 +563,7 @@ int e_ai_traffic_init(e_engine *e, const e_traffic_config *cfg)
     size_t mark;
 
     if (cfg == NULL || p->ai == NULL || p->ai->traffic != NULL || p->vehicles == NULL ||
-        e_mem_is_sealed() || cfg->road_grounds == NULL || cfg->nroad_grounds == 0 ||
-        !e_traffic_types_ok(cfg->vehicle_types, cfg->nvehicle_types,
+        e_mem_is_sealed() || !e_traffic_types_ok(cfg->vehicle_types, cfg->nvehicle_types,
                             p->vehicles->cfg->ntypes) ||
         !e_traffic_types_ok(cfg->driver_types, cfg->ndriver_types, p->actors->cfg->ntypes)) {
         return 0;
