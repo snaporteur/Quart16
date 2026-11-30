@@ -2309,6 +2309,8 @@ mod tests {
     #[test]
     fn folders_are_made_filled_renamed_and_deleted() {
         let mut d = Driver::new(&["project.json", "scenes/test.scene.json"]);
+        // Every row of the tree is on screen: what is scrolled away takes no drop.
+        d.ctx.io_mut().display_size = [1440.0, 1400.0];
         d.settle();
         let root = d.dir.clone();
         d.editor.dialog = Some(Dialog::NewFolder(root.clone(), String::new()));
