@@ -28,7 +28,7 @@ header opens with a comment describing its module.
   messages, loadgroups and gamestates, the demo game on the engine's
   modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-11-30:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 246
+- **Verified 2026-11-30:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 248
   Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 105 340,
   `.rodata` 197 306, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 48.4 fps on
   the scripted run (48.2 before the AI work, same machine and assets; mostly the intro, it exercises

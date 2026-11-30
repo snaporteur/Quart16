@@ -131,11 +131,11 @@ impl Editor {
         self.models.clear();
         self.problems.clear();
         self.active = None;
-        self.show_folder(None);
         self.settings_ui = Default::default();
         self.docs.open(&p.path, false)?;
         self.settings.add_recent(&p.path);
         self.project = Some(p);
+        self.show_folder(None);
         self.check();
         Ok(())
     }

@@ -81,21 +81,22 @@ dragging its title or its tab:
 | Texture | none | enlarged image | information, Replace | none |
 | Project Settings | none | form (§8) | none | none |
 
-**Content browser**: on the left the folders, on the right what the chosen one holds. "All assets"
-shows every file and the materials, which have no folder. It filters by type (scenes, objects,
-materials, textures, gamestates, cutscenes) and by name, then in the whole project. Double click
-opens, drag onto a view places an object. A cutscene opens its scene.
+**Content browser**: a file explorer. On the left the tree of the folders; on the right what the
+chosen one holds, folders first, then every file the editor knows by name; above, the path, each part
+of which leads to its folder. It starts in the assets folder. Double click enters a folder or opens
+a file; dragging a file onto a view places an object. There is no filter by type; the search looks in every
+folder. A cutscene opens its scene, a sub-gamestate its main one. The materials, which are in the
+project file, have their own place above the tree.
 
 **Folders** are free ([formats §2](formats.md#2-layout)). A right click creates, renames, colours or
-deletes one (when it is empty); dragging an asset or a folder onto a folder moves it, saved first and
-without undo. A scene moves with its grids, traffic and loadgroups, and the open tabs follow. New
-assets and imports go to the folder that is shown; with "All assets", to the one of their type. The
+deletes one (when it is empty); dragging an asset or a folder onto a folder (in the tree, among the
+files or in the path) moves it, saved first and without undo. A scene moves with its grids, traffic and loadgroups, and the open tabs follow. New
+assets and imports go to the folder that is shown; from Materials, to the one of their type. The
 editor gives a folder it creates a `folder.json`, so git keeps it when it is empty; two folders with
 the same `id` are a warning in Problems. `fonts` and `objects/maps` stay where they are.
 
 The browser also creates, duplicates, renames and deletes. A rename updates every
-reference; a deletion lists the references first. Sub-gamestates are reached through their main
-gamestate and are not listed. Map blocks are not listed (§4.4).
+reference; a deletion lists the references first. Map blocks are not listed (§4.4).
 
 **Materials** are entries of the project file, created and edited from the content browser:
 double click opens their properties, with the name, a colour or a texture, `unlit` and `no_fog`.
@@ -319,7 +320,7 @@ selects the next part under the mouse.
 A form editor, no graph.
 
 - **One tab per main gamestate.** It owns its sub-gamestates: they are undone and saved with it,
-  and opening one opens the tab of its main one. The content browser lists the main ones.
+  and opening one opens the tab of its main one.
 - Left: a **tree** of the main gamestate and its sub-gamestates, then the states of the selected
   one: "General", "(all states)", then each state.
 - The tree is only a display, computed from the `run` keys of the files. Nothing is stored for it.

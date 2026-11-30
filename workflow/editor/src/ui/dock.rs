@@ -20,11 +20,11 @@ const FOLDER: [f32; 3] = [0.45, 0.45, 0.45];
 
 #[derive(Default)]
 pub struct Dock {
-    /// The type shown, none for all.
-    filter: Option<AssetKind>,
     search: String,
-    /// The folder shown; none shows every asset.
+    /// The folder shown, none for the assets folder itself.
     folder: Option<PathBuf>,
+    /// The materials are shown instead: they are in the project file, not in a folder.
+    materials: bool,
     /// What is dragged from the browser, and the folder under the mouse.
     drag: Option<Item>,
     over: Option<PathBuf>,
@@ -56,32 +56,28 @@ impl Editor {
         if self.dock.folder.as_ref().is_some_and(|n| p.folders.iter().all(|f| f.path != *n)) {
             self.dock.folder = None;
         }
-        let mut filter = self.dock.filter;
-        let all = std::iter::once((None, "All"));
-        for (k, label) in all.chain(AssetKind::ALL.map(|k| (Some(k), k.label()))) {
-            let _c = (filter == k)
-                .then(|| ui.push_style_color(StyleColor::Button, [0.24, 0.435, 0.706, 1.0]));
-            if ui.button(label) {
-                filter = k;
-            }
-            ui.same_line();
-        }
-        self.dock.filter = filter;
-        ui.set_next_item_width(200.0);
-        ui.input_text("##search", &mut self.dock.search).hint("Filter").build();
-        ui.same_line();
+        self.dock.over = None;
         if ui.button("New...") {
             ui.open_popup("new");
         }
+        ui.same_line();
+        ui.set_next_item_width(200.0);
+        ui.input_text("##search", &mut self.dock.search).hint("Search").build();
+        ui.same_line();
+        self.path_bar(ui);
         if let Some(_p) = ui.begin_popup("new") {
             self.new_menu(ui);
         }
-        self.dock.over = None;
         ui.child_window("folders").size([TREE_W, 0.0]).border(true).build(|| self.tree(ui));
         ui.same_line();
         ui.child_window("assets").build(|| self.cards(ui, input, out));
         self.drop(ui);
         self.color_popup(ui);
+    }
+
+    #[cfg(test)]
+    pub(super) fn search_for(&mut self, text: &str) {
+        self.dock.search = text.into();
     }
 
     /// Where a new folder goes.
@@ -90,24 +86,69 @@ impl Editor {
         self.dock.folder.clone().unwrap_or(root)
     }
 
-    /// Makes a folder the one that is shown; new assets go to it.
+    /// Makes a folder the one that is shown, none for the assets folder; new assets go to it.
     pub(super) fn show_folder(&mut self, folder: Option<PathBuf>) {
         self.dock.search.clear();
         if let Some(p) = &mut self.project {
-            p.new_in.clone_from(&folder);
+            p.new_in = Some(folder.clone().unwrap_or_else(|| p.dir.clone()));
         }
+        self.dock.materials = false;
         self.dock.folder = folder;
     }
 
-    /// The folders: every asset first, then a tree.
+    pub(super) fn show_materials(&mut self) {
+        self.show_folder(None);
+        self.dock.materials = true;
+        if let Some(p) = &mut self.project {
+            p.new_in = None;
+        }
+    }
+
+    /// Where the folder shown is: each part leads to its folder, and takes what is dropped on it.
+    fn path_bar(&mut self, ui: &Ui) {
+        let Some(root) = self.project.as_ref().map(|p| p.dir.clone()) else { return };
+        let here = self.dock.folder.clone().unwrap_or_else(|| root.clone());
+        let mut parts: Vec<PathBuf> =
+            here.ancestors().take_while(|a| a.starts_with(&root)).map(Path::to_path_buf).collect();
+        parts.reverse();
+        for part in parts {
+            let _id = ui.push_id(part.display().to_string());
+            let top = part == root;
+            let name = if top { "assets" } else { name_of(&part) };
+            let clicked = ui.button(name);
+            #[cfg(test)]
+            super::tests::record_item(ui, &format!("path {name}"));
+            self.drop_target(ui, &part);
+            if clicked {
+                self.show_folder((!top).then(|| part.clone()));
+            }
+            ui.same_line_with_spacing(0.0, 2.0);
+            ui.text_disabled(">");
+            ui.same_line_with_spacing(0.0, 2.0);
+        }
+        match self.dock.materials {
+            true => ui.text("Materials"),
+            false => ui.new_line(),
+        }
+    }
+
+    /// The materials, then the assets folder and the folders in it.
     fn tree(&mut self, ui: &Ui) {
         let Some(p) = &self.project else { return };
         let (root, folders) = (p.dir.clone(), p.folders.clone());
-        let all = ui.selectable_config("All assets").selected(self.dock.folder.is_none()).build();
+        let clicked = ui.selectable_config("Materials").selected(self.dock.materials).build();
         #[cfg(test)]
-        super::tests::record_item(ui, "All assets");
+        super::tests::record_item(ui, "folder Materials");
+        if clicked {
+            self.show_materials();
+        }
+        ui.separator();
+        let here = self.dock.folder.is_none() && !self.dock.materials;
+        let clicked = ui.selectable_config("assets").selected(here).build();
+        #[cfg(test)]
+        super::tests::record_item(ui, "folder assets");
         self.drop_target(ui, &root);
-        if all {
+        if clicked {
             self.show_folder(None);
         }
         if let Some(_m) = ui.begin_popup_context_item() {
@@ -287,32 +328,33 @@ impl Editor {
         }
     }
 
-    /// The assets the filter, the search and the folder keep. A search looks everywhere.
+    /// What the folder shown holds, by name. A search looks in every folder, and in the materials.
     fn shown(&self) -> Vec<Asset> {
         let Some(p) = &self.project else { return Vec::new() };
         let search = self.dock.search.to_lowercase();
-        let folder = self.dock.folder.as_ref().filter(|_| search.is_empty());
-        let mut all = p.assets.clone();
-        match folder {
-            Some(f) => all.retain(|a| p.file(a).parent() == Some(f)),
-            None => {
-                let materials = self.materials().into_iter();
-                all.extend(materials.map(|(name, _)| Asset { kind: AssetKind::Material, name }));
-            }
-        }
-        all.sort_by_key(|a| AssetKind::ALL.iter().position(|k| *k == a.kind));
-        all.retain(|a| {
-            self.dock.filter.is_none_or(|k| k == a.kind) && a.name.contains(search.as_str())
+        let materials = self.materials().into_iter();
+        let materials = materials.map(|(name, _)| Asset { kind: AssetKind::Material, name });
+        let files = AssetKind::ALL.into_iter().flat_map(|kind| {
+            p.files(kind).into_iter().map(move |(name, path)| (Asset { kind, name }, path))
         });
+        let here = self.dock.folder.as_ref().unwrap_or(&p.dir);
+        let mut all: Vec<Asset> = match (search.is_empty(), self.dock.materials) {
+            (true, true) => materials.collect(),
+            (true, false) => files.filter(|f| f.1.parent() == Some(here)).map(|f| f.0).collect(),
+            _ => files.map(|f| f.0).chain(materials).collect(),
+        };
+        all.retain(|a| a.name.contains(search.as_str()));
+        all.sort_by(|a, b| a.name.cmp(&b.name));
         all
     }
 
     /// The folders of the one that is shown.
     fn folder_cards(&mut self, ui: &Ui, right: f32) {
-        let Some(here) = self.dock.folder.clone().filter(|_| self.dock.search.is_empty()) else {
-            return;
-        };
         let Some(p) = &self.project else { return };
+        if self.dock.materials || !self.dock.search.is_empty() {
+            return;
+        }
+        let here = self.dock.folder.clone().unwrap_or_else(|| p.dir.clone());
         let inside = p.folders.iter().filter(|f| f.path.parent() == Some(&here));
         for f in inside.cloned().collect::<Vec<_>>() {
             let _id = ui.push_id(f.path.display().to_string());
@@ -356,6 +398,9 @@ impl Editor {
         let right = ui.window_pos()[0] + ui.window_content_region_max()[0];
         self.folder_cards(ui, right);
         let shown = self.shown();
+        if shown.is_empty() && !self.dock.search.is_empty() {
+            ui.text_disabled("Nothing has this name");
+        }
         for (i, asset) in shown.iter().enumerate() {
             let _id = ui.push_id(format!("{:?}{}", asset.kind, asset.name));
             let [x, y] = ui.cursor_screen_pos();

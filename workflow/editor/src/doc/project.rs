@@ -15,7 +15,7 @@ use tinyengine_formats::tree::{self, FOLDER_FILE, FONTS, FolderFile, TEXTURE_SUF
 
 use super::content::Image;
 
-/// The types of assets the content browser shows.
+/// The types of assets.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AssetKind {
     Scene,
@@ -37,18 +37,6 @@ impl AssetKind {
         AssetKind::Gamestate,
         AssetKind::Cutscene,
     ];
-
-    pub fn label(self) -> &'static str {
-        match self {
-            AssetKind::Scene => "Scenes",
-            AssetKind::Object => "Objects",
-            AssetKind::Material => "Materials",
-            AssetKind::Texture => "Textures",
-            AssetKind::Gamestate => "Gamestates",
-            AssetKind::Cutscene => "Cutscenes",
-            AssetKind::Text => "Texts",
-        }
-    }
 
     pub fn singular(self) -> &'static str {
         match self {
@@ -143,7 +131,11 @@ impl Project {
         let file = |path: &PathBuf| FolderFile::read(&path.join(FOLDER_FILE)).ok();
         let folders = tree::folders(&self.dir)?.into_iter();
         self.folders = folders.map(|path| Folder { file: file(&path), path }).collect();
-        if self.new_in.as_ref().is_some_and(|n| self.folders.iter().all(|f| f.path != *n)) {
+        if self
+            .new_in
+            .as_ref()
+            .is_some_and(|n| *n != self.dir && self.folders.iter().all(|f| f.path != *n))
+        {
             self.new_in = None;
         }
         let (old, old_fonts) = (std::mem::take(&mut self.images), std::mem::take(&mut self.fonts));
