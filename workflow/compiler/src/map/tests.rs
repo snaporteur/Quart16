@@ -30,7 +30,7 @@ const TEXT_NAMES: [&str; 2] = ["bakery", "florist"];
 fn scene(w: usize, h: usize, extra: serde_json::Value) -> serde_json::Value {
     let n = w * h;
     let mut s = json!({
-        "format": "tinyengine.scene", "version": 3,
+        "format": "tinyengine.scene", "version": 4,
         "size": [w, h],
         "terrain": {
             "materials": ["road", "sidewalk", "grass", "concrete"],
@@ -93,7 +93,8 @@ fn build(v: serde_json::Value) -> Result<(Scene, IrMap)> {
         Sphere { center: [0.0, 1.0, 0.0], radius: 1.5 },
         Sphere { center: [2.0, 8.0, 0.0], radius: 9.0 },
     ];
-    let light = Lighting::new([0.0, -1.0, 0.0], 0.25);
+    let light =
+        Lighting::new(&crate::source::scene::Sun { direction: [0.0, -1.0, 0.0], ambient: 0.25 });
     // The tower: a 2 x 4 m wall, a zone in front of it and an occluder.
     let vol = |v: serde_json::Value| -> Volume {
         serde_json::from_value::<crate::source::volume::VolumeDef>(v).unwrap().check().unwrap()

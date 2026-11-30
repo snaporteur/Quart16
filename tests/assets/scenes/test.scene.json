@@ -1,11 +1,11 @@
 {
-  "format": "tinyengine.scene", "version": 3,
+  "format": "tinyengine.scene", "version": 4,
   "size": [32, 32],
   "pvs": true,
   "environment": {
     "sky": "#8cb8e0",
-    "fog": { "enabled": true, "start": 12, "end": 26 }
-  },
+    "fog": { "enabled": true, "start": 12, "end": 26 }, "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
+  "start": { "gamestates": ["story"] },
   "terrain": { "materials": ["road", "sidewalk", "grass", "concrete"] },
   "spawns": {
     "start": { "pos": [31, 24], "yaw": 180 },

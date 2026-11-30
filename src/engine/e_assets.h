@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 15u
+#define E_ASSETS_VERSION 16u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -71,8 +71,9 @@ typedef struct e_vtx16 {
 /*
  * A triangle of a mesh. 12 bytes.
  * `light` is the precomputed diffuse + ambient light of the face for the
- * unrotated mesh and the game's sun direction, 0 (darkest) to 255 (full).
- * It is exact for instances whose yaw is 0. For rotated instances the engine
+ * unrotated mesh and the sun of the start scene, 0 (darkest) to 255 (full).
+ * It is exact for instances whose yaw is 0, in the scenes with that sun
+ * (e_game_data.relight 0). For rotated instances the engine
  * may recompute it from the normal `n` (or ignore the error: the compiler
  * computes it, so it already includes any baked ambient term).
  * The light level used by the LUT is light >> (8 - E_LIGHT_LEVELS_LOG2).
@@ -1006,7 +1007,9 @@ typedef struct e_game_data {
     e_color  sky_color;            /* clear colour (fog_color is the fog's) */
     uint8_t  ambient;              /* light of a face facing away from the sun,
                                       0-255, used when relighting rotated faces */
-    uint8_t  pad;
+    uint8_t  relight;              /* 1: e_face.light is for the sun of another
+                                      scene (the start one), so it is always
+                                      recomputed; 0: it is for this one */
 
     e_fx     sun_dir[3];           /* unit vector pointing towards the sun,
                                       world space (x, y, z) */

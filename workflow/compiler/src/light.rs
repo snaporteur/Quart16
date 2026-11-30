@@ -1,10 +1,11 @@
-//! The sun and the ambient light of a project: the light the compiler bakes into mesh faces,
+//! The sun and the ambient light of a scene: the light the compiler bakes into mesh faces,
 //! sloped cells and sprite impostors.
 
 use crate::geometry::{dot, norm};
+use crate::source::scene::Sun;
 
-/// The light of the whole game.
-#[derive(Debug, Clone, Copy)]
+/// The light of a scene.
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Lighting {
     /// Unit vector pointing toward the sun (the opposite of the light direction).
     pub to_sun: [f64; 3],
@@ -13,8 +14,8 @@ pub struct Lighting {
 }
 
 impl Lighting {
-    /// `direction` is the direction the light travels; it does not need to be normalised.
-    pub fn new(direction: [f64; 3], ambient: f64) -> Self {
+    pub fn new(sun: &Sun) -> Self {
+        let Sun { direction, ambient } = *sun;
         let n = norm(direction);
         Self { to_sun: [-direction[0] / n, -direction[1] / n, -direction[2] / n], ambient }
     }
@@ -32,7 +33,7 @@ mod tests {
 
     #[test]
     fn light_follows_sun() {
-        let l = Lighting::new([0.0, -1.0, 0.0], 0.25);
+        let l = Lighting::new(&Sun { direction: [0.0, -1.0, 0.0], ambient: 0.25 });
         assert_eq!(l.face_light([0.0, 1.0, 0.0]), 255); // facing the sun
         assert_eq!(l.face_light([0.0, -1.0, 0.0]), 64); // away: ambient only
         assert_eq!(l.face_light([1.0, 0.0, 0.0]), 64); // grazing

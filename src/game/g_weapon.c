@@ -12,7 +12,7 @@
  * RAM: the arms (G_MAX_CHARACTERS x 6 bytes), the impact ring
  * (G_WPN_MAX_IMPACTS x 16 bytes) and a 16-bit tick accumulator.
  *
- * Prefabs: `pistol`, `rifle` and `impact` (DATA_PREFAB_PISTOL, _RIFLE, _IMPACT
+ * Prefabs: the roles `pistol`, `rifle` and `impact` (DATA_OBJECT_PISTOL, _RIFLE, _IMPACT
  * in data.h). Data without them still builds: the weapon in hand and the impact
  * markers are then not drawn (G_WPN_NO_PREFAB), the shots work the same.
  */
@@ -26,23 +26,7 @@
 /* ------------------------------------------------------------------------- */
 
 /* g_weapon_def.prefab of a weapon whose prefab the data does not have. */
-#define G_WPN_NO_PREFAB 0xFFFFu
-
-#ifdef DATA_PREFAB_PISTOL
-#define G_WPN_PISTOL_PREFAB DATA_PREFAB_PISTOL
-#else
-#define G_WPN_PISTOL_PREFAB G_WPN_NO_PREFAB
-#endif
-#ifdef DATA_PREFAB_RIFLE
-#define G_WPN_RIFLE_PREFAB DATA_PREFAB_RIFLE
-#else
-#define G_WPN_RIFLE_PREFAB G_WPN_NO_PREFAB
-#endif
-#ifdef DATA_PREFAB_IMPACT
-#define G_WPN_IMPACT_PREFAB DATA_PREFAB_IMPACT
-#else
-#define G_WPN_IMPACT_PREFAB G_WPN_NO_PREFAB
-#endif
+#define G_WPN_NO_PREFAB E_NO_PREFAB
 
 /*
  * The weapons, indexed by G_WPN_*. Rates: 64 / period shots per second.
@@ -53,11 +37,11 @@ static const g_weapon_def g_wpn_defs[G_WPN_COUNT] = {
     { 0, 0, 0, 0, 0, G_WPN_NO_PREFAB },
     /* G_WPN_PISTOL: 25 damage = 4 hits from full health; period 26 ticks =
      * 2.46 shots/s; 120 rounds max; 20 m; +-20 deg auto-aim. */
-    { 25, 26, 120, E_FX(20), E_ANGLE_DEG(20), G_WPN_PISTOL_PREFAB },
+    { 25, 26, 120, E_FX(20), E_ANGLE_DEG(20), DATA_OBJECT_PISTOL },
     /* G_WPN_RIFLE: 20 damage = 5 hits; period 8 ticks = 8 shots/s (160 hp/s
      * against 61 for the pistol); 300 rounds max; 26 m; +-12 deg (it rewards
      * aiming more). */
-    { 20, 8, 300, E_FX(26), E_ANGLE_DEG(12), G_WPN_RIFLE_PREFAB },
+    { 20, 8, 300, E_FX(26), E_ANGLE_DEG(12), DATA_OBJECT_RIFLE },
 };
 
 /* How many of the nearest candidates in the cone get a line-of-sight
@@ -412,10 +396,10 @@ void g_weapon_draw(e_engine *e)
             drawn++;
         }
     }
-#ifdef DATA_PREFAB_IMPACT
+#if DATA_OBJECT_IMPACT != E_NO_PREFAB
     for (i = 0; i < G_WPN_MAX_IMPACTS; i++) {
         if (g_wpn_impacts[i].ttl > 0) {
-            e_draw_prefab(e, (uint16_t)G_WPN_IMPACT_PREFAB, g_wpn_impacts[i].pos, 0);
+            e_draw_prefab(e, (uint16_t)DATA_OBJECT_IMPACT, g_wpn_impacts[i].pos, 0);
         }
     }
 #endif

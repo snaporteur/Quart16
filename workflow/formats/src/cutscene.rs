@@ -7,8 +7,9 @@ use std::path::Path;
 use anyhow::{Context, Result, bail};
 use serde::{Deserialize, Serialize};
 
-use super::file::{check_header, check_name, read_json, scan};
+use super::file::{check_header, check_name, read_json};
 use super::scene::SCENE_SUFFIX;
+use super::tree::{find, scan_all};
 use super::{CutsceneSource, SceneSource};
 
 /// `format` value of a cutscene file.
@@ -109,25 +110,19 @@ pub struct Subtitle {
     pub text: String,
 }
 
-/// Every cutscene of `assets_dir/cutscenes` that plays in one of `scenes`, alphabetical. A
+/// Every cutscene of `assets_dir` that plays in one of `scenes`, alphabetical. A
 /// cutscene of a scene that exists but is not compiled is left out; one of a scene that does
-/// not exist is an error. The folder is optional.
+/// not exist is an error.
 pub(crate) fn load_all(assets_dir: &Path, scenes: &[SceneSource]) -> Result<Vec<CutsceneSource>> {
-    let dir = assets_dir.join("cutscenes");
-    if !dir.is_dir() {
-        return Ok(Vec::new());
-    }
     let mut kept = Vec::new();
-    for (name, path) in scan(&dir, CUTSCENE_SUFFIX)? {
+    for (name, path) in scan_all(assets_dir, CUTSCENE_SUFFIX)? {
         let cutscene = Cutscene::read(&path)?;
         let err = || format!("cutscene {name:?} ({})", path.display());
         match scenes.iter().position(|s| s.name == cutscene.scene) {
             Some(scene) => kept.push(CutsceneSource { name, path, scene, cutscene }),
             None => {
                 check_name(&cutscene.scene).with_context(err)?;
-                let file =
-                    assets_dir.join("scenes").join(format!("{}{SCENE_SUFFIX}", cutscene.scene));
-                if !file.is_file() {
+                if find(assets_dir, &cutscene.scene, SCENE_SUFFIX).is_none() {
                     bail!("{}: there is no scene {:?}", err(), cutscene.scene);
                 }
             }

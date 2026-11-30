@@ -32,6 +32,7 @@ pub mod project;
 pub mod scene;
 pub mod terrain;
 pub mod traffic;
+pub mod tree;
 pub mod volume;
 pub mod write;
 
@@ -41,9 +42,9 @@ use anyhow::{Context, Result, bail};
 
 use self::cutscene::Cutscene;
 use self::logic::{Classes, Gamestate};
-use self::object::{MAP_BLOCKS, OBJECT_SUFFIX, Object};
-use self::project::Project;
-use self::scene::{SCENE_SUFFIX, Scene};
+use self::object::{OBJECT_SUFFIX, Object};
+use self::project::{PROJECT_FILE, Project};
+use self::scene::{SCENE_SUFFIX, Scene, Spawn};
 
 /// Most scenes of one project.
 pub const MAX_SCENES: usize = 255;
@@ -76,6 +77,82 @@ pub struct CutsceneSource {
     pub cutscene: Cutscene,
 }
 
+/// What a compilation changes of the project: the tests and the editor's runs start elsewhere.
+#[derive(Debug, Clone, Default)]
+pub struct Options {
+    /// Where the game starts, instead of what the project and the scene say. Its scene is
+    /// compiled too, and the cutscene of its start is not played.
+    pub start: Option<StartAt>,
+    /// The scenes to compile instead of the project's.
+    pub scenes: Option<Vec<String>>,
+}
+
+/// A scene, and a place in it: its default spawn without one.
+#[derive(Debug, Clone, PartialEq)]
+pub struct StartAt {
+    pub scene: String,
+    pub place: Place,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Place {
+    Default,
+    Spawn(String),
+    At(Spawn),
+}
+
+impl Options {
+    /// A game that starts at the default spawn of `scene`, made of `scenes`.
+    pub fn of(scene: &str, scenes: &[&str]) -> Self {
+        Self {
+            start: Some(StartAt { scene: scene.into(), place: Place::Default }),
+            scenes: Some(scenes.iter().map(|s| s.to_string()).collect()),
+        }
+    }
+}
+
+impl std::str::FromStr for StartAt {
+    type Err = anyhow::Error;
+
+    /// `scene`, `scene:spawn`, `scene@x,z,yaw` or `scene@x,y,z,yaw` (metres, degrees).
+    fn from_str(s: &str) -> Result<Self> {
+        let (scene, place) = if let Some((scene, at)) = s.split_once('@') {
+            let bad = || format!("{s:?}: expected scene@x,z,yaw or scene@x,y,z,yaw");
+            let v: Vec<f64> = at
+                .split(',')
+                .map(|x| x.trim().parse::<f64>())
+                .collect::<Result<_, _>>()
+                .with_context(bad)?;
+            if !(3..=4).contains(&v.len()) || v.iter().any(|x| !x.is_finite()) {
+                bail!(bad());
+            }
+            let (yaw, pos) = (v[v.len() - 1], v[..v.len() - 1].to_vec());
+            (scene, Place::At(Spawn { pos, yaw }))
+        } else if let Some((scene, spawn)) = s.split_once(':') {
+            file::check_name(spawn)?;
+            (scene, Place::Spawn(spawn.into()))
+        } else {
+            (s, Place::Default)
+        };
+        file::check_name(scene)?;
+        Ok(Self { scene: scene.into(), place })
+    }
+}
+
+impl std::fmt::Display for StartAt {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match &self.place {
+            Place::Default => write!(f, "{}", self.scene),
+            Place::Spawn(s) => write!(f, "{}:{s}", self.scene),
+            Place::At(s) => {
+                write!(f, "{}@", self.scene)?;
+                s.pos.iter().try_for_each(|v| write!(f, "{v:.3},"))?;
+                write!(f, "{:.3}", s.yaw)
+            }
+        }
+    }
+}
+
 /// Every source file of a project.
 #[derive(Debug, Clone)]
 pub struct Sources {
@@ -87,7 +164,11 @@ pub struct Sources {
     pub scenes: Vec<SceneSource>,
     /// Index of the start scene in `scenes`.
     pub start: usize,
-    /// Every file of `objects/` and of `objects/maps/<scene>/` for each of `scenes`, in alphabetical order: the prefab index order.
+    /// Where the game starts, when the compilation was told a position.
+    pub at: Option<Spawn>,
+    /// The gamestates started with the game: the global ones, then those of the start scene.
+    pub roots: Vec<String>,
+    /// Every object file and every one of `objects/maps/<scene>/` for each of `scenes`, in alphabetical order: the prefab index order.
     pub objects: Vec<ObjectSource>,
     /// The cutscenes of the compiled scenes, in alphabetical order.
     pub cutscenes: Vec<CutsceneSource>,
@@ -98,21 +179,44 @@ pub struct Sources {
 }
 
 impl Sources {
-    /// Loads and checks the project file `project_name` of `assets_dir` and the files it
+    /// Loads and checks the project file of `assets_dir` and the files it
     /// compiles. The first invalid file is the error.
-    pub fn load(assets_dir: &Path, project_name: &str) -> Result<Self> {
-        let project = Project::load(&assets_dir.join(project_name))?;
-        let (mut scenes, start) = load_scenes(&assets_dir.join("scenes"), &project)?;
-        let objects = load_objects(&assets_dir.join("objects"), &scenes)?;
+    pub fn load(assets_dir: &Path, options: &Options) -> Result<Self> {
+        let mut project = Project::load(&assets_dir.join(PROJECT_FILE))?;
+        if let Some(list) = &options.scenes {
+            project.scenes = Some(list.clone());
+        }
+        if let Some(at) = &options.start {
+            project.start.clone_from(&at.scene);
+            if let Some(list) = project.scenes.as_mut().filter(|l| !l.contains(&at.scene)) {
+                list.push(at.scene.clone());
+            }
+        }
+        let (mut scenes, start) = load_scenes(assets_dir, &project)?;
+        let mut at = None;
+        if let Some(o) = &options.start {
+            let s = &mut scenes[start].scene.start;
+            s.cutscene = None;
+            match &o.place {
+                Place::Default => {}
+                Place::Spawn(name) => s.spawn = Some(name.clone()),
+                Place::At(place) => at = Some(place.clone()),
+            }
+        }
+        let objects = load_objects(assets_dir, &scenes)?;
         let cutscenes = cutscene::load_all(assets_dir, &scenes)?;
         assign_entities(&mut scenes);
         let classes = Classes::load(assets_dir)?;
-        let gamestates = logic::load_gamestates(assets_dir, &project.gamestates)?;
+        let own = scenes[start].scene.start.gamestates.iter();
+        let roots: Vec<String> = project.gamestates.iter().chain(own).cloned().collect();
+        let gamestates = logic::load_gamestates(assets_dir, &roots)?;
         Ok(Self {
             assets_dir: assets_dir.to_path_buf(),
             project,
             scenes,
             start,
+            at,
+            roots,
             objects,
             cutscenes,
             classes,
@@ -140,17 +244,18 @@ pub fn assign_entities(scenes: &mut [SceneSource]) {
 }
 
 /// The scenes the project compiles, and the index of its start scene.
-fn load_scenes(dir: &Path, project: &Project) -> Result<(Vec<SceneSource>, usize)> {
+fn load_scenes(assets: &Path, project: &Project) -> Result<(Vec<SceneSource>, usize)> {
+    let files = tree::scan_all(assets, SCENE_SUFFIX)?;
     let mut names: Vec<String> = match &project.scenes {
         Some(list) => list.clone(),
-        None => file::scan(dir, SCENE_SUFFIX)?.into_iter().map(|(n, _)| n).collect(),
+        None => files.iter().map(|f| f.0.clone()).collect(),
     };
     names.sort();
     names.dedup();
-    let start = names.iter().position(|n| *n == project.start.scene).with_context(|| {
+    let start = names.iter().position(|n| *n == project.start).with_context(|| {
         format!(
             "project: the start scene {:?} is not among the scenes ({})",
-            project.start.scene,
+            project.start,
             names.join(", ")
         )
     })?;
@@ -160,16 +265,18 @@ fn load_scenes(dir: &Path, project: &Project) -> Result<(Vec<SceneSource>, usize
     let mut scenes = Vec::new();
     for name in names {
         file::check_name(&name).with_context(|| format!("scene {name:?}"))?;
-        let scene = Scene::load(&dir.join(format!("{name}{SCENE_SUFFIX}")))?;
+        let found = files.iter().find(|f| f.0 == name);
+        let (_, path) = found.with_context(|| format!("project: there is no scene {name:?}"))?;
+        let scene = Scene::load(path)?;
         scenes.push(SceneSource { name, scene });
     }
     Ok((scenes, start))
 }
 
-fn load_objects(dir: &Path, scenes: &[SceneSource]) -> Result<Vec<ObjectSource>> {
-    let mut files = file::scan(dir, OBJECT_SUFFIX)?;
+fn load_objects(assets: &Path, scenes: &[SceneSource]) -> Result<Vec<ObjectSource>> {
+    let mut files = tree::scan_all(assets, OBJECT_SUFFIX)?;
     for s in scenes {
-        let blocks = dir.join(MAP_BLOCKS).join(&s.name);
+        let blocks = tree::blocks_dir(assets).join(&s.name);
         if blocks.is_dir() {
             files.extend(file::scan(&blocks, OBJECT_SUFFIX)?);
         }

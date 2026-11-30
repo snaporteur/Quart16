@@ -43,6 +43,8 @@ static void r_mesh(e_render_frame *f, const e_mesh *m, e_vec3 pos, e_angle yaw, 
     e_vec3 t = e_view_from_world(&f->view, pos);
     /* The sine and cosine of the yaw of an upright mesh. */
     e_fx sy = model.m[0][2], cy = model.m[0][0];
+    /* e_face.light is for an unrotated mesh, in the sun it was made for. */
+    const int relight = yaw != 0 || d->relight;
     size_t mark = e_arena_mark(f->arena);
     r_pv *pv = E_ARENA_NEW(f->arena, r_pv, m->nverts);
     uint32_t i;
@@ -72,7 +74,7 @@ static void r_mesh(e_render_frame *f, const e_mesh *m, e_vec3 pos, e_angle yaw, 
             /* Rotate the normal by the whole orientation and relight it. */
             e_vec3 n = e_mat3_mul_vec(&model, r_normal(face->n));
             light = e_render_light(d, n.x, n.y, n.z);
-        } else if (yaw != 0) {
+        } else if (relight) {
             /* Rotate the normal by Ry(yaw) and relight it. */
             e_vec3 n = r_normal(face->n);
             light = e_render_light(d, e_fxmul(cy, n.x) + e_fxmul(sy, n.z), n.y,

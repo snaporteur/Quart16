@@ -350,7 +350,7 @@ pub(super) const E_GAME_DATA: CStruct = CStruct {
         ("chunks_h", U16),
         ("sky_color", Color),
         ("ambient", U8),
-        ("pad", U8),
+        ("relight", U8),
         ("sun_dir", Array(&Fx, 3)),
         ("spawn_pos", Array(&Fx, 3)),
         ("spawn_yaw", Angle),

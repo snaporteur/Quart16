@@ -15,12 +15,10 @@
 #define DATA_GROUND_ROAD 0
 #endif
 
-/* Pedestrians use the pedestrian prefab when the data has one. */
-#ifdef DATA_PREFAB_PEDESTRIAN
-#define G_PEDESTRIAN_PREFAB DATA_PREFAB_PEDESTRIAN
-#else
-#define G_PEDESTRIAN_PREFAB DATA_PREFAB_PLAYER
-#endif
+/* The objects are the ones the project gives to the roles of classes.json. The
+ * pedestrians look like the player without one of their own. */
+#define G_PEDESTRIAN_PREFAB                                                  \
+    (DATA_OBJECT_PEDESTRIAN != E_NO_PREFAB ? DATA_OBJECT_PEDESTRIAN : DATA_OBJECT_PLAYER)
 
 /* ------------------------------------------------------------------------- */
 /* Characters                                                                */
@@ -29,7 +27,7 @@
 /* Both types: the same body and moves, another prefab. */
 #define G_CHARACTER_TYPE(prefab_id)                                          \
     {                                                                        \
-        .prefab = (prefab_id), .corpse_prefab = DATA_PREFAB_CORPSE,          \
+        .prefab = (prefab_id), .corpse_prefab = DATA_OBJECT_CORPSE,          \
         .half_w = G_CHAR_HALF_W, .height = G_CHAR_HEIGHT,                    \
         .head = G_CHAR_HEAD, .dead_head = G_CAM_DEAD_FOCUS,                  \
         .corpse_length = G_CHAR_CORPSE_LENGTH,                               \
@@ -43,7 +41,7 @@
     }
 
 static const e_actor_type g_actor_types[G_ACTOR_TYPE_COUNT] = {
-    [G_ACTOR_PLAYER] = G_CHARACTER_TYPE(DATA_PREFAB_PLAYER),
+    [G_ACTOR_PLAYER] = G_CHARACTER_TYPE(DATA_OBJECT_PLAYER),
     [G_ACTOR_PEDESTRIAN] = G_CHARACTER_TYPE(G_PEDESTRIAN_PREFAB),
 };
 
@@ -60,7 +58,7 @@ const e_actors_config g_actors_config = {
 
 static const e_vehicle_type g_vehicle_types[G_VEHICLE_TYPE_COUNT] = {
     [G_VEHICLE_CAR] = {
-        .prefab = DATA_PREFAB_CAR,
+        .prefab = DATA_OBJECT_CAR,
         .half_w = G_VEH_HALF_W, .half_l = G_VEH_HALF_L, .height = G_VEH_HEIGHT,
         .probe_half = G_VEH_PROBE_HALF,
         .max_speed = G_VEH_MAX_SPEED, .max_reverse = G_VEH_MAX_REVERSE,
@@ -127,7 +125,8 @@ const e_traffic_config g_traffic_config = {
     .nvehicle_types = E_ARRAY_COUNT(g_traffic_types),
     .driver_types = g_walker_types,   /* pedestrians drive */
     .ndriver_types = E_ARRAY_COUNT(g_walker_types),
-    .vehicles = G_AI_CARS,
+    /* No traffic without a car. */
+    .vehicles = DATA_OBJECT_CAR != E_NO_PREFAB ? G_AI_CARS : 0,
     .free_vehicles = G_AI_FREE_VEHICLES,
     .cruise_speed = G_AI_CAR_CRUISE,
     .turn_speed = G_AI_CAR_TURN_SPEED,

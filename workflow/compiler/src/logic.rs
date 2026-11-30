@@ -38,6 +38,9 @@ const TO_CALLER: u8 = 2;
 const TO_MACHINE: u8 = 3;
 const NO_SCENE: u8 = 0xFF;
 
+/// The enum of the vehicles: one whose role has no object cannot be placed.
+const VEHICLE_TYPES: &str = "vehicle_type";
+
 /// The class of entity 0.
 const PLAYER_CLASS: u8 = 1;
 
@@ -49,6 +52,8 @@ pub struct Inputs<'a> {
     pub classes: &'a Classes,
     pub gamestates: &'a [(String, Gamestate)],
     pub roots: &'a [String],
+    /// The prefab of each role of `classes.json`.
+    pub roles: &'a [(String, Option<u16>)],
     pub texts: &'a [(String, String)],
     pub prefabs: &'a HashMap<String, u16>,
     pub cutscenes: &'a [IrCutscene],
@@ -308,6 +313,10 @@ impl<'a> Pass<'a> {
                 let values = self.inp.classes.enums.get(name).with_context(|| {
                     format!("the enum {name:?} is not in classes.json (\"enums\")")
                 })?;
+                let role = self.inp.roles.iter().find(|r| r.0 == text().unwrap_or_default());
+                if name == VEHICLE_TYPES && role.is_some_and(|r| r.1.is_none()) {
+                    bail!("no object of the project has the role {v}");
+                }
                 index(&mut values.iter().map(String::as_str), text()?)?
             }
         })

@@ -8,6 +8,11 @@
     "objective": "text",
     "marker": "entity"
   },
+  "objects": {
+    "player": "required", "pedestrian": "optional", "corpse": "optional", "car": "optional",
+    "pistol": "optional", "rifle": "optional", "impact": "optional"
+  },
+  "texts": ["debug_fps", "hud_health", "weapon_none", "weapon_pistol", "weapon_rifle"],
   "classes": [
     { "name": "player", "inputs": { "GiveAmmo": "int" } },
     { "name": "trigger_changescene", "zone": true,

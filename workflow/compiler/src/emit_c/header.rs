@@ -10,6 +10,9 @@ use super::scene::scene_symbol;
 use super::{ASSETS_INCLUDE, HEADER};
 use crate::ir::{CELL_SIZE_M, CHUNK_CELLS, HEIGHT_STEP_M, IrGame};
 
+/// `E_NO_PREFAB`.
+const NO_PREFAB: u16 = 0xFFFF;
+
 /// Emits `data.h`. Fails when two names map to the same macro.
 pub fn emit_data_h(g: &IrGame) -> Result<String> {
     let mut o = String::new();
@@ -52,6 +55,18 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     }
     define(&mut o, "DATA_PREFAB_COUNT".into(), g.prefabs.len().to_string())?;
     define(&mut o, "DATA_PLAYER_PREFAB".into(), g.player_prefab.to_string())?;
+    let _ = writeln!(
+        o,
+        "\n/* The prefab of each role of classes.json; 0x{NO_PREFAB:X} (E_NO_PREFAB): the project \
+         gives it none. */"
+    );
+    for (role, prefab) in &g.roles {
+        let v = match prefab {
+            Some(p) => p.to_string(),
+            None => format!("0x{NO_PREFAB:X}u"),
+        };
+        define(&mut o, format!("DATA_OBJECT_{}", macro_name(role)), v)?;
+    }
     let _ = writeln!(o, "\n/* Animations of the limbed characters (e_draw_prefab_anim). */");
     for p in &g.prefabs {
         for (i, a) in p.character.iter().flat_map(|c| c.anims.iter()).enumerate() {

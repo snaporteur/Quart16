@@ -2,18 +2,20 @@
 //! the resolution of the project's materials by name.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 
 use crate::color::Rgb;
 use crate::ir::{IrMaterial, IrTexture, MAT_NO_FOG, MAT_UNLIT, MaterialKind, NO_TEXTURE};
 use crate::source::project::{MAX_MATERIALS, Material};
+use crate::source::tree::{TEXTURE_SUFFIX, scan_all};
 use crate::texture;
 
 /// The textures and materials of the compiled game, in the order of their first use.
 pub struct Library {
-    textures_dir: PathBuf,
+    /// The texture files, `(name, path)`, alphabetical.
+    files: Vec<(String, PathBuf)>,
     pub textures: Vec<IrTexture>,
     tex_by_name: HashMap<String, usize>,
     pub materials: Vec<IrMaterial>,
@@ -23,15 +25,16 @@ pub struct Library {
 }
 
 impl Library {
-    pub fn new(textures_dir: PathBuf) -> Self {
-        Self {
-            textures_dir,
+    /// The textures are the PNG files of `assets`.
+    pub fn new(assets: &Path) -> Result<Self> {
+        Ok(Self {
+            files: scan_all(assets, TEXTURE_SUFFIX)?,
             textures: Vec::new(),
             tex_by_name: HashMap::new(),
             materials: Vec::new(),
             mat_by_key: HashMap::new(),
             warnings: Vec::new(),
-        }
+        })
     }
 
     /// Index of the texture `name` (`textures/<name>.png`), loading it on first use.
@@ -40,11 +43,11 @@ impl Library {
             return Ok(i);
         }
         self.check_texture_room()?;
-        let path = self.textures_dir.join(format!("{name}.png"));
-        if !path.is_file() {
-            bail!("texture {name:?} not found (expected {})", path.display());
-        }
-        let i = self.add_texture(texture::load_png(&path, name)?)?;
+        let Some((_, path)) = self.files.iter().find(|f| f.0 == name) else {
+            bail!("texture {name:?} not found (no file {name}.png)");
+        };
+        let png = texture::load_png(path, name)?;
+        let i = self.add_texture(png)?;
         self.tex_by_name.insert(name.to_string(), i);
         Ok(i)
     }
@@ -64,20 +67,10 @@ impl Library {
         Ok(())
     }
 
-    /// The names of the PNG files of the texture folder that no material loaded,
-    /// alphabetical (empty when the folder cannot be read).
+    /// The names of the texture files that no material loaded, alphabetical.
     pub fn unused_textures(&self) -> Vec<String> {
-        let Ok(dir) = std::fs::read_dir(&self.textures_dir) else { return Vec::new() };
-        let mut unused: Vec<String> = dir
-            .filter_map(|e| e.ok())
-            .filter_map(|e| {
-                let p = e.path();
-                (p.extension()? == "png").then(|| p.file_stem()?.to_str().map(String::from))?
-            })
-            .filter(|n| !self.textures.iter().any(|t| &t.name == n))
-            .collect();
-        unused.sort();
-        unused
+        let names = self.files.iter().map(|f| f.0.clone());
+        names.filter(|n| !self.textures.iter().any(|t| &t.name == n)).collect()
     }
 
     /// Index of the material with that kind and `MAT_*` flags; identical materials are shared.

@@ -1,23 +1,29 @@
 //! Compiles the test assets (`tests/assets/`) and checks the result: the small test scene
-//! (`test.project.json`) and the city (`project.json`).
+//! (a game that starts in `test`) and the city (the project as it is).
 
 use std::path::{Path, PathBuf};
 
 use serde_json::{Value, json};
-use tinyengine_compiler::compile::{Compiled, compile, compile_project};
+use tinyengine_compiler::compile::{Compiled, compile, compile_with};
 use tinyengine_compiler::ir::{
     CELL_CROSSING, CELL_WALK, FACE_HORIZONTAL, IrGame, MAT_UNLIT, NODE_DEAD_END, NODE_JUNCTION,
     PVS_MASKS, ROAD_DIR_SHIFT, ROAD_POS_ONE, degrees_to_angle,
 };
+use tinyengine_compiler::source::{Options, StartAt};
 use tinyengine_compiler::{emit_c, report};
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/assets")
 }
 
+/// The game that starts in the test map.
+fn small() -> Options {
+    Options::of("test", &["test", "test_room"])
+}
+
 /// The small test map.
 fn sample() -> Compiled {
-    compile_project(&assets(), "test.project.json").expect("the sample assets compile")
+    compile_with(&assets(), &small()).expect("the sample assets compile")
 }
 
 /// The object files in alphabetical order: the prefab index order.
@@ -70,7 +76,7 @@ fn edit(path: &Path, f: impl FnOnce(&mut Value)) {
 fn sample_edited(file: &str, f: impl FnOnce(&mut Value)) -> anyhow::Result<Compiled> {
     let (_d, tmp) = copy_assets();
     edit(&tmp.join(file), f);
-    compile_project(&tmp, "test.project.json")
+    compile_with(&tmp, &small())
 }
 
 /// Same as [`sample_edited`] on the test scene.
@@ -353,7 +359,7 @@ fn each_fog_colour_has_its_shade_lut() {
     edit(&tmp.join("scenes/test_room.scene.json"), |v| {
         v["environment"]["fog"] = json!({ "start": 2, "end": 10, "color": "#ff0000" })
     });
-    let c = compile_project(&tmp, "test.project.json").unwrap();
+    let c = compile_with(&tmp, &small()).unwrap();
     assert_eq!(c.game.luts.len(), 2);
     assert_eq!(c.game.scenes[1].lut, 1);
     let data_c = emit_c::emit_data_c(&c.game);
@@ -486,12 +492,12 @@ fn characters_are_checked() {
     assert!(e.contains("do not fit"), "{e}");
 }
 
-/// The test project extends the game's: same objects and materials, its own start.
+/// Another start: same objects and materials.
 #[test]
-fn the_test_project_extends_the_game_project() {
+fn another_start_changes_neither_the_objects_nor_the_materials() {
     let (small, city) = (sample(), compile(&assets()).unwrap());
-    assert_eq!(small.project.start.scene, "test");
-    assert_eq!(city.project.start.scene, "city");
+    assert_eq!(small.project.start, "test");
+    assert_eq!(city.project.start, "city");
     assert_eq!(small.project.materials, city.project.materials);
     let names = |c: &Compiled| c.game.prefabs.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&small), names(&city));
@@ -748,7 +754,7 @@ fn a_scene_without_the_files_has_no_traffic_and_no_pavement() {
     for f in ["traffic.bin", "walk.pgm"] {
         std::fs::remove_file(tmp.join(format!("scenes/test.scene.{f}"))).unwrap();
     }
-    let c = compile_project(&tmp, "test.project.json").unwrap();
+    let c = compile_with(&tmp, &small()).unwrap();
     assert!(c.game.start().roads.nodes.is_empty());
     let walk = |c: &tinyengine_compiler::ir::IrCell| c.flags & CELL_WALK != 0;
     assert!(!c.game.start().map.chunks.iter().flat_map(|c| &c.cells).any(walk));
@@ -773,7 +779,7 @@ fn materials_have_no_meaning_for_the_traffic() {
             v["terrain"]["materials"][1] = json!("paving");
         });
     }
-    let (a, b) = (compile_project(&tmp, "test.project.json").unwrap(), sample());
+    let (a, b) = (compile_with(&tmp, &small()).unwrap(), sample());
     assert_eq!(a.game.start().roads.lanes, b.game.start().roads.lanes);
 }
 
@@ -966,15 +972,26 @@ fn cutscenes_are_checked() {
         "13 actors",
     );
 
-    let start = |f: fn(&mut Value)| error(sample_edited("test.project.json", f));
     has(
-        start(|p| p["start"]["cutscene"] = json!("intro")),
+        error({
+            let (_d, tmp) = copy_assets();
+            edit(&tmp.join("scenes/city.scene.json"), |s| s["start"]["cutscene"] = json!("no"));
+            compile(&tmp)
+        }),
         "not a cutscene of the compiled scenes",
     );
     // `talk` plays in the test map, not in a game that starts in the room.
     has(
-        start(|p| {
-            p["start"] = json!({ "scene": "test_room", "spawn": "start", "cutscene": "talk" });
+        error({
+            let (_d, tmp) = copy_assets();
+            edit(&tmp.join("project.json"), |p| {
+                p["start"] = json!("test_room");
+                p["scenes"] = json!(["test", "test_room"]);
+            });
+            edit(&tmp.join("scenes/test_room.scene.json"), |s| {
+                s["start"] = json!({ "cutscene": "talk" });
+            });
+            compile(&tmp)
         }),
         "does not play in the start scene",
     );
@@ -1103,22 +1120,117 @@ fn wrong_gamestates_are_refused() {
         });
         assert!(got.contains(expected), "{path} = {v}: {got}");
     }
-    let got =
-        logic_error("test.project.json", |p| p["gamestates"] = json!(["story", "mission_02"]));
+    let got = logic_error("project.json", |p| p["gamestates"] = json!(["mission_02"]));
     assert!(got.contains("run by both"), "{got}");
-    let got = logic_error("test.project.json", |p| p["gamestates"] = json!(["story", "story"]));
+    let got = logic_error("project.json", |p| p["gamestates"] = json!(["story"]));
     assert!(got.contains("listed twice"), "{got}");
 }
 
 #[test]
 fn a_scene_other_than_the_start_one_can_have_roads() {
-    let c = sample_edited("test.project.json", |p| {
-        p["scenes"] = json!(["city", "test", "test_room"]);
-    })
-    .unwrap();
+    let o = Options::of("test", &["city", "test", "test_room"]);
+    let c = compile_with(&assets(), &o).unwrap();
     let data = emit_c::emit_data_c(&c.game);
     assert!(
         data.contains("e_road_graph s_roads =") && data.contains("e_road_graph s_city_roads =")
     );
     assert!(data.contains(".roads=&s_city_roads"));
+}
+
+#[test]
+fn a_game_can_start_anywhere() {
+    let start = |s: &str| {
+        let start: StartAt = s.parse().unwrap();
+        assert_eq!(start.to_string().parse::<StartAt>().unwrap(), start);
+        let scenes = start.scene.starts_with("test").then(|| vec!["test_room".to_string()]);
+        let o = Options { start: Some(start), scenes };
+        compile_with(&assets(), &o).map(|c| (c.game.start().name.clone(), c.game))
+    };
+    // The scene it starts in is added.
+    let (name, g) = start("test:from_room").unwrap();
+    assert_eq!((name.as_str(), g.scenes.len()), ("test", 2));
+    let from = g.start().spawns.iter().find(|s| s.0 == "from_room").unwrap().1;
+    assert_eq!((g.start().spawn.pos, g.start().spawn.yaw), (from.pos, from.yaw));
+    // The ground gives the height; the cutscene of the start is not played.
+    let (_, g) = start("city@131,108,90").unwrap();
+    let there = g.start().spawn;
+    assert_eq!([there.pos[0], there.pos[2]], [131 << 16, 108 << 16]);
+    assert_eq!(there.yaw, degrees_to_angle(90.0));
+    assert!(g.intro.is_none() && compile(&assets()).unwrap().game.intro.is_some());
+    assert!(format!("{:#}", start("test:nowhere").err().unwrap()).contains("\"nowhere\""));
+    assert!(format!("{:#}", start("test@9999,0,0").err().unwrap()).contains("outside"));
+    for bad in ["", "a b", "test@1,2", "test@a,b,c", "test:"] {
+        assert!(bad.parse::<StartAt>().is_err(), "{bad:?}");
+    }
+}
+
+#[test]
+fn each_scene_has_its_sun() {
+    let (_d, tmp) = copy_assets();
+    edit(&tmp.join("scenes/test_room.scene.json"), |s| {
+        s["environment"]["sun"] = json!({ "direction": [0, -1, 0], "ambient": 0.1 });
+    });
+    let (a, b) = (compile_with(&tmp, &small()).unwrap().game, sample().game);
+    let room = a.scenes.iter().find(|s| s.name == "test_room").unwrap();
+    assert_eq!((room.sun_dir, room.ambient, room.relight), ([0, 1 << 16, 0], 26, true));
+    assert!(!a.start().relight && b.scenes.iter().all(|s| !s.relight));
+    assert_eq!((a.start().sun_dir, a.start().ambient), (b.start().sun_dir, b.start().ambient));
+    let light = |g: &IrGame| -> Vec<u8> {
+        g.meshes.iter().flat_map(|m| m.faces.iter().map(|f| f.light)).collect()
+    };
+    assert_eq!(light(&a), light(&b), "the faces have the light of the start scene");
+    let e = error(sample_with(|s| s["environment"]["sun"]["ambient"] = json!(2)));
+    assert!(e.contains("sun.ambient"), "{e}");
+}
+
+#[test]
+fn the_project_gives_objects_to_the_roles() {
+    let roles = |f: fn(&mut Value)| sample_edited("project.json", f);
+    let h = |c: &Compiled| emit_c::emit_data_h(&c.game).unwrap();
+    let c = roles(|p| {
+        p["objects"] = json!({ "player": "player", "car": "block_low" });
+    });
+    let c = c.unwrap();
+    assert!(h(&c).contains("#define DATA_OBJECT_PLAYER 11\n"));
+    assert!(h(&c).contains("#define DATA_OBJECT_CAR 1\n"));
+    assert!(h(&c).contains("#define DATA_OBJECT_PISTOL 0xFFFFu\n"));
+    for (bad, what) in [
+        (roles(|p| p["objects"]["player"] = json!("nobody")), "not an object"),
+        (roles(|p| p["objects"]["boat"] = json!("car")), "not a role"),
+        (roles(|p| p["objects"] = json!({})), "\"player\" has no object"),
+        (roles(|p| p["texts"] = json!({ "a": "b" })), "is missing"),
+    ] {
+        let e = error(bad);
+        assert!(e.contains(what), "{e}");
+    }
+    // A vehicle cannot be placed without an object.
+    let (_d, tmp) = copy_assets();
+    edit(&tmp.join("project.json"), |p| p["objects"] = json!({ "player": "player" }));
+    edit(&tmp.join("scenes/test.scene.json"), |s| {
+        s["entities"].as_array_mut().unwrap().push(json!({
+            "id": "v", "class": "vehicle_spawner", "pos": [31, 0, 24], "keys": { "type": "car" } }));
+    });
+    let e = error(compile_with(&tmp, &small()));
+    assert!(e.contains("has the role \"car\""), "{e}");
+}
+
+#[test]
+fn files_may_be_in_any_folder() {
+    let (_d, tmp) = copy_assets();
+    let all = tmp.join("world/all");
+    std::fs::create_dir_all(&all).unwrap();
+    for dir in ["scenes", "objects", "cutscenes", "gamestates", "textures"] {
+        for e in std::fs::read_dir(tmp.join(dir)).unwrap() {
+            let p = e.unwrap().path();
+            std::fs::rename(&p, all.join(p.file_name().unwrap())).unwrap();
+        }
+        std::fs::remove_dir(tmp.join(dir)).unwrap();
+    }
+    for o in [Options::default(), small(), Options::of("bends", &["bends"])] {
+        let (a, b) = (compile_with(&assets(), &o).unwrap(), compile_with(&tmp, &o).unwrap());
+        assert!(emit_c::emit_data_c(&a.game) == emit_c::emit_data_c(&b.game));
+        assert!(emit_c::emit_data_h(&a.game).unwrap() == emit_c::emit_data_h(&b.game).unwrap());
+    }
+    std::fs::copy(all.join("car.object.json"), tmp.join("car.object.json")).unwrap();
+    assert!(error(compile(&tmp)).contains("two files are named \"car\""));
 }

@@ -6,18 +6,21 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use tinyengine_compiler::source::project;
+use tinyengine_compiler::source::{Options, StartAt};
 use tinyengine_compiler::{compile, report, write_outputs};
 
 /// Compiles tinyengine assets (JSON project, scenes and objects, PNG textures) into data.c / data.h.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {
-    /// Assets directory (holds project.json, scenes/, objects/, textures/).
+    /// Assets directory (holds project.json; the files are found in any folder).
     assets_dir: PathBuf,
-    /// Project file in the assets directory.
-    #[arg(long, default_value = project::DEFAULT_PROJECT)]
-    project: String,
+    /// Where the game starts instead: scene, scene:spawn, scene@x,z,yaw or scene@x,y,z,yaw.
+    #[arg(long)]
+    start: Option<StartAt>,
+    /// The scenes to compile instead of the project's, separated by commas.
+    #[arg(long, value_delimiter = ',')]
+    scenes: Option<Vec<String>>,
     /// Output directory for data.c and data.h.
     #[arg(short, long, default_value = ".")]
     out: PathBuf,
@@ -36,7 +39,8 @@ struct Cli {
 }
 
 fn run(cli: &Cli) -> anyhow::Result<()> {
-    let c = compile::compile_project(&cli.assets_dir, &cli.project)?;
+    let options = Options { start: cli.start.clone(), scenes: cli.scenes.clone() };
+    let c = compile::compile_with(&cli.assets_dir, &options)?;
     for w in &c.warnings {
         eprintln!("warning: {w}");
     }

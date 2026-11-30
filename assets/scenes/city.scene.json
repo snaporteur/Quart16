@@ -1,9 +1,10 @@
 {
   "format": "tinyengine.scene",
-  "version": 3,
+  "version": 4,
   "size": [128, 128],
   "pvs": true,
-  "environment": { "sky": "#8cb8e0", "fog": { "enabled": true, "start": 12, "end": 26 } },
+  "environment": { "sky": "#8cb8e0", "fog": { "enabled": true, "start": 12, "end": 26 }, "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
+  "start": { "cutscene": "intro" },
   "terrain": { "materials": ["road", "sidewalk", "grass", "concrete", "impact_spark"] },
   "spawns": { "start": { "pos": [131, 108], "yaw": 270 } },
   "entities": [
