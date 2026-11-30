@@ -279,4 +279,31 @@ mod tests {
         assert!(image::open(&shot).is_ok());
         std::fs::remove_dir_all(&dir).unwrap();
     }
+
+    /// A project made from nothing is built as the editor does it, and played.
+    #[test]
+    #[ignore = "builds the game and opens a window"]
+    fn a_new_project_is_built_and_played() {
+        let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+        let dir = repo.join("build/editor-new-project");
+        let _ = std::fs::remove_dir_all(&dir);
+        let project = crate::doc::files::new_project(&dir).unwrap();
+        let shot = dir.join("shot.png");
+        let args = ["--frames", "60", "--screenshot"].map(String::from);
+        let args = [&args[..], &[shot.display().to_string()]].concat();
+        let mut r = Runner::default();
+        let game = Game { project, options: Options::default() };
+        r.start(game, Some(args), Arc::new(|| ()));
+        let mut log = Vec::new();
+        loop {
+            let (lines, end) = r.poll();
+            log.extend(lines);
+            if let Some(e) = end {
+                e.unwrap_or_else(|e| panic!("{e:#}\n{}", log.join("\n")));
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        assert!(image::open(&shot).is_ok());
+    }
 }

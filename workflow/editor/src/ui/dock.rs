@@ -126,7 +126,7 @@ impl Editor {
             let [r, g, b] = folder_color(f);
             // The colour is a square before the name.
             let node = ui
-                .tree_node_config(format!("      {}###{id} {}", name_of(&f.path), f.path.display()))
+                .tree_node_config(format!("   {}###{id} {}", name_of(&f.path), f.path.display()))
                 .flags(flags)
                 .push();
             let (lo, hi) = (ui.item_rect_min(), ui.item_rect_max());
