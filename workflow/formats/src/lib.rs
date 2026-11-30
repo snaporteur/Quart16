@@ -1,17 +1,17 @@
 //! The source files of a project: reading and checking them (`docs/formats.md`).
 //!
 //! [`Sources::load`] reads a project file and everything it compiles: its scenes with their
-//! terrain grids, the objects and the cutscenes. Each file is checked on its own here (JSON
+//! terrain grids, the materials, the objects and the cutscenes. Each file is checked on its own here (JSON
 //! keys, `format` and `version`, names, ranges). The references between files (objects,
 //! materials, textures, texts, spawns) are checked when the compiler turns the sources
 //! into the IR, which also reads the images (textures and font).
 //!
 //! Nothing here depends on the compile passes or on the generated C. The editor reads single
 //! files with the types as written ([`scene::SceneFile`], [`scene::GroupFile`],
-//! [`project::ProjectFile`], [`object::Object`], [`cutscene::Cutscene`], [`logic::Gamestate`])
+//! [`project::ProjectFile`], [`material::Material`], [`object::Object`], [`cutscene::Cutscene`], [`logic::Gamestate`])
 //! and writes them back with [`mod@write`]; the compiler uses [`Sources`].
 //!
-//! One file per format: [`project`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
+//! One file per format: [`project`], [`material`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
 //! images and its [`traffic`]), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`mod@file`]
 //! holds the rules they share.
 
@@ -27,6 +27,7 @@ pub mod cutscene;
 pub mod errors;
 pub mod file;
 pub mod logic;
+pub mod material;
 pub mod object;
 pub mod pgm;
 pub mod project;
@@ -37,6 +38,7 @@ pub mod tree;
 pub mod volume;
 pub mod write;
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
@@ -44,6 +46,7 @@ use anyhow::{Context, Result, bail};
 use self::cutscene::Cutscene;
 use self::errors::Errors;
 use self::logic::{Classes, Gamestate};
+use self::material::Material;
 use self::object::{OBJECT_SUFFIX, Object};
 use self::project::{PROJECT_FILE, Project};
 use self::scene::{SCENE_SUFFIX, Scene, Spawn};
@@ -161,6 +164,8 @@ pub struct Sources {
     /// The assets directory: the project file, `scenes/`, `objects/`, `textures/`…
     pub assets_dir: PathBuf,
     pub project: Project,
+    /// Every material file, by name.
+    pub materials: BTreeMap<String, Material>,
     /// The scenes to compile (the project's `scenes` list, else every file of `scenes/`), in
     /// alphabetical order: the scene index order.
     pub scenes: Vec<SceneSource>,
@@ -199,6 +204,7 @@ impl Sources {
         let classes = errors.take(Classes::load(assets_dir));
         let loaded = errors.take(load_scenes(assets_dir, &project));
         let compiled = loaded.as_ref().map(|s| &s.0[..]).unwrap_or_default();
+        let materials = errors.take(material::load_all(assets_dir));
         let objects = errors.take(load_objects(assets_dir, compiled));
         let cutscenes = match &loaded {
             Some((scenes, _)) => errors.take(cutscene::load_all(assets_dir, scenes)),
@@ -214,7 +220,8 @@ impl Sources {
         else {
             bail!("the project cannot be read");
         };
-        let (Some(classes), Some(gamestates)) = (classes, gamestates) else {
+        let (Some(classes), Some(gamestates), Some(materials)) = (classes, gamestates, materials)
+        else {
             bail!("the project cannot be read");
         };
         let mut at = None;
@@ -231,6 +238,7 @@ impl Sources {
         Ok(Self {
             assets_dir: assets_dir.to_path_buf(),
             project,
+            materials,
             scenes,
             start,
             at,

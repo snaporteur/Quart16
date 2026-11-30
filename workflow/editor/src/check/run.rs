@@ -268,12 +268,12 @@ mod tests {
         let (end, log) = go(None);
         end.unwrap_or_else(|e| panic!("{e:#}\n{log}"));
         assert!(!shot.exists());
-        let material = dir.join("project.json");
-        let good = std::fs::read_to_string(&material).unwrap();
-        std::fs::write(&material, good.replacen("\"grass\"", "\"gone\"", 1)).unwrap();
+        let material = dir.join("materials/grass.material.json");
+        let gone = dir.join("materials/gone.material.json");
+        std::fs::rename(&material, &gone).unwrap();
         let (end, log) = go(None);
         assert!(end.is_err() && log.contains("grass"), "{log}");
-        std::fs::write(&material, good).unwrap();
+        std::fs::rename(&gone, &material).unwrap();
         let (end, log) = go(Some(args));
         end.unwrap_or_else(|e| panic!("{e:#}\n{log}"));
         assert!(image::open(&shot).is_ok());

@@ -5,7 +5,7 @@ use std::path::PathBuf;
 
 use imgui::{Condition, FocusedWidget, Key, StyleVar, Ui, WindowFlags, WindowFocusedFlags};
 use tinyengine_formats::file::check_name;
-use tinyengine_formats::project::Material;
+use tinyengine_formats::material::Material;
 
 use super::Editor;
 use super::cinematic::CutName;
@@ -41,7 +41,6 @@ pub enum Dialog {
     Rename(Asset, String),
     /// The asset and the files that name it.
     Delete(Asset, Vec<String>),
-    Material(Box<MaterialForm>),
     Entity(Box<EntityForm>),
     Spawn(Box<SpawnForm>),
     Map(Box<MapForm>),
@@ -57,18 +56,6 @@ pub enum Dialog {
     /// A name of a cutscene, and of an animation.
     CutName(usize, CutName, String),
     AnimName(usize, Option<String>, String),
-}
-
-#[derive(Clone)]
-pub struct MaterialForm {
-    /// None: a new material.
-    edited: Option<String>,
-    name: String,
-    textured: bool,
-    color: [f32; 3],
-    texture: String,
-    unlit: bool,
-    no_fog: bool,
 }
 
 pub fn parse_color(s: &str) -> Option<[f32; 3]> {
@@ -88,30 +75,6 @@ pub fn color_of(m: &Material) -> [f32; 3] {
 }
 
 impl Dialog {
-    pub fn material(edited: Option<String>, m: Material) -> Self {
-        Self::Material(Box::new(MaterialForm {
-            name: edited.clone().unwrap_or_default(),
-            edited,
-            textured: m.texture.is_some(),
-            color: color_of(&m),
-            texture: m.texture.unwrap_or_default(),
-            unlit: m.unlit,
-            no_fog: m.no_fog,
-        }))
-    }
-
-    /// The form of a new material with the look of another one.
-    pub fn material_copy(name: String, m: Material) -> Self {
-        let Self::Material(mut f) = Self::material(None, m) else { unreachable!() };
-        f.name = name;
-        Self::Material(f)
-    }
-
-    pub fn new_material() -> Self {
-        let color = Some("#808080".to_string());
-        Self::material(None, Material { color, texture: None, unlit: false, no_fog: false })
-    }
-
     fn title(&self) -> String {
         match self {
             Dialog::Error(_) => "Error".into(),
@@ -123,7 +86,6 @@ impl Dialog {
             Dialog::Duplicate(a, _) => format!("Duplicate {}", a.name),
             Dialog::Rename(a, _) => format!("Rename {}", a.name),
             Dialog::Delete(a, _) => format!("Delete {}", a.name),
-            Dialog::Material(_) => "Material".into(),
             Dialog::Entity(_) => "Object Properties".into(),
             Dialog::Spawn(_) => "Object Properties".into(),
             Dialog::Map(_) => "Map Properties".into(),
@@ -166,7 +128,6 @@ impl Dialog {
                 | Dialog::Part(_)
                 | Dialog::Map(_)
                 | Dialog::Object(_)
-                | Dialog::Material(_)
                 | Dialog::Rule(_)
         )
     }
@@ -404,6 +365,11 @@ impl Editor {
                     let list = e.materials();
                     let plain = list.iter().find(|m| m.1.color.is_some());
                     let material = plain.or(list.first()).map(|m| m.0.clone());
+                    let material = match kind {
+                        // Not drawn with another one.
+                        AssetKind::Material => Some(String::new()),
+                        _ => material,
+                    };
                     let Some(material) = material else {
                         e.dialog = Some(Dialog::Error("The project has no material yet".into()));
                         return;
@@ -477,7 +443,7 @@ impl Editor {
                     ui.text(format!("{} file(s) name it and will not compile:", users.len()));
                     users.iter().take(12).for_each(|u| ui.bullet_text(u));
                 }
-                if !matches!(asset.kind, AssetKind::Material | AssetKind::Text) {
+                if asset.kind != AssetKind::Text {
                     ui.text("Everything is saved first. This cannot be undone.");
                 }
                 if button(ui, "Delete") {
@@ -486,8 +452,6 @@ impl Editor {
                             e.edit_settings(|p| {
                                 p.texts.iter_mut().for_each(|t| t.0.retain(|x| x.0 != asset.name));
                             });
-                        } else if asset.kind == AssetKind::Material {
-                            e.edit_materials(|m| m.retain(|x| x.0 != asset.name));
                         } else {
                             e.file_operation(|p| files::delete(p, &asset));
                         }
@@ -499,7 +463,6 @@ impl Editor {
                 }
                 Step::Stay(Dialog::Delete(asset, users))
             }
-            Dialog::Material(form) => self.material_form(ui, form),
             Dialog::GsName(n, name) => {
                 let again = n.clone();
                 self.named(
@@ -645,68 +608,6 @@ impl Editor {
         Step::Stay(stay(name))
     }
 
-    fn material_form(&self, ui: &Ui, mut f: Box<MaterialForm>) -> Step {
-        #[cfg(test)]
-        super::tests::record("Name", ui.cursor_screen_pos().map(|v| v + 10.0));
-        ui.set_next_item_width(240.0);
-        match &f.edited {
-            Some(name) => ui.text(name),
-            None => drop(ui.input_text("Name", &mut f.name).build()),
-        }
-        if ui.radio_button_bool("Colour", !f.textured) {
-            f.textured = false;
-        }
-        ui.same_line();
-        if ui.radio_button_bool("Texture", f.textured) {
-            f.textured = true;
-        }
-        ui.set_next_item_width(240.0);
-        if f.textured {
-            let textures = self.project.iter().flat_map(|p| &p.assets);
-            let textures = textures.filter(|a| a.kind == AssetKind::Texture);
-            if let Some(_c) = ui.begin_combo("##texture", &f.texture) {
-                for t in textures {
-                    if ui.selectable_config(&t.name).selected(t.name == f.texture).build() {
-                        f.texture = t.name.clone();
-                    }
-                }
-            }
-        } else {
-            ui.color_edit3("##color", &mut f.color);
-        }
-        ui.checkbox("Unlit", &mut f.unlit);
-        ui.checkbox("No fog", &mut f.no_fog);
-        let taken = f.edited.is_none()
-            && self.materials().iter().any(|m| m.0 == f.name || f.name == "none");
-        let valid = check_name(&f.name).is_ok()
-            && f.name != "none"
-            && !taken
-            && (!f.textured || !f.texture.is_empty());
-        if taken {
-            ui.text("This name is already used");
-        }
-        let ok = {
-            let _d = ui.begin_disabled(!valid);
-            button(ui, "OK")
-        };
-        if ok {
-            return act(move |e| {
-                let material = Material {
-                    color: (!f.textured).then(|| format_color(f.color)),
-                    texture: f.textured.then_some(f.texture),
-                    unlit: f.unlit,
-                    no_fog: f.no_fog,
-                };
-                e.set_material(f.name, material);
-            });
-        }
-        ui.same_line();
-        if button(ui, "Cancel") {
-            return Step::Close;
-        }
-        Step::Stay(Dialog::Material(f))
-    }
-
     fn new_text(&mut self, name: String) {
         self.flush_settings();
         let taken =
@@ -717,17 +618,6 @@ impl Editor {
         }
         self.edit_settings(|p| {
             p.texts.get_or_insert_with(Default::default).0.push((name, String::new()));
-        });
-    }
-
-    /// Adds or changes a material, unless it would stay the same.
-    fn set_material(&mut self, name: String, m: Material) {
-        if self.materials().iter().any(|x| x.0 == name && x.1 == m) {
-            return;
-        }
-        self.edit_materials(|list| match list.iter_mut().find(|x| x.0 == name) {
-            Some(x) => x.1 = m,
-            None => list.push((name, m)),
         });
     }
 }

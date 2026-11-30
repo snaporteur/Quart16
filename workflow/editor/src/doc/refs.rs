@@ -4,6 +4,7 @@
 use serde_json::{Map, Value};
 use tinyengine_formats::cutscene::Cutscene;
 use tinyengine_formats::logic::{Classes, Gamestate, Rule};
+use tinyengine_formats::material::{Material, NO_MATERIAL};
 use tinyengine_formats::object::Object;
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{Instance, SceneFile};
@@ -100,7 +101,7 @@ pub fn scene(s: &mut SceneFile, classes: &Classes, f: Visit) {
 
 /// The name of a material, unless it is the one that hides a face.
 fn material(m: &mut String, f: Visit) {
-    if m != "none" {
+    if m != NO_MATERIAL {
         f(K::Material, m);
     }
 }
@@ -143,10 +144,11 @@ pub fn project(p: &mut ProjectFile, f: Visit) {
     for (_, o) in &mut p.objects.0 {
         f(K::Object, o);
     }
-    for (_, m) in p.materials.iter_mut().flat_map(|m| &mut m.0) {
-        if let Some(t) = &mut m.texture {
-            f(K::Texture, t);
-        }
+}
+
+pub fn material_file(m: &mut Material, f: Visit) {
+    if let Some(t) = &mut m.texture {
+        f(K::Texture, t);
     }
 }
 

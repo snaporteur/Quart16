@@ -229,7 +229,7 @@ fn far_mesh_is_checked() {
 fn objects_are_checked() {
     let car = |f: fn(&mut Value)| error(sample_edited("objects/car.object.json", f));
     let e = car(|v| v["meshes"][0]["faces"][0]["material"] = json!("chrome"));
-    assert!(e.contains("material \"chrome\" is not in the project"), "{e}");
+    assert!(e.contains("there is no material \"chrome\""), "{e}");
     let e = car(|v| v["meshes"][0]["faces"][0]["material"] = json!("road"));
     assert!(e.contains("is textured, the face needs \"uv\""), "{e}");
     let e = car(|v| v["meshes"][0]["faces"][0]["v"] = json!([0, 1, 99]));
@@ -498,7 +498,6 @@ fn another_start_changes_neither_the_objects_nor_the_materials() {
     let (small, city) = (sample(), compile(&assets()).unwrap());
     assert_eq!(small.project.start, "test");
     assert_eq!(city.project.start, "city");
-    assert_eq!(small.project.materials, city.project.materials);
     let names = |c: &Compiled| c.game.prefabs.iter().map(|p| p.name.clone()).collect::<Vec<_>>();
     assert_eq!(names(&small), names(&city));
     let grounds = |c: &Compiled| c.game.grounds.iter().map(|g| g.material).collect::<Vec<_>>();
@@ -507,9 +506,10 @@ fn another_start_changes_neither_the_objects_nor_the_materials() {
 
 #[test]
 fn unused_materials_are_reported() {
-    let c =
-        sample_edited("project.json", |v| v["materials"]["gold"] = json!({ "color": "#ffd700" }))
-            .unwrap();
+    let (_d, tmp) = copy_assets();
+    let gold = json!({ "format": "tinyengine.material", "version": 1, "color": "#ffd700" });
+    std::fs::write(tmp.join("materials/gold.material.json"), gold.to_string()).unwrap();
+    let c = compile_with(&tmp, &small()).unwrap();
     assert_eq!(c.warnings, ["material \"gold\" is not used; not emitted"]);
 }
 
@@ -766,13 +766,10 @@ fn a_scene_without_the_files_has_no_traffic_and_no_pavement() {
 #[test]
 fn materials_have_no_meaning_for_the_traffic() {
     let (_d, tmp) = copy_assets();
-    edit(&tmp.join("project.json"), |v| {
-        let m = v["materials"].as_object_mut().unwrap();
-        for (old, new) in [("road", "asphalt"), ("sidewalk", "paving")] {
-            let found = m[old].clone();
-            m.insert(new.into(), found);
-        }
-    });
+    for (old, new) in [("road", "asphalt"), ("sidewalk", "paving")] {
+        let file = |name| tmp.join(format!("materials/{name}.material.json"));
+        std::fs::copy(file(old), file(new)).unwrap();
+    }
     for s in ["test", "city"] {
         edit(&tmp.join(format!("scenes/{s}.scene.json")), |v| {
             v["terrain"]["materials"][0] = json!("asphalt");

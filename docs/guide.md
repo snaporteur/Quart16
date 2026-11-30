@@ -56,7 +56,7 @@ recompiles changed assets.
 | Change the controls | `G_BTN_*` in `game.h`; `g_intent_from_input` in `game.c`; the desktop keys in `main.c`, NumWorks keys in `main_numworks.c`, Casio keys in `main_casio.c`; the controls comment of `game.h` | rebuild |
 | Edit the city layout | placed objects, spawns and terrain materials in `assets/scenes/city.scene.json`; the grids `city.scene.{ground,heights,flags}.pgm`, by hand ([formats §4.1](formats.md#41-terrain)) or through the [generator](../workflow/test_assets_gen/README.md) | rebuild. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps |
 | Make a slope, a hill or a ramp | the corner heights in `<scene>.scene.heights.pgm` (twice the scene size, a 2×2 block `nw ne / sw se` per cell) | rebuild; at most 256 sloped cells per chunk |
-| Add a 3D model (object) | `assets/objects/<name>.object.json` ([formats §5](formats.md#5-object-file)); its materials in `materials` of `project.json`. A thin model whose box looks wrong from afar needs an authored `far_mesh` | rebuild; use `DATA_PREFAB_<NAME>` (alphabetical: never hard-code indices) |
+| Add a 3D model (object) | `assets/objects/<name>.object.json` ([formats §5](formats.md#5-object-file)); its materials in `assets/materials/` ([formats §3.1](formats.md#31-material-file)). A thin model whose box looks wrong from afar needs an authored `far_mesh` | rebuild; use `DATA_PREFAB_<NAME>` (alphabetical: never hard-code indices) |
 | Give an object walls, a floor, a bridge deck or an invisible collision | `volumes` in the object file (`solid` drawn and blocking, `collision` blocking only, `detail` drawn only; [formats §5.1](formats.md#51-volumes)) | rebuild |
 | Add a zone and react to it in C | a `zone` volume with a `tag`, `props` on the instance; `e_world_zones_at` (`DATA_TAG_*`), `e_world_prop` (`DATA_PROP_*`), `e_world_instance` | rebuild |
 | Add an interior or another scene, and a door | a new `assets/scenes/<name>.scene.json` (and grids, a `camera` distance for small rooms), in `scenes` of `project.json`; a door is an entity of class `trigger_changescene` on an object with a zone (`door_room` in `test.scene.json`). The switch: `g_scene_switch` in `game.c` | rebuild; `test_scenes` |
@@ -71,8 +71,9 @@ recompiles changed assets.
 | Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player` and `pedestrian` are the examples); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
 | Give an object distant sprites, change its levels of detail | `impostor`, `lod`, `far_mesh` in the object file ([formats §5.3](formats.md#53-lod)) | rebuild; `test_limbs` |
 | Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z) | rebuild |
-| Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` on it in `project.json` | rebuild |
-| Add a ground type | a material in `project.json`, then its name in `terrain.materials` of the scene | rebuild; the macro is `DATA_GROUND_<NAME>` |
+| Add or change a material | `assets/materials/<name>.material.json`: `color` or `texture` ([formats §3.1](formats.md#31-material-file)) | rebuild |
+| Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` in its `.material.json` | rebuild |
+| Add a ground type | a material file, then its name in `terrain.materials` of the scene | rebuild; the macro is `DATA_GROUND_<NAME>` |
 | Change the textures | `assets/textures/*.png` by hand, or `workflow/test_assets_gen/src/textures.rs` then the generator | rebuild |
 
 ### The engine
@@ -191,7 +192,7 @@ The source formats (`workflow/formats/src/`), shared by the compiler and the edi
 | File | Role |
 |---|---|
 | `lib.rs` | `Sources` (a whole project, for the compiler), `Options` and `StartAt` (another start), the limits shared with the engine |
-| `project.rs`, `scene.rs`, `object.rs`, `volume.rs`, `character.rs`, `cutscene.rs`, `logic.rs` | the types, readers and per-file checks. `ProjectFile`, `SceneFile`, `GroupFile` are the files as written; `Project` (checked) and `Scene` (with its groups and grids) are what the compiler uses |
+| `project.rs`, `material.rs`, `scene.rs`, `object.rs`, `volume.rs`, `character.rs`, `cutscene.rs`, `logic.rs` | the types, readers and per-file checks. `ProjectFile`, `SceneFile`, `GroupFile` are the files as written; `Project` (checked) and `Scene` (with its groups and grids) are what the compiler uses |
 | `terrain.rs`, `pgm.rs` | the terrain grids, read and written |
 | `write.rs` | the canonical layout of the written files; saving in one step |
 | `file.rs` | JSON, names, scanning one folder |
@@ -217,6 +218,7 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `doc/object.rs` | modelling: blocks, cutting, vertices, faces, texture mapping, collisions |
 | `doc/files.rs` | create, duplicate, rename, move, delete, import; folders; new projects |
 | `ui/project.rs` | the Project Settings tab |
+| `ui/material.rs` | the tab of a material |
 | `check/mod.rs`, `check/run.rs` | the background check with the compiler; building and running the game |
 | `settings.rs` | the recent projects |
 | `geom/camera.rs`, `geom/grid.rs` | view cameras (axes of each view, zoom, pan, look), grid steps and lines |

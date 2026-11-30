@@ -8,6 +8,7 @@ use serde_json::json;
 use tinyengine_formats::cutscene::Cutscene;
 use tinyengine_formats::file::check_name;
 use tinyengine_formats::logic::Gamestate;
+use tinyengine_formats::material::{Material, NO_MATERIAL};
 use tinyengine_formats::object::{OBJECT_SUFFIX, Object};
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GroupFile, SceneFile};
@@ -21,6 +22,9 @@ use super::refs;
 
 /// Height of the ground of a new scene: 4 m, which leaves room to dig.
 const NEW_GROUND: u8 = 16;
+
+/// Colour of a new material.
+const NEW_COLOR: &str = "#808080";
 
 /// Every file of the project that may name an asset, with what `visit` found in it. A file is
 /// written back when `visit` changed it and `save` is set.
@@ -64,6 +68,9 @@ fn each_file(
     }
     for (_, path) in p.files(AssetKind::Gamestate) {
         file!(path, Gamestate::read, |c, f| refs::gamestate(c, &p.classes, f));
+    }
+    for (_, path) in p.files(AssetKind::Material) {
+        file!(path, Material::read, refs::material_file);
     }
     file!(p.path.clone(), ProjectFile::read, refs::project);
     if save {
@@ -142,9 +149,6 @@ fn delete_blocks(scene: &Path) -> Result<()> {
 
 fn exists(p: &Project, asset: &Asset) -> Result<bool> {
     Ok(match asset.kind {
-        AssetKind::Material => {
-            ProjectFile::read(&p.path)?.materials.is_some_and(|m| m.get(&asset.name).is_some())
-        }
         AssetKind::Text => {
             ProjectFile::read(&p.path)?.texts.is_some_and(|t| t.get(&asset.name).is_some())
         }
@@ -156,7 +160,7 @@ fn exists(p: &Project, asset: &Asset) -> Result<bool> {
 /// Checks the name of a new asset.
 fn check_new(p: &Project, asset: &Asset) -> Result<()> {
     check_name(&asset.name)?;
-    if asset.kind == AssetKind::Material && asset.name == "none" {
+    if asset.kind == AssetKind::Material && asset.name == NO_MATERIAL {
         bail!("\"none\" is reserved");
     }
     if exists(p, asset)? {
@@ -199,7 +203,7 @@ pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     let to = Asset { kind: asset.kind, name: name.to_string() };
     check_new(p, &to)?;
     let moves = match asset.kind {
-        AssetKind::Material | AssetKind::Text => Vec::new(),
+        AssetKind::Text => Vec::new(),
         _ => moves(p, asset, &to)?,
     };
     each_file(p, true, |_, kind, n| {
@@ -207,15 +211,6 @@ pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
             *n = name.to_string();
         }
     })?;
-    if asset.kind == AssetKind::Material {
-        let mut file = ProjectFile::read(&p.path)?;
-        for (n, _) in file.materials.iter_mut().flat_map(|m| &mut m.0) {
-            if *n == asset.name {
-                *n = name.to_string();
-            }
-        }
-        write::save(&p.path, &file)?;
-    }
     if asset.kind == AssetKind::Text {
         if p.classes.texts.contains(&asset.name) {
             bail!("the game's code uses the text {:?}", asset.name);
@@ -238,7 +233,7 @@ pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     Ok(())
 }
 
-/// Copies an asset. A material is copied through its document instead.
+/// Copies an asset.
 pub fn duplicate(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     let to = Asset { kind: asset.kind, name: name.to_string() };
     check_new(p, &to)?;
@@ -259,8 +254,8 @@ pub fn duplicate(p: &Project, asset: &Asset, name: &str) -> Result<()> {
 
 /// Deletes the files of an asset. What names it is left as it is: the compiler reports it.
 pub fn delete(p: &Project, asset: &Asset) -> Result<()> {
-    if matches!(asset.kind, AssetKind::Material | AssetKind::Text) {
-        bail!("a material or a text is deleted through its document");
+    if asset.kind == AssetKind::Text {
+        bail!("a text is deleted through its document");
     }
     let path = p.file(asset);
     let mut files = vec![path.clone()];
@@ -311,7 +306,8 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
                 "start": "start", "states": { "start": {} } }))?;
             write::save(&path, &file)
         }
-        AssetKind::Material | AssetKind::Texture | AssetKind::Cutscene | AssetKind::Text => {
+        AssetKind::Material => write::save(&path, &Material::flat(NEW_COLOR)),
+        AssetKind::Texture | AssetKind::Cutscene | AssetKind::Text => {
             bail!("a {} is not created from nothing", asset.kind.singular())
         }
     }
@@ -375,15 +371,13 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
     file.scenes = None;
     file.gamestates.clear();
     file.objects.0.retain(|o| o.0 == "player");
-    file.materials = Some(serde_json::from_value(json!({
-        "ground": { "color": "#5b8c3a" }, "player": { "color": "#cc261f" } }))?);
     write::save_bytes(&dir.join("classes.json"), CLASSES.as_bytes())?;
     std::fs::create_dir_all(dir.join(FONTS))?;
     write::save_bytes(&dir.join(FONTS).join("default.png"), FONT)?;
     let path = dir.join("project.json");
     write::save(&path, &file)?;
     let mut p = Project::open(&path)?;
-    for name in ["scenes", "objects", "textures", "gamestates", "cutscenes"] {
+    for name in ["scenes", "objects", "materials", "textures", "gamestates", "cutscenes"] {
         create_folder(&p, &p.dir.clone(), name)?;
         p.rescan()?;
     }
@@ -394,6 +388,9 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
         "volumes": [{ "role": "solid", "base": [[-h, -h], [h, -h], [h, h], [-h, h]],
                       "bottom": 0, "top": t, "material": "player" }] }))?;
     let asset = |kind, name: &str| Asset { kind, name: name.into() };
+    for (name, color) in [("ground", "#5b8c3a"), ("player", "#cc261f")] {
+        write::save(&p.file(&asset(AssetKind::Material, name)), &Material::flat(color))?;
+    }
     write::save(&p.file(&asset(AssetKind::Object, "player")), &player)?;
     create(&p, &asset(AssetKind::Scene, "main"), "ground")?;
     Ok(path)
@@ -483,7 +480,7 @@ pub fn move_into(p: &Project, item: &Item, folder: &Path) -> Result<Vec<(PathBuf
         }
         Item::Asset(asset) => {
             let from = p.file(asset);
-            if asset.kind == AssetKind::Material || from.parent() == Some(folder) {
+            if from.parent() == Some(folder) {
                 return Ok(Vec::new());
             }
             let mut files = vec![from.clone()];
@@ -621,6 +618,7 @@ mod tests {
             (AssetKind::Scene, "fresh"),
             (AssetKind::Object, "fresh"),
             (AssetKind::Gamestate, "fresh"),
+            (AssetKind::Material, "fresh"),
         ] {
             create(&p, &asset(kind, name), "grass").unwrap();
             assert!(create(&p, &asset(kind, name), "grass").is_err());

@@ -42,6 +42,7 @@ pub enum Kind {
     Scene,
     Object,
     Gamestate,
+    Material,
     Texture,
 }
 
@@ -55,6 +56,7 @@ impl Kind {
             (".scene.json", Kind::Scene, ".scene"),
             (".object.json", Kind::Object, ".object"),
             (".gamestate.json", Kind::Gamestate, ".gamestate"),
+            (".material.json", Kind::Material, ".material"),
             (".png", Kind::Texture, ".png"),
         ] {
             if let Some(name) = file.strip_suffix(suffix).filter(|n| !n.is_empty()) {
@@ -92,7 +94,7 @@ pub struct Document {
     /// Title of the tab, e.g. `city.scene`.
     pub title: String,
     pub path: PathBuf,
-    /// It has a tab. The file of the project's materials is open even without one.
+    /// It has a tab. The project file is open even without one.
     pub tab: bool,
     pub history: History,
     stamp: Stamp,
@@ -206,6 +208,7 @@ pub mod tests {
         assert_eq!(of("city.scene.json"), Some((Kind::Scene, "city.scene".into())));
         assert_eq!(of("car.object.json"), Some((Kind::Object, "car.object".into())));
         assert_eq!(of("a.gamestate.json"), Some((Kind::Gamestate, "a.gamestate".into())));
+        assert_eq!(of("road.material.json"), Some((Kind::Material, "road.material".into())));
         assert_eq!(of("road.png"), Some((Kind::Texture, "road.png".into())));
         assert_eq!(of("project.json"), Some((Kind::Project, "Project Settings".into())));
         assert_eq!(of("classes.json"), None);

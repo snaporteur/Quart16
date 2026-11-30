@@ -9,6 +9,7 @@ mod dock;
 mod docking;
 mod gamestate;
 mod map;
+mod material;
 mod object;
 mod object_forms;
 mod object_panel;
@@ -171,6 +172,7 @@ pub struct Editor {
     grid: f32,
     dock: Dock,
     settings_ui: project::SettingsState,
+    material_draft: Option<material::Draft>,
     dialog: Option<Dialog>,
     /// The form in the window "Properties", and the one in the window Edit Properties opens,
     /// which is empty without a selection.
@@ -246,6 +248,7 @@ impl Editor {
             grid: 1.0,
             dock: Dock::default(),
             settings_ui: project::SettingsState::default(),
+            material_draft: None,
             dialog: None,
             inspector: None,
             popup: None,
@@ -659,35 +662,66 @@ mod tests {
     }
 
     #[test]
-    fn materials_are_edited_with_the_history_of_the_project() {
+    fn materials_are_files_edited_in_a_tab() {
         let mut d = Driver::new(&["project.json"]);
         d.settle();
         let n = d.editor.materials().len();
-        d.editor.dialog = Some(Dialog::new_material());
+        let path = d.dir.join("materials/gold.material.json");
+        d.editor.show_folder(Some(d.dir.join("materials")));
+        d.editor.dialog = Some(Dialog::New(AssetKind::Material, "gold".into()));
         d.settle();
-        d.press("Name");
-        d.text("gold");
-        d.press("OK");
-        assert!(d.editor.dialog.is_none());
-        assert_eq!(d.editor.materials().last().unwrap().0, "gold");
-        assert_eq!(d.editor.docs.dirty().count(), 1, "the file the project extends");
-        d.shortcut('s', true);
-        assert_eq!(d.editor.docs.dirty().count(), 0);
-        let text = std::fs::read_to_string(d.dir.join("project.json")).unwrap();
-        assert!(text.contains("\"gold\": { \"color\": \"#808080\" }"));
+        d.press("Create");
+        d.settle();
+        assert_eq!(d.active().title, "gold.material");
+        assert_eq!(d.editor.materials().len(), n + 1);
+        let text = || std::fs::read_to_string(&path).unwrap();
+        assert!(text().contains("\"color\": \"#808080\""));
+        let gold = |d: &Driver| {
+            d.editor.materials().into_iter().find(|m| m.0 == "gold").expect("it is listed").1
+        };
+
+        // A change is seen at once, undone, and written when it is saved.
+        d.press("Unlit");
+        assert!(gold(&d).unlit && d.active().history.dirty() && !text().contains("unlit"));
+        d.shortcut('z', false);
+        assert!(!gold(&d).unlit && !d.active().history.dirty());
+        d.press("Texture");
+        assert!(gold(&d).color.is_none() && gold(&d).texture.as_deref() == Some("road"));
+        d.shortcut('s', false);
+        assert!(text().contains("\"texture\": \"road\"") && !text().contains("color"));
+        d.press("Colour");
+        assert!(gold(&d).texture.is_none() && gold(&d).color.is_some());
+        d.shortcut('z', false);
+        assert_eq!(gold(&d).texture.as_deref(), Some("road"));
 
         // Opened without a change, a material makes nothing to undo.
         d.open(AssetKind::Material, "grass");
-        d.press("OK");
-        assert_eq!(d.editor.docs.dirty().count(), 0);
-
-        d.editor.open_path(&d.dir.join("project.json").clone()).unwrap();
-        d.editor.open_settings();
         d.settle();
-        d.editor.edit_materials(|m| drop(m.pop()));
-        assert_eq!(d.editor.materials().len(), n);
-        d.shortcut('z', false);
+        assert!(!d.active().history.dirty() && !d.active().history.can_undo());
+
+        // It is copied, renamed, moved and deleted like the other files.
+        let asset = |name: &str| Asset { kind: AssetKind::Material, name: name.into() };
+        let grass = std::fs::read(d.dir.join("materials/grass.material.json")).unwrap();
+        assert!(d.editor.file_operation(|p| crate::doc::files::duplicate(
+            p,
+            &asset("grass"),
+            "lawn"
+        )));
+        assert_eq!(std::fs::read(d.dir.join("materials/lawn.material.json")).unwrap(), grass);
+        let to = d.dir.join("scenes");
+        d.editor.move_item(&crate::doc::files::Item::Asset(asset("lawn")), &to);
+        assert!(to.join("lawn.material.json").is_file());
+        assert!(d.editor.file_operation(|p| crate::doc::files::rename(
+            p,
+            &asset("gold"),
+            "silver"
+        )));
+        assert!(!path.exists() && d.dir.join("materials/silver.material.json").is_file());
+        assert!(d.editor.file_operation(|p| crate::doc::files::delete(p, &asset("lawn"))));
+        assert!(!to.join("lawn.material.json").exists());
         assert_eq!(d.editor.materials().len(), n + 1);
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
     }
 
     #[test]
@@ -2596,8 +2630,9 @@ mod tests {
         assert!(d.mark("story").is_some() && d.mark("mission_01").is_some());
         double_click(&mut d, "mission_01");
         assert_eq!(d.active().title, "story.gamestate");
-        // The materials have their own place.
-        d.press("folder Materials");
+        // The materials are files like the others.
+        d.press("path assets");
+        double_click(&mut d, "card materials");
         assert!(d.mark("grass").is_some() && d.mark("story").is_none());
         d.press("folder assets");
         assert!(d.mark("grass").is_none() && d.mark("card scenes").is_some());
@@ -2617,12 +2652,6 @@ mod tests {
         d.settle();
         d.press("Create");
         assert!(d.dir.join("here.object.json").is_file() && d.mark("here").is_some());
-        // Without a folder of their own, they go to the one of their type.
-        d.editor.show_materials();
-        d.editor.dialog = Some(Dialog::New(AssetKind::Object, "there".into()));
-        d.settle();
-        d.press("Create");
-        assert!(d.dir.join("objects/there.object.json").is_file());
         d.wait_check();
         assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
     }

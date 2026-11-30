@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result};
 use imgui::Ui;
 use tinyengine_formats::cutscene::Cutscene;
-use tinyengine_formats::file::Ordered;
-use tinyengine_formats::project::{Material, ProjectFile};
+use tinyengine_formats::material::Material;
+use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::Spawn;
 use tinyengine_formats::{Options, Place, StartAt};
 
@@ -132,6 +132,7 @@ impl Editor {
         self.problems.clear();
         self.active = None;
         self.settings_ui = Default::default();
+        self.material_draft = None;
         self.docs.open(&p.path, false)?;
         self.settings.add_recent(&p.path);
         self.project = Some(p);
@@ -155,11 +156,6 @@ impl Editor {
 
     pub(super) fn open_asset(&mut self, asset: &Asset) {
         let Some(p) = &self.project else { return };
-        if asset.kind == AssetKind::Material {
-            let found = self.materials().into_iter().find(|m| m.0 == asset.name);
-            self.dialog = found.map(|(name, m)| Dialog::material(Some(name), m));
-            return;
-        }
         let file = p.file(asset);
         if asset.kind == AssetKind::Cutscene {
             let scene =
@@ -309,9 +305,9 @@ impl Editor {
             }
         }
         if let Some(p) = &mut self.project {
-            let before = p.assets.clone();
+            let before = (p.assets.clone(), p.materials.clone());
             let r = p.rescan();
-            changed |= p.assets != before;
+            changed |= (&p.assets, &p.materials) != (&before.0, &before.1);
             self.report(r);
         }
         if changed {
@@ -455,10 +451,10 @@ impl Editor {
 
     /// Closes a tab without saving.
     pub(super) fn close(&mut self, id: usize) {
-        let materials = self.project.as_ref().map(|p| p.path.clone());
+        let project = self.project.as_ref().map(|p| p.path.clone());
         let mut r = Ok(());
         match self.docs.get_mut(id) {
-            Some(d) if Some(&d.path) == materials.as_ref() => {
+            Some(d) if Some(&d.path) == project.as_ref() => {
                 d.tab = false;
                 if d.history.dirty() {
                     r = d.reload();
@@ -473,6 +469,7 @@ impl Editor {
         self.gamestates.remove(&id);
         self.cines.remove(&id);
         self.anims.remove(&id);
+        self.material_draft.take_if(|x| x.0 == id);
         self.shapes_of.remove(&id);
         if self.active == Some(id) {
             self.active = None;
@@ -523,15 +520,21 @@ impl Editor {
         });
     }
 
-    /// The materials, with the changes that are not saved.
+    /// The materials by name, with the changes that are not saved.
     pub(super) fn materials(&self) -> Vec<(String, Material)> {
-        let file = self.settings_file();
-        file.and_then(|f| f.materials).map(|m| m.0).unwrap_or_default()
-    }
-
-    /// Changes the materials: one step to undo in the project's tab.
-    pub(super) fn edit_materials(&mut self, f: impl FnOnce(&mut Vec<(String, Material)>)) {
-        self.edit_settings(|p| f(&mut p.materials.get_or_insert_with(Ordered::default).0));
+        let Some(p) = &self.project else { return Vec::new() };
+        let mut out = p.materials.clone();
+        for d in self.docs.list.iter() {
+            let Content::Material(m) = &*d.history.now else { continue };
+            let name = d.title.trim_end_matches(".material");
+            let draft = self.material_draft.as_ref().filter(|x| x.0 == d.id);
+            let m = draft.map_or(m, |x| &x.2);
+            match out.iter_mut().find(|x| x.0 == name) {
+                Some(x) => x.1.clone_from(m),
+                None => out.push((name.to_string(), m.clone())),
+            }
+        }
+        out
     }
 
     /// An operation on the files of the project. Everything is saved, and every document is

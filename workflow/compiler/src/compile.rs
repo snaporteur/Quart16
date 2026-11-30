@@ -8,7 +8,7 @@
 
 mod scenes;
 
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
@@ -23,6 +23,7 @@ use crate::palette;
 use crate::prefab::{Prefabs, Resources};
 use crate::source::errors::Errors;
 use crate::source::logic::Classes;
+use crate::source::material::Material;
 use crate::source::project::Project;
 use crate::source::scene::Scene;
 use crate::source::volume::Role;
@@ -58,6 +59,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let Sources {
         assets_dir,
         project,
+        materials: defs,
         scenes,
         start,
         at,
@@ -73,7 +75,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let order: Vec<usize> =
         std::iter::once(start).chain((0..names.len()).filter(|&i| i != start)).collect();
     let mut res = Resources {
-        materials: Materials::new(&project.materials),
+        materials: Materials::new(&defs),
         library: Library::new(&assets_dir)?,
         light: Lighting::new(&scenes[start].environment.sun),
     };
@@ -146,7 +148,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let (pal565, used) =
         palette::palettize(&mut lib.textures, &mut lib.materials, ir_scenes[start].sky)?;
     let luts = shade_luts(&mut ir_scenes, &scenes, &order, &pal565, used);
-    warn_unused(&project, &materials, &mut lib);
+    warn_unused(&defs, &materials, &mut lib);
 
     let game = IrGame {
         palette: pal565,
@@ -217,11 +219,11 @@ fn intro_cutscene(name: &str, cutscenes: &[IrCutscene], start: usize) -> Result<
 }
 
 /// Unused textures and materials are not emitted; says so in the warnings.
-fn warn_unused(project: &Project, materials: &Materials, lib: &mut Library) {
+fn warn_unused(defs: &BTreeMap<String, Material>, materials: &Materials, lib: &mut Library) {
     for n in lib.unused_textures() {
         lib.warnings.push(format!("texture {n:?} is not used by any material; not emitted"));
     }
-    for name in project.materials.keys().filter(|n| !materials.used.contains(*n)) {
+    for name in defs.keys().filter(|n| !materials.used.contains(*n)) {
         lib.warnings.push(format!("material {name:?} is not used; not emitted"));
     }
 }

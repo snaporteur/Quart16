@@ -78,6 +78,7 @@ dragging its title or its tab:
 | Scene | map tools | four views | Class to place (Edit Properties), Tool (brush, current texture), LoadGroups | Cinematic |
 | Object | object tools | four views | Tool (current texture, block options, display) | Animation |
 | Gamestate | none | tree, states, rules | none | none |
+| Material | none | form (§2) | none | none |
 | Texture | none | enlarged image | information, Replace | none |
 | Project Settings | none | form (§8) | none | none |
 
@@ -85,21 +86,21 @@ dragging its title or its tab:
 chosen one holds, folders first, then every file the editor knows by name; above, the path, each part
 of which leads to its folder. It starts in the assets folder. Double click enters a folder or opens
 a file; dragging a file onto a view places an object. There is no filter by type; the search looks in every
-folder. A cutscene opens its scene, a sub-gamestate its main one. The materials, which are in the
-project file, have their own place above the tree.
+folder. A cutscene opens its scene, a sub-gamestate its main one.
 
 **Folders** are free ([formats §2](formats.md#2-layout)). A right click creates, renames, colours or
 deletes one (when it is empty); dragging an asset or a folder onto a folder (in the tree, among the
 files or in the path) moves it, saved first and without undo. A scene moves with its grids, traffic and loadgroups, and the open tabs follow. New
-assets and imports go to the folder that is shown; from Materials, to the one of their type. The
+assets and imports go to the folder that is shown. The
 editor gives a folder it creates a `folder.json`, so git keeps it when it is empty; two folders with
 the same `id` are a warning in Problems. `fonts` and `objects/maps` stay where they are.
 
 The browser also creates, duplicates, renames and deletes. A rename updates every
 reference; a deletion lists the references first. Map blocks are not listed (§4.4).
 
-**Materials** are entries of the project file, created and edited from the content browser:
-double click opens their properties, with the name, a colour or a texture, `unlit` and `no_fog`.
+**Materials** are files like the others ([formats §3.1](formats.md#31-material-file)), created grey.
+A click in the content browser makes one the current material; double click opens its tab, a form with
+a colour or a texture, `unlit` and `no_fog`. A change shows at once where the material is drawn.
 
 **Problems**: errors and warnings of the compiler and of the editor's own checks, for every
 scene, in the game or not: one error per file, object, instance, entity, cutscene or gamestate at
@@ -119,8 +120,7 @@ the entity the message names, and selects that entity. "Copy all" copies them, a
   opens the properties of the selection; with nothing selected, the document's. Both windows
   (§2) follow the selection: what was changed in them is then applied if it is valid, and without a
   selection they only say so. What moves in the views moves in them.
-- **Undo and redo:** one history per tab. Material edits belong to the history of the project
-  file, the one of the Project Settings tab. Creating, duplicating, renaming and deleting files
+- **Undo and redo:** one history per tab. Creating, duplicating, renaming and deleting files
   save every document first, are confirmed and cannot be undone. C code that names an asset is
   not changed by a rename.
 - **Saving:** explicit. Files are written atomically (temporary file, then rename). A file
@@ -364,7 +364,7 @@ left; what the compiler would refuse of the file shows at the top.
 | Budgets | flash, triangles, vertices, next to the sizes of the last check |
 | Classes | read-only: a class needs C code |
 
-Materials are in the content browser (§2). Spawn, intro and light of the start are the scene's
+Materials are files (§2). Spawn, intro and light of the start are the scene's
 (§4.1).
 
 ## 9. Architecture

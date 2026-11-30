@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use imgui::{Key as K, MouseCursor, Ui};
+use tinyengine_formats::material::Material;
 use tinyengine_formats::object::Object;
-use tinyengine_formats::project::Material;
 use tinyengine_formats::scene::{SceneFile, Sun};
 
 use tinyengine_formats::terrain::TerrainGrids;

@@ -39,6 +39,7 @@ assets/
   classes.json                  the game's entity classes (§9.3, optional)
   gamestates/<name>.gamestate.json  a state machine (§10)
   cutscenes/<name>.cutscene.json  camera, actors, events and subtitles over time
+  materials/<name>.material.json  one surface: a colour or a texture (§3.1)
   textures/<name>.png
   fonts/<name>.png              glyph sheet for the text
 ```
@@ -94,17 +95,11 @@ Common rules:
 
 ```json
 {
-  "format": "tinyengine.project", "version": 2,
+  "format": "tinyengine.project", "version": 3,
   "start": "city",
   "scenes": ["city"],
   "gamestates": [],
   "objects": { "player": "player", "pedestrian": "pedestrian", "car": "car" },
-  "materials": {
-    "road":     { "texture": "road" },
-    "sidewalk": { "texture": "sidewalk" },
-    "grass":    { "color": "#5b8c3a" },
-    "lamp":     { "color": "#fff0c0", "unlit": true }
-  },
   "budget": { "flash_kb": 512, "max_tris_per_object": 256, "max_verts_per_object": 512 },
   "font":  { "image": "default", "glyph": [6, 9], "chars": " !?ABC…abc…éèàç…" },
   "texts": { "hud_health": "Vie", "weapon_pistol": "Pistolet" }
@@ -119,12 +114,6 @@ Common rules:
   scene, side by side (§10). With those of the start scene (§4), at most 4.
 - `scenes`: the list of scenes to compile (default: every file of `scenes/`); the start scene
   must be one of them. Objects are found by scanning their folder.
-- A material has exactly one of `color` or `texture`; `unlit` and `no_fog` are optional
-  (`E_MAT_UNLIT`, `E_MAT_NO_FOG`). At most 256 materials; `none` is reserved.
-- Textures: PNG, power-of-two sides from 8 to 128; alpha below 128 is transparent. All textures
-  and materials share one palette of 256 colours.
-- The names of materials have no meaning: where cars and pedestrians go is in files of the scene
-  (§4.1, §4.3).
 - `budget` (all optional): `flash_kb` (default 512; the demo allows 5 120),
   `max_tris_per_object` (256), `max_verts_per_object` (512). Exceeding one is an error.
 - `font` and `texts`: see §7. `texts` maps a name to a string; the game reads it as
@@ -134,6 +123,25 @@ Common rules:
 
 The compiler warns about unused textures and materials, dropped degenerate triangles, objects
 larger than 16 m, and objects that disappear before the start scene's fog is full.
+
+### 3.1 Material file
+
+`<name>.material.json`, in any folder:
+
+```json
+{ "format": "tinyengine.material", "version": 1, "texture": "road" }
+```
+
+```json
+{ "format": "tinyengine.material", "version": 1, "color": "#fff0c0", "unlit": true }
+```
+
+- Exactly one of `color` (`#rrggbb`) or `texture` (the name of a PNG); `unlit` and `no_fog` are
+  optional (`E_MAT_UNLIT`, `E_MAT_NO_FOG`). At most 256 materials; the name `none` is reserved.
+- Textures: PNG, power-of-two sides from 8 to 128; alpha below 128 is transparent. All textures
+  and materials share one palette of 256 colours.
+- The names of materials have no meaning: where cars and pedestrians go is in files of the scene
+  (§4.1, §4.3).
 
 ## 4. Scene file
 
@@ -180,7 +188,7 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 ### 4.1 Terrain
 
 - Cells are 2 m. `size` sides are multiples of 16 (one chunk); at most 1 023 chunks.
-- `terrain.materials` lists 1 to 256 project materials; the ground grid indexes this list.
+- `terrain.materials` lists 1 to 256 materials; the ground grid indexes this list.
 - The grids are **binary PGM images** (Netpbm `P5`, maximum value 255, one byte per pixel),
   so that any image tool can show them and the future editor writes them with a few lines.
   Rows go west to east, from the north row to the south row. The header may hold `#`
@@ -328,7 +336,7 @@ faces that join them. Here, the front of a torso:
 - Coordinates are metres **from the object's origin**, within ±128 m (stored in 8.8 fixed
   point, 1/256 m).
 - `v` lists vertex numbers of a **convex** polygon, **counter-clockwise seen from outside**.
-- `material`: a name of the project file. A textured face adds `uv`, one `[u, v]` per vertex,
+- `material`: the name of a material (§3.1). A textured face adds `uv`, one `[u, v]` per vertex,
   in **texture repeats**: `[0, 0]` is the top left corner of the image, `[1, 1]` its bottom
   right corner, `v` grows downward, and `[4, 1]` repeats the image 4 times across.
   An untextured face ignores `uv`.

@@ -23,8 +23,6 @@ pub struct Dock {
     search: String,
     /// The folder shown, none for the assets folder itself.
     folder: Option<PathBuf>,
-    /// The materials are shown instead: they are in the project file, not in a folder.
-    materials: bool,
     /// What is dragged from the browser, and the folder under the mouse.
     drag: Option<Item>,
     over: Option<PathBuf>,
@@ -92,16 +90,7 @@ impl Editor {
         if let Some(p) = &mut self.project {
             p.new_in = Some(folder.clone().unwrap_or_else(|| p.dir.clone()));
         }
-        self.dock.materials = false;
         self.dock.folder = folder;
-    }
-
-    pub(super) fn show_materials(&mut self) {
-        self.show_folder(None);
-        self.dock.materials = true;
-        if let Some(p) = &mut self.project {
-            p.new_in = None;
-        }
     }
 
     /// Where the folder shown is: each part leads to its folder, and takes what is dropped on it.
@@ -126,24 +115,14 @@ impl Editor {
             ui.text_disabled(">");
             ui.same_line_with_spacing(0.0, 2.0);
         }
-        match self.dock.materials {
-            true => ui.text("Materials"),
-            false => ui.new_line(),
-        }
+        ui.new_line();
     }
 
-    /// The materials, then the assets folder and the folders in it.
+    /// The assets folder and the folders in it.
     fn tree(&mut self, ui: &Ui) {
         let Some(p) = &self.project else { return };
         let (root, folders) = (p.dir.clone(), p.folders.clone());
-        let clicked = ui.selectable_config("Materials").selected(self.dock.materials).build();
-        #[cfg(test)]
-        super::tests::record_item(ui, "folder Materials");
-        if clicked {
-            self.show_materials();
-        }
-        ui.separator();
-        let here = self.dock.folder.is_none() && !self.dock.materials;
+        let here = self.dock.folder.is_none();
         let clicked = ui.selectable_config("assets").selected(here).build();
         #[cfg(test)]
         super::tests::record_item(ui, "folder assets");
@@ -265,13 +244,11 @@ impl Editor {
             self.dialog = Some(Dialog::NewFolder(self.parent(), String::new()));
         }
         ui.separator();
-        for kind in [AssetKind::Scene, AssetKind::Object, AssetKind::Gamestate] {
+        use AssetKind as K;
+        for kind in [K::Scene, K::Object, K::Gamestate, K::Material] {
             if ui.menu_item(capital(kind.singular())) {
                 self.dialog = Some(Dialog::New(kind, String::new()));
             }
-        }
-        if ui.menu_item("Material") {
-            self.dialog = Some(Dialog::new_material());
         }
         if ui.menu_item("Import texture...") {
             self.pick = Some(Pick::ImportTexture);
@@ -328,21 +305,18 @@ impl Editor {
         }
     }
 
-    /// What the folder shown holds, by name. A search looks in every folder, and in the materials.
+    /// What the folder shown holds, by name. A search looks in every folder.
     fn shown(&self) -> Vec<Asset> {
         let Some(p) = &self.project else { return Vec::new() };
         let search = self.dock.search.to_lowercase();
-        let materials = self.materials().into_iter();
-        let materials = materials.map(|(name, _)| Asset { kind: AssetKind::Material, name });
         let files = AssetKind::ALL.into_iter().flat_map(|kind| {
             p.files(kind).into_iter().map(move |(name, path)| (Asset { kind, name }, path))
         });
         let here = self.dock.folder.as_ref().unwrap_or(&p.dir);
-        let mut all: Vec<Asset> = match (search.is_empty(), self.dock.materials) {
-            (true, true) => materials.collect(),
-            (true, false) => files.filter(|f| f.1.parent() == Some(here)).map(|f| f.0).collect(),
-            _ => files.map(|f| f.0).chain(materials).collect(),
-        };
+        let mut all: Vec<Asset> = files
+            .filter(|f| !search.is_empty() || f.1.parent() == Some(here))
+            .map(|f| f.0)
+            .collect();
         all.retain(|a| a.name.contains(search.as_str()));
         all.sort_by(|a, b| a.name.cmp(&b.name));
         all
@@ -351,7 +325,7 @@ impl Editor {
     /// The folders of the one that is shown.
     fn folder_cards(&mut self, ui: &Ui, right: f32) {
         let Some(p) = &self.project else { return };
-        if self.dock.materials || !self.dock.search.is_empty() {
+        if !self.dock.search.is_empty() {
             return;
         }
         let here = self.dock.folder.clone().unwrap_or_else(|| p.dir.clone());
@@ -412,9 +386,7 @@ impl Editor {
                 if asset.kind == AssetKind::Object {
                     self.dragged = Some(asset.name.clone());
                 }
-                if asset.kind != AssetKind::Material {
-                    self.dock.drag = Some(Item::Asset(asset.clone()));
-                }
+                self.dock.drag = Some(Item::Asset(asset.clone()));
             }
             if ui.is_item_clicked() && asset.kind == AssetKind::Material {
                 self.material = asset.name.clone();
@@ -426,7 +398,6 @@ impl Editor {
             if hovered {
                 let mut text = format!("{} {}", asset.kind.singular(), asset.name);
                 if let Some(p) = &self.project
-                    && asset.kind != AssetKind::Material
                     && let Ok(f) = p.file(asset).strip_prefix(&p.dir)
                 {
                     text = format!("{text}\n{}", f.display());
@@ -455,7 +426,7 @@ impl Editor {
         [x, y]: [f32; 2],
         hovered: bool,
         asset: &Asset,
-        materials: &[(String, tinyengine_formats::project::Material)],
+        materials: &[(String, tinyengine_formats::material::Material)],
         input: Input,
         out: &mut Output,
     ) {
@@ -505,13 +476,7 @@ impl Editor {
         }
         if ui.menu_item("Duplicate...") {
             let name = format!("{}_copy", asset.name);
-            self.dialog = match asset.kind {
-                AssetKind::Material => {
-                    let m = self.materials().into_iter().find(|m| m.0 == asset.name);
-                    m.map(|(_, m)| Dialog::material_copy(name, m))
-                }
-                _ => Some(Dialog::Duplicate(asset.clone(), name)),
-            };
+            self.dialog = Some(Dialog::Duplicate(asset.clone(), name));
         }
         if ui.menu_item("Rename...") {
             self.dialog = Some(Dialog::Rename(asset.clone(), asset.name.clone()));

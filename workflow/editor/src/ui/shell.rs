@@ -462,6 +462,9 @@ impl Editor {
         if kind == Kind::Gamestate {
             return self.gamestate_editor(ui, id, area);
         }
+        if kind == Kind::Material {
+            return self.material_editor(ui, id, area);
+        }
         if kind == Kind::Project {
             return self.project_editor(ui, id, area, input, out);
         }

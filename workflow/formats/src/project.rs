@@ -1,5 +1,5 @@
 //! `project.json`: the project file, with the start scene, the objects of the roles, the
-//! materials, the budgets, the font and the texts (`docs/formats.md` §3).
+//! budgets, the font and the texts (`docs/formats.md` §3).
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -15,11 +15,8 @@ pub const PROJECT_FORMAT: &str = "tinyengine.project";
 /// The project file, at the top of the assets directory.
 pub const PROJECT_FILE: &str = "project.json";
 
-/// Most materials of one project (`e_material` indices are a `uint8_t`).
-pub const MAX_MATERIALS: usize = 256;
-
 /// Version of the project format.
-pub const PROJECT_VERSION: u32 = 2;
+pub const PROJECT_VERSION: u32 = 3;
 
 /// A checked project.
 #[derive(Debug, Clone, Deserialize)]
@@ -37,9 +34,6 @@ pub struct Project {
     /// The object of each role of `classes.json`.
     #[serde(default)]
     pub objects: Ordered<String>,
-    /// Materials by name: the `materials` of the terrain and every face name one.
-    #[serde(default)]
-    pub materials: BTreeMap<String, Material>,
     #[serde(default)]
     pub budget: Budget,
     /// The bitmap font of the text the game draws; needed by `texts`.
@@ -63,9 +57,6 @@ pub struct ProjectFile {
     /// In the order of the file.
     #[serde(default, skip_serializing_if = "Ordered::is_empty")]
     pub objects: Ordered<String>,
-    /// In the order of the file.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub materials: Option<Ordered<Material>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -102,24 +93,6 @@ pub struct FontDef {
     pub glyph: [u32; 2],
     /// The character of each cell, in reading order.
     pub chars: String,
-}
-
-/// A material: exactly one of `color` or `texture`.
-#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
-#[serde(deny_unknown_fields)]
-pub struct Material {
-    /// Flat colour `#rrggbb`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub color: Option<String>,
-    /// Texture name: `textures/<name>.png`.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub texture: Option<String>,
-    /// Always full light, ignoring the sun (`E_MAT_UNLIT`).
-    #[serde(default, skip_serializing_if = "crate::file::is_false")]
-    pub unlit: bool,
-    /// Never fogged (`E_MAT_NO_FOG`).
-    #[serde(default, skip_serializing_if = "crate::file::is_false")]
-    pub no_fog: bool,
 }
 
 /// The limits the compiled game must respect.
@@ -167,18 +140,6 @@ impl Project {
 
     fn validate(&self) -> Result<()> {
         check_version(&self.format, self.version, PROJECT_FORMAT, PROJECT_VERSION)?;
-        if self.materials.len() > MAX_MATERIALS {
-            bail!("too many materials ({}, max {MAX_MATERIALS})", self.materials.len());
-        }
-        for (name, m) in &self.materials {
-            check_name(name).with_context(|| format!("material {name:?}"))?;
-            if name == "none" {
-                bail!("\"none\" is reserved (it hides a volume face) and cannot name a material");
-            }
-            if m.color.is_some() == m.texture.is_some() {
-                bail!("material {name:?}: set exactly one of `color` or `texture`");
-            }
-        }
         check_name(&self.start).context("start")?;
         for name in self.texts.keys() {
             check_name(name).with_context(|| format!("text {name:?}"))?;

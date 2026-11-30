@@ -8,6 +8,7 @@ use anyhow::{Context, Result};
 use tinyengine_formats::cutscene::CUTSCENE_SUFFIX;
 use tinyengine_formats::file::scan;
 use tinyengine_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
+use tinyengine_formats::material::{MATERIAL_SUFFIX, Material};
 use tinyengine_formats::object::OBJECT_SUFFIX;
 use tinyengine_formats::project::{PROJECT_FILE, Project as Merged};
 use tinyengine_formats::scene::SCENE_SUFFIX;
@@ -50,7 +51,7 @@ impl AssetKind {
         }
     }
 
-    /// The folder of the new ones and the file name suffix; a material has no file.
+    /// The folder of the new ones and the file name suffix; a text has no file.
     pub fn place(self) -> Option<(&'static str, &'static str)> {
         match self {
             AssetKind::Scene => Some(("scenes", SCENE_SUFFIX)),
@@ -58,7 +59,8 @@ impl AssetKind {
             AssetKind::Texture => Some(("textures", TEXTURE_SUFFIX)),
             AssetKind::Gamestate => Some(("gamestates", GAMESTATE_SUFFIX)),
             AssetKind::Cutscene => Some(("cutscenes", CUTSCENE_SUFFIX)),
-            AssetKind::Material | AssetKind::Text => None,
+            AssetKind::Material => Some(("materials", MATERIAL_SUFFIX)),
+            AssetKind::Text => None,
         }
     }
 }
@@ -94,6 +96,8 @@ pub struct Project {
     pub new_in: Option<PathBuf>,
     /// Another number each time the assets are listed: what was read from them is out of date.
     pub revision: u64,
+    /// The materials on the disk, by name. One that cannot be read is left to the compiler.
+    pub materials: Vec<(String, Material)>,
     /// The images of the textures, by name, and of the fonts.
     pub images: Vec<(String, Image)>,
     pub fonts: Vec<(String, Image)>,
@@ -115,6 +119,7 @@ impl Project {
             folders: Vec::new(),
             new_in: None,
             revision: 0,
+            materials: Vec::new(),
             images: Vec::new(),
             fonts: Vec::new(),
         };
@@ -128,6 +133,7 @@ impl Project {
         self.revision = NEXT.fetch_add(1, Ordering::Relaxed);
         self.assets.clear();
         self.files.clear();
+        self.materials.clear();
         let file = |path: &PathBuf| FolderFile::read(&path.join(FOLDER_FILE)).ok();
         let folders = tree::folders(&self.dir)?.into_iter();
         self.folders = folders.map(|path| Folder { file: file(&path), path }).collect();
@@ -163,6 +169,11 @@ impl Project {
                     let i = same.map_or(i, |o| o.1.clone());
                     self.images.push((name.clone(), i));
                 }
+                if kind == AssetKind::Material
+                    && let Ok(m) = Material::read(&path)
+                {
+                    self.materials.push((name.clone(), m));
+                }
                 let asset = Asset { kind, name };
                 if !run.contains(&asset.name) {
                     self.assets.push(asset.clone());
@@ -173,7 +184,7 @@ impl Project {
         Ok(())
     }
 
-    /// The file of an asset, or the one it would have; a material is in the project file.
+    /// The file of an asset, or the one it would have; a text is in the project file.
     pub fn file(&self, asset: &Asset) -> PathBuf {
         if let Some(f) = self.files.get(asset) {
             return f.clone();
@@ -264,6 +275,8 @@ mod tests {
         assert_eq!(of(AssetKind::Gamestate), ["story"], "the missions are run by the story");
         assert_eq!(of(AssetKind::Object).len(), 15);
         assert_eq!(of(AssetKind::Texture), ["road", "sidewalk"]);
+        assert_eq!(of(AssetKind::Material).len(), 24);
+        assert_eq!(p.materials.len(), 24);
         assert_eq!(p.image("road").unwrap().size, [32, 32]);
         assert!(p.assets.iter().all(|a| p.file(a).is_file()));
         assert_eq!(find(&dir.join("objects/car.object.json")), Some(dir.join("project.json")));

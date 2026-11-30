@@ -8,7 +8,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::color::Rgb;
 use crate::ir::{IrMaterial, IrTexture, MAT_NO_FOG, MAT_UNLIT, MaterialKind, NO_TEXTURE};
-use crate::source::project::{MAX_MATERIALS, Material};
+use crate::source::material::{MAX_MATERIALS, Material};
 use crate::source::tree::{TEXTURE_SUFFIX, scan_all};
 use crate::texture;
 
@@ -108,10 +108,7 @@ impl<'a> Materials<'a> {
         if let Some(&r) = self.resolved.get(name) {
             return Ok(r);
         }
-        let def = self
-            .defs
-            .get(name)
-            .with_context(|| format!("material {name:?} is not in the project's \"materials\""))?;
+        let def = self.defs.get(name).with_context(|| format!("there is no material {name:?}"))?;
         let flags = if def.unlit { MAT_UNLIT } else { 0 } | if def.no_fog { MAT_NO_FOG } else { 0 };
         let r = match (&def.texture, &def.color) {
             (Some(t), _) => {
@@ -123,7 +120,7 @@ impl<'a> Materials<'a> {
                 let c = Rgb::parse_hex(c).with_context(|| format!("material {name:?}"))?;
                 (lib.material(MaterialKind::Flat(c), flags, name)?, None)
             }
-            (None, None) => unreachable!("validated by the project"),
+            (None, None) => unreachable!("validated by the material file"),
         };
         self.resolved.insert(name.to_string(), r);
         self.used.insert(name.to_string());

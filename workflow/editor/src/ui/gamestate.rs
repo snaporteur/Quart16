@@ -772,6 +772,7 @@ impl Editor {
     pub(super) fn flush_gamestates(&mut self) {
         self.flush_timelines();
         self.flush_settings();
+        self.flush_material();
         for (id, s) in &mut self.gamestates {
             let Some((from, g)) = s.draft.take() else { continue };
             if let Some(d) = self.docs.get_mut(*id).filter(|d| Arc::ptr_eq(&d.history.now, &from)) {

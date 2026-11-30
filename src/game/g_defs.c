@@ -5,16 +5,6 @@
 #include "g_defs.h"
 #include "data.h"
 
-/* Ground values of e_cell.ground: the compiler emits them in data.h; 0 and 1
- * are the places of the road and the pavement in the city's terrain materials,
- * kept as a fallback for data without them. */
-#ifndef DATA_GROUND_SIDEWALK
-#define DATA_GROUND_SIDEWALK 1
-#endif
-#ifndef DATA_GROUND_ROAD
-#define DATA_GROUND_ROAD 0
-#endif
-
 /* The objects are the ones the project gives to the roles of classes.json. The
  * pedestrians look like the player without one of their own. */
 #define G_PEDESTRIAN_PREFAB                                                  \
