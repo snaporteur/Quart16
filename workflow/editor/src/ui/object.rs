@@ -242,7 +242,7 @@ impl Editor {
             return;
         }
         let Content::Object(o) = &*content else { return };
-        let Some(look) = self.look() else { return };
+        let Some(look) = self.look(id) else { return };
         let mut layer = Layer::new();
         let all = triangles(o);
         state.tris.clear();

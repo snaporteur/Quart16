@@ -6,7 +6,9 @@ use std::sync::Arc;
 use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
 use imgui::{Key as K, MouseCursor, Ui};
 use tinyengine_formats::object::Object;
-use tinyengine_formats::project::{Material, Project as Merged, Sun};
+use tinyengine_formats::project::Material;
+use tinyengine_formats::scene::{SceneFile, Sun};
+
 use tinyengine_formats::terrain::TerrainGrids;
 
 use super::dialogs::{Dialog, color_of, parse_color};
@@ -21,6 +23,7 @@ use crate::doc::Kind as DocKind;
 use crate::doc::content::{Content, Image, Scene};
 use crate::doc::map::{self, Clip, Key};
 use crate::doc::object::{self as ops, Face};
+use crate::doc::project::{Asset, AssetKind};
 use crate::doc::shapes::{self, Shapes};
 use crate::doc::traffic;
 use crate::geom::camera::Kind;
@@ -425,7 +428,7 @@ impl Editor {
         let mut names: Vec<&String> = open.keys().collect();
         names.sort();
         stamp.extend(names.iter().map(|n| open[*n].0));
-        let materials = self.docs.list.iter().find(|d| d.path == p.materials);
+        let materials = self.docs.list.iter().find(|d| d.path == p.path);
         stamp.extend(materials.map(|d| Arc::as_ptr(&d.history.now) as *const u8 as usize));
         if self.models_stamp == stamp {
             return stamp;
@@ -545,15 +548,26 @@ impl Editor {
             if let Content::Scene(s) = &*content {
                 self.refresh_blocks(s);
             }
-            self.build_layers(&mut state, &content);
+            self.build_layers(id, &mut state, &content);
         }
         self.maps.insert(id, state);
     }
 
-    /// What drawing needs to know of the project.
-    pub(super) fn look(&self) -> Option<Look<'_>> {
+    /// The light of a scene; an object is shown in the one of the start scene.
+    fn sun(&self, id: usize) -> Sun {
+        if let Some(s) = self.scene(id) {
+            return s.file.environment.sun;
+        }
+        let start = self.settings_file().map(|f| f.start).unwrap_or_default();
+        let asset = Asset { kind: AssetKind::Scene, name: start };
+        let file = self.project.as_ref().and_then(|p| SceneFile::read(&p.file(&asset)).ok());
+        file.map(|f| f.environment.sun).unwrap_or_default()
+    }
+
+    /// What drawing needs to know of the project, in a document.
+    pub(super) fn look(&self, id: usize) -> Option<Look<'_>> {
         let p = self.project.as_ref()?;
-        let sun = Merged::load(&p.path).map_or_else(|_| Sun::default(), |m| m.sun);
+        let sun = self.sun(id);
         Some(Look {
             materials: self.materials().into_iter().collect(),
             images: p.images.iter().map(|(n, i)| (n.as_str(), i)).collect(),
@@ -580,7 +594,7 @@ impl Editor {
                 && state.ground_size == size
         });
         let unchanged = kept.as_ref().is_some_and(|k| Arc::ptr_eq(&k.0, &grids));
-        if !unchanged && let Some(look) = self.look() {
+        if !unchanged && let Some(look) = self.look(id) {
             let mut ground = std::mem::take(&mut state.ground).into_iter();
             let mut all = Vec::with_capacity(cw * ch);
             for c in 0..cw * ch {
@@ -604,8 +618,8 @@ impl Editor {
         self.maps.insert(id, state);
     }
 
-    fn build_layers(&self, state: &mut MapState, content: &Content) {
-        let Some(look) = self.look() else { return };
+    fn build_layers(&self, id: usize, state: &mut MapState, content: &Content) {
+        let Some(look) = self.look(id) else { return };
         let mut layer = Layer::new();
         if let Content::Scene(s) = content {
             let shown = |k: &Key| !state.hidden.contains(&map::group_of(s, k));

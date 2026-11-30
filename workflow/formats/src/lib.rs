@@ -24,6 +24,7 @@ pub const PART_ROOT: u8 = 255;
 
 pub mod character;
 pub mod cutscene;
+pub mod errors;
 pub mod file;
 pub mod logic;
 pub mod object;

@@ -5,13 +5,14 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde_json::json;
-use tinyengine_formats::cutscene::{CUTSCENE_SUFFIX, Cutscene};
-use tinyengine_formats::file::{check_name, scan};
-use tinyengine_formats::logic::{GAMESTATE_SUFFIX, Gamestate};
+use tinyengine_formats::cutscene::Cutscene;
+use tinyengine_formats::file::check_name;
+use tinyengine_formats::logic::Gamestate;
 use tinyengine_formats::object::{OBJECT_SUFFIX, Object};
 use tinyengine_formats::project::ProjectFile;
-use tinyengine_formats::scene::{GroupFile, SCENE_SUFFIX, SceneFile};
+use tinyengine_formats::scene::{GroupFile, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
+use tinyengine_formats::tree::{FOLDER_FILE, FONTS, FolderFile, assets_of, blocks_dir};
 use tinyengine_formats::write;
 
 use super::content::{Image, block_dir, block_files, grid_files, group_files};
@@ -42,11 +43,7 @@ fn each_file(
             }
         }};
     }
-    let files = |folder: &str, suffix: &str| {
-        let dir = p.dir.join(folder);
-        if dir.is_dir() { scan(&dir, suffix) } else { Ok(Vec::new()) }
-    };
-    for (_, path) in files("scenes", SCENE_SUFFIX)? {
+    for (_, path) in p.files(AssetKind::Scene) {
         for (_, g) in group_files(&path)? {
             file!(g, GroupFile::read, |c: &mut GroupFile, f| refs::entities(
                 &mut c.entities,
@@ -54,29 +51,21 @@ fn each_file(
                 f
             ));
         }
+        for (_, block) in block_files(&path)? {
+            file!(block, Object::read, refs::object);
+        }
         file!(path, SceneFile::read, |c, f| refs::scene(c, &p.classes, f));
     }
-    for (_, path) in files("objects", OBJECT_SUFFIX)? {
+    for (_, path) in p.files(AssetKind::Object) {
         file!(path, Object::read, refs::object);
     }
-    for (_, scene) in files("scenes", SCENE_SUFFIX)? {
-        for (_, path) in block_files(&scene)? {
-            file!(path, Object::read, refs::object);
-        }
-    }
-    for (_, path) in files("cutscenes", CUTSCENE_SUFFIX)? {
+    for (_, path) in p.files(AssetKind::Cutscene) {
         file!(path, Cutscene::read, refs::cutscene);
     }
-    for (_, path) in files("gamestates", GAMESTATE_SUFFIX)? {
+    for (_, path) in p.files(AssetKind::Gamestate) {
         file!(path, Gamestate::read, |c, f| refs::gamestate(c, &p.classes, f));
     }
-    for e in std::fs::read_dir(&p.dir)? {
-        let path = e?.path();
-        let name = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
-        if name == "project.json" || (name.ends_with(".project.json") && !name.starts_with('.')) {
-            file!(path, ProjectFile::read, refs::project);
-        }
-    }
+    file!(p.path.clone(), ProjectFile::read, refs::project);
     if save {
         for (path, text) in texts {
             write::save_bytes(&path, text.as_bytes())?;
@@ -111,7 +100,7 @@ fn is_block(p: &Project, name: &str) -> Result<bool> {
 /// Copies the blocks of a scene for the one it was renamed or copied to: their names start with
 /// the scene's.
 fn copy_blocks(p: &Project, from: &Asset, to: &Asset) -> Result<()> {
-    let (old, new) = (p.file(from), p.file(to));
+    let (old, new) = (p.file(from), beside(p, from, to));
     let mut names = Vec::new();
     for (name, path) in block_files(&old)? {
         let rest = name.strip_prefix(&from.name).unwrap_or(&name).trim_start_matches('_');
@@ -154,7 +143,10 @@ fn delete_blocks(scene: &Path) -> Result<()> {
 fn exists(p: &Project, asset: &Asset) -> Result<bool> {
     Ok(match asset.kind {
         AssetKind::Material => {
-            ProjectFile::read(&p.materials)?.materials.is_some_and(|m| m.get(&asset.name).is_some())
+            ProjectFile::read(&p.path)?.materials.is_some_and(|m| m.get(&asset.name).is_some())
+        }
+        AssetKind::Text => {
+            ProjectFile::read(&p.path)?.texts.is_some_and(|t| t.get(&asset.name).is_some())
         }
         AssetKind::Object => p.file(asset).exists() || is_block(p, &asset.name)?,
         _ => p.file(asset).exists(),
@@ -173,9 +165,15 @@ fn check_new(p: &Project, asset: &Asset) -> Result<()> {
     Ok(())
 }
 
+/// The file an asset has under another name, in the same folder.
+fn beside(p: &Project, asset: &Asset, to: &Asset) -> PathBuf {
+    let suffix = asset.kind.place().map_or("", |k| k.1);
+    p.file(asset).with_file_name(format!("{}{suffix}", to.name))
+}
+
 /// The files of an asset and where they go under another name.
 fn moves(p: &Project, asset: &Asset, to: &Asset) -> Result<Vec<(PathBuf, PathBuf)>> {
-    let (from, dest) = (p.file(asset), p.file(to));
+    let (from, dest) = (p.file(asset), beside(p, asset, to));
     let mut out = Vec::new();
     if asset.kind == AssetKind::Scene {
         for (a, b) in grid_files(&from).into_iter().zip(grid_files(&dest)) {
@@ -201,7 +199,7 @@ pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     let to = Asset { kind: asset.kind, name: name.to_string() };
     check_new(p, &to)?;
     let moves = match asset.kind {
-        AssetKind::Material => Vec::new(),
+        AssetKind::Material | AssetKind::Text => Vec::new(),
         _ => moves(p, asset, &to)?,
     };
     each_file(p, true, |_, kind, n| {
@@ -210,13 +208,25 @@ pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
         }
     })?;
     if asset.kind == AssetKind::Material {
-        let mut file = ProjectFile::read(&p.materials)?;
+        let mut file = ProjectFile::read(&p.path)?;
         for (n, _) in file.materials.iter_mut().flat_map(|m| &mut m.0) {
             if *n == asset.name {
                 *n = name.to_string();
             }
         }
-        write::save(&p.materials, &file)?;
+        write::save(&p.path, &file)?;
+    }
+    if asset.kind == AssetKind::Text {
+        if p.classes.texts.contains(&asset.name) {
+            bail!("the game's code uses the text {:?}", asset.name);
+        }
+        let mut file = ProjectFile::read(&p.path)?;
+        for (n, _) in file.texts.iter_mut().flat_map(|t| &mut t.0) {
+            if *n == asset.name {
+                *n = name.to_string();
+            }
+        }
+        write::save(&p.path, &file)?;
     }
     for (a, b) in moves {
         std::fs::rename(&a, &b).with_context(|| format!("cannot rename {}", a.display()))?;
@@ -237,14 +247,20 @@ pub fn duplicate(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     }
     if asset.kind == AssetKind::Scene {
         copy_blocks(p, asset, &to)?;
+        // A cutscene plays in one scene: the copy has no intro.
+        let file = beside(p, asset, &to);
+        let mut s = SceneFile::read(&file)?;
+        if s.start.cutscene.take().is_some() {
+            write::save(&file, &s)?;
+        }
     }
     Ok(())
 }
 
 /// Deletes the files of an asset. What names it is left as it is: the compiler reports it.
 pub fn delete(p: &Project, asset: &Asset) -> Result<()> {
-    if asset.kind == AssetKind::Material {
-        bail!("a material is deleted through its document");
+    if matches!(asset.kind, AssetKind::Material | AssetKind::Text) {
+        bail!("a material or a text is deleted through its document");
     }
     let path = p.file(asset);
     let mut files = vec![path.clone()];
@@ -270,7 +286,7 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
         AssetKind::Scene => {
             let (w, h) = (32, 32);
             let file: SceneFile = serde_json::from_value(json!({
-                "format": "tinyengine.scene", "version": 3, "size": [w, h],
+                "format": "tinyengine.scene", "version": 4, "size": [w, h],
                 "terrain": { "materials": [material] },
                 "spawns": { "start": { "pos": [w, h] } } }))?;
             let grids = TerrainGrids {
@@ -295,7 +311,7 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
                 "start": "start", "states": { "start": {} } }))?;
             write::save(&path, &file)
         }
-        AssetKind::Material | AssetKind::Texture => {
+        AssetKind::Material | AssetKind::Texture | AssetKind::Cutscene | AssetKind::Text => {
             bail!("a {} is not created from nothing", asset.kind.singular())
         }
     }
@@ -316,13 +332,211 @@ pub fn import_texture(p: &Project, file: &Path) -> Result<Asset> {
     Ok(asset)
 }
 
+/// Copies a glyph sheet into the fonts of the project. Returns its name.
+pub fn import_font(p: &Project, file: &Path) -> Result<String> {
+    let image = Image::load(file)?;
+    let name = file.file_stem().and_then(|f| f.to_str()).unwrap_or_default().to_string();
+    check_name(&name)?;
+    let dir = p.dir.join(FONTS);
+    let path = dir.join(format!("{name}.png"));
+    if path.exists() {
+        bail!("there is already a font named {name:?}");
+    }
+    std::fs::create_dir_all(dir)?;
+    write::save_bytes(&path, &image.png)?;
+    Ok(name)
+}
+
+/// What a new project starts with, taken from the demo: the C code is the same.
+const CLASSES: &str = include_str!("../../../../tests/assets/classes.json");
+const FONT: &[u8] = include_bytes!("../../../../tests/assets/fonts/default.png");
+const TEMPLATE: &str = include_str!("../../../../tests/assets/project.json");
+
+/// Makes a project in an empty folder: a flat scene, a player, and what the C code needs.
+/// Returns its file.
+pub fn new_project(dir: &Path) -> Result<PathBuf> {
+    if assets_of(&dir.join("x")).is_some() {
+        bail!("{} is in the folder of another project", dir.display());
+    }
+    std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    for e in std::fs::read_dir(dir)? {
+        let name = e?.file_name();
+        if name != ".DS_Store" {
+            bail!("{} is not empty", dir.display());
+        }
+    }
+    let mut file: ProjectFile = serde_json::from_str(TEMPLATE)?;
+    let game: serde_json::Value = serde_json::from_str(CLASSES)?;
+    let needed = |name: &str| game["texts"].as_array().is_some_and(|t| t.iter().any(|n| n == name));
+    if let Some(t) = &mut file.texts {
+        t.0.retain(|t| needed(&t.0));
+    }
+    file.start = "main".into();
+    file.scenes = None;
+    file.gamestates.clear();
+    file.objects.0.retain(|o| o.0 == "player");
+    file.materials = Some(serde_json::from_value(json!({
+        "ground": { "color": "#5b8c3a" }, "player": { "color": "#cc261f" } }))?);
+    write::save_bytes(&dir.join("classes.json"), CLASSES.as_bytes())?;
+    std::fs::create_dir_all(dir.join(FONTS))?;
+    write::save_bytes(&dir.join(FONTS).join("default.png"), FONT)?;
+    let path = dir.join("project.json");
+    write::save(&path, &file)?;
+    let mut p = Project::open(&path)?;
+    for name in ["scenes", "objects", "textures", "gamestates", "cutscenes"] {
+        create_folder(&p, &p.dir.clone(), name)?;
+        p.rescan()?;
+    }
+    set_color(&p, &p.dir.join(FONTS), None)?;
+    let (h, t) = (0.25, 1.8);
+    let player: Object = serde_json::from_value(json!({
+        "format": "tinyengine.object", "version": 1,
+        "volumes": [{ "role": "solid", "base": [[-h, -h], [h, -h], [h, h], [-h, h]],
+                      "bottom": 0, "top": t, "material": "player" }] }))?;
+    let asset = |kind, name: &str| Asset { kind, name: name.into() };
+    write::save(&p.file(&asset(AssetKind::Object, "player")), &player)?;
+    create(&p, &asset(AssetKind::Scene, "main"), "ground")?;
+    Ok(path)
+}
+
+/// An asset or a folder, to move.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Asset(Asset),
+    Folder(PathBuf),
+}
+
+/// The folder `name` of another one, with its settings. Its id is new in the project.
+pub fn create_folder(p: &Project, parent: &Path, name: &str) -> Result<PathBuf> {
+    check_name(name)?;
+    let path = parent.join(name);
+    if path.exists() {
+        bail!("{} already exists", path.display());
+    }
+    std::fs::create_dir_all(&path).with_context(|| format!("cannot create {}", path.display()))?;
+    save_folder(&path, &FolderFile::new(new_id(p, name)))?;
+    Ok(path)
+}
+
+/// An id no folder has, made from a name.
+fn new_id(p: &Project, name: &str) -> String {
+    let taken = |id: &str| p.folders.iter().any(|f| f.file.as_ref().is_some_and(|x| x.id == id));
+    let mut names = std::iter::once(name.to_string()).chain((2..).map(|k| format!("{name}_{k}")));
+    names.find(|id| !taken(id)).unwrap_or_default()
+}
+
+fn save_folder(path: &Path, file: &FolderFile) -> Result<()> {
+    write::save(&path.join(FOLDER_FILE), file)
+}
+
+/// The folders that are a place of the format: they keep their name and their place.
+fn is_fixed(p: &Project, path: &Path) -> bool {
+    path == p.dir.join(FONTS) || blocks_dir(&p.dir).starts_with(path)
+}
+
+/// Changes the colour of a folder. One without settings gets them.
+pub fn set_color(p: &Project, path: &Path, color: Option<String>) -> Result<()> {
+    let known = p.folders.iter().find(|f| f.path == path).and_then(|f| f.file.clone());
+    let name = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
+    let name = if check_name(name).is_ok() { name } else { "folder" };
+    let mut file = known.unwrap_or_else(|| FolderFile::new(new_id(p, name)));
+    file.color = color;
+    save_folder(path, &file)
+}
+
+/// Renames or moves a folder with all it holds. Its assets keep their names: nothing that names
+/// them changes.
+fn move_folder(p: &Project, from: &Path, to: &Path) -> Result<()> {
+    if is_fixed(p, from) {
+        bail!("{} stays where it is: the format needs it there", from.display());
+    }
+    if to.starts_with(from) {
+        bail!("a folder cannot go into itself");
+    }
+    if to.exists() {
+        bail!("{} already exists", to.display());
+    }
+    std::fs::rename(from, to).with_context(|| format!("cannot move {}", from.display()))
+}
+
+pub fn rename_folder(p: &Project, path: &Path, name: &str) -> Result<()> {
+    check_name(name)?;
+    move_folder(p, path, &path.with_file_name(name))
+}
+
+/// Moves an asset or a folder into a folder. Returns what moved, and where.
+pub fn move_into(p: &Project, item: &Item, folder: &Path) -> Result<Vec<(PathBuf, PathBuf)>> {
+    if folder.starts_with(p.dir.join(FONTS)) {
+        bail!("the folder \"fonts\" only holds the glyph sheets");
+    }
+    if folder.starts_with(blocks_dir(&p.dir)) {
+        bail!("this folder only holds the blocks of the maps");
+    }
+    match item {
+        Item::Folder(path) => {
+            let to = folder.join(path.file_name().context("a folder has a name")?);
+            if to == *path {
+                return Ok(Vec::new());
+            }
+            move_folder(p, path, &to)?;
+            Ok(vec![(path.clone(), to)])
+        }
+        Item::Asset(asset) => {
+            let from = p.file(asset);
+            if asset.kind == AssetKind::Material || from.parent() == Some(folder) {
+                return Ok(Vec::new());
+            }
+            let mut files = vec![from.clone()];
+            if asset.kind == AssetKind::Scene {
+                files.extend(grid_files(&from).into_iter().filter(|f| f.exists()));
+                files.extend(group_files(&from)?.into_iter().map(|g| g.1));
+            }
+            let to = |f: &Path| folder.join(f.file_name().unwrap_or_default());
+            let moves: Vec<_> = files.into_iter().map(|f| (f.clone(), to(&f))).collect();
+            if let Some((_, b)) = moves.iter().find(|m| m.1.exists()) {
+                bail!("{} already exists", b.display());
+            }
+            for (k, (a, b)) in moves.iter().enumerate() {
+                if let Err(e) = std::fs::rename(a, b) {
+                    // All or nothing: the parts of a scene stay together.
+                    for (a, b) in &moves[..k] {
+                        let _ = std::fs::rename(b, a);
+                    }
+                    return Err(e).with_context(|| format!("cannot move {}", a.display()));
+                }
+            }
+            Ok(moves)
+        }
+    }
+}
+
+/// Deletes a folder that holds nothing but its settings.
+pub fn delete_folder(p: &Project, path: &Path) -> Result<()> {
+    if is_fixed(p, path) {
+        bail!("the format needs this folder");
+    }
+    for e in std::fs::read_dir(path)? {
+        let name = e?.file_name();
+        if name != FOLDER_FILE && name != ".DS_Store" {
+            bail!("the folder is not empty ({})", name.to_string_lossy());
+        }
+    }
+    for f in [FOLDER_FILE, ".DS_Store"] {
+        let f = path.join(f);
+        if f.exists() {
+            std::fs::remove_file(&f)?;
+        }
+    }
+    std::fs::remove_dir(path).with_context(|| format!("cannot delete {}", path.display()))
+}
+
 #[cfg(test)]
 mod tests {
-    use tinyengine_compiler::compile::compile_project;
+    use tinyengine_compiler::compile::compile_with;
     use tinyengine_compiler::emit_c;
 
     use super::*;
-    use crate::doc::tests::assets;
+    use crate::doc::tests::{assets, small};
 
     fn asset(kind: AssetKind, name: &str) -> Asset {
         Asset { kind, name: name.into() }
@@ -330,7 +544,7 @@ mod tests {
 
     /// The generated C, with every form of the name replaced: a rename may change nothing else.
     fn compiled(dir: &Path) -> String {
-        let c = compile_project(dir, "test.project.json").unwrap();
+        let c = compile_with(dir, &small()).unwrap();
         emit_c::emit_data_c(&c.game)
     }
 
@@ -346,18 +560,31 @@ mod tests {
             (AssetKind::Gamestate, "mission_01", "mission_01x"),
             (AssetKind::Gamestate, "story", "storyx"),
             (AssetKind::Texture, "road", "roadx"),
+            (AssetKind::Cutscene, "intro", "introx"),
+            (AssetKind::Text, "obj_goal", "obj_goalx"),
             (AssetKind::Material, "concrete", "concretex"),
             (AssetKind::Material, "lamp_light", "lamp_lightx"),
         ] {
             let (_t, dir) = assets();
-            let p = Project::open(&dir.join("test.project.json")).unwrap();
+            let p = Project::open(&dir.join("project.json")).unwrap();
             let (from, to) = (asset(kind, old), asset(kind, new));
             assert!(!users(&p, &from).unwrap().is_empty(), "{old} is used");
             rename(&p, &from, new).unwrap_or_else(|e| panic!("{old}: {e:#}"));
+            let p = Project::open(&dir.join("project.json")).unwrap();
             assert!(users(&p, &from).unwrap().is_empty(), "{old} is still named");
             assert!(!users(&p, &to).unwrap().is_empty() && exists(&p, &to).unwrap());
             assert!(!exists(&p, &from).unwrap());
-            let c = compile_project(&dir, "test.project.json");
+            let mut o = small();
+            if kind == AssetKind::Scene {
+                for s in
+                    o.scenes.iter_mut().flatten().chain(o.start.iter_mut().map(|s| &mut s.scene))
+                {
+                    if s == old {
+                        *s = new.into();
+                    }
+                }
+            }
+            let c = compile_with(&dir, &o);
             assert!(c.is_ok(), "{old}: {:#}", c.err().unwrap());
         }
     }
@@ -366,7 +593,7 @@ mod tests {
     fn renaming_a_material_does_not_change_the_compiled_data() {
         let (_t, dir) = assets();
         let before = compiled(&dir);
-        let p = Project::open(&dir.join("test.project.json")).unwrap();
+        let p = Project::open(&dir.join("project.json")).unwrap();
         rename(&p, &asset(AssetKind::Material, "concrete"), "concretex").unwrap();
         let after = compiled(&dir);
         assert!(after.replace("concretex", "concrete") == before);
@@ -389,7 +616,7 @@ mod tests {
     #[test]
     fn created_assets_are_valid_and_a_scene_is_copied_whole() {
         let (_t, dir) = assets();
-        let p = Project::open(&dir.join("test.project.json")).unwrap();
+        let p = Project::open(&dir.join("project.json")).unwrap();
         for (kind, name) in [
             (AssetKind::Scene, "fresh"),
             (AssetKind::Object, "fresh"),
@@ -404,9 +631,9 @@ mod tests {
         }
         let mut file = ProjectFile::read(&p.path).unwrap();
         file.scenes.as_mut().unwrap().extend(["fresh".into(), "copy".into()]);
-        file.gamestates.as_mut().unwrap().push("fresh".into());
+        file.gamestates.push("fresh".into());
         write::save(&p.path, &file).unwrap();
-        compile_project(&dir, "test.project.json").unwrap();
+        compile_with(&dir, &small()).unwrap();
     }
 
     #[test]
@@ -414,7 +641,7 @@ mod tests {
         let (_t, dir) = assets();
         let p = Project::open(&dir.join("project.json")).unwrap();
         let test = asset(AssetKind::Scene, "test");
-        assert!(users(&p, &test).unwrap().contains(&"test.project.json".to_string()));
+        assert!(users(&p, &test).unwrap().contains(&"cutscenes/talk.cutscene.json".to_string()));
         delete(&p, &test).unwrap();
         let left: Vec<_> = std::fs::read_dir(dir.join("scenes"))
             .unwrap()

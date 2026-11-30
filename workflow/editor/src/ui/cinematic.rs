@@ -137,7 +137,7 @@ impl Editor {
         let merged = Merged::load(&p.path).ok();
         let font = merged.as_ref().and_then(|m| m.font.as_ref());
         let font = font.and_then(|f| font::load(&p.dir.join("fonts"), f).ok());
-        let player = merged.map(|m| m.player).unwrap_or_default();
+        let player = merged.and_then(|m| m.objects.get("player").cloned()).unwrap_or_default();
         let cast = Arc::new(Cast { objects, player, font });
         self.cast_of = Some((stamp, cast.clone()));
         cast
@@ -205,6 +205,14 @@ impl Editor {
         Some(Stage { cut, time, eye, selection })
     }
 
+    /// Shows a cutscene of a scene in the Cinematic window.
+    pub(super) fn show_cutscene(&mut self, id: usize, name: &str) {
+        self.flush_timelines();
+        self.cines.entry(id).or_default().name = name.to_string();
+        self.shown_panels[Panel::Cinematic as usize] = true;
+        self.front = Some(Panel::Cinematic);
+    }
+
     pub(super) fn cine_playing(&self, id: usize) -> bool {
         self.cines.get(&id).is_some_and(|s| s.line.playing)
     }
@@ -213,7 +221,7 @@ impl Editor {
     pub(super) fn actors_layer(&mut self, s: &Scene, stage: &Stage) -> Layer {
         let cast = self.cast();
         let mut layer = Layer::new();
-        let Some(look) = self.look() else { return layer };
+        let Some(look) = self.look(self.active.unwrap_or(usize::MAX)) else { return layer };
         for (n, a) in &stage.cut.actors {
             let Some(o) = cast.object(n, a) else { continue };
             let ground = |x: f64, z: f64| f64::from(map::ground(s, x as f32, z as f32));
@@ -774,6 +782,12 @@ impl Editor {
                 }
                 s.cutscenes.sort_by(|a, b| a.0.cmp(&b.0));
                 // The entities of the scene that play it.
+                s.file
+                    .start
+                    .cutscene
+                    .iter_mut()
+                    .filter(|c| *c == old)
+                    .for_each(|c| *c = name.into());
                 let groups = s.groups.iter_mut().flat_map(|g| &mut g.1.entities);
                 for i in s.file.entities.iter_mut().chain(groups) {
                     let Some(Ok(c)) = i.class.as_deref().map(|c| classes.find(c)) else { continue };
@@ -853,7 +867,7 @@ mod tests {
     fn the_problems_are_those_of_the_compiler() {
         let (_t, dir) = assets();
         let mut e = Editor::new(Settings::default());
-        e.open_path(&dir.join("test.project.json")).unwrap();
+        e.open_path(&dir.join("project.json")).unwrap();
         e.open_path(&dir.join("scenes/test.scene.json")).unwrap();
         let id = e.docs.list.iter().find(|d| d.title == "test.scene").unwrap().id;
         let s = e.scene(id).unwrap();
@@ -862,7 +876,7 @@ mod tests {
         let base = s.cutscenes.iter().find(|c| c.0 == "talk").unwrap().1.clone();
         let compiles = |c: &Cutscene| {
             write::save(&file, c).unwrap();
-            let r = tinyengine_compiler::compile::compile_project(&dir, "test.project.json");
+            let r = tinyengine_compiler::compile::compile_with(&dir, &crate::doc::tests::small());
             r.map(|_| ()).map_err(|e| format!("{e:#}"))
         };
         let shown = |c: &Cutscene| ops::problems(c, &cast, s.file.size);

@@ -7,7 +7,6 @@ use std::sync::Arc;
 use imgui::{StyleVar, TableColumnFlags, TableColumnSetup, TableFlags, Ui};
 use serde_json::{Map, Value, json};
 use tinyengine_formats::logic::{Cond, Gamestate, MAX_DEPTH, Rule, State};
-use tinyengine_formats::project::{Project as Merged, ProjectFile};
 use tinyengine_formats::write;
 
 use super::Editor;
@@ -22,7 +21,7 @@ const TREE: f32 = 250.0;
 const PROBLEMS: f32 = 96.0;
 const OPS: [&str; 6] = ["==", "!=", "<", "<=", ">", ">="];
 /// Most gamestates a project starts (`E_MAX_GS_STACKS`).
-const MAX_ROOTS: usize = 4;
+pub(super) const MAX_ROOTS: usize = 4;
 
 /// The gamestate editor of a document.
 #[derive(Default)]
@@ -772,6 +771,7 @@ impl Editor {
     /// Writes what fields that are being edited have changed.
     pub(super) fn flush_gamestates(&mut self) {
         self.flush_timelines();
+        self.flush_settings();
         for (id, s) in &mut self.gamestates {
             let Some((from, g)) = s.draft.take() else { continue };
             if let Some(d) = self.docs.get_mut(*id).filter(|d| Arc::ptr_eq(&d.history.now, &from)) {
@@ -991,7 +991,7 @@ impl Editor {
             }
         }
         if main {
-            self.gs_started(ui, &machine);
+            self.gs_started(ui, &machine, names);
         }
         let Some(m) = g.get_mut(&machine) else { return };
         let states: Vec<String> = m.states.0.iter().map(|x| x.0.clone()).collect();
@@ -1063,30 +1063,46 @@ impl Editor {
         data(ui, &mut m.data, names);
     }
 
-    /// Whether the project starts a main gamestate. It belongs to the project's file.
-    fn gs_started(&mut self, ui: &Ui, name: &str) {
-        let Some(path) = self.project.as_ref().map(|p| p.path.clone()) else { return };
-        let Ok(id) = self.docs.open(&path, false) else { return };
-        let written = match self.docs.get(id).map(|d| &*d.history.now) {
-            Some(Content::Project(ProjectFile { gamestates, .. })) => gamestates.clone(),
-            _ => return,
-        };
-        // Without a list of its own the project has the one of the file it extends.
-        let list = written
-            .unwrap_or_else(|| Merged::load(&path).map(|m| m.gamestates).unwrap_or_default());
+    /// When a main gamestate is started: with every game (the project's file), or when the game
+    /// starts in some scenes (their files).
+    fn gs_started(&mut self, ui: &Ui, name: &str, names: &Names) {
+        let Some(list) = self.settings_file().map(|f| f.gamestates) else { return };
         let mut on = list.iter().any(|n| n == name);
-        let _d = ui.begin_disabled(!on && list.len() >= MAX_ROOTS);
-        let clicked = ui.checkbox("Started with the game (project file)", &mut on);
+        let clicked = {
+            // One or the other: it would be started twice.
+            let scene = names.starts.iter().any(|s| s.1.iter().any(|n| n == name));
+            let _d = ui.begin_disabled(!on && (scene || list.len() >= MAX_ROOTS));
+            ui.checkbox("Global: started with the game", &mut on)
+        };
         #[cfg(test)]
         super::tests::record("Started with the game", ui.item_rect_min().map(|x| x + 8.0));
-        if clicked && let Some(d) = self.docs.get_mut(id) {
-            d.history.edit(|c| {
-                if let Content::Project(p) = c {
-                    let mut list = list;
-                    list.retain(|n| n != name);
-                    list.extend(on.then(|| name.to_string()));
-                    p.gamestates = Some(list);
-                }
+        if clicked {
+            self.edit_settings(|p| {
+                p.gamestates.retain(|n| n != name);
+                p.gamestates.extend(on.then(|| name.to_string()));
+            });
+        }
+        ui.text("Scene: started when the game starts in");
+        let mut changed = None;
+        for (scene, own) in &names.starts {
+            let mut on = own.iter().any(|n| n == name);
+            let full = !on && list.len() + own.len() >= MAX_ROOTS;
+            ui.same_line();
+            let _d = ui.begin_disabled(full || (!on && list.iter().any(|n| n == name)));
+            if ui.checkbox(scene, &mut on) {
+                changed = Some((scene.clone(), on));
+            }
+            #[cfg(test)]
+            super::tests::record(&format!("start {scene}"), ui.item_rect_min().map(|x| x + 8.0));
+        }
+        let (Some((scene, on)), Some(p)) = (changed, &self.project) else { return };
+        let path = p.file(&Asset { kind: AssetKind::Scene, name: scene });
+        let id = self.docs.open(&path, false);
+        if let Some(id) = self.report(id) {
+            self.edit_scene(id, |s| {
+                let list = &mut s.file.start.gamestates;
+                list.retain(|n| n != name);
+                list.extend(on.then(|| name.to_string()));
             });
         }
     }
@@ -1385,7 +1401,7 @@ mod tests {
     fn the_problems_are_those_of_the_compiler() {
         let (_t, dir) = assets();
         let mut e = Editor::new(Settings::default());
-        e.open_path(&dir.join("test.project.json")).unwrap();
+        e.open_path(&dir.join("project.json")).unwrap();
         e.open_path(&dir.join("gamestates/story.gamestate.json")).unwrap();
         let id = e.docs.list.iter().find(|d| d.kind == Kind::Gamestate).unwrap().id;
         let base = e.gamestates_of(id).unwrap();
@@ -1394,7 +1410,7 @@ mod tests {
         let old = Content::Gamestate(base.clone());
         let compiles = |g: &Gamestates| {
             Content::Gamestate(g.clone()).save(&old, &path).unwrap();
-            let r = tinyengine_compiler::compile::compile_project(&dir, "test.project.json");
+            let r = tinyengine_compiler::compile::compile_with(&dir, &crate::doc::tests::small());
             for (n, f) in &base.files {
                 write::save(&crate::doc::gamestate::path(&path, n), f).unwrap();
             }

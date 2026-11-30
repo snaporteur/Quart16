@@ -7,41 +7,21 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
-use serde_json::json;
-use tinyengine_formats::file::scan;
-use tinyengine_formats::project::{Project, ProjectFile};
-use tinyengine_formats::scene::SCENE_SUFFIX;
-use tinyengine_formats::write;
+use tinyengine_formats::Options;
 
 use super::Wake;
 
-/// The project file written for a run, next to the open one. Hidden: it is not an asset.
-const RUN_PROJECT: &str = ".run.project.json";
-
-/// The folder of the engine an assets folder belongs to.
-fn root(assets: &Path) -> Result<PathBuf> {
-    let found = assets.ancestors().find(|d| d.join("src/engine/e_engine.h").is_file());
-    found.map(Path::to_path_buf).context("the project is not in a tinyengine folder: cannot run")
+/// What is built: a project, and where its game starts.
+#[derive(Debug, Clone)]
+pub struct Game {
+    pub project: PathBuf,
+    pub options: Options,
 }
 
-/// Writes the project that starts in `scene`, at `spawn`.
-pub fn write_project(project: &Path, scene: &str, spawn: &str) -> Result<PathBuf> {
-    // Every scene: a door of this one may lead to a scene the project does not compile.
-    Project::load(project)?;
-    let dir = project.parent().unwrap_or(Path::new(".")).join("scenes");
-    let scenes: Vec<String> = scan(&dir, SCENE_SUFFIX)?.into_iter().map(|s| s.0).collect();
-    let v = json!({
-        "format": "tinyengine.project", "version": 1,
-        "extends": project.file_name().context("no project")?.to_string_lossy(),
-        "scenes": scenes,
-        "start": { "scene": scene, "spawn": spawn } });
-    let file: ProjectFile = serde_json::from_value(v)?;
-    let path = project.with_file_name(RUN_PROJECT);
-    // An unchanged file keeps its date, and the data compiled from it.
-    if std::fs::read_to_string(&path).ok() != Some(write::to_text(&file)?) {
-        write::save(&path, &file)?;
-    }
-    Ok(path)
+/// The folder of the engine an assets folder belongs to.
+pub fn root(assets: &Path) -> Result<PathBuf> {
+    let found = assets.ancestors().find(|d| d.join("src/engine/e_engine.h").is_file());
+    found.map(Path::to_path_buf).context("the project is not in a tinyengine folder: cannot run")
 }
 
 enum Line {
@@ -90,13 +70,26 @@ fn path() -> std::ffi::OsString {
     std::env::join_paths(dirs).unwrap_or_default()
 }
 
+/// The cache variables that make CMake build a game. They are always given: what the last run
+/// wanted must not stay.
+fn definitions(game: &Game) -> [(&'static str, std::ffi::OsString); 3] {
+    let Options { start, scenes } = &game.options;
+    let start = start.as_ref().map(|s| s.to_string()).unwrap_or_default();
+    let scenes = scenes.as_ref().map(|s| s.join(",")).unwrap_or_default();
+    [
+        ("E_GAME_PROJECT", game.project.clone().into_os_string()),
+        ("E_GAME_START", start.into()),
+        ("E_GAME_SCENES", scenes.into()),
+    ]
+}
+
 fn build_and_run(
-    project: &Path,
+    game: &Game,
     args: Option<&[String]>,
     current: &Current,
     say: &(impl Fn(String) + Sync),
 ) -> Result<()> {
-    let root = root(project)?;
+    let root = root(&game.project)?;
     let build = root.join("build").join("editor");
     let command = |program: &Path| {
         let mut c = Command::new(program);
@@ -109,16 +102,12 @@ fn build_and_run(
         "-DE_TARGET=desktop",
         "-DE_BUILD_TESTS=OFF",
     ]);
-    let mut define = std::ffi::OsString::from("-DE_GAME_PROJECT=");
-    define.push(project);
-    configure.arg(define);
-    step(configure, current, say)?;
-    // CMake does not watch hidden files.
-    let date = |p: &Path| p.metadata().and_then(|m| m.modified()).ok();
-    let data = build.join("generated/game/data.c");
-    if date(&data).is_some_and(|d| date(project).is_some_and(|p| p > d)) {
-        std::fs::remove_file(&data)?;
+    for (name, value) in definitions(game) {
+        let mut define = std::ffi::OsString::from(format!("-D{name}="));
+        define.push(value);
+        configure.arg(define);
     }
+    step(configure, current, say)?;
     let mut make = command(Path::new("cmake"));
     make.arg("--build").arg(&build).args(["--config", "Release", "--target", "tinyengine"]);
     step(make, current, say)?;
@@ -127,9 +116,9 @@ fn build_and_run(
         [build.join(&exe), build.join("Release").join(&exe)].into_iter().find(|p| p.is_file());
     let exe = exe.context("the game was not built (is raylib installed?)")?;
     let Some(args) = args else { return Ok(()) };
-    let mut game = command(&exe);
-    game.args(args);
-    step(game, current, say)
+    let mut played = command(&exe);
+    played.args(args);
+    step(played, current, say)
 }
 
 #[derive(Default)]
@@ -143,8 +132,8 @@ impl Runner {
         self.running.is_some()
     }
 
-    /// Builds the game of a project file, then starts it with `args`, if there are some.
-    pub fn start(&mut self, project: PathBuf, args: Option<Vec<String>>, wake: Wake) {
+    /// Builds a game, then starts it with `args`, if there are some.
+    pub fn start(&mut self, game: Game, args: Option<Vec<String>>, wake: Wake) {
         let (tx, rx) = channel();
         self.running = Some(rx);
         self.current = Current::default();
@@ -160,7 +149,7 @@ impl Runner {
                     send(Line::Text(text));
                 }
             };
-            let r = build_and_run(&project, args.as_deref(), &current, &say);
+            let r = build_and_run(&game, args.as_deref(), &current, &say);
             send(Line::End(r));
         });
     }
@@ -205,17 +194,15 @@ mod tests {
     use crate::doc::tests::assets;
 
     #[test]
-    fn the_run_project_starts_where_it_is_told_and_compiles() {
-        let (_t, dir) = assets();
-        let p = write_project(&dir.join("project.json"), "test", "from_room").unwrap();
-        let m = Project::load(&p).unwrap();
-        assert_eq!((m.start.scene.as_str(), m.start.spawn.as_str()), ("test", "from_room"));
-        assert!(m.start.cutscene.is_none());
-        assert_eq!(
-            m.scenes,
-            Some(["bends", "city", "test", "test_room"].map(String::from).to_vec())
-        );
-        tinyengine_compiler::compile::compile_project(&dir, RUN_PROJECT).unwrap();
+    fn cmake_is_told_where_the_game_starts() {
+        let start: tinyengine_formats::StartAt = "test:from_room".parse().unwrap();
+        let options = Options { start: Some(start), scenes: Some(vec!["a".into(), "b".into()]) };
+        let of = |options| {
+            definitions(&Game { project: "x/project.json".into(), options })
+                .map(|d| d.1.to_string_lossy().into_owned())
+        };
+        assert_eq!(of(options), ["x/project.json", "test:from_room", "a,b"]);
+        assert_eq!(of(Options::default()), ["x/project.json", "", ""]);
     }
 
     #[test]
@@ -258,13 +245,15 @@ mod tests {
             s.file.spawns.get_mut("mine").unwrap().yaw = 180.0;
         });
         d.save().unwrap();
-        let project = write_project(&dir.join("test.project.json"), "test", "mine").unwrap();
+        let mut options = crate::doc::tests::small();
+        options.start = Some("test:mine".parse().unwrap());
+        let game = Game { project: dir.join("project.json"), options };
         let shot = dir.join("shot.png");
         let args = ["--frames", "60", "--screenshot"].map(String::from);
         let args = [&args[..], &[shot.display().to_string()]].concat();
         let go = |args| {
             let mut r = Runner::default();
-            r.start(project.clone(), args, Arc::new(|| ()));
+            r.start(game.clone(), args, Arc::new(|| ()));
             let mut log = Vec::new();
             loop {
                 let (lines, end) = r.poll();

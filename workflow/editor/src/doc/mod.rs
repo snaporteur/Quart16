@@ -48,8 +48,8 @@ pub enum Kind {
 impl Kind {
     /// The kind of a file and the title of its tab, from its name.
     pub fn of(file: &str) -> Option<(Kind, String)> {
-        if file == "project.json" || file.ends_with(".project.json") {
-            return Some((Kind::Project, file.trim_end_matches(".json").into()));
+        if file == "project.json" {
+            return Some((Kind::Project, "Project Settings".into()));
         }
         for (suffix, kind, short) in [
             (".scene.json", Kind::Scene, ".scene"),
@@ -175,6 +175,11 @@ impl Documents {
 pub mod tests {
     use super::*;
 
+    /// The game that starts in the scene `test` of the test assets.
+    pub fn small() -> tinyengine_formats::Options {
+        tinyengine_formats::Options::of("test", &["test", "test_room"])
+    }
+
     /// A copy of the test assets.
     pub fn assets() -> (tempfile::TempDir, PathBuf) {
         fn copy(src: &Path, dst: &Path) {
@@ -202,8 +207,7 @@ pub mod tests {
         assert_eq!(of("car.object.json"), Some((Kind::Object, "car.object".into())));
         assert_eq!(of("a.gamestate.json"), Some((Kind::Gamestate, "a.gamestate".into())));
         assert_eq!(of("road.png"), Some((Kind::Texture, "road.png".into())));
-        assert_eq!(of("test.project.json"), Some((Kind::Project, "test.project".into())));
-        assert_eq!(of("project.json"), Some((Kind::Project, "project".into())));
+        assert_eq!(of("project.json"), Some((Kind::Project, "Project Settings".into())));
         assert_eq!(of("classes.json"), None);
         assert_eq!(of(".png"), None);
     }

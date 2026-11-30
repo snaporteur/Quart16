@@ -4,8 +4,10 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Value, json};
-use tinyengine_formats::file::scan;
 use tinyengine_formats::logic::{GAMESTATE_SUFFIX, Gamestate, Rule, State};
+use tinyengine_formats::tree::{find, scan_all};
+
+use super::content::assets;
 
 /// The main gamestate first.
 #[derive(Debug, Clone)]
@@ -32,9 +34,13 @@ pub enum What {
     Flag,
 }
 
-/// The file of another gamestate of the same folder.
+/// The file of another gamestate. A new one goes to the same folder.
 pub fn path(file: &Path, name: &str) -> PathBuf {
-    file.with_file_name(format!("{name}{GAMESTATE_SUFFIX}"))
+    let known = match name == name_of(file) {
+        true => Some(file.to_path_buf()),
+        false => find(&assets(file), name, GAMESTATE_SUFFIX),
+    };
+    known.unwrap_or_else(|| file.with_file_name(format!("{name}{GAMESTATE_SUFFIX}")))
 }
 
 pub fn name_of(file: &Path) -> String {
@@ -49,8 +55,7 @@ pub fn runs(g: &Gamestate) -> impl Iterator<Item = &str> {
 
 /// The main gamestate that leads to a file: the one nothing runs.
 pub fn root(file: &Path) -> PathBuf {
-    let dir = file.parent().unwrap_or(Path::new("."));
-    let all: Vec<(String, Gamestate)> = scan(dir, GAMESTATE_SUFFIX)
+    let all: Vec<(String, Gamestate)> = scan_all(&assets(file), GAMESTATE_SUFFIX)
         .unwrap_or_default()
         .into_iter()
         .filter_map(|(n, p)| Some((n, Gamestate::read(&p).ok()?)))

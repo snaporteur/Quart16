@@ -17,6 +17,9 @@ use tinyengine_formats::cutscene::{
 };
 use tinyengine_formats::file::check_name;
 use tinyengine_formats::object::Object;
+use tinyengine_formats::tree::find;
+
+use super::content::assets;
 
 /// A track of the time line.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -30,13 +33,11 @@ pub enum Lane {
 /// A key: its track and its number there.
 pub type Key = (Lane, usize);
 
-/// The folder of the cutscenes, from a scene file.
-pub fn folder(scene: &Path) -> PathBuf {
-    scene.parent().and_then(Path::parent).unwrap_or(Path::new(".")).join("cutscenes")
-}
-
+/// The file of a cutscene of a scene. A new one goes to the folder `cutscenes`.
 pub fn file(scene: &Path, name: &str) -> PathBuf {
-    folder(scene).join(format!("{name}{CUTSCENE_SUFFIX}"))
+    let assets = assets(scene);
+    find(&assets, name, CUTSCENE_SUFFIX)
+        .unwrap_or_else(|| assets.join("cutscenes").join(format!("{name}{CUTSCENE_SUFFIX}")))
 }
 
 pub fn new(scene: &str) -> Cutscene {

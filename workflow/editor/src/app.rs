@@ -139,6 +139,7 @@ impl Win {
                 KeyCode::KeyD => self.keys.right = held,
                 KeyCode::KeyE => self.keys.up = held,
                 KeyCode::KeyQ => self.keys.down = held,
+                KeyCode::F5 if !e.repeat => self.keys.run_game |= down,
                 KeyCode::F9 if !e.repeat => self.keys.run |= down,
                 KeyCode::Space if !e.repeat => self.keys.maximize |= down,
                 _ => {}
@@ -207,6 +208,7 @@ impl Win {
             maximize: false,
             shortcut: None,
             run: false,
+            run_game: false,
             look: [0.0; 2],
             ..self.keys
         };
@@ -234,15 +236,23 @@ fn pick(pick: Pick, window: &Window, proxy: EventLoopProxy<Wake>) {
     let dialog = match pick {
         Pick::Project => dialog.set_title("Open project").add_filter("Project", &["json"]),
         Pick::ImportTexture => dialog.set_title("Import texture").add_filter("PNG", &["png"]),
+        Pick::ImportFont => dialog.set_title("Import font").add_filter("PNG", &["png"]),
+        Pick::NewProject => dialog.set_title("Folder of the new project"),
         Pick::ReplaceTexture(_) => dialog.set_title("Replace texture").add_filter("PNG", &["png"]),
     };
     // The dialog is created on this thread, as macOS wants, and waited for on another.
-    let answer = dialog.pick_file();
-    std::thread::spawn(move || {
-        if let Some(file) = pollster::block_on(answer) {
+    let wait = move |file: Option<rfd::FileHandle>| {
+        if let Some(file) = file {
             let _ = proxy.send_event(Wake::Picked(pick, file.path().to_path_buf()));
         }
-    });
+    };
+    if pick == Pick::NewProject {
+        let answer = dialog.set_can_create_directories(true).pick_folder();
+        std::thread::spawn(move || wait(pollster::block_on(answer)));
+    } else {
+        let answer = dialog.pick_file();
+        std::thread::spawn(move || wait(pollster::block_on(answer)));
+    }
 }
 
 impl ApplicationHandler<Wake> for App {
