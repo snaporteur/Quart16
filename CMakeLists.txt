@@ -58,6 +58,7 @@
 #   game/    E_GAME_PROJECT: the game
 #   city/    tests/assets/project.json, the city (tests only)
 #   small/   tests/assets/test.project.json, the small test map (tests only)
+#   bends/   tests/assets/bends.project.json, roads of any angle (tests only)
 cmake_minimum_required(VERSION 3.20)
 project(tinyengine LANGUAGES C)
 
@@ -150,6 +151,7 @@ if(E_BUILD_TESTS)
     # A frozen copy of the demo's assets: editing assets/ breaks no test.
     e_add_assets(city tests/assets/project.json)
     e_add_assets(small tests/assets/test.project.json)
+    e_add_assets(bends tests/assets/bends.project.json)
 endif()
 e_add_asset_report(asset_report "${game_project}")
 

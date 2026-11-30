@@ -4,13 +4,21 @@
 //! buildings and ramps it makes room for are instances written by hand in that file (a cell is
 //! 2 m, so cell (x, z) spans 2x..2x+2 and 2z..2z+2 metres): change both together.
 
+mod bends;
 mod city;
 mod test_map;
 mod test_room;
 
+use tinyengine_formats::traffic::Traffic;
+
 use crate::terrain::Terrain;
 
-/// Every terrain with its scene name.
-pub fn all() -> [(&'static str, Terrain); 3] {
-    [("city", city::terrain()), ("test", test_map::terrain()), ("test_room", test_room::terrain())]
+/// Every terrain with its scene name, and its traffic when it is not that of its streets.
+pub fn all() -> [(&'static str, Terrain, Option<Traffic>); 4] {
+    [
+        ("bends", bends::terrain(), Some(bends::traffic())),
+        ("city", city::terrain(), None),
+        ("test", test_map::terrain(), None),
+        ("test_room", test_room::terrain(), None),
+    ]
 }

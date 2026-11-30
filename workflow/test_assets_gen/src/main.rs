@@ -49,7 +49,7 @@ fn generated_assets() -> Result<Vec<Asset>> {
     for (name, image) in textures::all() {
         assets.push(Asset::texture(format!("textures/{name}.png"), image));
     }
-    for (name, terrain) in maps::all() {
+    for (name, terrain, traffic) in maps::all() {
         let grids = terrain.grids();
         let path = |grid: &str| format!("scenes/{name}.scene.{grid}.pgm");
         assets.push(Asset::grid(path("ground"), grids.ground));
@@ -58,7 +58,8 @@ fn generated_assets() -> Result<Vec<Asset>> {
             Some(flags) => Asset::grid(path("flags"), flags),
             None => Asset::no_file(path("flags")),
         });
-        let (traffic, walk) = terrain.ways()?;
+        let (streets, walk) = terrain.ways()?;
+        let traffic = traffic.unwrap_or(streets);
         assets.push(match walk {
             Some(walk) => Asset::grid(path("walk"), walk),
             None => Asset::no_file(path("walk")),

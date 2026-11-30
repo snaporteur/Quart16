@@ -199,9 +199,12 @@ typedef struct e_drive_brain {
     uint16_t timer;         /* a countdown or phase, units chosen by the owner */
     uint8_t  mode;          /* its state, 0 = just spawned */
     uint8_t  arg;           /* a free byte for the current mode */
+    uint16_t hold;          /* a node it has the right to cross, or E_LANE_NONE */
+    uint8_t  wait;          /* decisions spent waiting */
+    uint8_t  flags;         /* bits of its owner's */
 } e_drive_brain;
 
-/* One vehicle: 56 bytes on the 32-bit targets. */
+/* One vehicle: 60 bytes on the 32-bit targets. */
 typedef struct e_vehicle {
     e_body   body;          /* (x, z) the centre, y the floor (the prefab
                                pivot); vy and on_ground for falls; half_w and

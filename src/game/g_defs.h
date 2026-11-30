@@ -168,9 +168,11 @@ enum {
 #define G_AI_PED_SEARCH       4                 /* cells searched to get back */
 #define G_AI_PED_PAUSE_ODDS   40                /* 1 decision in 40 pauses */
 #define G_AI_PED_TURN_ODDS    8                 /* 1 in 8 turns at a branch */
-#define G_AI_FLEE_CAR_DIST    E_FX(5)
-#define G_AI_FLEE_FAST_DIST   E_FX(9)           /* a car faster than 1 m/s */
-#define G_AI_FLEE_PLAYER_DIST E_FX_FRAC(5, 2)
+#define G_AI_CROSS_TIME       E_FX(8)           /* s waited at a crossing */
+#define G_AI_FLEE_CAR_DIST    E_FX(9)           /* the player's car on the pavement */
+#define G_AI_DODGE_TIME       E_FX_FRAC(9, 10)  /* s before a car would hit */
+#define G_AI_FREEZE_ODDS      3                 /* 1 in 3 is too scared to move */
+#define G_AI_FLEE_PLAYER_DIST 0                 /* the player on foot: no fear */
 #define G_AI_FLEE_TIME        E_FX(3)
 
 /* Death and alerts (shots alarm with G_WPN_ALARM_RADIUS, g_weapon.h). */
@@ -187,6 +189,8 @@ enum {
 #define G_AI_CAR_UTURN_SPEED  E_FX_FRAC(5, 2)
 #define G_AI_CAR_LOOK         E_FX(4)           /* look-ahead at rest */
 #define G_AI_CAR_GAP          E_FX(2)           /* bumper gap kept when stopped */
+#define G_AI_CAR_PASS_ROOM    E_FX(3)           /* more behind what is parked */
+#define G_AI_CAR_STOP_BACK    E_FX_FRAC(5, 2)   /* from the junction, waiting */
 #define G_AI_CAR_PED_GAP      E_FX_FRAC(3, 2)
 #define G_AI_CAR_LANE_SEARCH  E_FX(8)           /* e_road_nearest_lane radius */
 

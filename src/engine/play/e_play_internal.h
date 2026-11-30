@@ -26,6 +26,8 @@ typedef struct e_ai_ops {
     void (*react)(e_engine *e, const e_play_event *ev);
     void (*reset)(e_engine *e);
     void (*update)(e_engine *e, e_fx dt);
+    int  (*order)(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, unsigned flags);
+    int  (*order_state)(e_engine *e, int actor);
 } e_ai_ops;
 
 /* The actor module (persistent arena). */

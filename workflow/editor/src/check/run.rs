@@ -211,7 +211,10 @@ mod tests {
         let m = Project::load(&p).unwrap();
         assert_eq!((m.start.scene.as_str(), m.start.spawn.as_str()), ("test", "from_room"));
         assert!(m.start.cutscene.is_none());
-        assert_eq!(m.scenes, Some(["city", "test", "test_room"].map(String::from).to_vec()));
+        assert_eq!(
+            m.scenes,
+            Some(["bends", "city", "test", "test_room"].map(String::from).to_vec())
+        );
         tinyengine_compiler::compile::compile_project(&dir, RUN_PROJECT).unwrap();
     }
 

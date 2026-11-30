@@ -238,6 +238,15 @@
 #define E_AI_BRANCH_RUN        3
 /* Decisions without progress before a stuck driver looks for its lane again. */
 #define E_AI_STUCK_THINKS      40
+/* Decisions a driver waits for its turn at a junction before it goes anyway, and
+ * behind something parked before it drives round it. */
+#define E_AI_TURN_THINKS       40
+#define E_AI_PASS_THINKS       6
+/* Decisions it is stuck before it reverses, and for which it reverses. */
+#define E_AI_BACK_THINKS       10
+#define E_AI_BACK_FOR          5
+/* Decisions of a panic. */
+#define E_AI_PANIC_THINKS      20
 
 /* Elevations the follow camera can try (e_follow_cam_config). */
 #define E_FOLLOW_CAM_MAX_ELEVATIONS 8

@@ -19,7 +19,8 @@
 //! # Exits and routes
 //!
 //! From a lane a driver goes to the lanes of the other links, staying on the first or second
-//! lane where it can, and turns back only when there is no other way. For every lane and node,
+//! lane where it can, and turns back only when there is no other way. Turns sharper than
+//! [`SHARPEST`] are left out too where there is another exit: a car would cut the corner. For every lane and node,
 //! the routes give the exit that leads there soonest: a driver that goes somewhere reads one
 //! byte per junction.
 //!
@@ -46,6 +47,8 @@ const MAX_LANE_M: f64 = 1024.0;
 const MIN_LANE_M: f64 = 1.0;
 /// Largest computed radius of a node, in half widths of its widest road.
 const MAX_MITER: f64 = 3.0;
+/// Sharpest turn where there is another way, degrees.
+const SHARPEST: f64 = 110.0;
 /// Speed of the roads without a limit, m/s: only for choosing the soonest way.
 const ROUTE_SPEED: f64 = 10.0;
 /// What a junction costs to a route, in seconds.
@@ -276,7 +279,15 @@ fn exits_of(i: usize, lanes: &[Lane]) -> Vec<u16> {
             .map(|&o| o as u16)
             .collect()
     };
-    let others = pick(true);
+    let mut others = pick(true);
+    let dir = |l: &Lane| (l.b[1] - l.a[1]).atan2(l.b[0] - l.a[0]);
+    let sharp = |o: &u16| {
+        let d = (dir(&lanes[usize::from(*o)]) - dir(l)).rem_euclid(std::f64::consts::TAU);
+        d.min(std::f64::consts::TAU - d) > SHARPEST.to_radians()
+    };
+    if others.iter().any(|o| !sharp(o)) {
+        others.retain(|o| !sharp(o));
+    }
     if others.is_empty() { pick(false) } else { others }
 }
 

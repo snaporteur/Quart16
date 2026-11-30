@@ -13,6 +13,69 @@
 #define E_AI_TICK_SHIFT 11
 #define E_AI_TICKS(sec_fx) ((uint16_t)((uint32_t)(sec_fx) >> E_AI_TICK_SHIFT))
 
+/* Side of the window of a path search, in cells (64 m); the steps a walker keeps
+ * of its way; the cells waiting to be searched; the cells searched per frame. */
+#define E_AI_PATH_SIDE  32
+#define E_AI_PATH_STEPS 24
+#define E_AI_PATH_QUEUE 128
+#define E_AI_PATH_CELLS 32
+/* Moving vehicles the walkers watch at once. */
+#define E_AI_MAX_THREATS 8
+
+/* e_ai_walker.path. */
+enum {
+    E_AI_PATH_NONE = 0,         /* no way asked for */
+    E_AI_PATH_WAIT = 1,         /* being searched */
+    E_AI_PATH_READY = 2,        /* followed */
+    E_AI_PATH_NONE_THERE = 3    /* the search found that it cannot move */
+};
+
+/* What the AI keeps of an actor beside its brain: its order and its way.
+ * 32 bytes. */
+typedef struct e_ai_walker {
+    e_fx     x, z;          /* the point of the order */
+    int16_t  cx, cz;        /* on foot: the cell of the way it reached. At the
+                               wheel: cx is the lane of the order's point */
+    uint16_t last_x, last_z;/* where it was when it last moved, 1/16 m */
+    uint8_t  steps[E_AI_PATH_STEPS / 4];    /* directions, two bits each */
+    uint8_t  nsteps, step;  /* steps of the way, and those done */
+    uint8_t  path;          /* E_AI_PATH_* */
+    uint8_t  stuck;         /* decisions without moving */
+    uint8_t  order;         /* E_AI_ORDER_WANDER... */
+    uint8_t  flags;         /* E_AI_ORDER_RUN... */
+    uint8_t  state;         /* E_AI_ORDER_BUSY... */
+    int8_t   target;        /* the actor of the order, or -1 */
+    uint8_t  tries;         /* searches without result */
+    uint8_t  pad;
+} e_ai_walker;
+
+/* The path search in progress. */
+typedef struct e_ai_path {
+    int16_t  x0, z0;        /* the cell of the corner of the window */
+    uint16_t head, tail;    /* of the queue, wrapping */
+    uint16_t start, best;   /* cells of the window; best: the nearest to the goal */
+    uint16_t best_d;        /* its distance */
+    uint8_t  gx, gz;        /* the goal, in the window */
+    int8_t   owner;         /* actor index, -1: none */
+    uint8_t  anywhere;
+    uint16_t queue[E_AI_PATH_QUEUE];
+    uint8_t  prev[E_AI_PATH_SIDE * E_AI_PATH_SIDE / 4]; /* the step that reached a cell */
+    uint8_t  seen[E_AI_PATH_SIDE * E_AI_PATH_SIDE / 8];
+} e_ai_path;
+
+/* A moving vehicle, this frame. */
+typedef struct e_ai_threat {
+    const e_vehicle *v;
+    e_vec3  f;              /* where it goes (backwards when it reverses) */
+    e_fx    reach;          /* how far ahead of its centre it is dangerous */
+    e_fx    half_w;         /* and how wide */
+    uint8_t traffic;        /* driven by the AI */
+    uint8_t pavement;       /* driven by somebody else on the pavement */
+} e_ai_threat;
+
+/* e_ai__threat_of. */
+enum { E_AI_SAFE = 0, E_AI_CHASED = 1, E_AI_HIT_SOON = 2 };
+
 /* What the spawner counts before it spawns. */
 typedef struct e_ai_census {
     int free_actors;    /* inactive actor slots */
@@ -38,6 +101,8 @@ typedef struct e_traffic_ops {
     void (*clear)(e_engine *e);
     /* One decision of the driver of vehicle slot i; 1 when a brain thought. */
     int  (*think)(e_engine *e, int i);
+    /* The drivers around a danger get away from it. */
+    void (*alert)(e_engine *e, e_fx x, e_fx z, e_fx radius);
 } e_traffic_ops;
 
 /* The traffic (persistent arena). */
@@ -54,6 +119,7 @@ typedef struct e_traffic {
 struct e_ai {
     const e_ai_config *cfg;
     e_traffic *traffic;     /* NULL without e_ai_traffic_init */
+    e_ai_walker *walkers;   /* per actor slot */
     uint8_t *hidden;        /* per actor slot, like e_traffic.hidden */
     uint32_t seed;          /* what e_ai_reset seeds rng with */
     uint32_t rng;           /* xorshift32 state, never 0 */
@@ -61,6 +127,10 @@ struct e_ai {
     uint32_t frame;         /* e_ai_update calls */
     uint16_t cursor;        /* next round-robin slot */
     uint8_t  enabled;
+    uint8_t  pass;          /* round robins done, wraps */
+    uint8_t  nthreats;
+    e_ai_threat threats[E_AI_MAX_THREATS];
+    e_ai_path path;
 };
 
 /* ------------------------------------------------------------------------- */
@@ -134,9 +204,25 @@ static E_INLINE int e_ai__walkable(const e_world *w, int cx, int cz)
  * kept). */
 void e_ai__flee_until(const struct e_ai *ai, e_actor_brain *br, e_fx seconds);
 
-/* The reflex of every frame: a walker about to step off the pavement (or into a
- * wall when it is off it) stops and thinks at once. */
-void e_ai__reflex(e_engine *e, e_actor *a);
+/* The reflex of every frame: a walker that is threatened, or about to step off
+ * the pavement (or into a wall when it is off it), thinks at once. */
+void e_ai__reflex(e_engine *e, e_actor *a, const e_ai_walker *me);
+
+/* Threats (e_ai_threat.c): lists the moving vehicles, once per frame. */
+void e_ai__threats_update(e_engine *e);
+
+/* What threatens a walker: E_AI_SAFE, or the vehicle in *from. */
+int e_ai__threat_of(e_engine *e, const e_actor *a, const e_ai_threat **from);
+
+/* Paths (e_ai_path.c). Asks for a way from the actor to cell (gx, gz); 0 when the
+ * search is busy with another one. The result comes in the walker's `path`. */
+int e_ai__path_request(e_engine *e, int actor, int gx, int gz, int anywhere);
+
+/* Goes on with the search, E_AI_PATH_CELLS cells per frame. */
+void e_ai__path_update(e_engine *e);
+
+/* 1 when a walker may go from cell (px, pz) to its neighbour (cx, cz). */
+int e_ai__passable(const e_world *w, int cx, int cz, int px, int pz, int anywhere);
 
 /* ------------------------------------------------------------------------- */
 /* Spawner (e_ai.c)                                                          */

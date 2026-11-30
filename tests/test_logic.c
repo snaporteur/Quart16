@@ -377,6 +377,47 @@ static int crate_blocks(e_engine *e)
                            e_v3(E_FX(46), E_FX(2), E_FX(32)), NULL);
 }
 
+/* The actors of the spawners are told where to go by the entities. */
+E_TEST(orders_to_spawned_actors)
+{
+    e_engine *e = game();
+    const int g1 = DATA_ENT_TEST_GUARD_1, g2 = DATA_ENT_TEST_GUARD_2;
+    const e_ent *phone_ent = &g_game_data.logic->ents[DATA_ENT_TEST_PHONE];
+    const e_actor *a, *p = g_player();
+    int k, i;
+    phone(e);
+    i = e_play_spawned(e, g1);
+    E_REQUIRE(i >= 0);
+    a = e_actor_get(e, i);
+    E_CHECK_EQ_INT(a->ctrl, E_CTRL_NONE);
+    e_ai_set_enabled(e, 1);
+
+    e_logic_send(e, g1, E_IN_GO_TO, DATA_ENT_TEST_PHONE, 0);
+    steps(e, 2);
+    E_CHECK_EQ_INT(a->ctrl, E_CTRL_AI);
+    E_CHECK_EQ_INT(e_ai_order_kind(e, i), E_AI_ORDER_GOTO);
+    for (k = 0; k < 60 * 30 && e_ai_order_kind(e, i) == E_AI_ORDER_GOTO; k++) step(e, 0);
+    printf("  at the phone after %.1f s\n", k / 30.0);
+    E_CHECK_EQ_INT(e_ai_order_kind(e, i), E_AI_ORDER_STAY);
+    E_CHECK(e_fxabs(a->body.x - phone_ent->pos[0]) < E_FX(2));
+    E_CHECK(e_fxabs(a->body.z - phone_ent->pos[2]) < E_FX(2));
+
+    e_logic_send(e, g1, E_IN_FOLLOW, 0, 0);
+    g_place(e, E_FX(44), E_FX(62), 0);
+    steps(e, 8 * 30);
+    E_CHECK(e_fxabs(a->body.x - p->body.x) < E_FX(4));
+    E_CHECK(e_fxabs(a->body.z - p->body.z) < E_FX(4));
+    e_logic_send(e, g1, E_IN_WANDER, 0, 0);
+    steps(e, 2);
+    E_CHECK_EQ_INT(e_ai_order_kind(e, i), E_AI_ORDER_WANDER);
+    /* The other one was told nothing. */
+    E_CHECK_EQ_INT(e_actor_get(e, e_play_spawned(e, g2))->ctrl, E_CTRL_NONE);
+    /* Follow something that has no actor: nothing happens. */
+    e_logic_send(e, g2, E_IN_FOLLOW, DATA_ENT_TEST_PHONE, 0);
+    steps(e, 2);
+    E_CHECK_EQ_INT(e_actor_get(e, e_play_spawned(e, g2))->ctrl, E_CTRL_NONE);
+}
+
 E_TEST(the_module_is_small)
 {
     printf("  e_logic: %u B on the host\n", (unsigned)sizeof(e_logic));

@@ -9,6 +9,7 @@
 #include "e_test.h"
 #include "e_engine.h"
 #include "e_play.h"
+#include "e_ai_internal.h"
 
 #include "city/data.c"
 
@@ -87,8 +88,8 @@ static const e_ai_config my_ai = {
     .spawn_period = 3, .spawn_tries = 8, .hidden_limit = 60, .corpse_hidden_limit = 10,
     .corpse_time = E_FX(5), .thinks_per_frame = 2, .urgent_per_frame = 2,
     .walk_move = E_FX_FRAC(1, 2), .ahead_cells = 3, .search_cells = 4,
-    .pause_odds = 40, .turn_odds = 8, .flee_vehicle_dist = E_FX(4),
-    .flee_fast_dist = E_FX(8), .flee_player_dist = 0, .flee_time = E_FX(2),
+    .pause_odds = 40, .turn_odds = 8, .cross_time = E_FX(6),
+    .flee_vehicle_dist = E_FX(8), .dodge_time = E_FX_ONE, .flee_player_dist = 0, .flee_time = E_FX(2),
     .alert_flee_time = E_FX(4), .death_alarm_radius = E_FX(10),
     .hit_alarm_radius = E_FX(8), .seed = 12345u,
 };
@@ -98,7 +99,8 @@ static const e_traffic_config my_traffic = {
     .driver_types = my_walkers, .ndriver_types = 1,
     .vehicles = 3, .free_vehicles = 1,
     .cruise_speed = E_FX(6), .turn_speed = E_FX(3), .uturn_speed = E_FX(2),
-    .look = E_FX(4), .gap = E_FX(2), .walker_gap = E_FX(2), .lane_search = E_FX(8),
+    .look = E_FX(4), .gap = E_FX(2), .pass_room = E_FX(3),
+    .stop_back = E_FX(2), .walker_gap = E_FX(2), .lane_search = E_FX(8),
 };
 
 static const e_follow_cam_config my_camera = {
@@ -358,7 +360,8 @@ E_TEST(a_module_not_started_costs_nothing)
            MY_VEHICLES);
     E_CHECK(actors - none >= MY_ACTORS * sizeof(e_actor));
     E_CHECK(actors - none <= MY_ACTORS * sizeof(e_actor) + 48);
-    E_CHECK(walkers - actors >= MY_ACTORS && walkers - actors <= 96);
+    E_CHECK(walkers - actors >= MY_ACTORS &&
+            walkers - actors <= MY_ACTORS * (1 + sizeof(e_ai_walker)) + sizeof(struct e_ai) + 32);
     E_CHECK(all - walkers >= MY_VEHICLES * sizeof(e_vehicle));
     E_CHECK(all - walkers <= MY_VEHICLES * sizeof(e_vehicle) + 96);
 }

@@ -1,7 +1,8 @@
 /*
  * e_ai.c - the AI module (e_ai.h): scheduling, the spawner and the alerts. The
- * walker brain is in e_ai_walk.c, the traffic in e_ai_traffic.c, reached
- * through pointers (e_ai_internal.h).
+ * walker brain is in e_ai_walk.c, its paths in e_ai_path.c, what frightens it in
+ * e_ai_threat.c; the traffic is in e_ai_traffic.c, reached through pointers
+ * (e_ai_internal.h).
  *
  * Every frame e_ai_update:
  *   1. advances the clock (for the brains' deadlines);
@@ -286,6 +287,9 @@ void e_ai_update(e_engine *e, e_fx dt)
         e_ai_spawner(e);
     }
 
+    e_ai__threats_update(e);
+    e_ai__path_update(e);
+
     /* Reflex and urgent decisions. */
     p = e_engine_play(e);
     n = e_play__nactors(p);
@@ -294,7 +298,7 @@ void e_ai_update(e_engine *e, e_fx dt)
         if (!e_ai_is_walker(a)) {
             continue;
         }
-        e_ai__reflex(e, a);
+        e_ai__reflex(e, a, &ai->walkers[i]);
         if ((a->brain.arg & E_AI_URGENT) && urgent < cfg->urgent_per_frame) {
             e_ai_think(e, a);
             urgent++;
@@ -306,6 +310,11 @@ void e_ai_update(e_engine *e, e_fx dt)
     for (checked = 0; checked < slots && thought < cfg->thinks_per_frame; checked++) {
         int slot = ai->cursor;
         ai->cursor = (uint16_t)(slot + 1 >= slots ? 0 : slot + 1);
+        ai->pass = (uint8_t)(ai->pass + (slot + 1 >= slots));
+        /* A walker nobody sees decides half as often. */
+        if (slot < n && ai->hidden[slot] > 0 && ((ai->pass + slot) & 1)) {
+            continue;
+        }
         thought += e_ai_think_slot(e, slot);
     }
 }
@@ -317,6 +326,9 @@ void e_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius)
     if (ai == NULL) {
         return;
     }
+    if (ai->traffic != NULL) {
+        ai->traffic->ops->alert(e, x, z, radius);
+    }
     for (i = 0; i < n; i++) {
         e_actor *a = e_actor_get(e, i);
         if (!e_ai_is_walker(a) || !e_ai__within(a->body.x, a->body.z, x, z, radius)) {
@@ -327,6 +339,44 @@ void e_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius)
         a->brain.target_z = z;
         a->brain.arg = (uint8_t)(a->brain.arg | E_AI_ALERTED | E_AI_URGENT);
     }
+}
+
+int e_ai_order(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, unsigned flags)
+{
+    struct e_ai *ai = e_ai__module(e);
+    e_actor *a = e_actor_get(e, actor);
+    e_ai_walker *w;
+    if (ai == NULL || !e_actor_alive(a) || a->ctrl != E_CTRL_AI || kind < E_AI_ORDER_WANDER ||
+        kind > E_AI_ORDER_FLEE || (kind == E_AI_ORDER_FOLLOW && e_actor_get(e, target) == NULL)) {
+        return 0;
+    }
+    w = &ai->walkers[actor];
+    memset(w, 0, sizeof(*w));
+    w->order = (uint8_t)kind;
+    w->flags = (uint8_t)flags;
+    w->x = x;
+    w->z = z;
+    w->cx = -1;
+    w->target = (int8_t)(kind == E_AI_ORDER_FOLLOW ? target : -1);
+    if (!(a->flags & E_ACTOR_IN_VEHICLE) && a->brain.mode != E_AI_WALK_NEW) {
+        a->brain.mode = E_AI_WALK_GO;
+        a->brain.arg |= E_AI_URGENT;
+    }
+    return 1;
+}
+
+int e_ai_order_state(e_engine *e, int actor)
+{
+    const struct e_ai *ai = e_ai__module(e);
+    return ai != NULL && e_actor_get(e, actor) != NULL ? ai->walkers[actor].state
+                                                       : E_AI_ORDER_BUSY;
+}
+
+int e_ai_order_kind(e_engine *e, int actor)
+{
+    const struct e_ai *ai = e_ai__module(e);
+    return ai != NULL && e_actor_get(e, actor) != NULL ? ai->walkers[actor].order
+                                                       : E_AI_ORDER_WANDER;
 }
 
 void e_ai_clear(e_engine *e)
@@ -363,6 +413,10 @@ void e_ai_reset(e_engine *e)
     ai->time = 0;
     ai->frame = 0;
     ai->cursor = 0;
+    ai->pass = 0;
+    ai->nthreats = 0;
+    ai->path.owner = -1;
+    memset(ai->walkers, 0, (size_t)e_actor_capacity(e) * sizeof(*ai->walkers));
     if (ai->traffic != NULL) {
         ai->traffic->ops->reset(e);
     }
@@ -392,6 +446,23 @@ static void e_ai_react(e_engine *e, const e_play_event *ev)
     const struct e_ai *ai = e_ai__module(e);
     const e_actor *a;
     e_fx radius;
+    if (ev->kind == E_PLAY_ACTOR_SPAWNED) {
+        memset(&ai->walkers[ev->actor], 0, sizeof(ai->walkers[0]));
+        return;
+    }
+    if (ev->kind == E_PLAY_VEHICLE_LEFT) {
+        /* Thrown out of its vehicle: it runs from it. */
+        e_actor *d = e_actor_get(e, ev->actor);
+        if (e_actor_alive(d) && d->ctrl == E_CTRL_AI &&
+            ai->walkers[ev->actor].order == E_AI_ORDER_WANDER) {
+            const e_vehicle *v = &e_engine_play(e)->vehicles->items[ev->vehicle];
+            e_ai__flee_until(ai, &d->brain, ai->cfg->flee_time);
+            d->brain.target_x = v->body.x;
+            d->brain.target_z = v->body.z;
+            d->brain.arg |= E_AI_ALERTED | E_AI_URGENT;
+        }
+        return;
+    }
     if (ev->kind != E_PLAY_ACTOR_DIED && ev->kind != E_PLAY_VEHICLE_HIT) {
         return;
     }
@@ -404,7 +475,8 @@ static void e_ai_react(e_engine *e, const e_play_event *ev)
     e_ai_alert(e, a->body.x, a->body.z, radius);
 }
 
-static const e_ai_ops e_ai_module_ops = { e_ai_react, e_ai_reset, e_ai_update };
+static const e_ai_ops e_ai_module_ops = { e_ai_react, e_ai_reset, e_ai_update, e_ai_order,
+                                            e_ai_order_state };
 
 int e_ai_init(e_engine *e, const e_ai_config *cfg)
 {
@@ -432,7 +504,10 @@ int e_ai_init(e_engine *e, const e_ai_config *cfg)
         memset(ai, 0, sizeof(*ai));
         ai->hidden = E_ARENA_NEW(arena, uint8_t, p->actors->cfg->capacity);
     }
-    if (ai == NULL || ai->hidden == NULL) {
+    if (ai != NULL && ai->hidden != NULL) {
+        ai->walkers = E_ARENA_NEW(arena, e_ai_walker, p->actors->cfg->capacity);
+    }
+    if (ai == NULL || ai->hidden == NULL || ai->walkers == NULL) {
         e_arena_reset_to(arena, mark);
         return 0;
     }

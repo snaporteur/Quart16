@@ -181,8 +181,14 @@ typedef struct e_ai_config {
     uint16_t pause_odds;          /* 1 decision in this many pauses; 0: never */
     uint16_t turn_odds;           /* 1 in this many turns at a branch; 0:
                                      never */
-    e_fx     flee_vehicle_dist;   /* metres */
-    e_fx     flee_fast_dist;      /* from a vehicle faster than 1 m/s */
+    e_fx     cross_time;          /* seconds it waits for the cars at a
+                                     crossing before it goes elsewhere */
+    e_fx     flee_vehicle_dist;   /* metres, from a vehicle somebody else than
+                                     the AI drives on the pavement */
+    e_fx     dodge_time;          /* it steps aside from what would be on it
+                                     within this time, in seconds */
+    uint8_t  freeze_odds;         /* 1 in this many stands there instead; 0:
+                                     never */
     e_fx     flee_player_dist;    /* from the player on foot; 0: no fear */
     e_fx     flee_time;           /* seconds of flight after the last threat */
 
@@ -211,6 +217,10 @@ typedef struct e_traffic_config {
     e_fx     look;                /* look-ahead at rest, metres */
     e_fx     gap;                 /* bumper gap kept behind a stopped
                                      vehicle */
+    e_fx     pass_room;           /* kept besides behind what is parked in the
+                                     way, to drive round it */
+    e_fx     stop_back;           /* from the bumper to the junction while it
+                                     waits for its turn (before the crossing) */
     e_fx     walker_gap;          /* gap kept before an actor on foot */
     e_fx     lane_search;         /* e_road_nearest_lane radius */
 } e_traffic_config;
@@ -225,7 +235,10 @@ enum {
     E_AI_WALK_GO = 1,       /* walking to the target */
     E_AI_WALK_WAIT = 2,     /* standing until the deadline */
     E_AI_WALK_FLEE = 3,     /* running away until the deadline */
-    E_AI_WALK_RETURN = 4    /* off the pavement, walking back to it */
+    E_AI_WALK_RETURN = 4,   /* off the pavement, walking back to it */
+    E_AI_WALK_CROSS = 5,    /* waiting for the cars before a crossing */
+    E_AI_WALK_DODGE = 6,    /* stepping aside from a vehicle */
+    E_AI_WALK_ORDER = 7     /* carrying out an order */
 };
 
 /* Directions of e_actor.brain.arg (bits 0-1), a quarter turn each from north,
@@ -233,6 +246,30 @@ enum {
 enum { E_AI_DIR_N = 0, E_AI_DIR_W = 1, E_AI_DIR_S = 2, E_AI_DIR_E = 3 };
 #define E_AI_URGENT   0x80u
 #define E_AI_ALERTED  0x40u
+#define E_AI_CROSS    0x20u     /* it looked: it may step onto the crossing */
+#define E_AI_FROZEN   0x10u     /* E_AI_WALK_DODGE: it does not move */
+#define E_AI_SHAKEN   0x08u     /* E_AI_WALK_DODGE: it flees afterwards */
+
+/* Orders (e_ai_order). */
+enum {
+    E_AI_ORDER_WANDER = 0,  /* the default: strolls, or drives anywhere */
+    E_AI_ORDER_STAY = 1,    /* stands, or stops its vehicle */
+    E_AI_ORDER_GOTO = 2,    /* goes to a point, by the pavements or the roads */
+    E_AI_ORDER_FOLLOW = 3,  /* follows an actor, on foot or at the wheel */
+    E_AI_ORDER_FLEE = 4     /* runs, or drives, away from a point */
+};
+
+/* Flags of an order. */
+#define E_AI_ORDER_RUN      0x01u   /* runs (or drives fast) */
+#define E_AI_ORDER_ANYWHERE 0x02u   /* on foot: not only on the walkable cells */
+#define E_AI_ORDER_CALM     0x04u   /* nothing frightens it */
+
+/* State of an order (e_ai_order_state). */
+enum {
+    E_AI_ORDER_BUSY = 0,    /* being carried out */
+    E_AI_ORDER_DONE = 1,    /* GOTO arrived, FLEE is far enough: it waits there */
+    E_AI_ORDER_FAILED = 2   /* no way, or the actor to follow is gone */
+};
 
 /* e_vehicle.brain.mode of a driver. */
 enum {
@@ -240,10 +277,15 @@ enum {
     E_AI_DRIVE_LANE = 1,    /* following `lane` */
     E_AI_DRIVE_NODE = 2,    /* crossing the end node towards next_lane */
     E_AI_DRIVE_LOST = 3,    /* no lane near: brake, look again */
-    E_AI_DRIVE_UTURN = 4    /* three-point turn at a dead end (timer = 0:
+    E_AI_DRIVE_UTURN = 4,   /* three-point turn at a dead end (timer = 0:
                                forwards, full left; 1: reverse, full right),
                                then next_lane */
+    E_AI_DRIVE_BACK = 5     /* stuck: reversing for `timer` decisions */
 };
+
+/* e_vehicle.brain.flags of a driver. */
+#define E_AI_DRIVE_PASS  0x01u  /* on the left of the road, round something parked */
+#define E_AI_DRIVE_PANIC 0x02u  /* getting away: fast, and without taking turns */
 
 /* ------------------------------------------------------------------------- */
 /* Module                                                                    */
@@ -303,6 +345,22 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver);
  * AI.
  */
 void e_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius);
+
+/*
+ * Gives an order to an actor of the AI, on foot or at the wheel: kind is
+ * E_AI_ORDER_WANDER..., (x, z) the point of GOTO and FLEE, `target` the actor of
+ * FOLLOW, flags E_AI_ORDER_RUN... It replaces the previous one. A threatened actor
+ * reacts first (unless CALM), then goes on. The order is kept when it gets in or
+ * out of a vehicle and lost when its slot is freed. Returns 0 for an actor that
+ * is not the AI's or is dead, or an invalid order.
+ */
+int e_ai_order(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, unsigned flags);
+
+/* The state of an actor's order, E_AI_ORDER_BUSY...; BUSY without one. */
+int e_ai_order_state(e_engine *e, int actor);
+
+/* The kind of an actor's order. */
+int e_ai_order_kind(e_engine *e, int actor);
 
 /* ------------------------------------------------------------------------- */
 /* Queries                                                                   */

@@ -240,48 +240,258 @@ E_TEST(pedestrians_stay_on_sidewalks)
     E_CHECK(walked * 10 >= present * 9);
 }
 
-/* A car placed next to a pedestrian makes it run away; it calms down once
- * the car is gone. The player on foot close to it too. */
-E_TEST(pedestrian_flees_from_a_car_and_the_player)
+/* Stands on the road until something threatens it. */
+static void ai_order_stay_on_the_road(e_engine *e, int i)
+{
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_STAY, 0, 0, -1, 0));
+}
+
+/* An actor on foot near the middle of a long pavement beside a road, its cell in
+ * *cx, *cz: (120, 100) is on the pavement north of the middle road. */
+static e_actor *a_walker(e_engine *e, double x, double z)
+{
+    e_fx fx, fz;
+    int i;
+    find_sidewalk(e, x, z, &fx, &fz);
+    i = spawn_walker(e, fx, fz, 0);
+    E_REQUIRE(i >= 0);
+    return e_actor_get(e, i);
+}
+
+static int scared(const e_actor *ch)
+{
+    return ch->brain.mode == E_AI_WALK_FLEE || ch->brain.mode == E_AI_WALK_DODGE;
+}
+
+/* Puts car vi with the player at the wheel. */
+static void player_drives(e_engine *e, int vi)
+{
+    const e_vehicle *v = e_vehicle_get(e, vi);
+    g_place(e, v->body.x, v->body.z, v->heading);
+    E_REQUIRE(e_vehicle_try_enter(e, g_player_index()) == vi);
+}
+
+/* What is not a threat: a parked car, the player on foot, the player's car on the
+ * road. What is: the player's car on the pavement. */
+E_TEST(pedestrian_fears_only_threats)
 {
     e_engine *e = start(42, 1);
     e_actor *ch;
-    e_fx x, z;
-    double d0, d1;
     int i, vi, ran = 0;
+    double d0, d1;
     E_REQUIRE(e != NULL);
-    find_sidewalk(e, 120, 100, &x, &z);
-    i = spawn_walker(e, x, z, 0);
-    E_REQUIRE(i >= 0);
-    ch = e_actor_get(e, i);
+    ch = a_walker(e, 120, 100);
     run(e, 0, FPS);
-    E_CHECK(ch->brain.mode != E_AI_WALK_FLEE);
-
-    /* A car 3 m away, standing. */
     vi = car(e, ch->body.x + FX(3), ch->body.z, 0, 0, E_VEHICLE_PERSISTENT);
+    for (i = 0; i < 2 * FPS; i++) {
+        frame(e, 0);
+        E_CHECK(!scared(ch));
+    }
+    g_place(e, ch->body.x + FX(1.5), ch->body.z, 0);
+    for (i = 0; i < 2 * FPS; i++) {
+        frame(e, 0);
+        E_CHECK(!scared(ch));
+    }
+    e_vehicle_remove(e, vi);
+
+    /* On the road (z = 104..112), beside the pavement, at full speed. */
+    vi = car(e, ch->body.x - FX(14), FX(106), E_ANGLE_3QUARTER, FX(12), E_VEHICLE_PERSISTENT);
+    player_drives(e, vi);
+    for (i = 0; i < 2 * FPS; i++) {
+        frame(e, E_BTN_UP);
+        E_CHECK(!scared(ch));
+    }
+    e_vehicle_exit(e, vi);
+    e_vehicle_remove(e, vi);
+
+    /* On the pavement, 6 m away, not straight at it. */
+    find_sidewalk(e, 120, 100, &ch->body.x, &ch->body.z);
+    vi = car(e, ch->body.x + FX(6), ch->body.z, E_ANGLE_3QUARTER, FX(3), E_VEHICLE_PERSISTENT);
+    player_drives(e, vi);
     d0 = dist(ch->body.x, ch->body.z, e_vehicle_get(e, vi)->body.x, e_vehicle_get(e, vi)->body.z);
     for (i = 0; i < FPS; i++) {
         frame(e, 0);
-        ran |= (ch->intent.buttons & E_INTENT_RUN) != 0;
+        ran |= ch->brain.mode == E_AI_WALK_FLEE && (ch->intent.buttons & E_INTENT_RUN) != 0;
     }
     d1 = dist(ch->body.x, ch->body.z, e_vehicle_get(e, vi)->body.x, e_vehicle_get(e, vi)->body.z);
-    printf("  car: %.2f m -> %.2f m after 1 s, mode %d, speed %.2f m/s\n", d0, d1,
-           ch->brain.mode, TO_D(ch->speed));
-    E_CHECK_EQ_INT(ch->brain.mode, E_AI_WALK_FLEE);
+    printf("  car on the pavement: %.2f m -> %.2f m after 1 s\n", d0, d1);
     E_CHECK(ran);
-    E_CHECK(d1 > d0 + 1.0);
+    E_CHECK(d1 > d0);
     E_CHECK(on_sidewalk(e, ch));
-
-    /* Car gone: calm again within the flee time and a think. */
+    e_vehicle_exit(e, vi);
     e_vehicle_remove(e, vi);
     run(e, 0, 5 * FPS);
-    E_CHECK(ch->brain.mode != E_AI_WALK_FLEE);
-    E_CHECK(!(ch->intent.buttons & E_INTENT_RUN));
+    E_CHECK(!scared(ch));
+}
 
-    /* The player on foot, 1.5 m away. */
-    g_place(e, ch->body.x + FX(1.5), ch->body.z, 0);
-    run(e, 0, FPS / 2);
-    E_CHECK_EQ_INT(ch->brain.mode, E_AI_WALK_FLEE);
+/* A car about to run it over: most step aside, some stand there. */
+E_TEST(pedestrians_step_aside_from_a_car)
+{
+    int seed, saved = 0, hit = 0;
+    for (seed = 1; seed <= 24; seed++) {
+        e_engine *e = start((uint32_t)seed * 977u, 1);
+        e_actor *ch;
+        int i, vi, c;
+        E_REQUIRE(e != NULL);
+        vi = car(e, FX(131), FX(106), E_ANGLE_3QUARTER, FX(10), E_VEHICLE_PERSISTENT);
+        player_drives(e, vi);
+        c = spawn_walker(e, FX(146), FX(106), 0);
+        E_REQUIRE(c >= 0);
+        ch = e_actor_get(e, c);
+        ai_order_stay_on_the_road(e, c);
+        for (i = 0; i < 2 * FPS && e_actor_alive(ch); i++) frame(e, E_BTN_UP);
+        if (e_actor_alive(ch) && ch->health == e_actor_type_of(e, ch)->max_health) saved++;
+        else hit++;
+    }
+    printf("  %d stepped aside, %d were hit\n", saved, hit);
+    E_CHECK(saved >= 12);
+    E_CHECK(hit >= 2);
+}
+
+/* Three minutes of traffic with nobody driving but the AI: no pedestrian of the
+ * pavement is ever scared, and the traffic hurts nobody. */
+E_TEST(normal_traffic_scares_and_hurts_nobody)
+{
+    e_engine *e = start(77, 1);
+    int f, i, frames = 0, scares = 0, hurt = 0, crossed = 0, was[G_MAX_CHARACTERS];
+    e_fx x, z;
+    E_REQUIRE(e != NULL);
+    memset(was, 0, sizeof(was));
+    find_sidewalk(e, 125, 103, &x, &z);
+    g_place(e, x, z, E_ANGLE_3QUARTER);
+    for (f = 0; f < 180 * FPS; f++) {
+        frame(e, 0);
+        for (i = 0; i < G_MAX_CHARACTERS; i++) {
+            const e_actor *ch = e_actor_get(e, i);
+            const e_cell *c = e_world_cell_at_pos(world(e), ch->body.x, ch->body.z);
+            if (!e_ai_is_walker(ch)) continue;
+            frames++;
+            if (c->flags & E_CELL_CROSSING) crossed++;
+            /* One that stepped back from a crossing is scared for a while. */
+            else if (scared(ch) && !was[i]) scares++;
+            was[i] = scared(ch) || (c->flags & E_CELL_CROSSING) != 0;
+            if (ch->health < e_actor_type_of(e, ch)->max_health) hurt++;
+        }
+    }
+    printf("  %d pedestrian-frames, %d on crossings, %d scared off them, %d hurt\n", frames,
+           crossed, scares, hurt);
+    E_CHECK_EQ_INT(hurt, 0);
+    E_CHECK_EQ_INT(scares, 0);
+    E_CHECK(crossed > 100);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Orders                                                                    */
+/* ------------------------------------------------------------------------- */
+
+/* Runs until the order is over; the seconds it took, or -1. */
+static double obey(e_engine *e, int i, int seconds)
+{
+    int f;
+    for (f = 0; f < seconds * FPS; f++) {
+        frame(e, 0);
+        if (e_ai_order_state(e, i) != E_AI_ORDER_BUSY) return (double)f / FPS;
+    }
+    return -1;
+}
+
+/* Going round the block and across a road, by the pavements and the crossings. */
+E_TEST(goto_finds_its_way_by_the_pavements)
+{
+    e_engine *e = start(11, 1);
+    e_actor *ch;
+    e_fx x, z;
+    int i, f, off = 0;
+    E_REQUIRE(e != NULL);
+    ch = a_walker(e, 110, 102);
+    i = e_actor_index(e, ch);
+    ch->flags |= E_ACTOR_PERSISTENT;
+    find_sidewalk(e, 130, 114, &x, &z);     /* the other side of the road */
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_GOTO, x, z, -1, 0));
+    for (f = 0; f < 120 * FPS && e_ai_order_state(e, i) == E_AI_ORDER_BUSY; f++) {
+        frame(e, 0);
+        off += !on_sidewalk(e, ch);
+    }
+    printf("  across the road in %.1f s, %d frames off the pavements; %.2f m from the point\n",
+           (double)f / FPS, off, dist(ch->body.x, ch->body.z, x, z));
+    E_CHECK_EQ_INT(e_ai_order_state(e, i), E_AI_ORDER_DONE);
+    E_CHECK(dist(ch->body.x, ch->body.z, x, z) < 0.7);
+    E_CHECK_EQ_INT(off, 0);
+    /* It stays there. */
+    run(e, 0, 5 * FPS);
+    E_CHECK(dist(ch->body.x, ch->body.z, x, z) < 1);
+
+    /* Straight across when it may walk anywhere. */
+    find_sidewalk(e, 130, 102, &x, &z);
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_GOTO, x, z, -1,
+                         E_AI_ORDER_ANYWHERE | E_AI_ORDER_RUN));
+    E_CHECK(obey(e, i, 20) > 0);
+    E_CHECK_EQ_INT(e_ai_order_state(e, i), E_AI_ORDER_DONE);
+
+    /* Nowhere to go: inside a building. */
+    E_CHECK(!e_ai_order(e, g_player_index(), E_AI_ORDER_STAY, 0, 0, -1, 0));
+    E_CHECK(!e_ai_order(e, i, 99, 0, 0, -1, 0));
+    /* Back to a stroll. */
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_WANDER, 0, 0, -1, 0));
+    x = ch->body.x;
+    z = ch->body.z;
+    run(e, 0, 8 * FPS);
+    E_CHECK(dist(ch->body.x, ch->body.z, x, z) > 2);
+    E_CHECK(on_sidewalk(e, ch));
+}
+
+E_TEST(stay_follow_and_flee)
+{
+    e_engine *e = start(12, 1);
+    e_actor *ch;
+    const e_actor *p;
+    e_fx x, z;
+    int i, f, worst = 0;
+    E_REQUIRE(e != NULL);
+    p = g_player();
+    ch = a_walker(e, 125, 102);
+    i = e_actor_index(e, ch);
+    ch->flags |= E_ACTOR_PERSISTENT;
+    x = ch->body.x;
+    z = ch->body.z;
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_STAY, 0, 0, -1, E_AI_ORDER_CALM));
+    run(e, 0, 3 * FPS);
+    e_ai_alert(e, x + FX(1), z, FX(10));
+    run(e, 0, 3 * FPS);
+    E_CHECK(dist(ch->body.x, ch->body.z, x, z) < 0.2);
+
+    /* Not calm: the alert first, then back to the order. */
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_STAY, 0, 0, -1, 0));
+    e_ai_alert(e, x + FX(1), z, FX(10));
+    run(e, 0, 3 * FPS);
+    E_CHECK(dist(ch->body.x, ch->body.z, x, z) > 3);
+
+    /* The player walks away: it follows. */
+    g_place(e, FX(131), FX(108), E_ANGLE_3QUARTER);
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_FOLLOW, 0, 0, g_player_index(),
+                         E_AI_ORDER_RUN | E_AI_ORDER_ANYWHERE));
+    run(e, 0, 8 * FPS);
+    for (f = 0; f < 6 * FPS; f++) {
+        frame(e, E_BTN_UP);
+        if ((int)dist(ch->body.x, ch->body.z, p->body.x, p->body.z) > worst)
+            worst = (int)dist(ch->body.x, ch->body.z, p->body.x, p->body.z);
+    }
+    run(e, 0, 4 * FPS);
+    printf("  followed at %d m at most, then %.1f m\n", worst,
+           dist(ch->body.x, ch->body.z, p->body.x, p->body.z));
+    E_CHECK(worst < 14);
+    E_CHECK(dist(ch->body.x, ch->body.z, p->body.x, p->body.z) < 4);
+
+    E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_FLEE, ch->body.x, ch->body.z, -1, 0));
+    x = ch->body.x;
+    z = ch->body.z;
+    E_CHECK(obey(e, i, 30) > 0);
+    E_CHECK(dist(ch->body.x, ch->body.z, x, z) > 18);
+    /* The slot of a removed actor forgets its order. */
+    e_actor_remove(e, i);
+    f = spawn_walker(e, x, z, 0);
+    E_CHECK_EQ_INT(f, i);
+    E_CHECK_EQ_INT(e_ai_order_kind(e, f), E_AI_ORDER_WANDER);
 }
 
 /* A pedestrian put on the road (a driver thrown out of its car) walks back
@@ -372,7 +582,8 @@ E_TEST(spawner_limits_and_distances)
     printf("  %d spawned, %d despawned, at most %d walkers, %d badly placed; player at %.0f %.0f\n",
            spawned, despawned, max_walkers, bad_place, TO_D(p->body.x), TO_D(p->body.z));
     E_CHECK(spawned >= G_AI_PEDESTRIANS);
-    E_CHECK_EQ_INT(max_walkers, G_AI_PEDESTRIANS);
+    /* Room is kept for the drivers, the player and the persistent one. */
+    E_CHECK(max_walkers >= G_MAX_CHARACTERS - G_AI_FREE_CHARS - G_AI_CARS - 2);
     E_CHECK(despawned > 0);
     E_CHECK_EQ_INT(bad_place, 0);
 }
@@ -577,33 +788,157 @@ E_TEST(driver_follows_lanes_through_nodes)
     E_CHECK(turns_fast * 10 <= turns);
 }
 
-/* Two cars on one lane: the follower stops behind the leader that stands. */
-E_TEST(driver_stops_behind_a_car)
+/* A parked car in the lane: the driver stops behind it, then drives round it by
+ * the left, without touching it, and goes on in its lane. */
+E_TEST(driver_goes_round_a_parked_car)
 {
     e_engine *e = start(3, 0);
     int lane = long_lane();
+    e_road_lane_info l;
     e_fx x, z, lx, lz;
     e_angle h;
     e_vehicle *v;
-    int f, vi, lead;
-    double gap;
+    int f, vi, lead, stopped = -1, passed = -1;
+    double nearest = 1e9, off = 0;
     E_REQUIRE(e != NULL);
+    e_road_lane_info_get(&g_game_data, lane, &l);
     e_road_lane_point(&g_game_data, lane, E_FX(2), &x, &z, &h);
-    e_road_lane_point(&g_game_data, lane, E_FX(35), &lx, &lz, NULL);
+    e_road_lane_point(&g_game_data, lane, E_FX(25), &lx, &lz, NULL);
     vi = car(e, x, z, h, 0, 0);
     v = e_vehicle_get(e, vi);
     driver_for(e, vi);
     lead = car(e, lx, lz, h, 0, 0);
-    for (f = 0; f < 15 * FPS; f++) {
+    for (f = 0; f < 25 * FPS; f++) {
+        double d = dist(v->body.x, v->body.z, lx, lz);
         drive_frame(e, vi, f);
         drive_frame(e, lead, f);
+        if (stopped < 0 && f > FPS && v->speed < E_FX_FRAC(1, 4)) stopped = f;
+        if (stopped >= 0 && passed < 0 && d < nearest) nearest = d;
+        if (passed < 0 && (v->brain.lane != lane || v->brain.along > E_FX(25 + 6))) {
+            passed = f;
+        }
+        if (passed >= 0 && v->brain.lane == lane && v->brain.along > E_FX(25 + 18)) {
+            off = fabs(TO_D(e_fxmul(v->body.x - l.x0, l.dz) - e_fxmul(v->body.z - l.z0, l.dx)));
+        }
+        E_CHECK_EQ_INT(cell_ground(e, v->body.x, v->body.z), DATA_GROUND_ROAD);
     }
-    lx = e_vehicle_get(e, lead)->body.x;
-    lz = e_vehicle_get(e, lead)->body.z;
-    gap = dist(v->body.x, v->body.z, lx, lz) - 2 * TO_D(G_VEH_HALF_L);
-    printf("  stopped %.2f m behind (bumper to bumper), speed %.2f\n", gap, TO_D(v->speed));
-    E_CHECK(gap > 0.5 && gap < 6.0);
-    E_CHECK(v->speed < E_FX_FRAC(1, 4));
+    printf("  stopped after %.1f s, passed after %.1f s, centres %.2f m apart at least, then "
+           "%.2f m off its lane\n", (double)stopped / FPS, (double)passed / FPS, nearest, off);
+    E_CHECK(stopped > 0);
+    E_CHECK(passed > stopped);
+    E_CHECK(nearest > 2 * TO_D(G_VEH_HALF_W) + 0.5);
+    E_CHECK(off < 1.0);
+    /* The parked car was not pushed. */
+    E_CHECK(dist(e_vehicle_get(e, lead)->body.x, e_vehicle_get(e, lead)->body.z, lx, lz) < 0.1);
+}
+
+/* Ten minutes of eight drivers in the streets around one junction: nobody leaves
+ * the road, and nobody stands still for long. */
+E_TEST(eight_drivers_ten_minutes)
+{
+    int f, i, off = 0, worst = 0, still[G_MAX_VEHICLES], lanes = 0, last[G_MAX_VEHICLES];
+    int touch = 0, j;
+    e_fx px[G_MAX_VEHICLES], pz[G_MAX_VEHICLES];
+    e_engine *e = start(5, 0);
+    E_REQUIRE(e != NULL);
+    memset(still, 0, sizeof(still));
+    {
+        /* The player off the road: they would wait for it. */
+        e_fx x, z;
+        find_sidewalk(e, 125, 103, &x, &z);
+        g_place(e, x, z, 0);
+    }
+    for (i = 0; i < G_MAX_VEHICLES; i++) {
+        e_fx x, z;
+        e_angle h;
+        e_road_lane_point(&g_game_data, 40 + 3 * i, E_FX(6), &x, &z, &h);
+        E_REQUIRE(car(e, x, z, h, 0, 0) == i);
+        driver_for(e, i);
+        last[i] = -1;
+        px[i] = pz[i] = 0;
+    }
+    for (f = 0; f < 600 * FPS; f++) {
+        for (i = 0; i < G_MAX_VEHICLES; i++) {
+            const e_vehicle *v = e_vehicle_get(e, i);
+            drive_frame(e, i, f + i);
+            off += cell_ground(e, v->body.x, v->body.z) != DATA_GROUND_ROAD;
+            if (v->brain.lane != last[i]) lanes++;
+            last[i] = v->brain.lane;
+            for (j = 0; j < i; j++) {
+                const e_vehicle *o = e_vehicle_get(e, j);
+                touch += dist(v->body.x, v->body.z, o->body.x, o->body.z) < 1.8;
+            }
+            if (f % FPS == 0) {
+                still[i] = dist(v->body.x, v->body.z, px[i], pz[i]) < 0.5 ? still[i] + 1 : 0;
+                if (still[i] > worst) worst = still[i];
+                px[i] = v->body.x;
+                pz[i] = v->body.z;
+            }
+        }
+    }
+    printf("  %d lanes driven, %d frames off the road, %d too close, longest standstill %d s\n",
+           lanes, off, touch, worst);
+    E_CHECK_EQ_INT(off, 0);
+    E_CHECK(lanes > 600);
+    E_CHECK(worst <= 25);
+}
+
+/* Drivers sent to the other end of the city get there, by the routes. */
+E_TEST(drivers_go_where_they_are_told)
+{
+    static const double places[][2] = { { 210, 200 }, { 30, 220 }, { 220, 40 }, { 60, 60 } };
+    unsigned k;
+    for (k = 0; k < E_ARRAY_COUNT(places); k++) {
+        e_engine *e = start(9 + k, 0);
+        e_fx x, z;
+        e_angle h;
+        e_vehicle *v;
+        int vi, f, i;
+        E_REQUIRE(e != NULL);
+        e_road_lane_point(&g_game_data, long_lane(), E_FX(6), &x, &z, &h);
+        vi = car(e, x, z, h, 0, 0);
+        v = e_vehicle_get(e, vi);
+        i = e_actor_index(e, driver_for(e, vi));
+        E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_GOTO, FX(places[k][0]), FX(places[k][1]), -1, 0));
+        for (f = 0; f < 240 * FPS && e_ai_order_state(e, i) == E_AI_ORDER_BUSY; f++) {
+            drive_frame(e, vi, f);
+        }
+        printf("  (%.0f, %.0f): %.0f s, %.1f m from it\n", places[k][0], places[k][1],
+               (double)f / FPS, dist(v->body.x, v->body.z, FX(places[k][0]), FX(places[k][1])));
+        E_CHECK_EQ_INT(e_ai_order_state(e, i), E_AI_ORDER_DONE);
+        for (f = 0; f < 4 * FPS; f++) drive_frame(e, vi, f);
+        E_CHECK(v->speed < E_FX_FRAC(1, 4));
+        /* Then told to wander: off again. */
+        E_REQUIRE(e_ai_order(e, i, E_AI_ORDER_WANDER, 0, 0, -1, 0));
+        x = v->body.x;
+        z = v->body.z;
+        for (f = 0; f < 4 * FPS; f++) drive_frame(e, vi, f);
+        E_CHECK(dist(v->body.x, v->body.z, x, z) > 4);
+    }
+}
+
+/* A shot near a driver: it speeds up for a while. */
+E_TEST(drivers_get_away_from_a_danger)
+{
+    e_engine *e = start(8, 0);
+    e_fx x, z, top = 0;
+    e_angle h;
+    e_vehicle *v;
+    int vi, f;
+    E_REQUIRE(e != NULL);
+    e_road_lane_point(&g_game_data, long_lane(), E_FX(2), &x, &z, &h);
+    vi = car(e, x, z, h, G_AI_CAR_CRUISE, 0);
+    v = e_vehicle_get(e, vi);
+    driver_for(e, vi);
+    e_ai_alert(e, x + FX(3), z, FX(15));
+    for (f = 0; f < 4 * FPS; f++) {
+        drive_frame(e, vi, f);
+        top = e_fxmax(top, v->speed);
+    }
+    E_CHECK(top > G_AI_CAR_CRUISE + E_FX(1));
+    for (; f < 30 * FPS; f++) drive_frame(e, vi, f);
+    E_CHECK(!(v->brain.flags & E_AI_DRIVE_PANIC));
+    E_CHECK(v->speed <= G_AI_CAR_CRUISE + E_FX_HALF);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -859,7 +1194,8 @@ E_TEST(cost_with_full_pools)
     printf("  host: frame %.1f us, e_ai_update %.2f us (%.2f%% of the frame); "
            "AI heap %u B\n",
            t_frame * 1e6, t_ai * 1e6, 100.0 * t_ai / t_frame,
-           (unsigned)(sizeof(struct e_ai) + sizeof(e_traffic) + G_MAX_CHARACTERS +
+           (unsigned)(sizeof(struct e_ai) + sizeof(e_traffic) +
+                      G_MAX_CHARACTERS * (1 + sizeof(e_ai_walker)) +
                       G_MAX_VEHICLES));
     E_CHECK(t_ai < t_frame * 0.10);
 }

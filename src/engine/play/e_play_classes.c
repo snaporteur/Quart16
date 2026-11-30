@@ -247,6 +247,46 @@ static int player_input(e_engine *e, const e_ent_msg *m)
     return 1;
 }
 
+/* The orders of an npc_spawner to its actor. Returns 0 for another input. */
+static int npc_input(e_engine *e, int ent, const e_ent_msg *m)
+{
+    const e_play *p = e_engine_play(e);
+    const int index = e_play_spawned(e, ent);
+    e_actor *a = e_actor_get(e, index);
+    unsigned flags = 0;
+    int kind, target = -1;
+    e_fx x = 0, z = 0;
+
+    switch (m->input) {
+    case E_IN_GO_TO: kind = E_AI_ORDER_GOTO; break;
+    case E_IN_FOLLOW: kind = E_AI_ORDER_FOLLOW; break;
+    case E_IN_FLEE_FROM: kind = E_AI_ORDER_FLEE; break;
+    case E_IN_STAY: kind = E_AI_ORDER_STAY; break;
+    case E_IN_WANDER: kind = E_AI_ORDER_WANDER; break;
+    default: return 0;
+    }
+    if (p->ai == NULL || !e_actor_alive(a)) return 1;
+    if (kind != E_AI_ORDER_STAY && kind != E_AI_ORDER_WANDER) {
+        /* Where the entity of the parameter is: its actor, or itself. */
+        const e_logic_data *d = e_logic_get_data(e);
+        const e_actor *t;
+        if (m->param < 0 || m->param >= d->nents) return 1;
+        target = m->param == PLAYER_ENT ? e_actors_player(e) : e_play_spawned(e, (int)m->param);
+        t = cls_of(e, (int)m->param) == E_CLASS_VEHICLE_SPAWNER ? NULL : e_actor_get(e, target);
+        x = t != NULL ? t->body.x : d->ents[m->param].pos[0];
+        z = t != NULL ? t->body.z : d->ents[m->param].pos[2];
+        if (t == NULL && kind == E_AI_ORDER_FOLLOW) return 1;
+    }
+    if (e_logic_key(e, ent, E_KEY_NPC_RUN)) flags |= E_AI_ORDER_RUN;
+    if (e_logic_key(e, ent, E_KEY_NPC_CALM)) flags |= E_AI_ORDER_CALM;
+    if (kind == E_AI_ORDER_FOLLOW) flags |= E_AI_ORDER_ANYWHERE;
+    if (a->ctrl == E_CTRL_NONE) {
+        a->ctrl = a->default_ctrl = E_CTRL_AI;
+    }
+    (void)p->ai_ops->order(e, index, kind, x, z, target, flags);
+    return 1;
+}
+
 static int set_input(e_engine *e, int ent, const e_ent_msg *m)
 {
     int cls = cls_of(e, ent);
@@ -262,9 +302,24 @@ static int set_input(e_engine *e, int ent, const e_ent_msg *m)
         release(e, ent);
         e_logic_set_state(e, ent, 0, E_ENTS_SPENT);
     } else {
-        return 0;
+        return cls == E_CLASS_NPC_SPAWNER && npc_input(e, ent, m);
     }
     return 1;
+}
+
+/* Tells when the actor of an npc_spawner has arrived: it then stays. */
+static void npc_arrived(e_engine *e, int ent)
+{
+    const e_play *p = e_engine_play(e);
+    const int index = e_play_spawned(e, ent);
+    const e_actor *a = e_actor_get(e, index);
+    if (p->ai == NULL || !e_actor_alive(a) || a->ctrl != E_CTRL_AI ||
+        p->ai_ops->order_state(e, index) != E_AI_ORDER_DONE) {
+        return;
+    }
+    (void)p->ai_ops->order(e, index, E_AI_ORDER_STAY, 0, 0, -1,
+                           e_logic_key(e, ent, E_KEY_NPC_CALM) ? E_AI_ORDER_CALM : 0);
+    e_logic_fire(e, ent, E_OUT_ON_ARRIVED, 0, -1);
 }
 
 static int set_event(e_engine *e, int ent, int event, int32_t arg)
@@ -310,6 +365,9 @@ static void set_update(e_engine *e, e_fx dt)
     (void)dt;
     for (s = 0; s < d->nslots; s++) {
         int ent = d->slots[s];
+        if (d->ents[ent].cls == E_CLASS_NPC_SPAWNER && e_play_spawned(e, ent) >= 0) {
+            npc_arrived(e, ent);
+        }
         if (is_spawner(d->ents[ent].cls) && e_logic_live(e, ent) &&
             (e_logic_state(e, ent) & E_ENTS_ON) && e_play_spawned(e, ent) < 0) {
             spawn(e, ent);

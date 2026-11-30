@@ -3,7 +3,9 @@
  * e_logic_config.sets (e_logic.h):
  *
  *   player           (entity 0) outputs for the player's actor; Hurt, Heal, Die
- *   npc_spawner      keeps one actor of a type: OnSpawn, OnDeath
+ *   npc_spawner      keeps one actor of a type: OnSpawn, OnDeath; with the AI,
+ *                    GoTo, Follow and FleeFrom an entity, Stay, Wander, then
+ *                    OnArrived (GoTo and FleeFrom)
  *   vehicle_spawner  keeps one vehicle of a type: OnSpawn, OnEntered
  *   trigger_hurt     hurts the player while inside (the interval comes first)
  *   game_events      OnActorDied, OnPlayerKill, OnVehicleHit of the whole scene

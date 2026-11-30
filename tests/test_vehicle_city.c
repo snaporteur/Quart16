@@ -235,5 +235,5 @@ E_TEST(cost_of_stepping_eight_cars)
            (unsigned)sizeof(e_vehicle), G_MAX_VEHICLES,
            (unsigned)(sizeof(e_vehicle) * G_MAX_VEHICLES));
     E_CHECK_EQ_INT(wall, 0);
-    E_CHECK_EQ_INT((int)sizeof(e_vehicle), 56);
+    E_CHECK_EQ_INT((int)sizeof(e_vehicle), 60);
 }

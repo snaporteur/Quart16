@@ -1,0 +1,6 @@
+{
+  "format": "tinyengine.scene", "version": 3,
+  "size": [64, 64],
+  "terrain": { "materials": ["concrete"] },
+  "spawns": { "start": { "pos": [120, 120], "yaw": 0 } }
+}
