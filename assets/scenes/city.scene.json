@@ -5,7 +5,7 @@
   "pvs": true,
   "environment": { "sky": "#8cb8e0", "fog": { "enabled": true, "start": 12, "end": 26 } },
   "terrain": { "materials": ["road", "sidewalk", "grass", "concrete", "impact_spark"] },
-  "spawns": { "start": { "pos": [131, 108], "yaw": 270 } },
+  "spawns": { "start": { "pos": [55, 138], "yaw": 270 } },
   "entities": [
     { "id": "block_long_001", "object": "block_long", "pos": [118, 0.25, 52], "yaw": 270 },
     { "id": "building_a_001", "object": "building_a", "pos": [128, 0.25, 52] },
@@ -495,6 +495,7 @@
     { "id": "streetlamp_147", "object": "streetlamp", "pos": [137, 0.25, 247.5], "yaw": 180 },
     { "id": "streetlamp_148", "object": "streetlamp", "pos": [185, 0.25, 247.5], "yaw": 180 },
     { "id": "streetlamp_149", "object": "streetlamp", "pos": [201, 0.25, 247.5], "yaw": 180 },
-    { "id": "streetlamp_150", "object": "streetlamp", "pos": [233, 0.25, 247.5], "yaw": 180 }
+    { "id": "streetlamp_150", "object": "streetlamp", "pos": [233, 0.25, 247.5], "yaw": 180 },
+    { "id": "car_001", "object": "car", "pos": [146, 0.5, 114], "yaw": 90 }
   ]
 }
