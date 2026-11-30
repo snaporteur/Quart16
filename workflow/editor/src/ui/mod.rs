@@ -645,14 +645,14 @@ mod tests {
         d.editor.dialog = Some(Dialog::Rename(asset("crate"), "box".into()));
         d.settle();
         d.press("Rename");
-        assert!(d.dir.join("objects/box.object.json").is_file());
-        assert!(!d.dir.join("objects/crate.object.json").exists());
+        assert!(d.dir.join("box.object.json").is_file());
+        assert!(!d.dir.join("crate.object.json").exists());
         assert!(d.editor.active.is_none(), "its file is gone");
 
         d.editor.dialog = Some(Dialog::Delete(asset("box"), Vec::new()));
         d.settle();
         d.press("Delete");
-        assert!(!d.dir.join("objects/box.object.json").exists());
+        assert!(!d.dir.join("box.object.json").exists());
         assert!(d.editor.dialog.is_none());
         d.wait_check();
         assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
@@ -693,10 +693,13 @@ mod tests {
     #[test]
     fn the_browser_opens_what_is_double_clicked() {
         let mut d = Driver::new(&["project.json"]);
-        let out = d.frame();
-        assert!(out.animating || !out.uploads.is_empty() || !d.images.is_empty());
+        d.settle();
+        d.press("folder textures");
         d.settle();
         assert!(!d.images.is_empty(), "the textures are shown");
+        d.press("path assets");
+        assert!(d.mark("city").is_none(), "it is in a folder");
+        double_click(&mut d, "card scenes");
         let p = d.find_button("city");
         for _ in 0..2 {
             d.ctx.io_mut().add_mouse_pos_event(p.to_array());
@@ -1404,7 +1407,7 @@ mod tests {
         let walk = |c: &tinyengine_compiler::ir::IrCell| c.flags & 0x40 != 0;
         assert!(town.map.chunks.iter().flat_map(|c| &c.cells).any(walk));
         // Closed and opened again, it is the same.
-        let path = d.dir.join("scenes/town.scene.json");
+        let path = d.dir.join("town.scene.json");
         let again = Content::load(crate::doc::Kind::Scene, &path).unwrap();
         let Content::Scene(again) = again else { panic!() };
         assert_eq!((again.traffic, again.grids), (d.scene().traffic, d.scene().grids));
@@ -2057,7 +2060,7 @@ mod tests {
         d.gs_at("quest", Row::General);
         d.press("Started with the game");
         d.shortcut('s', true);
-        assert!(d.dir.join("gamestates/duel.gamestate.json").is_file());
+        assert!(d.dir.join("duel.gamestate.json").is_file());
         let c = tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small());
         let c = c.unwrap_or_else(|e| panic!("{e:#}"));
         let names: Vec<_> = c.game.logic.machines.iter().map(|m| m.name.clone()).collect();
@@ -2560,5 +2563,77 @@ mod tests {
         d.wait_check();
         let p = d.editor.problems.iter().find(|p| p.error).unwrap().clone();
         assert_eq!((p.file, p.entity.as_deref()), (Some(path), Some("ramp_001")), "{}", p.text);
+    }
+
+    fn double_click(d: &mut Driver, label: &str) {
+        let p = d.find_button(label);
+        d.ctx.io_mut().add_mouse_pos_event(p.to_array());
+        d.frame();
+        for _ in 0..2 {
+            for down in [true, false] {
+                d.ctx.io_mut().add_mouse_button_event(MouseButton::Left, down);
+                d.frame();
+            }
+        }
+        d.settle();
+        // The next click is not a third one.
+        (0..10).for_each(|_| drop(d.frame()));
+    }
+
+    #[test]
+    fn the_browser_is_walked_like_folders() {
+        let mut d = Driver::new(&["project.json"]);
+        d.settle();
+        assert!(d.mark("card scenes").is_some() && d.mark("car").is_none());
+        double_click(&mut d, "card objects");
+        assert!(d.mark("car").is_some() && d.mark("card scenes").is_none());
+        assert!(d.mark("city").is_none() && d.mark("grass").is_none());
+        // Every file is there, those another one runs included.
+        d.press("path assets");
+        double_click(&mut d, "card gamestates");
+        assert!(d.mark("story").is_some() && d.mark("mission_01").is_some());
+        double_click(&mut d, "mission_01");
+        assert_eq!(d.active().title, "story.gamestate");
+        // The materials have their own place.
+        d.press("folder Materials");
+        assert!(d.mark("grass").is_some() && d.mark("story").is_none());
+        d.press("folder assets");
+        assert!(d.mark("grass").is_none() && d.mark("card scenes").is_some());
+
+        // What is dropped on a part of the path goes up, to the assets folder here.
+        double_click(&mut d, "card objects");
+        let (from, to) = (d.find_button("car"), d.find_button("path assets"));
+        drag_onto(&mut d, from, to);
+        assert!(d.dir.join("car.object.json").is_file());
+        assert!(!d.dir.join("objects/car.object.json").exists());
+        assert!(d.mark("car").is_none());
+        d.press("path assets");
+        assert!(d.mark("car").is_some(), "a file of the assets folder itself");
+        // New files go where one is; refreshing does not forget it.
+        d.editor.refresh().unwrap();
+        d.editor.dialog = Some(Dialog::New(AssetKind::Object, "here".into()));
+        d.settle();
+        d.press("Create");
+        assert!(d.dir.join("here.object.json").is_file() && d.mark("here").is_some());
+        // Without a folder of their own, they go to the one of their type.
+        d.editor.show_materials();
+        d.editor.dialog = Some(Dialog::New(AssetKind::Object, "there".into()));
+        d.settle();
+        d.press("Create");
+        assert!(d.dir.join("objects/there.object.json").is_file());
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
+    }
+
+    #[test]
+    fn a_search_looks_in_every_folder() {
+        let mut d = Driver::new(&["project.json"]);
+        d.editor.show_folder(Some(d.dir.join("scenes")));
+        d.settle();
+        d.editor.search_for("car");
+        assert!(d.mark("car").is_some() && d.mark("car_body").is_some(), "objects and materials");
+        assert!(d.mark("city").is_none() && d.mark("card scenes").is_none());
+        d.editor.search_for("");
+        assert!(d.mark("city").is_some() && d.mark("car").is_none(), "back where one was");
     }
 }
