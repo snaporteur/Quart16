@@ -6,7 +6,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use tinyengine_compiler::source::{Options, StartAt};
+use tinyengine_compiler::source::{Options, StartAt, errors};
 use tinyengine_compiler::{compile, report, write_outputs};
 
 /// Compiles tinyengine assets (JSON project, scenes and objects, PNG textures) into data.c / data.h.
@@ -70,7 +70,9 @@ fn main() -> ExitCode {
     match run(&cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
-            eprintln!("error: {e:#}");
+            for text in errors::list(&e) {
+                eprintln!("error: {text}");
+            }
             ExitCode::FAILURE
         }
     }

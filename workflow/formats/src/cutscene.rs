@@ -4,9 +4,10 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow};
 use serde::{Deserialize, Serialize};
 
+use super::errors::Errors;
 use super::file::{check_header, check_name, read_json};
 use super::scene::SCENE_SUFFIX;
 use super::tree::{find, scan_all};
@@ -115,18 +116,23 @@ pub struct Subtitle {
 /// not exist is an error.
 pub(crate) fn load_all(assets_dir: &Path, scenes: &[SceneSource]) -> Result<Vec<CutsceneSource>> {
     let mut kept = Vec::new();
+    let mut errors = Errors::default();
     for (name, path) in scan_all(assets_dir, CUTSCENE_SUFFIX)? {
-        let cutscene = Cutscene::read(&path)?;
+        let Some(cutscene) = errors.take(Cutscene::read(&path)) else { continue };
         let err = || format!("cutscene {name:?} ({})", path.display());
         match scenes.iter().position(|s| s.name == cutscene.scene) {
             Some(scene) => kept.push(CutsceneSource { name, path, scene, cutscene }),
             None => {
-                check_name(&cutscene.scene).with_context(err)?;
+                if errors.take(check_name(&cutscene.scene).with_context(err)).is_none() {
+                    continue;
+                }
                 if find(assets_dir, &cutscene.scene, SCENE_SUFFIX).is_none() {
-                    bail!("{}: there is no scene {:?}", err(), cutscene.scene);
+                    let e = anyhow!("{}: there is no scene {:?}", err(), cutscene.scene);
+                    errors.take::<()>(Err(e));
                 }
             }
         }
     }
+    errors.finish()?;
     Ok(kept)
 }

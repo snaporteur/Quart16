@@ -21,6 +21,7 @@ use crate::light::Lighting;
 use crate::logic;
 use crate::palette;
 use crate::prefab::{Prefabs, Resources};
+use crate::source::errors::Errors;
 use crate::source::logic::Classes;
 use crate::source::project::Project;
 use crate::source::scene::Scene;
@@ -99,12 +100,15 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let inputs = scenes::Inputs::new(&names, &scenes, &prefabs, &prop_keys, &texts);
     let mut ir_scenes = Vec::new();
     let mut pvs = Vec::new();
+    let mut errors = Errors::default();
     for (si, scene) in scenes.iter().enumerate() {
         let at = at.as_ref().filter(|_| si == start);
-        let (ir, stats) = inputs.build(si, scene, &grounds.scenes[si], at, &res.light)?;
+        let built = inputs.build(si, scene, &grounds.scenes[si], at, &res.light);
+        let Some((ir, stats)) = errors.take(built) else { continue };
         ir_scenes.push(ir);
         pvs.push(stats);
     }
+    errors.finish()?;
 
     // Cutscenes of the compiled scenes, and the one the game starts with.
     let maps: Vec<(&str, &IrMap)> = ir_scenes.iter().map(|s| (s.name.as_str(), &s.map)).collect();
@@ -114,7 +118,9 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         font: font.as_ref(),
         scenes: &maps,
     };
-    let (cutscenes, events) = cutscene::build_all(&cutscenes, &known)?;
+    let cut = errors.take(cutscene::build_all(&cutscenes, &known));
+    errors.finish()?;
+    let (cutscenes, events) = cut.unwrap_or_default();
     let has_zone = |p: u16| prefabs.volumes[usize::from(p)].iter().any(|v| v.role == Role::Zone);
     let logic = logic::build(&logic::Inputs {
         names: &names,

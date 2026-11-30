@@ -1234,3 +1234,62 @@ fn files_may_be_in_any_folder() {
     std::fs::copy(all.join("car.object.json"), tmp.join("car.object.json")).unwrap();
     assert!(error(compile(&tmp)).contains("two files are named \"car\""));
 }
+
+#[test]
+fn every_error_is_reported() {
+    use tinyengine_compiler::source::errors;
+    let (_d, tmp) = copy_assets();
+    let all = |dir: &Path| errors::list(&compile_with(dir, &small()).err().unwrap());
+    let has = |list: &[String], texts: &[&str]| {
+        assert_eq!(list.len(), texts.len(), "{list:#?}");
+        for t in texts {
+            assert!(list.iter().any(|e| e.contains(t)), "{t}: {list:#?}");
+        }
+    };
+    let object = |name: &str| tmp.join(format!("objects/{name}.object.json"));
+    let (car, door) =
+        (std::fs::read(object("car")).unwrap(), std::fs::read(object("door")).unwrap());
+    // Files that cannot be read.
+    std::fs::write(object("car"), "{").unwrap();
+    std::fs::write(object("door"), "[]").unwrap();
+    let story = tmp.join("gamestates/story.gamestate.json");
+    let text = std::fs::read(&story).unwrap();
+    std::fs::write(&story, "{}").unwrap();
+    has(&all(&tmp), &["car.object", "door.object", "story.gamestate"]);
+    std::fs::write(&story, text).unwrap();
+    // Objects that cannot be compiled.
+    let gone = |from: &[u8]| {
+        String::from_utf8_lossy(from).replace("\"material\": \"", "\"material\": \"x")
+    };
+    std::fs::write(object("car"), gone(&car)).unwrap();
+    std::fs::write(object("door"), gone(&door)).unwrap();
+    has(&all(&tmp), &["object \"car\"", "object \"door\""]);
+    std::fs::write(object("car"), &car).unwrap();
+    std::fs::write(object("door"), &door).unwrap();
+    // Entities, in two scenes and a cutscene.
+    let bad = |v: &mut Value, n: usize| {
+        for k in 0..n {
+            v["entities"].as_array_mut().unwrap().push(json!({
+                "id": format!("bad_{k}"), "object": "nothing", "pos": [1, 0, 1] }));
+        }
+    };
+    edit(&tmp.join("scenes/test.scene.json"), |v| bad(v, 2));
+    edit(&tmp.join("scenes/test_room.scene.json"), |v| bad(v, 1));
+    let list = all(&tmp);
+    has(&list, &["scene test: instance \"bad_0\"", "\"bad_1\"", "scene test_room: instance"]);
+    // Messages and gamestates.
+    let fix = |v: &mut Value| {
+        let l = v["entities"].as_array_mut().unwrap();
+        l.retain(|e| !e["id"].as_str().unwrap().starts_with("bad_"));
+        for k in 0..2 {
+            l.push(json!({ "id": format!("relay_{k}"), "class": "logic_relay", "pos": [1, 0, 1],
+                "outputs": [{ "on": "OnTrigger", "target": "nobody", "input": "Trigger" }] }));
+        }
+    };
+    edit(&tmp.join("scenes/test.scene.json"), fix);
+    edit(&tmp.join("scenes/test_room.scene.json"), |v| {
+        v["entities"].as_array_mut().unwrap().retain(|e| e["id"] != "bad_0");
+    });
+    edit(&tmp.join("gamestates/mission_01.gamestate.json"), |g| g["start"] = json!("nowhere"));
+    has(&all(&tmp), &["scene test: entity \"relay_0\"", "\"relay_1\"", "gamestate \"mission_01\""]);
+}

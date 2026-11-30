@@ -42,6 +42,7 @@ use std::path::{Path, PathBuf};
 use anyhow::{Context, Result, bail};
 
 use self::cutscene::Cutscene;
+use self::errors::Errors;
 use self::logic::{Classes, Gamestate};
 use self::object::{OBJECT_SUFFIX, Object};
 use self::project::{PROJECT_FILE, Project};
@@ -181,7 +182,7 @@ pub struct Sources {
 
 impl Sources {
     /// Loads and checks the project file of `assets_dir` and the files it
-    /// compiles. The first invalid file is the error.
+    /// compiles. Every invalid file is an error.
     pub fn load(assets_dir: &Path, options: &Options) -> Result<Self> {
         let mut project = Project::load(&assets_dir.join(PROJECT_FILE))?;
         if let Some(list) = &options.scenes {
@@ -193,7 +194,29 @@ impl Sources {
                 list.push(at.scene.clone());
             }
         }
-        let (mut scenes, start) = load_scenes(assets_dir, &project)?;
+        // Every file is read before giving up: each one may have its error.
+        let mut errors = Errors::default();
+        let classes = errors.take(Classes::load(assets_dir));
+        let loaded = errors.take(load_scenes(assets_dir, &project));
+        let compiled = loaded.as_ref().map(|s| &s.0[..]).unwrap_or_default();
+        let objects = errors.take(load_objects(assets_dir, compiled));
+        let cutscenes = match &loaded {
+            Some((scenes, _)) => errors.take(cutscene::load_all(assets_dir, scenes)),
+            None => None,
+        };
+        let own = loaded.as_ref().map(|(s, k)| s[*k].scene.start.gamestates.clone());
+        let roots: Vec<String> =
+            project.gamestates.iter().cloned().chain(own.unwrap_or_default()).collect();
+        let gamestates = errors.take(logic::load_gamestates(assets_dir, &roots));
+        errors.finish()?;
+        let (Some((mut scenes, start)), Some(objects), Some(cutscenes)) =
+            (loaded, objects, cutscenes)
+        else {
+            bail!("the project cannot be read");
+        };
+        let (Some(classes), Some(gamestates)) = (classes, gamestates) else {
+            bail!("the project cannot be read");
+        };
         let mut at = None;
         if let Some(o) = &options.start {
             let s = &mut scenes[start].scene.start;
@@ -204,13 +227,7 @@ impl Sources {
                 Place::At(place) => at = Some(place.clone()),
             }
         }
-        let objects = load_objects(assets_dir, &scenes)?;
-        let cutscenes = cutscene::load_all(assets_dir, &scenes)?;
         assign_entities(&mut scenes);
-        let classes = Classes::load(assets_dir)?;
-        let own = scenes[start].scene.start.gamestates.iter();
-        let roots: Vec<String> = project.gamestates.iter().chain(own).cloned().collect();
-        let gamestates = logic::load_gamestates(assets_dir, &roots)?;
         Ok(Self {
             assets_dir: assets_dir.to_path_buf(),
             project,
@@ -264,13 +281,17 @@ fn load_scenes(assets: &Path, project: &Project) -> Result<(Vec<SceneSource>, us
         bail!("more than {MAX_SCENES} scenes");
     }
     let mut scenes = Vec::new();
+    let mut errors = Errors::default();
     for name in names {
         file::check_name(&name).with_context(|| format!("scene {name:?}"))?;
         let found = files.iter().find(|f| f.0 == name);
-        let (_, path) = found.with_context(|| format!("project: there is no scene {name:?}"))?;
-        let scene = Scene::load(path)?;
-        scenes.push(SceneSource { name, scene });
+        let found = found.with_context(|| format!("project: there is no scene {name:?}"));
+        let Some((_, path)) = errors.take(found) else { continue };
+        if let Some(scene) = errors.take(Scene::load(path)) {
+            scenes.push(SceneSource { name, scene });
+        }
     }
+    errors.finish()?;
     Ok((scenes, start))
 }
 
@@ -286,11 +307,13 @@ fn load_objects(assets: &Path, scenes: &[SceneSource]) -> Result<Vec<ObjectSourc
     if let Some(w) = files.windows(2).find(|w| w[0].0 == w[1].0) {
         bail!("two objects are named {:?}: {} and {}", w[0].0, w[0].1.display(), w[1].1.display());
     }
-    files
-        .into_iter()
-        .map(|(name, path)| {
-            let object = Object::load(&path)?;
-            Ok(ObjectSource { name, path, object })
-        })
-        .collect()
+    let mut errors = Errors::default();
+    let mut out = Vec::new();
+    for (name, path) in files {
+        if let Some(object) = errors.take(Object::load(&path)) {
+            out.push(ObjectSource { name, path, object });
+        }
+    }
+    errors.finish()?;
+    Ok(out)
 }
