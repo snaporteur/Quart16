@@ -6,7 +6,7 @@
  * To add a cutscene: write assets/cutscenes/<name>.cutscene.json, regenerate,
  * and call g_cutscene_play(e, DATA_CUTSCENE_<NAME>). To react to its events or
  * to its end, edit g_cut_on_event and g_cut_on_end in g_cutscene.c. The one
- * named by `start.cutscene` in the project file plays when the game starts.
+ * named by `start.cutscene` of the start scene plays when the game starts.
  *
  * While it plays:
  *   - the world stands still: no AI, no movement, no weapon;

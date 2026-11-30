@@ -205,8 +205,8 @@ The output is `data.c` and `data.h` in `build/<preset>/generated/`:
 |---|---|---|
 | `generated/game/` | `E_GAME_PROJECT` (default `assets/project.json`) | the game |
 | `generated/city/` | `tests/assets/project.json` | tests and benchmarks |
-| `generated/small/` | `tests/assets/test.project.json` | tests |
-| `generated/bends/` | `tests/assets/bends.project.json`, roads of any angle | tests |
+| `generated/small/` | `tests/assets/project.json` from its scene `test` | tests |
+| `generated/bends/` | the same from `bends`, roads of any angle | tests |
 
 The tests and the benchmarks use `tests/assets/`, a frozen copy of the demo's assets: editing
 `assets/` breaks none of them. A change of the formats or of the classes the game's code uses
@@ -220,13 +220,14 @@ must be made in both.
 
 ```bash
 cargo run --manifest-path workflow/Cargo.toml -- assets -o build/compiled --report
-cargo run --manifest-path workflow/Cargo.toml -- assets --project test.project.json -o build/compiled-small
+cargo run --manifest-path workflow/Cargo.toml -- assets --start test --scenes test,test_room -o build/compiled-small
 ```
 
 | Option | Meaning |
 |---|---|
 | `<ASSETS_DIR>` | the folder with the project file, `scenes/`, `objects/`... |
-| `--project <file>` | the project file in it (default `project.json`) |
+| `--start <place>` | where the game starts instead: `scene`, `scene:spawn`, `scene@x,z,yaw` or `scene@x,y,z,yaw` (metres, degrees). The intro is not played |
+| `--scenes <a,b>` | the scenes to compile instead of the project's |
 | `-o, --out <dir>` | where `data.c` and `data.h` go (default: the current directory) |
 | `--report` | print the budget report |
 | `--flash-kb`, `--max-tris`, `--max-verts` | override the project's budgets |
@@ -240,6 +241,7 @@ build: [workflow/test_assets_gen](../workflow/test_assets_gen/README.md).
 |---|---|---|
 | `E_TARGET` | from the toolchain, else `desktop` | `desktop`, `numworks` or `casio`; `numworks` without a cross toolchain is the host build |
 | `E_GAME_PROJECT` | `assets/project.json` | asset project of the game |
+| `E_GAME_START`, `E_GAME_SCENES` | empty | the compiler's `--start` and `--scenes` |
 | `E_WERROR` | OFF (ON in the desktop presets) | warnings are errors |
 | `E_STRICT_CONVERSION` | OFF (ON in `strict`) | `-Wconversion -Wsign-conversion` on device code |
 | `E_BUILD_TESTS` | ON, OFF when cross compiling | tests and benchmarks |

@@ -15,5 +15,3 @@ CMakeUserPresets.json
 /tests/small/
 .DS_Store
 .claude/worktrees/
-# The project the editor writes to run a map.
-.run.project.json
