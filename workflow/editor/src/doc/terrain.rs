@@ -219,6 +219,39 @@ pub fn paint(
     true
 }
 
+/// Paints the walk grid. Returns whether something changed.
+pub fn paint_walk(
+    grids: &mut Arc<TerrainGrids>,
+    size: [usize; 2],
+    at: Vec2,
+    radius: f32,
+    value: u8,
+) -> bool {
+    let cells = covered(size, at, radius);
+    if cells.iter().all(|&i| grids.walk[i] == value) {
+        return false;
+    }
+    let g = Arc::make_mut(grids);
+    cells.into_iter().for_each(|i| g.walk[i] = value);
+    true
+}
+
+/// Gives a value of the walk grid to every cell of a material. Returns whether something changed.
+pub fn fill_walk(grids: &mut Arc<TerrainGrids>, materials: &[String], m: &str, value: u8) -> bool {
+    let Some(k) = materials.iter().position(|x| x == m) else { return false };
+    let is = |g: &TerrainGrids, i: usize| usize::from(g.ground[i]) == k && g.walk[i] != value;
+    if !(0..grids.ground.len()).any(|i| is(grids, i)) {
+        return false;
+    }
+    let g = Arc::make_mut(grids);
+    for i in 0..g.ground.len() {
+        if is(g, i) {
+            g.walk[i] = value;
+        }
+    }
+    true
+}
+
 /// The cell at a point of the map.
 pub fn cell_at([w, h]: [usize; 2], at: Vec2) -> Option<usize> {
     let c = (at / CELL_M as f32).floor();

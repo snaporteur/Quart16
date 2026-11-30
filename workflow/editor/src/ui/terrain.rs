@@ -27,26 +27,27 @@ const RING: usize = 48;
 pub enum Work {
     Shape { stroke: Stroke, last: Vec2, since: f32 },
     Paint { grids: Arc<TerrainGrids>, materials: Vec<String>, changed: bool },
+    Walk { grids: Arc<TerrainGrids>, changed: bool },
 }
 
 impl Work {
     pub fn grids(&self) -> &Arc<TerrainGrids> {
         match self {
             Work::Shape { stroke, .. } => &stroke.grids,
-            Work::Paint { grids, .. } => grids,
+            Work::Paint { grids, .. } | Work::Walk { grids, .. } => grids,
         }
     }
 
     pub fn materials(&self, s: &Scene) -> Vec<String> {
         match self {
-            Work::Shape { .. } => s.file.terrain.materials.clone(),
+            Work::Shape { .. } | Work::Walk { .. } => s.file.terrain.materials.clone(),
             Work::Paint { materials, .. } => materials.clone(),
         }
     }
 }
 
 /// Where the mouse is on the ground: in the top view and in the camera view.
-fn ground_point(state: &MapState, p: &PaneInput) -> Option<Vec2> {
+pub(super) fn ground_point(state: &MapState, p: &PaneInput) -> Option<Vec2> {
     match p.kind {
         Kind::Top => {
             let (u, v) = p.kind.axes();
@@ -91,6 +92,7 @@ impl Editor {
                     let stroke = Stroke::new(&s.grids, size, level);
                     Work::Shape { stroke, last: at + self.brush.radius, since: RATE }
                 }
+                Tool::Walk => Work::Walk { grids: s.grids.clone(), changed: false },
                 _ => Work::Paint {
                     grids: s.grids.clone(),
                     materials: s.file.terrain.materials.clone(),
@@ -127,6 +129,10 @@ impl Editor {
                         *changed |= terrain::paint(grids, materials, size, at, radius, &what);
                     }
                 }
+                Some(Work::Walk { grids, changed }) => {
+                    let (r, v) = (self.traffic.radius, self.traffic.walk);
+                    *changed |= terrain::paint_walk(grids, size, at, r, v);
+                }
                 None => {}
             }
         }
@@ -134,6 +140,9 @@ impl Editor {
             match state.work.take() {
                 Some(Work::Shape { stroke, .. }) if stroke.changed => {
                     self.edit_scene(id, |s| s.grids = stroke.grids);
+                }
+                Some(Work::Walk { grids, changed: true }) => {
+                    self.edit_scene(id, |s| s.grids = grids);
                 }
                 Some(Work::Paint { grids, materials, changed: true }) => {
                     self.edit_scene(id, |s| {
@@ -170,6 +179,7 @@ impl Editor {
         let radius = match self.tool {
             Tool::Displacement => self.brush.radius,
             Tool::Texture => self.paint_radius.max(0.5),
+            Tool::Walk => self.traffic.radius.max(0.5),
             _ => return out,
         };
         let over = panes.iter().find(|p| p.hovered);

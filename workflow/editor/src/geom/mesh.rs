@@ -146,6 +146,15 @@ pub fn same_chunk(a: &TerrainGrids, b: &TerrainGrids, size: [usize; 2], chunk: u
 }
 
 impl Ground {
+    /// The corners of a cell, `nw ne sw se`, in the world.
+    pub fn cell(corners: [u8; 4], x: usize, z: usize) -> [Vec3; 4] {
+        std::array::from_fn(|k| {
+            let (u, v) = ((x + k % 2) as f32, (z + k / 2) as f32);
+            let side = CELL_M as f32;
+            Vec3::new(u * side, f32::from(corners[k]) * STEP_M as f32, v * side)
+        })
+    }
+
     /// The terrain of a chunk.
     pub fn new(g: &TerrainGrids, size: [usize; 2], chunk: usize) -> Self {
         let [cw, _] = chunks(size);

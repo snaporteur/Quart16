@@ -23,6 +23,8 @@ fn icon(t: Tool) -> char {
         Tool::Clip => '\u{ea92}',         // bx-cut
         Tool::Vertex => '\u{ebff}',       // bx-shape-polygon
         Tool::Displacement => '\u{eb2a}', // bx-landscape
+        Tool::Traffic => '\u{ec55}',      // bx-trip
+        Tool::Walk => '\u{ec77}',         // bx-walk
     }
 }
 
@@ -99,6 +101,8 @@ impl Editor {
         let Some(id) = self.active else { return };
         match (self.docs.get(id).map(|d| d.kind), self.tool) {
             (Some(Kind::Scene), Tool::Displacement) => self.displacement_panel(ui, id),
+            (Some(Kind::Scene), Tool::Traffic) => self.traffic_panel(ui, id),
+            (Some(Kind::Scene), Tool::Walk) => self.walk_panel(ui, id),
             (Some(Kind::Scene), Tool::Texture) => self.map_texture_panel(ui, id),
             (Some(Kind::Scene), Tool::Block) => self.block_panel(ui, id),
             (Some(Kind::Scene), Tool::Clip) => self.clip_panel(ui, id),

@@ -14,6 +14,7 @@ use super::object::{
     ObjState, dragged_box, find, part_of, resize_cursor, role_color, side, triangles,
 };
 use super::terrain::Work;
+use super::traffic::TrafficState;
 use super::views::PaneInput;
 use super::{Editor, Output};
 use crate::doc::Kind as DocKind;
@@ -21,6 +22,7 @@ use crate::doc::content::{Content, Image, Scene};
 use crate::doc::map::{self, Clip, Key};
 use crate::doc::object::{self as ops, Face};
 use crate::doc::shapes::{self, Shapes};
+use crate::doc::traffic;
 use crate::geom::camera::Kind;
 use crate::geom::grid::snap;
 use crate::geom::mesh::{Ground, Model, Tri, chunks, prism_edges, same_chunk};
@@ -61,10 +63,12 @@ pub enum Tool {
     Clip,
     Vertex,
     Displacement,
+    Traffic,
+    Walk,
 }
 
 impl Tool {
-    pub const ALL: [(Tool, &str, K); 9] = [
+    pub const ALL: [(Tool, &str, K); 11] = [
         (Tool::Select, "Selection (Shift+S)", K::S),
         (Tool::Magnify, "Magnify (Shift+G)", K::G),
         (Tool::Camera, "Camera (Shift+C)", K::C),
@@ -74,6 +78,8 @@ impl Tool {
         (Tool::Clip, "Clipping (Shift+X)", K::X),
         (Tool::Vertex, "Vertex (Shift+V)", K::V),
         (Tool::Displacement, "Displacement (Shift+D)", K::D),
+        (Tool::Traffic, "Traffic (Shift+T)", K::T),
+        (Tool::Walk, "Walk (Shift+W)", K::W),
     ];
 
     /// The tool exists in the editor of a type of document.
@@ -81,7 +87,9 @@ impl Tool {
         match self {
             Tool::Select | Tool::Magnify | Tool::Camera | Tool::Texture => true,
             Tool::Block | Tool::Clip | Tool::Vertex => true,
-            Tool::Entity | Tool::Displacement => kind == DocKind::Scene,
+            Tool::Entity | Tool::Displacement | Tool::Traffic | Tool::Walk => {
+                kind == DocKind::Scene
+            }
         }
     }
 }
@@ -164,6 +172,7 @@ pub struct MapState {
     /// The view the brush is down in.
     pub(super) work_slot: usize,
     layer: Arc<Layer>,
+    pub(super) traffic: TrafficState,
     started: bool,
 }
 
@@ -677,7 +686,12 @@ impl Editor {
                 }
                 self.pane_tool(ui, id, &scene, &mut state, &mut tools, p);
             }
-            self.map_keys(ui, id, &mut state, &mut tools, panes);
+            if self.tool == Tool::Traffic {
+                let held = panes.iter().any(|p| p.held);
+                self.traffic_keys(ui, id, &mut state, held);
+            } else {
+                self.map_keys(ui, id, &mut state, &mut tools, panes);
+            }
         }
         // The tools may have changed the blocks.
         let shapes = self.shapes(id);
@@ -685,7 +699,19 @@ impl Editor {
         if let Some(s) = &shapes {
             tools.keep_existing(&s.object);
         }
-        let brush = self.brush_ring(&scene, &state, panes);
+        // What the tools have just made.
+        let now = self.scene(id).unwrap_or_else(|| scene.clone());
+        if state.traffic.chosen.is_some_and(|p| !traffic::exists(&now.traffic, p)) {
+            state.traffic.chosen = None;
+        }
+        let mut brush = self.brush_ring(&scene, &state, panes);
+        let mut walk = None;
+        if self.is_traffic_tool() {
+            brush.extend(self.traffic_lines(&now, &state));
+        }
+        if self.tool == Tool::Walk {
+            walk = Some(self.walk_layer(&now, &mut state));
+        }
         if let Some(([x, z], _)) = self.look_at_cell.take_if(|c| c.1 == id)
             && let Some(v) = self.views.iter_mut().find(|v| v.0 == id)
         {
@@ -703,6 +729,7 @@ impl Editor {
             r.layers = state.ground.iter().map(|g| g.1.clone()).collect();
             r.layers.push(state.layer.clone());
             r.layers.extend(actors.clone());
+            r.layers.extend(walk.clone());
             if let Some(s) = &stage {
                 Self::cine_overlay(&scene, s, r.kind, r.ortho.zoom, &mut r.overlay);
                 if let Some(eye) = s.eye {
@@ -791,7 +818,10 @@ impl Editor {
             }
             Tool::Block | Tool::Clip | Tool::Vertex => {}
             Tool::Texture if p.pressed => self.texture_tool(ui, id, s, state, tools, p),
-            Tool::Displacement | Tool::Texture => self.brush_tool(ui, id, s, state, p),
+            Tool::Displacement | Tool::Texture | Tool::Walk => {
+                self.brush_tool(ui, id, s, state, p);
+            }
+            Tool::Traffic => self.traffic_tool(id, s, state, p),
             Tool::Entity => {
                 if p.pressed {
                     let class = self.placing.clone();

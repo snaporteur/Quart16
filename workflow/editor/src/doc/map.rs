@@ -370,6 +370,7 @@ pub fn resize(s: &mut Scene, [w, h]: [usize; 2]) {
     }
     s.grids = Arc::new(g);
     s.file.size = [w, h];
+    super::traffic::keep_inside(s);
 }
 
 /// The plane positions of a zone's base, in the world.

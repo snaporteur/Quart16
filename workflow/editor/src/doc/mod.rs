@@ -7,6 +7,7 @@
 //! - [`map`]: the operations on a scene.
 //! - [`shapes`]: the blocks of a scene, and its zones, edited like the meshes of an object.
 //! - [`terrain`]: shaping and painting the ground of a scene.
+//! - [`traffic`]: the nodes and the roads the cars follow.
 //! - [`object`]: modelling, collisions.
 //! - [`project`]: the open project and the list of its assets.
 //! - [`refs`]: the references between files.
@@ -24,6 +25,7 @@ pub mod project;
 pub mod refs;
 pub mod shapes;
 pub mod terrain;
+pub mod traffic;
 
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;

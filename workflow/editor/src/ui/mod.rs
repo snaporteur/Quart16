@@ -19,6 +19,7 @@ mod style;
 mod terrain;
 mod texture;
 mod timeline;
+mod traffic;
 mod views;
 
 use std::collections::HashMap;
@@ -154,6 +155,7 @@ pub struct Editor {
     /// The library object that was clicked with it: it has no face to paint here.
     texture_hint: Option<String>,
     paint_radius: f32,
+    traffic: traffic::Settings,
     runner: Runner,
     /// What the runner does is a build alone.
     building: bool,
@@ -230,6 +232,7 @@ impl Editor {
             select_faces: false,
             texture_hint: None,
             paint_radius: 0.0,
+            traffic: traffic::Settings::default(),
             runner: Runner::default(),
             building: false,
             zoom: 8.0,
@@ -1323,6 +1326,79 @@ mod tests {
         let k = c.game.scenes.iter().position(|s| s.name == "valley").unwrap();
         assert!(!c.game.scenes[k].roads.lanes.is_empty(), "roads");
         assert!(c.game.scenes[k].map.chunks.iter().any(|c| !c.slopes.is_empty()), "relief");
+    }
+
+    /// A new map gets roads and pavements in the editor alone, and compiles.
+    #[test]
+    fn roads_and_pavements_are_drawn_in_the_views() {
+        use super::map::Tool as T;
+        let mut d = Driver::new(&["project.json"]);
+        d.editor.dialog = Some(Dialog::New(AssetKind::Scene, "town".into()));
+        d.settle();
+        d.press("Create");
+        d.look(Vec3::new(32.0, 4.0, 32.0));
+        let id = d.editor.active.unwrap();
+        for slot in 0..4 {
+            let v = d.editor.views.iter_mut().find(|v| v.0 == id).unwrap();
+            v.1.ortho_mut(slot).zoom = 8.0;
+        }
+        d.editor.tool = T::Traffic;
+        let at = |x: f32, z: f32| Vec3::new(x, 4.0, z);
+        // A chain of three nodes, closed by clicking the first one again.
+        for (x, z) in [(8.0, 20.0), (56.0, 20.0), (32.0, 47.0), (8.0, 20.0)] {
+            d.click(1, at(x, z));
+        }
+        let t = d.scene().traffic;
+        assert_eq!((t.nodes.len(), t.links.len()), (3, 3));
+        assert!(t.nodes.iter().all(|n| n.pos()[1] == 4.0), "on the ground");
+        // Escape ends the road; the next click starts another one.
+        d.key(Key::Escape);
+        d.click(1, at(56.0, 44.0));
+        assert_eq!(d.scene().traffic.links.len(), 3);
+        d.key(Key::Delete);
+        assert_eq!(d.scene().traffic.nodes.len(), 3);
+        // A node is dragged, in one step.
+        d.editor.traffic.mode = super::traffic::Mode::Edit;
+        d.drag_world(1, at(56.0, 20.0), at(54.0, 18.0));
+        assert_eq!(d.scene().traffic.nodes[1].pos(), [54.0, 4.0, 18.0]);
+        d.shortcut('z', false);
+        assert_eq!(d.scene().traffic.nodes[1].pos(), [56.0, 4.0, 20.0]);
+        // A road is chosen, and split from its panel.
+        d.click(1, at(32.0, 20.0));
+        assert_eq!(d.state().traffic.chosen, Some(crate::doc::traffic::Pick::Road(1, 2)));
+        d.press("Split");
+        assert_eq!(d.scene().traffic.links.len(), 4);
+        // The camera view too, on the ground under the mouse.
+        d.editor.traffic.mode = super::traffic::Mode::Draw;
+        d.key(Key::Escape);
+        let n = d.scene().traffic.nodes.len();
+        d.click(0, at(37.0, 34.0));
+        assert_eq!(d.scene().traffic.nodes.len(), n + 1);
+        d.key(Key::Delete);
+
+        d.editor.tool = T::Walk;
+        d.editor.traffic.radius = 5.0;
+        d.drag_world(1, at(30.0, 30.0), at(35.0, 30.0));
+        let painted = |d: &Driver| d.scene().grids.walk.iter().filter(|w| **w == 1).count();
+        assert!(painted(&d) > 20);
+        d.shortcut('z', false);
+        assert_eq!(painted(&d), 0, "a stroke is one step");
+        d.shortcut('z', true);
+        d.shortcut('s', true);
+        let mut file =
+            tinyengine_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
+        file.scenes = None;
+        tinyengine_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
+        let c = tinyengine_compiler::compile::compile_project(&d.dir, "project.json").unwrap();
+        let town = c.game.scenes.iter().find(|s| s.name == "town").unwrap();
+        assert_eq!((town.roads.nodes.len(), town.roads.lanes.len()), (4, 8));
+        let walk = |c: &tinyengine_compiler::ir::IrCell| c.flags & 0x40 != 0;
+        assert!(town.map.chunks.iter().flat_map(|c| &c.cells).any(walk));
+        // Closed and opened again, it is the same.
+        let path = d.dir.join("scenes/town.scene.json");
+        let again = Content::load(crate::doc::Kind::Scene, &path).unwrap();
+        let Content::Scene(again) = again else { panic!() };
+        assert_eq!((again.traffic, again.grids), (d.scene().traffic, d.scene().grids));
     }
 
     /// From a point A to a point B, in any direction, whatever the other views show.

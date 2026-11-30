@@ -1028,7 +1028,7 @@ impl Editor {
         }
         let handles = match self.tool {
             Tool::Block => state.block,
-            Tool::Select | Tool::Entity | Tool::Displacement => {
+            Tool::Select | Tool::Entity | Tool::Displacement | Tool::Traffic | Tool::Walk => {
                 box_.map(|(a, b)| (moved(a).min(moved(b)), moved(a).max(moved(b))))
             }
             _ => None,
