@@ -123,6 +123,8 @@ opens the file, at the cell the message names. "Copy all" copies them, a right c
 | Clipping | `Shift+X` | yes | yes |
 | Vertex | `Shift+V` | yes | yes |
 | Displacement | `Shift+D` | yes | |
+| Traffic | `Shift+T` | yes | |
+| Walk | `Shift+W` | yes | |
 
 `Enter` commits a tool's pending operation, `Esc` cancels it. Clipping cycles between keeping
 one side, the other or both.
@@ -186,7 +188,13 @@ editor-only grouping of this kind.
 - The texture tool paints the cells with the current material (from its list, or clicked in the
   content browser) and completes `terrain.materials`. `nodraw` sets the "do not draw" flag. Alt+click
   takes the material of a cell. A new scene is made of a plain colour.
-- Road cells that the compiler refuses (not orthogonal, wider than 8 cells) show in Problems.
+- **Traffic** ([formats §4.3](formats.md#43-traffic)), in the top and camera views. "Draw": a click
+  adds a node on the ground and joins it to the chosen one; on a node, it joins it; Escape or
+  "Deselect" ends the road. "Edit": a click chooses a node or a road, dragging moves a node. The Tool
+  window has the lanes, width and limit of a road, "Split", the height, radius and turns of a node,
+  "Put on the ground" and "Delete". What the compiler refuses shows in Problems.
+- **Walk**, in the same views: a brush paints pavement (green), crossing (yellow) or nothing. "Fill
+  this material" gives a value to every cell of the current material.
 
 ### 4.4 Blocks in a map
 

@@ -24,20 +24,21 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 2; assets version 14), entities with
+  compiler and its source formats (version 1, scenes 3; assets version 15), entities with
   messages, loadgroups and gamestates, the demo game on the engine's
-  modules, the source formats read and written, the editor up to the time lines (milestones M0 to M8, dockable windows), one CMake build for every target, the NumWorks emulator, the VS Code
+  modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor up to the time lines (milestones M0 to M8, dockable windows, the Traffic and Walk tools), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-11-29:** 28/28 tests (presets `desktop`, `desktop-debug`, `strict`,
-  `numworks-host` with UBSan); `bench_city` hashes `cb48ac5a` (drive), `a33569fc` (random);
-  NumWorks `.text` 91 532, `.rodata` 187 918, `.data` 0, `.bss` 143 700, 5 380 B free of
-  149 080; N0120 emulator 49.9 fps on the scripted run (model roughly calibrated);
-  `TinyEngine.g3a` 364 788 B; engine heap of the demo on the host: persistent 50 824 B, frame
-  peak 73 216 B.
+- **Verified 2026-11-30:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 230
+  Rust tests; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 105 280,
+  `.rodata` 197 382, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 48.4 fps on
+  the scripted run (48.2 before the AI work, same machine and assets; mostly the intro, it exercises
+  little AI); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 391 260 B; engine
+  heap of the demo on the host: persistent 52 168 B, frame peak 73 216 B.
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
-  Linux, and most of M7 and M8 by hand.
+  Linux, and most of M7 and M8 and the Traffic and Walk tools by hand; the cost of the AI on a
+  calculator; cars on bridges.
 - **Next:** [roadmap.md](roadmap.md).
 
 ## Targets and hard constraints
@@ -73,7 +74,7 @@ assets/         Sources: project.json, test.project.json, classes.json, gamestat
 workflow/       Host tools, one Cargo workspace: compiler/, formats/ (source files), test_assets_gen/,
                 editor/ (never part of the game build)
 cmake/          Build modules and toolchain files
-tests/          assets/ (a frozen copy of the demo's, the only one tests use), host unit tests (e_test.h, test_*.c, game_unity.h) and benchmarks
+tests/          assets/ (a frozen copy of the demo's and the map `bends`, the only ones tests use), host unit tests (e_test.h, test_*.c, game_unity.h) and benchmarks
 docs/           Documentation; docs/bench/ Casio reports
 ```
 
@@ -93,6 +94,8 @@ docs/           Documentation; docs/bench/ Casio reports
   seen from above, 0 = north = −Z.
 - **Axes:** right-handed, Y up, X east, Z south (scene array column = X, row = Z). Faces are
   CCW.
+- **Where the AI goes** is in files of the scene, never in material names:
+  `<scene>.scene.traffic.bin` (nodes and roads) and `.walk.pgm` (pavements, crossings).
 - **World** ([docs/world.md](docs/world.md)): 2 m cells, 0.25 m heights, 16×16-cell chunks,
   3×3 active window; collisions use the grid and the objects' volumes, never meshes; outside
   the map is a wall.
@@ -185,7 +188,7 @@ Build notes:
 - Sources are globbed under `src/engine/`, `src/game/` and `tests/test_*.c`: adding a file needs
   no build change. A new `g_*.c` must also be added to `tests/game_unity.h`.
 - Tests link the engine built with `E_DEBUG` (`E_ASSERT` on). The game and the data are not
-  linked into them: a test includes `city/data.c` or `small/data.c` (from `tests/assets/`), then `game_unity.h` to run
+  linked into them: a test includes `city/data.c`, `small/data.c` or `bends/data.c` (from `tests/assets/`), then `game_unity.h` to run
   the real game, or `E_TEST_GAME_STUBS()`. One executable cannot include both maps.
 - Tests that check exact pool indices call `e_ai_set_enabled(e, 0)`, so the spawner stays out.
 - `E_TEST_PPM_DIR=<dir>` before running a test writes its frames as PPM.

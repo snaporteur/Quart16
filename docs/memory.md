@@ -53,7 +53,7 @@ optional: it checks the room first and only costs speed when there is none.
 ### Persistent use
 
 On the 32-bit calculators, from the struct sizes of the ARM build (the desktop, with 8-byte
-pointers, measured **50 824 B**):
+pointers, measured **52 168 B**):
 
 | Allocation | Bytes |
 |---|---|
@@ -61,9 +61,9 @@ pointers, measured **50 824 B**):
 | Band depth buffer, 320 × 37 × 2 | 23 680 |
 | Engine state: renderer (1 436 B, with the 28 dynamic objects and the 2D layer), world, camera, cutscene player, statistics | 1 800 |
 | Actors: module and 12 × 76 B | 928 |
-| Vehicles: module and 8 × 56 B | 464 |
-| AI and traffic: state and one byte per slot | 72 |
-| **Total** | **50 624** |
+| Vehicles: module and 8 × 60 B | 496 |
+| AI and traffic: orders and ways (12 × 32 B), path search, threats, one byte per slot | about 1 400 |
+| **Total** | **about 52 000** |
 
 The logic module (`e_logic`, about 2.9 KB) is added only when the data has entities: the city has
 none; the small test project measures 53 752 B on the desktop.
@@ -92,8 +92,8 @@ With the demo, persistent use plus the peak is about 124 KB of 140 KB.
 
 | Part | RAM |
 |---|---|
-| One more actor slot | 76 B, plus 1 B with the AI (the demo also 6 B of weapons, static) |
-| One more vehicle slot | 56 B, plus 1 B with the traffic |
+| One more actor slot | 76 B, plus 33 B with the AI (the demo also 6 B of weapons, static) |
+| One more vehicle slot | 60 B, plus 1 B with the traffic |
 | One more dynamic object (`E_MAX_DYNAMIC`) | 28 B |
 | The 2D layer | 12 B per item (`E_MAX_OVERLAY_ITEMS`), 1 B per character |
 | A bigger map, more scenes, more textures | no RAM: flash only |
@@ -101,7 +101,7 @@ With the demo, persistent use plus the peak is about 124 KB of 140 KB.
 
 ## Flash
 
-The game data of the demo city takes **184 323 B** (180.0 KiB):
+The game data of the demo city takes **194 214 B** (189.7 KiB):
 
 | Section | Bytes | What |
 |---|---|---|
@@ -111,7 +111,7 @@ The game data of the demo city takes **184 323 B** (180.0 KiB):
 | palettes | 17 478 | one palette and its shade table |
 | meshes | 9 332 | 29 meshes, 488 triangles |
 | pvs | 4 096 | 64 B per chunk |
-| roads | 3 900 | 52 nodes, 136 lanes |
+| roads | 13 254 | 52 nodes, 136 lanes, their routes |
 | tables, text, cutscenes | 4 005 | materials, objects, font, texts, the intro |
 
 Cost drivers: a chunk costs 1 KB of cells before its content; each scene **fog colour** beyond
@@ -122,8 +122,8 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 285 370 B (`.text` 91 532, `.rodata` 187 918) |
-| Casio `TinyEngine.g3a` | 364 788 B (`.text` + `.rodata` 335 648) |
+| NumWorks `tinyengine.bin` | 308 582 B (`.text` 105 280, `.rodata` 197 382, icon and name) |
+| Casio `TinyEngine.g3a` | 391 260 B |
 
 The Casio links every engine object without removing unused sections, so modules a game does not
 use still take flash there ([build.md](build.md#compiling-efficiently)).

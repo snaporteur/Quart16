@@ -10,7 +10,7 @@ Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)
 - **Moving objects** (an animated `func_door`, a lift): an object of the scene cannot move, and
   the 28 places of `E_MAX_DYNAMIC` are taken by the demo.
 - **Triggers touched by others than the player**: one zone query per tracked actor and frame.
-- **Orders for spawned actors** (go there, follow, attack): `npc_spawner` only has the AI or nothing.
+- **Attacking** for spawned actors: orders are to go, follow, flee, stay and wander.
 - **Content in the city**: it has no entity yet; the demo of the module is the small test project.
 - **Saving**: the state is one block without pointers but to flash; no platform code stores it.
 
@@ -25,15 +25,6 @@ Known limits of the editor, beside M9:
 - Renames are not followed everywhere: a cutscene in other scenes, an animation in cutscenes, names
   in another main gamestate, and nothing in C. A loadgroup cannot be renamed.
 - Painting the faces of blocks takes a click per face. The far mesh of an object is not edited.
-
-## Roads and materials
-
-Planned by the owner, design to settle:
-
-- **Traffic AI**: files that say where cars can pass, in place of the road graph derived from the
-  ground's cells.
-- **Materials**: the system is likely to be reworked. Names with a meaning (`road`, `sidewalk`) are
-  impractical to define roads.
 
 ## Types in JSON
 
@@ -69,7 +60,8 @@ Open design questions:
 - camera settings per zone;
 - a light of their own for interiors instead of the global sun (one more precomputed light per
   face and scene);
-- pedestrians and traffic on bridges need objects that declare pavements and lanes.
+- pedestrians on bridges: a walkable cell has one level. Roads have heights, but cars on a bridge
+  have never been tried.
 
 ## Known issues
 
@@ -90,7 +82,9 @@ Open design questions:
 | Draw distance | at most 26.18 m with the 3×3 chunk window ([guide](docs/guide.md#draw-distance)) |
 | Visibility sets | little gain on the demo city: 3.76 chunks drawn on average instead of 4.00 on random cameras (`test_city`) |
 | Vehicle types | `half_l` ≤ 3 × `probe_half`; at most 40 m/s |
-| Driving | several heuristics of the traffic (obstacle look-ahead, braking, lost-lane distance) are constants of `e_ai_traffic.c` tuned for the demo car |
+| Sharp junctions | between roads under about 70°, cars cut the corner by up to 1.6 m (`test_bends`) |
+| Cars and obstacles | drivers wait for the player or another actor that stands in the road, without end |
+| Driving | several heuristics of the traffic (braking, distances of sight and of the lost lane) are constants of `e_ai_traffic.c` tuned for the demo car |
 | Demo pools | 12 characters leave room for only 6 pedestrians once 4 AI cars exist |
 | Demo traffic | AI cars respawn often (`G_AI_HIDDEN_LIMIT`, `G_AI_DESPAWN_DIST`) |
 | Demo content | the city has no door; only the test maps have one |

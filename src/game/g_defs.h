@@ -151,7 +151,7 @@ enum {
 #define G_AI_URGENT_PER_FRAME 2
 
 /* Spawner. With 12 characters the budgets give 6 pedestrians and 4 cars, or 8
- * pedestrians while no car could spawn yet. */
+ * pedestrians in a scene without traffic. */
 #define G_AI_PEDESTRIANS      8    /* wanted AI pedestrians (fewer with cars) */
 #define G_AI_CARS             4    /* wanted AI cars */
 #define G_AI_FREE_CHARS       1    /* character slots the spawner never takes */

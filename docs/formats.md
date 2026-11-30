@@ -109,8 +109,8 @@ Common rules:
   (`E_MAT_UNLIT`, `E_MAT_NO_FOG`). At most 256 materials; `none` is reserved.
 - Textures: PNG, power-of-two sides from 8 to 128; alpha below 128 is transparent. All textures
   and materials share one palette of 256 colours.
-- The materials named `road` and `sidewalk` have a meaning: the road graph comes from the
-  cells of `road`, and the demo's pedestrians walk on `sidewalk`.
+- The names of materials have no meaning: where cars and pedestrians go is in files of the scene
+  (§4.1, §4.3).
 - `budget` (all optional): `flash_kb` (default 512; the demo allows 5 120),
   `max_tris_per_object` (256), `max_verts_per_object` (512). Exceeding one is an error.
 - `font` and `texts`: see §7. `texts` maps a name to a string; the game reads it as
@@ -127,10 +127,9 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
 
 ```json
 {
-  "format": "tinyengine.scene", "version": 2,
+  "format": "tinyengine.scene", "version": 3,
   "size": [128, 128],
   "pvs": true,
-  "roads": true,
   "environment": {
     "sky": "#8cb8e0",
     "fog": { "enabled": true, "start": 12, "end": 26, "color": "#8cb8e0" }
@@ -149,7 +148,6 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 
 - `size`: `[width, depth]` in cells.
 - `pvs` (default true): compute the potentially visible sets of the chunks.
-- `roads` (default true): build the road graph from the cells of the material `road`.
 - `environment`: `sky` (default `#8cb8e0`) and `fog`: `enabled` (true), `start` (12), `end`
   (26, at most 26), `color` (the sky). `0 ≤ start < end`.
 - `spawns` (at least one): `pos` is `[x, z]` (standing on the terrain) or `[x, y, z]`; `yaw` in
@@ -175,6 +173,10 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
     the height map.
   - `<name>.scene.flags.pgm`, `size[0]` × `size[1]`: the flags below. Optional: without the
     file every flag is 0.
+  - `<name>.scene.walk.pgm`, `size[0]` × `size[1]`: where pedestrians may go. 0: nowhere; 1:
+    pavement; 2: a crossing, where they look before they step. Optional: without the file there
+    is no pavement. The compiler drops the cells that are steep or whose centre is inside a
+    blocking volume of the scenery. One level per cell: a bridge and what is under it share it.
   - Another size, a missing ground or heights file, or a value out of range is an error.
 - Heights: **four corner heights per cell**.
   - Corners of neighbouring cells may be equal (smooth slopes) or differ (kerb, cliff).
@@ -215,6 +217,30 @@ scenery (`prop_static`): it has no state and costs no RAM.
   spawn is looked up in the scene given by the same props, else in its own scene). Keys become
   `DATA_PROP_<KEY>` (alphabetical, at most 256), read with `e_world_prop`. Values are 32-bit
   integers. Free strings are not prop values: put them in `texts`.
+
+### 4.3 Traffic
+
+`<name>.scene.traffic.bin`, optional, says where cars drive: **nodes** placed anywhere, joined by
+**roads**. The editor's Traffic tool writes it (`workflow/formats/src/traffic.rs` reads and writes
+it). Little-endian, positions and sizes in 1/16 m:
+
+| Part | Fields |
+|---|---|
+| header, 12 B | `"TETR"`, u16 version (1), u16 number of nodes, u16 number of roads, u16 0 |
+| node, 12 B | u16 id (unique, not 0, stable), u16 flags (1: the drivers do not take turns), u16 x, u16 y, u16 z, u16 radius (0: computed) |
+| road, 8 B | u16 node a, u16 node b, u8 lanes a to b, u8 lanes b to a (0 to 2, not both 0), u8 lane width (1 to 8 m), u8 speed limit (m/s, 0: none) |
+
+- At most 512 nodes and 1 024 roads, one road between two nodes. Any angle; a bend is a chain of
+  nodes with two roads each. Cars keep right; the line between the nodes is the middle of a two-way
+  road, and one-way roads are centred on it.
+- The lanes stop at the **radius** of a node. Computed, it is `w / tan(t / 2)` for two neighbouring
+  roads of half width w at the angle t (w at a right angle, 0 in a straight line), at most 3 w.
+- Cars turn round where a single road ends: it must have a lane back.
+- A turn over 110° is not taken where there is another exit: a car would cut the corner.
+- `y` tells a bridge from the road under it: a car follows a lane within 3 m of its height. Over
+  hills, add nodes so that the straight line between two of them stays within that.
+- Errors, with the nodes: a road too short for its junctions, over 1 024 m or out of the map, and a
+  node that cars can reach but not leave.
 
 ## 5. Object file
 
@@ -530,8 +556,7 @@ also drive it (`e_volume.entity`, §9).
 - Fog and sky are per scene. The shade table includes the fog colour, so **each different fog
   colour costs one more table**, up to 64 KB of flash (about 17 KB with the demo city's 69
   colours). A scene without fog adds none: it shares the start scene's table.
-- Roads are derived per scene from the `road` cells: straight, at most 8 cells wide, with
-  rectangular junctions.
+- Each scene has its own traffic and walk files (§4.1, §4.3).
 
 ### 8.4 Cutscenes
 
@@ -608,7 +633,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `trigger_once` | | | `OnTrigger`, `OnStartTouch` |
 | `func_button` | `once` | `Press` | `OnPressed` (USE in its zone) |
 | `prop_dynamic` | `hidden`, `solid` | `Show`, `Hide`, `EnableCollision`, `DisableCollision` | |
-| `npc_spawner` | `type`, `auto`, `ai` | `Spawn`, `Remove` | `OnSpawn`, `OnDeath` |
+| `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived` |
 | `vehicle_spawner` | `type`, `auto` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
 | `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
 | `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |

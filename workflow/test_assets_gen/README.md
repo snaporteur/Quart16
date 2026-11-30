@@ -9,8 +9,9 @@ after editing a map or a texture here, and commit its output.
 | Files in `assets/` | Source |
 |---|---|
 | `textures/road.png`, `textures/sidewalk.png` | `src/textures.rs` |
-| `scenes/city.scene.{ground,heights,flags}.pgm` | `src/maps/city.rs` |
-| `scenes/test.scene.{ground,heights,flags}.pgm` | `src/maps/test_map.rs` |
+| `scenes/bends.scene.*` (grids and traffic) | `src/maps/bends.rs` |
+| `scenes/city.scene.{ground,heights,flags,walk}.pgm`, `.traffic.bin` | `src/maps/city.rs` |
+| `scenes/test.scene.{ground,heights,flags,walk}.pgm`, `.traffic.bin` | `src/maps/test_map.rs` |
 | `scenes/test_room.scene.{ground,heights}.pgm` (no flags file) | `src/maps/test_room.rs` |
 
 It does **not** generate the scene, object, project or cutscene JSON files, nor the font.
@@ -36,6 +37,10 @@ change into the code.
 
 The tests use `tests/assets/`, which must match the code. `assets/` started as a copy of it and
 may be edited freely: running the generator on it would overwrite that work.
+
+The traffic and the walk grid of `city` and `test` are derived from their `road` and `sidewalk` cells
+(`src/roads/`). `--convert <scene files>` does it once for scene files of version 2, which become
+version 3. Afterwards the editor changes these files.
 
 ## Editing a map
 

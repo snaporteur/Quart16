@@ -206,6 +206,7 @@ The output is `data.c` and `data.h` in `build/<preset>/generated/`:
 | `generated/game/` | `E_GAME_PROJECT` (default `assets/project.json`) | the game |
 | `generated/city/` | `tests/assets/project.json` | tests and benchmarks |
 | `generated/small/` | `tests/assets/test.project.json` | tests |
+| `generated/bends/` | `tests/assets/bends.project.json`, roads of any angle | tests |
 
 The tests and the benchmarks use `tests/assets/`, a frozen copy of the demo's assets: editing
 `assets/` breaks none of them. A change of the formats or of the classes the game's code uses

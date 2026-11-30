@@ -53,7 +53,7 @@ Outside the map, `e_world_cell_at` returns a **border cell**: solid, 63.75 m hig
 treats it as blocking at any height.
 
 The generated macros `DATA_GROUND_<NAME>` give the value of `ground` for each terrain
-material, for code that asks what it stands on (the AI's pavements and roads).
+material, for code that asks what it stands on.
 
 ### Slopes
 
@@ -172,25 +172,17 @@ ended. Nothing is loaded or allocated. The game moves its actors and camera itse
 
 ## Road graph
 
-When a scene has cells of the terrain material named `road` (and does not set
-`"roads": false`), the compiler derives a graph for the traffic, stored in `e_game_data.roads`
-(`NULL` otherwise).
+The compiler makes a graph from the scene's traffic file ([formats.md](formats.md#43-traffic)),
+stored in `e_game_data.roads` (`NULL` without the file).
 
-- A **node** is a junction rectangle (crossing, T or corner) or a dead end (the last
-  road-width square of a road that stops), always entirely road.
-- Each road segment between two nodes has **one straight lane per direction**, a quarter of the
-  road width to the right of the centre line (right-hand traffic). A lane runs from the edge of
-  its start node to the edge of its end node, so the straight line from the end of a lane to
-  the start of any lane leaving that node stays on road: that is how a car crosses a junction,
-  and makes its U-turn at a dead end.
-- Positions are unsigned 1/16 m, directions unit vectors in Q14, headings `e_angle`. Nodes are
-  sorted by (z, x) and lanes by (start node, heading), so the lanes leaving a node are
-  contiguous. 12 bytes per node, 24 per lane (about 4 KB for the demo city).
-
-The compiler requires an orthogonal street grid: straight roads at most 8 cells wide, lanes of
-at most 1 024 m, junctions that fill a rectangle. Otherwise it stops with an error. A road
-graph in a scene other than the start scene currently produces a `data.c` that does not
-compile ([roadmap.md](../roadmap.md#known-issues)).
+- A **node** is where roads meet, bend or stop. Its radius is the junction.
+- A road has up to two straight **lanes** per direction, at any angle. A lane starts and stops at the
+  radius of its nodes; the driver crosses the junction on its own.
+- The **exits** of a lane are the lanes it may go on to. The **routes** give, for a lane and a node,
+  the exit that leads there the soonest: going somewhere costs one byte read per junction.
+- The **lists of the chunks** give the lanes over each chunk, for the queries and the spawner.
+- Positions are unsigned 1/16 m, directions unit vectors in Q14, headings `e_angle`. 12 bytes per
+  node, 32 per lane, 2 per exit, 1 per lane and node: 13 254 B for the demo city.
 
 Queries (`e_roads.h`), all without state or allocation:
 
@@ -199,9 +191,12 @@ Queries (`e_roads.h`), all without state or allocation:
 | `e_road_nearest_lane` | once, on spawn or when lost: the closest lane heading within 60° |
 | `e_road_lane_info_get`, `e_road_lane_point` | the geometry of a lane, a point along it |
 | `e_road_exit_count`, `e_road_next_lane` | pick the next lane at the end node |
+| `e_road_lane_towards` | the next lane to reach a node |
+| `e_road_chunk_lanes`, `e_road_lane_height` | the lanes of a chunk, the height of a lane |
 | `e_road_turn` | straight, left, right or U-turn, for the speed |
 
-The pedestrians need no graph: they walk on the cells whose ground is listed as walkable.
+The pedestrians need no graph: two bits of `e_cell.flags`, `E_CELL_WALK` and `E_CELL_CROSSING`,
+come from the scene's walk grid.
 
 ## Visibility sets
 

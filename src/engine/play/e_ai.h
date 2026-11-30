@@ -52,27 +52,37 @@
  *   timer     a deadline in ticks of 1/32 s of the AI's clock (16 bits,
  *             compared with wrap-around), for WAIT and FLEE.
  *   target_x, target_z   the cell centre it walks to.
- * A walker goes from cell centre to cell centre along the four axes, up to
- * ahead_cells ahead, on walkable cells only. Where the next cell is not
- * walkable (a corner, the end of the pavement) it first goes to the centre of
- * its cell, then turns to a perpendicular walkable direction (at random,
- * preferring one that runs E_AI_BRANCH_RUN cells or more over the width of the
- * pavement), or back when there is none. Now and then (1 in turn_odds) it takes
- * such a side branch. One decision in pause_odds is a pause of 1 to 3 s. Every
- * frame, not only when it thinks, a cheap reflex probes the cell just ahead of
- * the feet: if it is not walkable (or, for a walker off the pavement, if it is
- * a wall), the move is cut and the brain thinks at the next frame, which keeps
- * walkers off the road between two decisions.
- * A vehicle within flee_vehicle_dist (flee_fast_dist when it goes faster than
- * 1 m/s) or the player on foot within flee_player_dist makes it run along the
- * walkable direction that leads farthest away, for flee_time after the last
- * threat; then it calms down. A walker off the pavement (a driver thrown out on
- * the road) walks back to the nearest walkable cell within search_cells.
+ * A walker strolls from cell to cell along the four axes, up to ahead_cells
+ * ahead, on walkable cells only and right of their middle, so that two that meet
+ * pass. Where the next cell is not walkable it goes to its point of the cell,
+ * then turns to a perpendicular walkable direction (at random, preferring one
+ * that runs E_AI_BRANCH_RUN cells or more), or back. 1 in turn_odds it takes such
+ * a branch. One decision in pause_odds is a pause of 1 to 3 s, during which it may
+ * choose a place of the neighbourhood and find its way there. It only steps onto
+ * a crossing when no vehicle comes, and goes elsewhere after cross_time. Every
+ * frame a cheap reflex looks for threats, and probes the cell just ahead: if it
+ * is not walkable, is a crossing it did not look at, or, off the pavement, is a
+ * wall, the move is cut and the brain thinks at the next frame. Off the pavement
+ * it walks back to the nearest walkable cell within search_cells. When it does
+ * not move although it wants to, it tries another way.
+ *
+ * Threats (e_ai_threat.c), from the moving vehicles:
+ *   - one that would be on it within dodge_time: it steps aside (E_AI_WALK_DODGE;
+ *     1 in freeze_odds stands there), then flees unless it was the traffic. The
+ *     traffic is no threat to a walker on the pavement;
+ *   - one that somebody else than the AI drives on the pavement, within
+ *     flee_vehicle_dist, or the player on foot within flee_player_dist: it runs
+ *     along the walkable direction that leads farthest away, for flee_time after
+ *     the last threat.
+ *
+ * Paths (e_ai_path.c): a breadth-first search in a window of E_AI_PATH_SIDE cells
+ * around the walker, one search at a time, E_AI_PATH_CELLS cells per frame. The
+ * walker keeps the first E_AI_PATH_STEPS steps, and asks again at their end.
  *
  * ---------------------------------------------------------------------------
  * Alerts and corpses
  * ---------------------------------------------------------------------------
- *   - e_ai_alert(x, z, radius): every living walker within the radius flees from
+ *   - e_ai_alert(x, z, radius): drivers within it panic, every walker flees from
  *     (x, z) for alert_flee_time (a later deadline is kept), and thinks at the
  *     next frame. The module alerts by itself around a death
  *     (death_alarm_radius) and around an actor hit by a vehicle that survives
@@ -92,10 +102,12 @@
  * ---------------------------------------------------------------------------
  *   mode      E_AI_DRIVE_*.
  *   lane      the lane it follows (e_roads.h), next_lane the exit already chosen
- *             at its end node (at random, e_road_next_lane).
+ *             at its end node (the way of its order, else at random).
  *   along     metres along `lane` (projection of the vehicle's centre).
  *   arg       decisions spent stuck (no progress while it wants to move).
- *   timer     the phase of E_AI_DRIVE_UTURN.
+ *   timer     the phase of E_AI_DRIVE_UTURN; decisions left of BACK and of a panic.
+ *   hold      the junction it may cross; wait: decisions spent waiting.
+ *   flags     E_AI_DRIVE_PASS, E_AI_DRIVE_PANIC.
  * The path is `lane`, then the straight connector from its end to the start of
  * next_lane across the node, then next_lane. The vehicle steers towards the
  * point of that path look + 0.5 s * speed ahead of its own projection. Speed:
@@ -104,7 +116,11 @@
  * (the only exit is the U-turn) is a three-point turn: forwards with full left
  * lock until a quarter turn or the end of the road ahead, then reverse with full
  * right lock until it faces back, then the reverse lane. It slows down and stops
- * behind a vehicle or an actor on foot in a corridor ahead of it. The brain
+ * behind what is in its way, seen along its path: vehicles, actors on foot, and
+ * whoever is on a crossing of its half of the road. Round what is parked it goes
+ * by the left when nobody comes. It asks for its turn at a junction and stops
+ * stop_back before it until it has it (E_AI_TURN_THINKS at most). Stuck, it backs
+ * out, then looks for a lane again. The brain
  * writes only the driver's intent (move = throttle or brake, turn = steering):
  * move > 0 asks for a fraction of the type's max_speed, move < 0 brakes in
  * proportion to the speed to lose, so that an intent held until the next

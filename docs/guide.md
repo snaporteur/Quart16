@@ -28,7 +28,9 @@ recompiles changed assets.
 | Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_defs.h` | rebuild, `test_ai` |
 | Change the pool sizes | `G_MAX_CHARACTERS`, `G_MAX_VEHICLES` in `g_defs.h` | check `E_MAX_DYNAMIC` and the 1.5 KB assert in `game.c`, and the `numworks-size` target |
 | Tune corpses, flight and alerts | `G_AI_CORPSE_*`, `G_AI_*_ALARM_RADIUS`, `G_AI_ALERT_FLEE_TIME`, `G_AI_FLEE_*` in `g_defs.h`; `G_WPN_ALARM_RADIUS` in `g_weapon.h` for shots | rebuild |
-| Tune pedestrian walking | `G_AI_PED_*` in `g_defs.h` | rebuild |
+| Tune pedestrian walking | `G_AI_PED_*`, `G_AI_CROSS_TIME`, `G_AI_DODGE_TIME`, `G_AI_FREEZE_ODDS` in `g_defs.h` | rebuild |
+| Draw where cars drive, or pedestrians walk | the editor's Traffic and Walk tools; `<scene>.scene.traffic.bin`, `.walk.pgm` ([formats §4.1, §4.3](formats.md#43-traffic)) | rebuild |
+| Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
 | Tune driving | `G_AI_CAR_*` in `g_defs.h`; constants of `e_ai_traffic.c` | rebuild, `test_ai` |
 | Tune weapons (damage, fire rate, range, auto-aim cone, ammunition) | `g_wpn_defs` in `game/g_weapon.c` (damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
 | Change the auto-aim candidates, impacts and the weapon in hand | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_*`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
@@ -68,7 +70,7 @@ recompiles changed assets.
 | Give an object distant sprites, change its levels of detail | `impostor`, `lod`, `far_mesh` in the object file ([formats §5.3](formats.md#53-lod)) | rebuild; `test_limbs` |
 | Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z) | rebuild |
 | Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` on it in `project.json` | rebuild |
-| Add a ground type | a material in `project.json`, then its name in `terrain.materials` of the scene | rebuild; the macro is `DATA_GROUND_<NAME>`; an actor type walks on it only if listed in `walk_grounds` |
+| Add a ground type | a material in `project.json`, then its name in `terrain.materials` of the scene | rebuild; the macro is `DATA_GROUND_<NAME>` |
 | Change the textures | `assets/textures/*.png` by hand, or `workflow/test_assets_gen/src/textures.rs` then the generator | rebuild |
 
 ### The engine
@@ -81,7 +83,7 @@ recompiles changed assets.
 | Speed up the renderer | culling `render/e_render_cull.c`, grid and meshes `e_render_grid.h` / `e_render_mesh.h`, emission and clipping `e_render_emit.h`, setup cache and bands `e_render_bands.c`, fills `e_raster_fill.c`, setups `e_raster_setup.c` | `bench_city` (hashes must not change), `test_raster_city`, the emulator, TinyBench |
 | Change what blocks movement | `e_world_move.c` (`scan_footprint`, `floor_below`, `ceiling_above`, `cell_top_over`) | `test_world` |
 | Change the raycast | `e_world_raycast.c` (`grid_raycast`, `vol_ray`) | `test_world`, `test_game` |
-| Change pedestrian or driver behaviour | `play/e_ai_walk.c`, `play/e_ai_traffic.c`; spawner and alerts `play/e_ai.c` | `test_ai`, `test_play` |
+| Change pedestrian or driver behaviour | `play/e_ai_walk.c`, what frightens `play/e_ai_threat.c`, pathfinding `play/e_ai_path.c`; `play/e_ai_traffic.c` (what drivers see `e_traffic_look`, turns `e_traffic_turns`, routes `e_traffic_next`); spawner, alerts, orders `play/e_ai.c`; limits `E_AI_*` of `e_config.h` and `e_ai_internal.h` | `test_ai`, `test_bends`, `test_play` |
 | Add an engine setting a game tunes | the module's config struct (`e_actor_type`, `e_ai_config`…), then the demo's values in `g_defs.h` / `g_defs.c` | `test_play` |
 | Add an event | the `E_PLAY_*` enum in `play/e_play.h`, the `e_play__emit` call, the listeners | `test_play` |
 | Add a field to the data format | `engine/e_assets.h` **and** the field tables in `compiler/emit_c/layout.rs`, the emitter (`compiler/emit_c/`), the IR (`compiler/ir/`), the source schema (`workflow/formats/src/`); bump `E_ASSETS_VERSION` and `ASSETS_VERSION` (`compiler/emit_c.rs`) | rebuild; compiler tests; update [formats](formats.md) |
@@ -127,7 +129,7 @@ version; then measure the frame buffers, the NumWorks RAM and the Casio frame ra
 | `world/e_world_volume.c` | volumes and zones | `e_world_zones_at`, `e_vplane_eval` |
 | `world/e_world_move.c` | heights and box movement | `e_world_move_box`, `e_world_height_at`, `e_world_floor_under`, `e_world_floor_at` |
 | `world/e_world_raycast.c` | segment against cells and volumes | `e_world_raycast` |
-| `world/e_roads.*` | road graph queries | `e_road_nearest_lane`, `e_road_next_lane`, `e_road_lane_point`, `e_road_turn` |
+| `world/e_roads.*` | road graph queries | `e_road_nearest_lane`, `e_road_next_lane`, `e_road_lane_towards`, `e_road_lane_point`, `e_road_turn` |
 | `render/e_camera.*` | camera, view, projection, frustum | `e_camera_look_at`, `e_camera_follow`, `e_view_setup` |
 | `render/e_rendering.h`, `.c` | renderer object, dynamic queue, frame stages (pipeline description) | `e_renderer_init`, `e_renderer_frame`, `e_renderer_submit*`, `r_fog_setup` |
 | `render/e_render_cull.c` | visible chunks, PVS, levels of detail | `e_render_cull`, `r_cull_instance`, `r_depth` |
@@ -140,7 +142,7 @@ version; then measure the frame buffers, the NumWorks RAM and the Casio frame ra
 | `play/e_play.h`, `e_play.c` | frame order, events, camera targets | `e_play_update`, `e_play_set_listener`, `e_play_draw`, `e_play_reset`, `e_play_camera_target` |
 | `play/e_actor.*` | actors | `e_actors_init`, `e_actor_spawn`, `e_actor_step`, `e_actor_damage`, `e_actor_set_player`, `e_actors_draw` |
 | `play/e_vehicle.*` | vehicles | `e_vehicles_init`, `e_vehicle_spawn`, `e_vehicle_step`, `e_vehicle_try_enter`, `e_vehicle_exit` |
-| `play/e_ai.h`, `e_ai.c`, `e_ai_walk.c`, `e_ai_traffic.c` | spawner and alerts, walkers, drivers | `e_ai_init`, `e_ai_traffic_init`, `e_ai_update`, `e_ai_think`, `e_ai_drive`, `e_ai_alert` |
+| `play/e_ai.h`, `e_ai.c`, `e_ai_walk.c`, `e_ai_threat.c`, `e_ai_path.c`, `e_ai_traffic.c` | spawner, alerts and orders, walkers, threats, paths, drivers | `e_ai_init`, `e_ai_traffic_init`, `e_ai_update`, `e_ai_think`, `e_ai_drive`, `e_ai_alert`, `e_ai_order` |
 | `play/e_game_camera.*` | follow and free cameras | `e_follow_cam_update`, `e_fly_cam_update` |
 | `play/e_cutscene.*` | cutscene player (public API in `e_engine.h`) | `e_cut_step`, `e_cut_camera_apply`, `e_cut_draw` |
 | `logic/e_logic.h`, `e_logic.c` | entities, messages, loadgroups, zones | `e_logic_init`, `e_logic_start`, `e_logic_update`, `e_logic_use`, `e_logic_fire`, `e_logic_send` |
@@ -172,7 +174,7 @@ The asset compiler (`workflow/compiler/`):
 | `map.rs`, `map/` | cells and slopes (`terrain.rs`, steep limit), instances, props, volumes |
 | `prefab.rs`, `prefab/` | objects: triangles, meshes and boxes, characters, impostors and their software renderer |
 | `library.rs`, `texture.rs`, `font.rs`, `light.rs`, `cutscene.rs`, `geometry.rs`, `color.rs` | materials and textures, PNGs, the font and texts, the sun, cutscene tracks, helpers |
-| `roads.rs`, `roads/` | road graph |
+| `roads.rs` | road graph: lanes, exits, routes, lists of the chunks |
 | `pvs.rs`, `pvs/` | visibility sets |
 | `palette.rs` | shared palette and shade tables |
 | `logic.rs`, `classes.json`, `emit_c/logic.rs` | entities and gamestates: names to indices, checks |
@@ -265,7 +267,8 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_limbs` | characters, impostors, animations |
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |
 | `test_vehicle`, `test_vehicle_city` | car physics, collisions, entering and leaving |
-| `test_ai` | pedestrians, drivers, spawner on the city |
+| `test_ai` | pedestrians, threats, orders, drivers, spawner on the city |
+| `test_bends` | the traffic on roads of any angle |
 | `test_weapon` | weapons: fire rate, auto-aim, walls, impacts |
 | `test_death`, `test_death_city` | deaths, crushing, alerts, respawn; a long run in the city |
 | `test_lamps_city` | street lamp placement, unlit light, props |

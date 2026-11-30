@@ -15,8 +15,8 @@ Units everywhere: metres and seconds in `e_fx`, angles in `e_angle` (65536 = one
 | Module | Header | Needs | Persistent heap |
 |---|---|---|---|
 | Actors | `e_actor.h` | | 76 B per slot |
-| Vehicles | `e_vehicle.h` | actors | 56 B per slot |
-| AI: walkers and spawner | `e_ai.h` | actors | 1 B per actor slot |
+| Vehicles | `e_vehicle.h` | actors | 60 B per slot |
+| AI: walkers and spawner | `e_ai.h` | actors | 33 B per actor slot, about 950 B shared |
 | AI: traffic | `e_ai.h` | AI, vehicles, a road graph | 1 B per vehicle slot |
 | Frame, events, camera targets | `e_play.h` | whatever is started | |
 | Follow and free cameras | `e_game_camera.h` | nothing | none: the game owns the state |
@@ -154,13 +154,25 @@ A vehicle (`e_vehicle`) is driven by the intent of its driver.
 `e_ai.h` documents the brains in detail. A brain only writes intents; the movement is the same
 as the player's.
 
-- **Walkers** (`e_ai_init`, actors with `E_CTRL_AI` on foot): walk from cell to cell on the
-  walkable grounds (`walk_grounds`), turn at corners, pause, take side branches; flee vehicles,
-  the player and alerts; walk back to the pavement when off it. A per-frame reflex stops them
-  before they step off it.
-- **Traffic** (`e_ai_traffic_init`): drivers follow the lanes of the road graph, choose a lane
-  at each node, slow down for turns, keep a gap to what is ahead, make three-point turns at dead
-  ends and find their lane again when lost.
+- **Walkers** (`e_ai_init`, actors with `E_CTRL_AI` on foot): stroll on the walkable cells, keep
+  right, pause, choose a place of the neighbourhood and go there. Before a crossing they wait until
+  no car comes. A per-frame reflex stops them before they step off the pavement.
+- **Threats** (`e_ai_threat.c`): a vehicle that is about to run them over (they step aside, or
+  freeze, 1 in `freeze_odds`), one that somebody else than the AI drives on the pavement, an alert,
+  being thrown out of a car. A parked car, the traffic on the road and the player on foot
+  (`flee_player_dist` 0) frighten nobody.
+- **Paths** (`e_ai_path.c`): a breadth-first search in a window of 32 × 32 cells, one at a time for
+  everybody, 32 cells per frame. A walker keeps the first 24 steps and asks again at their end; a
+  goal outside the window is reached in several searches. A way that first goes away from the goal
+  by more than the window is not found.
+- **Traffic** (`e_ai_traffic_init`): drivers follow the lanes, slow down for turns and keep to the
+  limits. They look along their way, so what is beside a bend does not stop them; let pedestrians
+  finish crossing; take turns at the junctions (the first to ask goes, after about 10 s they go
+  anyway); drive round what is parked when the left is free; back out when stuck; speed up for a
+  while when there is an alert.
+- **Orders** (`e_ai_order`): wander, stay, go to a point, follow an actor, flee from a point, on foot
+  or at the wheel; flags to run, to leave the pavement, to fear nothing. `e_ai_order_state` tells
+  when it is done. In data: the inputs of `npc_spawner`.
 - **Spawner:** every `spawn_period` frames it removes its own walkers, corpses and vehicles
   that are too far or hidden too long, and spawns at most one vehicle (with its driver) and one
   walker, out of view, between `spawn_min_dist` and `spawn_max_dist` from the camera, in the
@@ -287,13 +299,10 @@ static const e_vehicles_config vehicles = {
     .types = vehicle_types, .ntypes = MY_VEHICLE_TYPES, .capacity = MY_VEHICLES,
 };
 
-static const uint8_t pavements[] = { DATA_GROUND_SIDEWALK };
-static const uint8_t roads[] = { DATA_GROUND_ROAD };
 static const uint8_t walker_types[] = { MY_WALKER };
 static const uint8_t car_types[] = { MY_CAR };
 
 static const e_ai_config ai = {
-    .walk_grounds = pavements, .nwalk_grounds = E_ARRAY_COUNT(pavements),
     .walker_types = walker_types, .nwalker_types = E_ARRAY_COUNT(walker_types),
     .walkers = 4, .free_actors = 1,
     .spawn_min_dist = E_FX(18), .spawn_max_dist = E_FX(24),
@@ -303,20 +312,20 @@ static const e_ai_config ai = {
     .thinks_per_frame = 2, .urgent_per_frame = 2,
     .walk_move = E_FX_HALF, .ahead_cells = 3, .search_cells = 4,
     .pause_odds = 40, .turn_odds = 8,
-    .flee_vehicle_dist = E_FX(5), .flee_fast_dist = E_FX(9),
-    .flee_player_dist = 0, .flee_time = E_FX(3),
+    .cross_time = E_FX(8), .flee_vehicle_dist = E_FX(9),
+    .dodge_time = E_FX_FRAC(9, 10), .freeze_odds = 3, .flee_player_dist = 0, .flee_time = E_FX(3),
     .alert_flee_time = E_FX(5), .death_alarm_radius = E_FX(12),
     .hit_alarm_radius = E_FX(10),
     .seed = 1u,
 };
 
 static const e_traffic_config traffic = {
-    .road_grounds = roads, .nroad_grounds = E_ARRAY_COUNT(roads),
     .vehicle_types = car_types, .nvehicle_types = E_ARRAY_COUNT(car_types),
     .driver_types = walker_types, .ndriver_types = E_ARRAY_COUNT(walker_types),
     .vehicles = 2, .free_vehicles = 1,
     .cruise_speed = E_FX(8), .turn_speed = E_FX(4),
     .uturn_speed = E_FX_FRAC(5, 2), .look = E_FX(4), .gap = E_FX(2),
+    .pass_room = E_FX(3), .stop_back = E_FX_FRAC(5, 2),
     .walker_gap = E_FX_FRAC(3, 2), .lane_search = E_FX(8),
 };
 

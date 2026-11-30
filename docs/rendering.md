@@ -303,7 +303,7 @@ For anything that runs per vertex, per triangle, per row or per pixel:
 | N0120 emulator | modelled time per frame on the device code, split by cause | [platform README](../platform/numworks/README.md) |
 | TinyBench | stages and raster details on the Casio itself | [platform README](../platform/casio/README.md) |
 
-The frame hashes of `bench_city` are `cb48ac5a` (scripted drive) and `a33569fc` (random
+The frame hashes of `bench_city` are `f8f7154f` (scripted drive, with the AI) and `a33569fc` (random
 cameras) for the current renderer and assets: a change that should not alter the image must
 keep them. Host times only rank changes; they say nothing about a calculator.
 
