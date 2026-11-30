@@ -33,6 +33,8 @@ fn typed(ty: &str, v: &mut Value, f: Visit) {
     match (ty.trim_end_matches('?'), v) {
         ("scene", v) => value(K::Scene, v, f),
         ("object", v) => value(K::Object, v, f),
+        ("text", v) => value(K::Text, v, f),
+        ("cutscene", v) => value(K::Cutscene, v, f),
         ("entity" | "group", Value::String(s)) => before(K::Scene, s, '/', f),
         _ => {}
     }
@@ -43,7 +45,8 @@ fn typed(ty: &str, v: &mut Value, f: Visit) {
 fn param(input: &str, v: &mut Value, classes: &Classes, f: Visit) {
     for c in &classes.classes {
         if let Some(ty) = c.inputs.get(input)
-            && ["scene", "object", "entity", "group"].contains(&ty.trim_end_matches('?'))
+            && ["scene", "object", "entity", "group", "cutscene", "text"]
+                .contains(&ty.trim_end_matches('?'))
         {
             return typed(ty, v, f);
         }
@@ -75,6 +78,12 @@ pub fn entities(list: &mut [Instance], classes: &Classes, f: Visit) {
                 let mut name = name.to_string();
                 f(K::Scene, &mut name);
                 *s = format!("scene:{name}");
+            } else if let Value::String(s) = v
+                && let Some(name) = s.strip_prefix("text:")
+            {
+                let mut name = name.to_string();
+                f(K::Text, &mut name);
+                *s = format!("text:{name}");
             }
         }
     }
@@ -82,6 +91,10 @@ pub fn entities(list: &mut [Instance], classes: &Classes, f: Visit) {
 
 pub fn scene(s: &mut SceneFile, classes: &Classes, f: Visit) {
     s.terrain.materials.iter_mut().for_each(|m| f(K::Material, m));
+    if let Some(c) = &mut s.start.cutscene {
+        f(K::Cutscene, c);
+    }
+    s.start.gamestates.iter_mut().for_each(|g| f(K::Gamestate, g));
     entities(&mut s.entities, classes, f);
 }
 
@@ -124,12 +137,10 @@ pub fn cutscene(c: &mut Cutscene, f: Visit) {
 }
 
 pub fn project(p: &mut ProjectFile, f: Visit) {
-    if let Some(s) = &mut p.start {
-        f(K::Scene, &mut s.scene);
-    }
+    f(K::Scene, &mut p.start);
     p.scenes.iter_mut().flatten().for_each(|s| f(K::Scene, s));
-    p.gamestates.iter_mut().flatten().for_each(|g| f(K::Gamestate, g));
-    if let Some(o) = &mut p.player {
+    p.gamestates.iter_mut().for_each(|g| f(K::Gamestate, g));
+    for (_, o) in &mut p.objects.0 {
         f(K::Object, o);
     }
     for (_, m) in p.materials.iter_mut().flat_map(|m| &mut m.0) {

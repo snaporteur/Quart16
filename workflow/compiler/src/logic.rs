@@ -13,6 +13,7 @@ use crate::ir::{
     IrAction, IrCond, IrCutscene, IrEnt, IrGroup, IrLogic, IrMachine, IrOutput, IrRule, IrScene,
     IrState, LOGIC_NONE, degrees_to_angle, to_fx,
 };
+use crate::source::errors::Errors;
 use crate::source::logic::{Class, Classes, Cond, Gamestate, Rule};
 use crate::source::scene::{Instance, Scene};
 
@@ -38,6 +39,9 @@ const TO_CALLER: u8 = 2;
 const TO_MACHINE: u8 = 3;
 const NO_SCENE: u8 = 0xFF;
 
+/// The enum of the vehicles: one whose role has no object cannot be placed.
+const VEHICLE_TYPES: &str = "vehicle_type";
+
 /// The class of entity 0.
 const PLAYER_CLASS: u8 = 1;
 
@@ -49,6 +53,8 @@ pub struct Inputs<'a> {
     pub classes: &'a Classes,
     pub gamestates: &'a [(String, Gamestate)],
     pub roots: &'a [String],
+    /// The prefab of each role of `classes.json`.
+    pub roles: &'a [(String, Option<u16>)],
     pub texts: &'a [(String, String)],
     pub prefabs: &'a HashMap<String, u16>,
     pub cutscenes: &'a [IrCutscene],
@@ -92,8 +98,10 @@ pub fn build(inp: &Inputs) -> Result<IrLogic> {
         return Ok(p.ir);
     }
     p.entities()?;
-    p.messages()?;
-    p.machines()?;
+    let mut errors = Errors::default();
+    errors.take(p.messages());
+    errors.take(p.machines());
+    errors.finish()?;
     p.finish()?;
     Ok(p.ir)
 }
@@ -168,7 +176,11 @@ impl<'a> Pass<'a> {
                         format!("scene {}: entity {:?}", self.inp.names[si], i.id)
                     })?;
                 if cls == PLAYER_CLASS {
-                    bail!("entity {:?}: the player is always there (`!player`)", i.id);
+                    bail!(
+                        "scene {}: entity {:?}: the player is always there (`!player`)",
+                        self.inp.names[si],
+                        i.id
+                    );
                 }
                 self.ents.push(Ent {
                     scene: Some(si),
@@ -308,6 +320,10 @@ impl<'a> Pass<'a> {
                 let values = self.inp.classes.enums.get(name).with_context(|| {
                     format!("the enum {name:?} is not in classes.json (\"enums\")")
                 })?;
+                let role = self.inp.roles.iter().find(|r| r.0 == text().unwrap_or_default());
+                if name == VEHICLE_TYPES && role.is_some_and(|r| r.1.is_none()) {
+                    bail!("no object of the project has the role {v}");
+                }
                 index(&mut values.iter().map(String::as_str), text()?)?
             }
         })
@@ -348,11 +364,13 @@ impl<'a> Pass<'a> {
     }
 
     fn entities(&mut self) -> Result<()> {
+        let mut errors = Errors::default();
         for i in 0..self.ents.len() {
-            let at = self.ents[i].id.clone();
-            self.entity(i).with_context(|| format!("entity {at:?}"))?;
+            let at = self.place(i);
+            let r = self.entity(i);
+            errors.take(r.with_context(|| at));
         }
-        Ok(())
+        errors.finish()
     }
 
     fn entity(&mut self, i: usize) -> Result<()> {
@@ -480,12 +498,30 @@ impl<'a> Pass<'a> {
         }
     }
 
+    /// `scene test: entity "door"`.
+    fn place(&self, i: usize) -> String {
+        let e = &self.ents[i];
+        match e.scene {
+            Some(s) => format!("scene {}: entity {:?}", self.inp.names[s], e.id),
+            None => format!("entity {:?}", e.id),
+        }
+    }
+
     fn messages(&mut self) -> Result<()> {
+        let mut errors = Errors::default();
         for i in 1..self.ents.len() {
+            let sent = self.messages_of(i);
+            errors.take(sent);
+        }
+        errors.finish()
+    }
+
+    fn messages_of(&mut self, i: usize) -> Result<()> {
+        {
             let outputs = &self.ents[i].src.expect("not the player").outputs;
             for o in outputs {
-                let id = self.ents[i].id.clone();
-                let err = || format!("entity {id:?}: output {} -> {}.{}", o.on, o.target, o.input);
+                let place = self.place(i);
+                let err = || format!("{place}: output {} -> {}.{}", o.on, o.target, o.input);
                 let class = self.class(i);
                 let from = class
                     .outputs
@@ -541,10 +577,12 @@ impl<'a> Pass<'a> {
             n += g.states.0.len();
         }
         // States of a machine are contiguous.
+        let mut errors = Errors::default();
         for (m, (name, g)) in inp.gamestates.iter().enumerate() {
-            self.machine(m, name, g, first_state[m])
-                .with_context(|| format!("gamestate {name:?}"))?;
+            let r = self.machine(m, name, g, first_state[m]);
+            errors.take(r.with_context(|| format!("gamestate {name:?}")));
         }
+        errors.finish()?;
         for r in inp.roots {
             let m = inp.gamestates.iter().position(|(n, _)| n == r).expect("every root is loaded");
             self.ir.roots.push(m as u16);

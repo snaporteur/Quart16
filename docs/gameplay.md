@@ -258,7 +258,7 @@ E_STATIC_ASSERT(MY_ACTORS + MY_VEHICLES <= E_MAX_DYNAMIC, everything_can_be_draw
 
 #define MY_PERSON(prefab_id)                                                  \
     {                                                                         \
-        .prefab = (prefab_id), .corpse_prefab = DATA_PREFAB_CORPSE,           \
+        .prefab = (prefab_id), .corpse_prefab = DATA_OBJECT_CORPSE,           \
         .half_w = E_FX_FRAC(1, 4), .height = E_FX_FRAC(9, 5),                 \
         .head = E_FX_FRAC(8, 5), .dead_head = E_FX_FRAC(3, 5),                \
         .corpse_length = E_FX_FRAC(9, 5), .walk_speed = E_FX(4),              \
@@ -272,12 +272,12 @@ E_STATIC_ASSERT(MY_ACTORS + MY_VEHICLES <= E_MAX_DYNAMIC, everything_can_be_draw
 
 static const e_actor_type actor_types[MY_ACTOR_TYPES] = {
     [MY_HERO] = MY_PERSON(DATA_PREFAB_PLAYER),
-    [MY_WALKER] = MY_PERSON(DATA_PREFAB_PEDESTRIAN),
+    [MY_WALKER] = MY_PERSON(DATA_OBJECT_PEDESTRIAN),
 };
 
 static const e_vehicle_type vehicle_types[MY_VEHICLE_TYPES] = {
     [MY_CAR] = {
-        .prefab = DATA_PREFAB_CAR,
+        .prefab = DATA_OBJECT_CAR,
         .half_w = E_FX_FRAC(9, 10), .half_l = E_FX_FRAC(21, 10),
         .height = E_FX_FRAC(7, 5), .probe_half = E_FX_FRAC(4, 5),
         .max_speed = E_FX(14), .max_reverse = E_FX(4), .accel = E_FX(7),

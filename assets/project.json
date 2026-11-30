@@ -1,11 +1,13 @@
 {
   "format": "tinyengine.project",
-  "version": 1,
+  "version": 2,
   "scenes": ["city"],
-  "start": { "scene": "city", "spawn": "start", "cutscene": "intro" },
+  "start": "city",
   "gamestates": [],
-  "player": "player",
-  "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 },
+  "objects": {
+    "player": "player", "pedestrian": "pedestrian", "corpse": "corpse", "car": "car",
+    "pistol": "pistol", "rifle": "rifle", "impact": "impact"
+  },
   "materials": {
     "road": { "texture": "road" },
     "sidewalk": { "texture": "sidewalk" },

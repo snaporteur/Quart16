@@ -6,14 +6,15 @@ use std::sync::Arc;
 
 use imgui::{ComboBoxFlags, TabBar, TabItem, Ui};
 use serde_json::{Map, Value, json};
-use tinyengine_formats::cutscene::{CUTSCENE_SUFFIX, Cutscene};
-use tinyengine_formats::file::{check_name, scan};
-use tinyengine_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
+use tinyengine_formats::cutscene::Cutscene;
+use tinyengine_formats::file::check_name;
+use tinyengine_formats::logic::{Classes, Gamestate};
 use tinyengine_formats::project::Project as Merged;
-use tinyengine_formats::scene::{Camera, Instance, Output, SCENE_SUFFIX, SceneFile, Spawn};
+use tinyengine_formats::scene::{Camera, Instance, Output, SceneFile, SceneStart, Spawn, Sun};
 
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button, format_color, parse_color};
+use super::gamestate::MAX_ROOTS;
 use crate::doc::content::{Content, Scene, group_files};
 use crate::doc::map::{self, Key};
 use crate::doc::project::AssetKind;
@@ -30,12 +31,14 @@ const VALUE_W: f32 = 330.0;
 pub struct Names {
     pub classes: Classes,
     pub(super) gamestates: Vec<(String, Gamestate)>,
-    texts: Vec<String>,
+    pub(super) texts: Vec<String>,
     objects: Vec<String>,
     cutscenes: Vec<String>,
     events: Vec<String>,
     /// The spawns and the loadgroups of each scene.
     pub(super) scenes: BTreeMap<String, (Vec<String>, Vec<String>)>,
+    /// The gamestates of the start of each scene.
+    pub(super) starts: Vec<(String, Vec<String>)>,
     /// The targets of the open scene, each with a class.
     pub(super) targets: Vec<(String, String)>,
     /// `scene/name` of the other scenes.
@@ -80,7 +83,7 @@ impl Names {
         }
         let objects = p.assets.iter().filter(|a| a.kind == AssetKind::Object);
         n.objects = objects.map(|a| a.name.clone()).collect();
-        for (name, path) in scan(&p.dir.join("cutscenes"), CUTSCENE_SUFFIX).unwrap_or_default() {
+        for (name, path) in p.files(AssetKind::Cutscene) {
             if let Ok(c) = Cutscene::read(&path) {
                 n.events.extend(c.events.into_iter().map(|e| e.name));
             }
@@ -98,7 +101,7 @@ impl Names {
         n.cutscenes.dedup();
         n.events.sort();
         n.events.dedup();
-        for (name, path) in scan(&p.dir.join("scenes"), SCENE_SUFFIX).unwrap_or_default() {
+        for (name, path) in p.files(AssetKind::Scene) {
             // The open documents may have changes that are not saved.
             let open = e.docs.list.iter().find(|d| d.path == path).map(|d| d.history.now.clone());
             let scene = match open.as_deref() {
@@ -130,6 +133,7 @@ impl Names {
                     n.inputs.extend(found);
                 }
             }
+            n.starts.push((name.clone(), scene.file.start.gamestates.clone()));
             n.scenes.insert(name, (spawns, groups));
         }
         n.targets.sort();
@@ -160,7 +164,7 @@ impl Names {
             None => !target.starts_with('!') && matches(target, to.target_name()),
         };
         let mut found = Vec::new();
-        for (name, path) in scan(&p.dir.join("gamestates"), GAMESTATE_SUFFIX).unwrap_or_default() {
+        for (name, path) in p.files(AssetKind::Gamestate) {
             let Ok(g) = Gamestate::read(&path) else { continue };
             let states = g.states.0.iter().map(|(n, s)| (n.as_str(), &s.on, Some(s)));
             for (state, rules, s) in states.chain([("(all states)", &g.on, None)]) {
@@ -260,7 +264,7 @@ impl Names {
     pub(super) fn of_gamestate(e: &Editor, id: usize) -> Self {
         let mut n = Self::new(e, id, None);
         let Some(p) = &e.project else { return n };
-        for (name, path) in scan(&p.dir.join("gamestates"), GAMESTATE_SUFFIX).unwrap_or_default() {
+        for (name, path) in p.files(AssetKind::Gamestate) {
             n.gamestates.extend(Gamestate::read(&path).ok().map(|g| (name, g)));
         }
         for d in &e.docs.list {
@@ -778,6 +782,71 @@ impl Editor {
     }
 
     pub(super) fn map_form(&self, ui: &Ui, mut f: Box<MapForm>) -> Step {
+        let Some(scene) = self.scene(f.doc) else { return Step::Close };
+        ui.child_window("body").size([0.0, -FOOTER]).build(|| self.map_fields(ui, &mut f, &scene));
+        let problem = f.problem();
+        ui.text_disabled(problem.unwrap_or(" "));
+        let ok = {
+            let _d = ui.begin_disabled(problem.is_some());
+            button(ui, "OK")
+        };
+        if ok {
+            return act(move |e| {
+                e.edit_scene(f.doc, |s| f.apply(s));
+            });
+        }
+        ui.same_line();
+        if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Map(f)) }
+    }
+
+    /// What a map has to say of a game that starts in it.
+    fn start_fields(&self, ui: &Ui, f: &mut MapForm, scene: &Scene) {
+        ui.separator();
+        ui.text("When the game starts here");
+        let spawns: Vec<String> = scene.file.spawns.keys().cloned().collect();
+        let cutscenes: Vec<String> = scene.cutscenes.iter().map(|c| c.0.clone()).collect();
+        for (name, id, value, list, none) in [
+            ("Spawn", "##spawn", &mut f.start.spawn, &spawns, "(start, else the first)"),
+            ("Intro cutscene", "##intro", &mut f.start.cutscene, &cutscenes, "(none)"),
+        ] {
+            label(ui, name);
+            let shown = value.clone().unwrap_or_else(|| none.into());
+            if let Some(_c) = ui.begin_combo(id, shown) {
+                if ui.selectable(none) {
+                    *value = None;
+                }
+                for n in list {
+                    if ui.selectable(n) {
+                        *value = Some(n.clone());
+                    }
+                }
+            }
+        }
+        let global = self.settings_file().map(|p| p.gamestates).unwrap_or_default();
+        let all = self.project.iter().flat_map(|p| &p.assets);
+        let main = all.filter(|a| a.kind == AssetKind::Gamestate).map(|a| a.name.clone());
+        let mut main: Vec<String> = main.collect();
+        // One that is gone can still be taken out.
+        main.extend(
+            f.start.gamestates.iter().filter(|n| !main.contains(n)).cloned().collect::<Vec<_>>(),
+        );
+        label(ui, "Gamestates");
+        ui.text_disabled("with the global ones of the project");
+        for n in &main {
+            if global.contains(n) && !f.start.gamestates.contains(n) {
+                continue;
+            }
+            let mut on = f.start.gamestates.contains(n);
+            let full = global.len() + f.start.gamestates.len() >= MAX_ROOTS;
+            let _d = ui.begin_disabled(full && !on);
+            if ui.checkbox(n, &mut on) {
+                f.start.gamestates.retain(|x| x != n);
+                f.start.gamestates.extend(on.then(|| n.clone()));
+            }
+        }
+    }
+
+    fn map_fields(&self, ui: &Ui, f: &mut MapForm, scene: &Scene) {
         label(ui, "Size (cells)");
         ui.input_scalar_n("##size", &mut f.size).build();
         label(ui, "Sky");
@@ -802,19 +871,12 @@ impl Editor {
         }
         label(ui, "Visibility sets");
         ui.checkbox("##pvs", &mut f.pvs);
-        let problem = f.problem();
-        ui.text_disabled(problem.unwrap_or(" "));
-        let ok = {
-            let _d = ui.begin_disabled(problem.is_some());
-            button(ui, "OK")
-        };
-        if ok {
-            return act(move |e| {
-                e.edit_scene(f.doc, |s| f.apply(s));
-            });
-        }
-        ui.same_line();
-        if button(ui, "Cancel") { Step::Close } else { Step::Stay(Dialog::Map(f)) }
+        ui.separator();
+        label(ui, "Light goes (x, y, z)");
+        ui.input_scalar_n("##sun", &mut f.sun.direction).display_format("%.2f").build();
+        label(ui, "Ambient light (0-1)");
+        ui.input_scalar("##ambient", &mut f.sun.ambient).display_format("%.2f").build();
+        self.start_fields(ui, f, scene);
     }
 }
 
@@ -964,6 +1026,8 @@ pub struct MapForm {
     camera: bool,
     distance: f64,
     pvs: bool,
+    sun: Sun,
+    start: SceneStart,
 }
 
 impl MapForm {
@@ -981,6 +1045,8 @@ impl MapForm {
             camera: s.file.camera.is_some(),
             distance: s.file.camera.as_ref().map_or(4.5, |c| c.distance),
             pvs: s.file.pvs,
+            sun: env.sun.clone(),
+            start: s.file.start.clone(),
         }
     }
 
@@ -993,6 +1059,9 @@ impl MapForm {
         let chunks = i64::from(self.size[0] / chunk) * i64::from(self.size[1] / chunk);
         if chunks > tinyengine_formats::scene::MAX_CHUNKS as i64 {
             return Some("The map has too many chunks (at most 1023)");
+        }
+        if self.sun.check().is_err() {
+            return Some("The light needs a direction, and an ambient light of 0 to 1");
         }
         let [a, b] = self.range;
         if self.fog && !(0.0 <= a && a < b && b <= max) {
@@ -1012,6 +1081,8 @@ impl MapForm {
         [env.fog.start, env.fog.end] = self.range;
         env.fog.color = self.own_color.then(|| format_color(self.fog_color));
         s.file.camera = self.camera.then_some(Camera { distance: self.distance });
+        env.sun = self.sun.clone();
+        s.file.start = self.start.clone();
         s.file.pvs = self.pvs;
     }
 }

@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::file::{Ordered, check_header, check_name, read_json};
+use super::tree::find;
 
 /// The classes of the engine, in the order of `E_CLASS_*` (the file `e_assets.h` refers to).
 const ENGINE_CLASSES: &str = include_str!("../../compiler/src/classes.json");
@@ -72,6 +73,10 @@ struct GameFile {
     #[serde(default)]
     state_data: Ordered<String>,
     #[serde(default)]
+    objects: Ordered<String>,
+    #[serde(default)]
+    texts: Vec<String>,
+    #[serde(default)]
     classes: Vec<Class>,
 }
 
@@ -87,6 +92,10 @@ pub struct Classes {
     pub enums: Ordered<Vec<String>>,
     /// The keys of the `data` of states and machines, with their types.
     pub state_data: Ordered<String>,
+    /// The roles the C code gives to objects of the project, and whether one is required.
+    pub objects: Vec<(String, bool)>,
+    /// The texts the C code names: the project must have them.
+    pub texts: Vec<String>,
 }
 
 fn add_names(list: &mut Vec<String>, names: &Ordered<String>) {
@@ -126,6 +135,14 @@ impl Classes {
         let Some(game) = game else { return Ok(c) };
         c.enums = game.enums;
         c.state_data = game.state_data;
+        for (role, need) in game.objects.0 {
+            check_name(&role).context("objects")?;
+            match need.as_str() {
+                "required" | "optional" => c.objects.push((role, need == "required")),
+                _ => bail!("objects: {role:?} must be \"required\" or \"optional\""),
+            }
+        }
+        c.texts = game.texts;
         for mut class in game.classes {
             check_name(&class.name).context("class")?;
             add_names(&mut c.inputs, &class.inputs);
@@ -319,7 +336,8 @@ fn load_one(
     let g = match known {
         Some(i) => out[i].1.clone(),
         None => {
-            let path = dir.join("gamestates").join(format!("{name}{GAMESTATE_SUFFIX}"));
+            let path = find(dir, name, GAMESTATE_SUFFIX)
+                .with_context(|| format!("there is no gamestate {name:?}"))?;
             let g = Gamestate::read(&path)?;
             if !above.is_empty() && !g.flags.is_empty() {
                 bail!("gamestate {name:?}: flags are declared by the gamestates of the project");

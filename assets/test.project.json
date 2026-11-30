@@ -1,7 +1,0 @@
-{
-  "format": "tinyengine.project", "version": 1,
-  "extends": "project.json",
-  "scenes": ["test", "test_room"],
-  "start": { "scene": "test", "spawn": "start" },
-  "gamestates": ["story"]
-}

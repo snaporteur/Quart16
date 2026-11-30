@@ -237,7 +237,7 @@ mod tests {
     use super::*;
 
     fn light() -> Lighting {
-        Lighting::new([0.0, -1.0, 0.0], 0.25)
+        Lighting::new(&crate::source::scene::Sun { direction: [0.0, -1.0, 0.0], ambient: 0.25 })
     }
 
     fn tri(p: [[f64; 3]; 3]) -> RawTri {

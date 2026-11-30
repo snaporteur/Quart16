@@ -21,7 +21,7 @@ pub const SCENE_FORMAT: &str = "tinyengine.scene";
 pub const SCENE_SUFFIX: &str = ".scene.json";
 
 /// Version of the scene format.
-pub const SCENE_VERSION: u32 = 3;
+pub const SCENE_VERSION: u32 = 4;
 
 /// `format` value and file name suffix (after `<scene>.<name>`) of a loadgroup file.
 pub const GROUP_FORMAT: &str = "tinyengine.group";
@@ -46,6 +46,9 @@ pub struct SceneFile {
     pub pvs: bool,
     #[serde(default)]
     pub environment: Environment,
+    /// What happens when the game starts here.
+    #[serde(default, skip_serializing_if = "SceneStart::is_default")]
+    pub start: SceneStart,
     /// The follow camera in this scene (a small interior wants it closer).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub camera: Option<Camera>,
@@ -75,6 +78,7 @@ pub struct Scene {
     pub size: [usize; 2],
     pub pvs: bool,
     pub environment: Environment,
+    pub start: SceneStart,
     pub camera: Option<Camera>,
     pub terrain: Terrain,
     pub spawns: BTreeMap<String, Spawn>,
@@ -97,7 +101,59 @@ pub struct Camera {
     pub distance: f64,
 }
 
-/// The sky and the fog of a scene.
+/// What a scene has to say of a game that starts in it.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct SceneStart {
+    /// The default spawn of the scene (default: `start`, else the first one).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spawn: Option<String>,
+    /// A cutscene of the scene, played when the game starts here (`DATA_INTRO_CUTSCENE`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cutscene: Option<String>,
+    /// The gamestates started when the game starts here, with the global ones.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub gamestates: Vec<String>,
+}
+
+impl SceneStart {
+    fn is_default(&self) -> bool {
+        *self == Self::default()
+    }
+}
+
+/// The light of a scene.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sun {
+    /// Direction the light travels (from the sun toward the ground); normalised by the compiler.
+    #[serde(default = "default_sun_dir")]
+    pub direction: [f64; 3],
+    /// Ambient light in `0.0..=1.0`: the light of faces turned away from the sun.
+    #[serde(default = "default_ambient")]
+    pub ambient: f64,
+}
+
+impl Default for Sun {
+    fn default() -> Self {
+        Self { direction: default_sun_dir(), ambient: default_ambient() }
+    }
+}
+
+impl Sun {
+    pub fn check(&self) -> Result<()> {
+        if !(0.0..=1.0).contains(&self.ambient) {
+            bail!("sun.ambient must be in 0..=1, got {}", self.ambient);
+        }
+        let d = self.direction;
+        if (d[0] * d[0] + d[1] * d[1] + d[2] * d[2]).sqrt() < 1e-6 {
+            bail!("sun.direction must not be zero");
+        }
+        Ok(())
+    }
+}
+
+/// The sky, the fog and the light of a scene.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Environment {
@@ -106,11 +162,13 @@ pub struct Environment {
     pub sky: String,
     #[serde(default)]
     pub fog: Fog,
+    #[serde(default)]
+    pub sun: Sun,
 }
 
 impl Default for Environment {
     fn default() -> Self {
-        Self { sky: default_sky(), fog: Fog::default() }
+        Self { sky: default_sky(), fog: Fog::default(), sun: Sun::default() }
     }
 }
 
@@ -156,7 +214,7 @@ pub struct Terrain {
 }
 
 /// A place where the player can appear.
-#[derive(Debug, Clone, Deserialize, Serialize)]
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Spawn {
     /// `[x, z]` (on the ground of the cell) or `[x, y, z]`, metres.
@@ -342,6 +400,12 @@ fn default_true() -> bool {
 fn default_sky() -> String {
     "#8cb8e0".into()
 }
+fn default_sun_dir() -> [f64; 3] {
+    [-0.4, -1.0, -0.3]
+}
+fn default_ambient() -> f64 {
+    0.35
+}
 fn default_fog_start() -> f64 {
     12.0
 }
@@ -362,6 +426,7 @@ impl Scene {
             size: f.size,
             pvs: f.pvs,
             environment: f.environment,
+            start: f.start,
             camera: f.camera,
             terrain: f.terrain,
             spawns: f.spawns,
@@ -416,6 +481,7 @@ impl Scene {
     }
 
     fn validate(&self) -> Result<()> {
+        self.environment.sun.check()?;
         let [w, h] = self.size;
         if w == 0 || h == 0 || w % CHUNK_CELLS != 0 || h % CHUNK_CELLS != 0 {
             bail!("size {w}x{h}: each side must be a positive multiple of {CHUNK_CELLS} cells");

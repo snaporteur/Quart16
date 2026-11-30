@@ -546,16 +546,24 @@ mod tests {
             dir.join(format!("objects/maps/{scene}/{scene}_block_00{n}.object.json"))
         };
         assert!(file("test", 1).is_file() && file("test", 2).is_file());
-        let compile = |project: &str| {
-            let c = tinyengine_compiler::compile::compile_project(&dir, project).unwrap();
+        let compile = |scene: &str| {
+            let mut o = crate::doc::tests::small();
+            match scene {
+                "city" => o = Default::default(),
+                s => o.start = Some(s.parse().unwrap()),
+            }
+            if scene == "testx" {
+                o.scenes = Some(vec!["testx".into(), "test_room".into()]);
+            }
+            let c = tinyengine_compiler::compile::compile_with(&dir, &o).unwrap();
             c.game.prefabs.len()
         };
-        let with = compile("test.project.json");
-        assert_eq!(compile("project.json"), with - 2, "the city has not these blocks");
+        let with = compile("test");
+        assert_eq!(compile("city"), with - 2, "the city has not these blocks");
         edit(d, &mut |s| map::remove(s, &[key("block_001")]));
         assert!(!file("test", 1).exists() && file("test", 2).is_file());
 
-        let p = Project::open(&dir.join("test.project.json")).unwrap();
+        let p = Project::open(&dir.join("project.json")).unwrap();
         let asset = |kind, n: &str| Asset { kind, name: n.into() };
         assert!(p.assets.iter().all(|a| !a.name.contains("block_0")), "not in the browser");
         let taken = asset(AssetKind::Object, "test_block_002");
@@ -563,15 +571,15 @@ mod tests {
         files::rename(&p, &asset(AssetKind::Material, "concrete"), "stone").unwrap();
         let text = std::fs::read_to_string(file("test", 2)).unwrap();
         assert!(text.contains("stone") && !text.contains("concrete"));
-        let p = Project::open(&dir.join("test.project.json")).unwrap();
+        let p = Project::open(&dir.join("project.json")).unwrap();
         files::duplicate(&p, &asset(AssetKind::Scene, "test"), "copy").unwrap();
         assert!(file("copy", 2).is_file() && file("test", 2).is_file());
         let text = std::fs::read_to_string(dir.join("scenes/copy.scene.json")).unwrap();
         assert!(text.contains("copy_block_002") && !text.contains("test_block_002"));
         files::rename(&p, &asset(AssetKind::Scene, "test"), "testx").unwrap();
         assert!(file("testx", 2).is_file() && !dir.join("objects/maps/test").exists());
-        compile("test.project.json");
-        let p = Project::open(&dir.join("test.project.json")).unwrap();
+        compile("testx");
+        let p = Project::open(&dir.join("project.json")).unwrap();
         files::delete(&p, &asset(AssetKind::Scene, "copy")).unwrap();
         assert!(!dir.join("objects/maps/copy").exists());
     }

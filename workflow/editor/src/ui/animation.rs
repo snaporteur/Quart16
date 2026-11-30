@@ -103,7 +103,7 @@ impl Editor {
 
     pub(super) fn pose_layer(&self, o: &Object) -> Layer {
         let mut layer = Layer::new();
-        let Some(look) = self.look() else { return layer };
+        let Some(look) = self.look(self.active.unwrap_or(usize::MAX)) else { return layer };
         for (_, t, m) in triangles(o) {
             look.add(&mut layer, &[t], &[m], glam::Mat4::IDENTITY);
         }

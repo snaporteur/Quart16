@@ -24,20 +24,20 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 3; assets version 15), entities with
+  compiler and its source formats (version 1, scenes 4, project 2; assets version 16), entities with
   messages, loadgroups and gamestates, the demo game on the engine's
-  modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor up to the time lines (milestones M0 to M8, dockable windows, the Traffic and Walk tools), one CMake build for every target, the NumWorks emulator, the VS Code
+  modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-11-30:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 230
-  Rust tests; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 105 280,
-  `.rodata` 197 382, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 48.4 fps on
+- **Verified 2026-11-30:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 246
+  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 105 340,
+  `.rodata` 197 306, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 48.4 fps on
   the scripted run (48.2 before the AI work, same machine and assets; mostly the intro, it exercises
   little AI); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 391 260 B; engine
   heap of the demo on the host: persistent 52 168 B, frame peak 73 216 B.
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
-  Linux, and most of M7 and M8 and the Traffic and Walk tools by hand; the cost of the AI on a
+  Linux, and most of M7 to M9 and the Traffic and Walk tools by hand; the cost of the AI and of a second sun (`relight`) on a
   calculator; cars on bridges.
 - **Next:** [roadmap.md](roadmap.md).
 
@@ -69,7 +69,7 @@ src/engine/     e_engine.h (public API), e_assets.h (data contract), core/, rend
 src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
-assets/         Sources: project.json, test.project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
+assets/         Sources, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
                 textures/, fonts/
 workflow/       Host tools, one Cargo workspace: compiler/, formats/ (source files), test_assets_gen/,
                 editor/ (never part of the game build)
@@ -94,6 +94,8 @@ docs/           Documentation; docs/bench/ Casio reports
   seen from above, 0 = north = −Z.
 - **Axes:** right-handed, Y up, X east, Z south (scene array column = X, row = Z). Faces are
   CCW.
+- **One `project.json` per game**; the sun, the default spawn, the intro and the gamestates of the
+  start belong to the scene. C code takes its objects from roles (`DATA_OBJECT_<ROLE>`), not names.
 - **Where the AI goes** is in files of the scene, never in material names:
   `<scene>.scene.traffic.bin` (nodes and roads) and `.walk.pgm` (pavements, crossings).
 - **World** ([docs/world.md](docs/world.md)): 2 m cells, 0.25 m heights, 16×16-cell chunks,

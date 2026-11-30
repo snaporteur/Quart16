@@ -5,7 +5,7 @@ with document tabs and the four views), M1 (the source formats, read and written
 shell: project, content browser, undo, saving, problems, textures), M3 (the map: views, selection,
 placement, properties, LoadGroups, Run), M4 (the terrain: displacement, painting),
 M5 (the objects: modelling, collisions), M6 (blocks drawn in maps, zones), M7 (gamestates),
-and M8 (cinematics and animations). The project settings have no editor yet.
+M8 (cinematics and animations) and M9 (project settings, folders, every error, Run game).
 
 ```bash
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
@@ -44,7 +44,7 @@ dragging its title or its tab:
 
 ```
 +----------------------------------------------------------------------+
-| Menu bar                                                             |
+| Menu bar                      Run game | Build map | Run map | Stop |
 +------+------------------------------------------------+--------------+
 |      city.scene | car.object | story.gamestate | …    | Class to     |
 | Tool |                                                | place        |
@@ -69,8 +69,9 @@ dragging its title or its tab:
   stays, with Apply and Revert; it is hidden at first. What asks a question (unsaved
   changes, deletion, a name, an error) stays a dialog over everything.
 - The keys of the views do nothing while Content, Problems, Console or the properties have the focus.
-- Opening a project means opening a project file (`project.json`, `test.project.json`); the
-  scenes, root gamestates and budgets come from it.
+- Opening a project means opening its `project.json`. **File > New project** makes one in an empty
+  folder of the engine's: a flat scene, a player, the font, the texts and the classes the C code
+  needs. It is played with the C code of the repository.
 
 | Document | Tool bar | Document area | Windows around | Extra window |
 |---|---|---|---|---|
@@ -80,17 +81,29 @@ dragging its title or its tab:
 | Texture | none | enlarged image | information, Replace | none |
 | Project Settings | none | form (§8) | none | none |
 
-**Content browser**: the files and materials of the project, filtered by type (scenes,
-objects, materials, textures, gamestates) and by name; double click opens, drag onto a view
-places an object. It also creates, duplicates, renames and deletes. A rename updates every
+**Content browser**: on the left the folders, on the right what the chosen one holds. "All assets"
+shows every file and the materials, which have no folder. It filters by type (scenes, objects,
+materials, textures, gamestates, cutscenes) and by name, then in the whole project. Double click
+opens, drag onto a view places an object. A cutscene opens its scene.
+
+**Folders** are free ([formats §2](formats.md#2-layout)). A right click creates, renames, colours or
+deletes one (when it is empty); dragging an asset or a folder onto a folder moves it, saved first and
+without undo. A scene moves with its grids, traffic and loadgroups, and the open tabs follow. New
+assets and imports go to the folder that is shown; with "All assets", to the one of their type. The
+editor gives a folder it creates a `folder.json`, so git keeps it when it is empty; two folders with
+the same `id` are a warning in Problems. `fonts` and `objects/maps` stay where they are.
+
+The browser also creates, duplicates, renames and deletes. A rename updates every
 reference; a deletion lists the references first. Sub-gamestates are reached through their main
 gamestate and are not listed. Map blocks are not listed (§4.4).
 
 **Materials** are entries of the project file, created and edited from the content browser:
 double click opens their properties, with the name, a colour or a texture, `unlit` and `no_fog`.
 
-**Problems**: errors and warnings of the compiler and of the editor's own checks. Double click
-opens the file, at the cell the message names. "Copy all" copies them, a right click copies one.
+**Problems**: errors and warnings of the compiler and of the editor's own checks, for every
+scene, in the game or not: one error per file, object, instance, entity, cutscene or gamestate at
+once, as far as the checks that need the others allow. Double click opens the file, at the cell or
+the entity the message names, and selects that entity. "Copy all" copies them, a right click copies one.
 **Console**: output of the build and of the running game; its text can be selected, copied
 ("Copy" takes all of it) and cleared.
 
@@ -166,7 +179,8 @@ out. Camera: click in a 2D view moves the free camera there, a drag turns it.
 | Inputs | who sends to this entity or listens to it: outputs of other entities and gamestate rules |
 | Flags | `disabled`, `reset` |
 
-Map properties (nothing selected): size, sky, fog, camera distance, `pvs`, `roads`.
+Map properties (nothing selected): size, sky, fog, sun and ambient light, camera distance, `pvs`, and
+what happens when the game starts there: spawn, intro, gamestates.
 
 ### 4.2 LoadGroups
 
@@ -256,14 +270,16 @@ The **Cinematic** window, next to the content browser. The cutscenes of a scene
 
 ### 4.6 Run
 
-**Map > Build map** does what Run does without starting the game: the console says what does not
-compile, or that the build succeeded.
+**Run game** (`F5`, or its button) saves, compiles the project as it is and plays it from its start.
+No scene has to be open. **Build map** does what Run map does without starting the game: the console
+says what does not compile, or that the build succeeded.
 
 **Run map** (`F9`) saves, builds the desktop preset in the editor's own build directory and
-starts the game; the output goes to the Console (Map > Stop ends it). For this it writes a temporary project file next
-to the open one (`.run.project.json`, not committed) that compiles every scene and starts in the open
-one, at the selected spawn, else at `start`. It needs the desktop
-toolchain (CMake, a C compiler, raylib). Starting at the free camera needs a C change (C1).
+starts the game in the open scene, at the selected spawn, else at its default one; the output goes to
+the Console (Stop ends it). Every scene is compiled, the intro is not played, and the gamestates are
+the global ones with those of the scene. **Map > Run map from the camera** starts on the ground under the free
+camera. Nothing is written in the project: CMake gets `E_GAME_START` and `E_GAME_SCENES`. It needs
+the desktop toolchain (CMake, a C compiler, raylib).
 
 ## 5. Object editor
 
@@ -312,8 +328,9 @@ A form editor, no graph.
   closed, and is a main one for the content browser afterwards. Undoing its creation after having
   saved leaves its file: "Delete file" deletes it.
 - **General:** start state, variables, results, loadgroups, the gamestate's `data`, and for a main
-  gamestate its flags and "Started with the game" (the `gamestates` of the project file, at most
-  4; it is a change of that file, saved with Save all).
+  gamestate its flags and when it starts: **global**, with every game (the project file), or **scene**,
+  when the game starts in the checked scenes (`start.gamestates` of their files). At most 4 in a
+  game, and one is not both. These are changes of those files, saved with Save all.
 - **State:** data, sub-gamestate (with "Open"), loadgroups, enter actions, rules table (when, if,
   do), exit actions. The rules of a state come before those of all states.
 - Double click or "Edit rule" opens the **rule window**, which floats and does not dock. Every name
@@ -334,9 +351,20 @@ all the colours to the shared palette by itself: there is nothing to check about
 
 ## 8. Project settings
 
-A tab opened by **Edit > Project Settings**, not drawn in the mockup: texts, start, player
-object, sun, font, budgets, scenes and root gamestates. Materials are in the content browser
-(§2). Entity classes are shown read-only: a class needs C code.
+A tab opened by **Edit > Project Settings**. What is typed is one step to undo, once the field is
+left; what the compiler would refuse of the file shows at the top.
+
+| Section | Content |
+|---|---|
+| Game | start scene, the scenes of the game, the global gamestates |
+| Objects | the object of each role of `classes.json` |
+| Texts | add, change, rename (followed in the files, not in C), delete with its uses listed |
+| Font | image (import, preview), glyph size, characters |
+| Budgets | flash, triangles, vertices, next to the sizes of the last check |
+| Classes | read-only: a class needs C code |
+
+Materials are in the content browser (§2). Spawn, intro and light of the start are the scene's
+(§4.1).
 
 ## 9. Architecture
 
@@ -378,11 +406,11 @@ Everything that changes data goes through `doc/`, so it can be tested without a 
 | Rust | 1.92 is installed and above the minimum `wgpu` 29 declares (1.87) |
 | Trade-off | `imgui-rs` is the long-established binding, but its last release (May 2024) carries an old Dear ImGui. Its API is kept inside `ui/` and `app`, to limit the cost of a change |
 | Native file dialogs | `rfd` 0.18, without blocking the window |
-| Rendering | each view draws into a texture shown by ImGui; textured faces with nearest filtering and the project's sun; fog optional |
+| Rendering | each view draws into a texture shown by ImGui; textured faces with nearest filtering and the scene's sun; fog optional |
 | Geometry | the same rules as the compiler (terrain diagonal, side faces, volume faces and texture mapping), shared code rather than a copy |
 | Redraw | only on input or change, to leave the CPU idle |
 | Undo | snapshots of the edited document; an operation touching several files is one step |
-| Validation | the compiler as a library. It stops at its first error until M9 |
+| Validation | the compiler as a library, which collects its errors (`formats/src/errors.rs`) |
 | Written files | one canonical layout close to today's (one entity, vertex or face per line). The first save of a hand-written file reformats it |
 | Settings | recent projects in the user's configuration directory, nothing in the project |
 
@@ -395,13 +423,12 @@ Everything that changes data goes through `doc/`, so it can be tested without a 
 | R1 | `formats` crate with writing | saving any file | M1 |
 | R2 | object files in subfolders | map blocks | M6 |
 | R4 | all errors, each with file and position | Problems tab | M9 |
-| R5 | cache of textures and font | only if validation proves slow | M9 |
+| R5 | cache of textures and font | not done: the city compiles in 0.28 s (dev Mac, release) | - |
 
 **C code** (reported only; each needs the owner's separate approval):
 
 | Id | Change | Without it |
 |---|---|---|
-| C1 | `main.c` options to start at a scene, position and angle | Run starts at an existing spawn |
 | C2 | collision volumes as any convex solid | vertex and clipping on volumes keep upright prisms |
 | C3 | horizontal faces honouring their texture coordinates (the renderer takes them from world X/Z) | no shift or rotation on floors and roofs |
 | C4 | actor, vehicle and weapon types as data | they stay edited in C |
@@ -442,4 +469,4 @@ Each milestone leaves a usable program, builds, passes the tests, and updates th
 | M6 Map blocks | blocks in a map, grouping, the base of zones, R2 | a building drawn in the map blocks the player | doc, tools |
 | M7 Gamestates | the editor of §6 | `story` and its missions can be rebuilt | doc, ui |
 | M8 Timelines | cinematics, character animations | `intro` and the `walk` animation can be rebuilt | timeline, views |
-| M9 Finish | Project Settings, R4, R5, Run from the camera if C1 exists, check by hand on Windows and Linux | a small game can be made without editing a JSON file | settings, diagnostics, platforms |
+| M9 Finish | Project Settings, folders, new projects, R4, Run game, Run from the camera; check by hand on Windows and Linux | a small game can be made without editing a JSON file | settings, diagnostics, platforms |

@@ -37,6 +37,12 @@ pub struct IrScene {
     pub spawns: Vec<(String, IrSpawn)>,
     /// Follow camera distance, 16.16 metres; 0 = the game's default.
     pub camera_dist: i32,
+    /// Unit vector pointing towards the sun, 16.16.
+    pub sun_dir: [i32; 3],
+    /// Ambient light, 0–255.
+    pub ambient: u8,
+    /// Its light is not the one of the faces of the meshes.
+    pub relight: bool,
 }
 
 /// The packed shade LUT (`e_palette.shade` / `rows`, see `palette.rs`): the rows
@@ -74,10 +80,6 @@ pub struct IrGame {
     pub palette_used: usize,
     /// One shade LUT per distinct fog colour (scenes without fog share the first).
     pub luts: Vec<IrLut>,
-    /// Unit vector pointing towards the sun, 16.16.
-    pub sun_dir: [i32; 3],
-    /// Ambient light, 0–255.
-    pub ambient: u8,
     pub textures: Vec<IrTexture>,
     pub materials: Vec<IrMaterial>,
     pub meshes: Vec<IrMesh>,
@@ -85,6 +87,8 @@ pub struct IrGame {
     /// Terrain materials of every scene (for `data.h` names; cells store the material).
     pub grounds: Vec<IrGround>,
     pub player_prefab: u16,
+    /// The prefab of each role of `classes.json` (`DATA_OBJECT_<ROLE>`).
+    pub roles: Vec<(String, Option<u16>)>,
     /// The project's font, if it names one.
     pub font: Option<IrFont>,
     /// `(name, text)` in alphabetical order (`DATA_TEXT_<NAME>`).
@@ -93,7 +97,7 @@ pub struct IrGame {
     pub cutscenes: Vec<IrCutscene>,
     /// Event names of the cutscenes, alphabetical (`DATA_EVENT_<NAME>`).
     pub events: Vec<String>,
-    /// The cutscene played when the game starts (`start.cutscene`).
+    /// The cutscene played when the game starts (`start.cutscene` of its scene).
     pub intro: Option<usize>,
     /// The entities and the gamestates; without entities there is no logic.
     pub logic: IrLogic,

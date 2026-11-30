@@ -13,6 +13,7 @@ use crate::ir::{
 use crate::map;
 use crate::source::CutsceneSource;
 use crate::source::cutscene::{Actor, Cutscene};
+use crate::source::errors::Errors;
 use crate::source::file::check_name;
 
 /// The actor that stands for the player's character.
@@ -56,11 +57,13 @@ pub fn build_all(
         bail!("too many cutscenes or events");
     }
     let mut out = Vec::new();
+    let mut errors = Errors::default();
     for CutsceneSource { name, path, scene, cutscene } in sources {
         let c = build(name, cutscene, *scene, &events, ctx)
-            .with_context(|| format!("cutscene {name:?} ({})", path.display()))?;
-        out.push(c);
+            .with_context(|| format!("cutscene {name:?} ({})", path.display()));
+        out.extend(errors.take(c));
     }
+    errors.finish()?;
     Ok((out, events))
 }
 

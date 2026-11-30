@@ -21,6 +21,7 @@ use crate::light::Lighting;
 use crate::map::Sphere;
 use crate::pvs::PrefabBox;
 use crate::source::ObjectSource;
+use crate::source::errors::Errors;
 use crate::source::object::{BOX_LOD_MIN_TRIS, FarMesh, MeshDef, Object};
 use crate::source::volume::Volume;
 
@@ -56,53 +57,62 @@ impl Prefabs {
     /// start scene: an object that vanishes before it gets a warning.
     pub fn build(objects: Vec<ObjectSource>, fog_end_m: f64, res: &mut Resources) -> Result<Self> {
         let mut prefabs = Self::default();
-        for ObjectSource { name, path, object } in objects {
-            let ctx = || format!("object {name:?} ({})", path.display());
-
-            let full = full_mesh(&name, &object, res).with_context(ctx)?;
-            let impostor_material = mean_material(&name, &full, res)?;
-            let far = match object.far().with_context(ctx)? {
-                FarMesh::None => None,
-                FarMesh::Auto
-                    if full.faces.len() > BOX_LOD_MIN_TRIS && object.lod[1] > object.lod[0] =>
-                {
-                    let label = format!("{name} box");
-                    mesh::box_mesh(&label, full.bmin, full.bmax, impostor_material, &res.light)?
-                }
-                FarMesh::Auto => None,
-                FarMesh::Mesh(def) => {
-                    Some(authored_far_mesh(&name, &def, &full, res).with_context(ctx)?)
-                }
-            };
-            if object.lod[2] < fog_end_m {
-                res.library.warnings.push(format!(
-                    "object {name:?}: its last LOD depth {} m is below the full-fog depth \
-                     {fog_end_m} m (fog.end, or the draw distance {DRAW_DISTANCE_M} m without \
-                     fog), so it vanishes before full fog (pop-out)",
-                    object.lod[2]
-                ));
-            }
-            prefabs.volumes.push(object.checked_volumes().with_context(ctx)?);
-
-            let mesh_full = prefabs.add_mesh(full);
-            let character =
-                character::build(&name, &object, res, &mut prefabs.meshes).with_context(ctx)?;
-            let impostor = impostor::build(&name, &object, res).with_context(ctx)?;
-            let mesh_box = far.map(|m| prefabs.add_mesh(m));
-            prefabs.list.push(IrPrefab {
-                name,
-                mesh_full,
-                mesh_box,
-                lod_dist: object.lod.map(to_fx),
-                impostor_material,
-                character,
-                impostor,
-            });
+        let mut errors = Errors::default();
+        for o in objects {
+            errors.take(prefabs.add(o, fog_end_m, res));
         }
+        errors.finish()?;
         if prefabs.list.len() > usize::from(u16::MAX) {
             bail!("too many objects");
         }
         Ok(prefabs)
+    }
+
+    fn add(&mut self, o: ObjectSource, fog_end_m: f64, res: &mut Resources) -> Result<()> {
+        let prefabs = self;
+        let ObjectSource { name, path, object } = o;
+        let ctx = || format!("object {name:?} ({})", path.display());
+
+        let full = full_mesh(&name, &object, res).with_context(ctx)?;
+        let impostor_material = mean_material(&name, &full, res)?;
+        let far = match object.far().with_context(ctx)? {
+            FarMesh::None => None,
+            FarMesh::Auto
+                if full.faces.len() > BOX_LOD_MIN_TRIS && object.lod[1] > object.lod[0] =>
+            {
+                let label = format!("{name} box");
+                mesh::box_mesh(&label, full.bmin, full.bmax, impostor_material, &res.light)?
+            }
+            FarMesh::Auto => None,
+            FarMesh::Mesh(def) => {
+                Some(authored_far_mesh(&name, &def, &full, res).with_context(ctx)?)
+            }
+        };
+        if object.lod[2] < fog_end_m {
+            res.library.warnings.push(format!(
+                "object {name:?}: its last LOD depth {} m is below the full-fog depth \
+                 {fog_end_m} m (fog.end, or the draw distance {DRAW_DISTANCE_M} m without \
+                 fog), so it vanishes before full fog (pop-out)",
+                object.lod[2]
+            ));
+        }
+        prefabs.volumes.push(object.checked_volumes().with_context(ctx)?);
+
+        let mesh_full = prefabs.add_mesh(full);
+        let character =
+            character::build(&name, &object, res, &mut prefabs.meshes).with_context(ctx)?;
+        let impostor = impostor::build(&name, &object, res).with_context(ctx)?;
+        let mesh_box = far.map(|m| prefabs.add_mesh(m));
+        prefabs.list.push(IrPrefab {
+            name,
+            mesh_full,
+            mesh_box,
+            lod_dist: object.lod.map(to_fx),
+            impostor_material,
+            character,
+            impostor,
+        });
+        Ok(())
     }
 
     fn add_mesh(&mut self, m: IrMesh) -> u16 {

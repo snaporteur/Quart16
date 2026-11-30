@@ -4,14 +4,17 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
 use imgui::Ui;
+use tinyengine_formats::cutscene::Cutscene;
 use tinyengine_formats::file::Ordered;
 use tinyengine_formats::project::{Material, ProjectFile};
+use tinyengine_formats::scene::Spawn;
+use tinyengine_formats::{Options, Place, StartAt};
 
 use super::dialogs::{After, Dialog};
 use super::map::Tool;
 use super::shell::Panel;
 use super::{Editor, Keys, Pick};
-use crate::check::run;
+use crate::check::{Problem, run};
 use crate::doc::content::{Content, Image};
 use crate::doc::gamestate;
 use crate::doc::map::Key;
@@ -49,6 +52,9 @@ impl Editor {
                 self.grid = grid::coarser(self.grid);
             }
         }
+        if keys.run_game {
+            self.run_game();
+        }
         if keys.run {
             self.run_map(true);
         }
@@ -80,7 +86,7 @@ impl Editor {
     /// Opens what the command line or the system names: a project, or a file of one.
     pub fn open_path(&mut self, path: &Path) -> Result<()> {
         let file = path.file_name().and_then(|f| f.to_str()).unwrap_or_default();
-        if file == "project.json" || file.ends_with(".project.json") {
+        if file == "project.json" {
             return self.open_project(path);
         }
         if self.project.is_none() {
@@ -125,7 +131,9 @@ impl Editor {
         self.models.clear();
         self.problems.clear();
         self.active = None;
-        self.docs.open(&p.materials, false)?;
+        self.show_folder(None);
+        self.settings_ui = Default::default();
+        self.docs.open(&p.path, false)?;
         self.settings.add_recent(&p.path);
         self.project = Some(p);
         self.check();
@@ -152,7 +160,22 @@ impl Editor {
             self.dialog = found.map(|(name, m)| Dialog::material(Some(name), m));
             return;
         }
-        let r = self.open_tab(&p.file(asset));
+        let file = p.file(asset);
+        if asset.kind == AssetKind::Cutscene {
+            let scene =
+                Cutscene::read(&file).map(|c| Asset { kind: AssetKind::Scene, name: c.scene });
+            if let Some(scene) = self.report(scene) {
+                let path = self.project.as_ref().map(|p| p.file(&scene)).unwrap_or_default();
+                let r = self.open_tab(&path);
+                if self.report(r).is_some()
+                    && let Some(id) = self.select
+                {
+                    self.show_cutscene(id, &asset.name);
+                }
+            }
+            return;
+        }
+        let r = self.open_tab(&file);
         self.report(r);
     }
 
@@ -161,6 +184,8 @@ impl Editor {
         let r = match pick {
             Pick::Project => self.open_project(path),
             Pick::ImportTexture => self.import_texture(path),
+            Pick::ImportFont => self.import_font(path),
+            Pick::NewProject => self.new_project(path),
             Pick::ReplaceTexture(id) => self.replace_texture(id, path),
         };
         self.report(r);
@@ -171,6 +196,29 @@ impl Editor {
         let asset = files::import_texture(p, path)?;
         self.refresh()?;
         self.open_asset(&asset);
+        Ok(())
+    }
+
+    fn import_font(&mut self, path: &Path) -> Result<()> {
+        let Some(p) = &self.project else { return Ok(()) };
+        files::import_font(p, path)?;
+        self.refresh()
+    }
+
+    pub(super) fn ask_new_project(&mut self) {
+        self.flush_gamestates();
+        match self.docs.dirty().next() {
+            Some(_) => self.dialog = Some(Dialog::Unsaved(After::NewProject)),
+            None => self.pick = Some(Pick::NewProject),
+        }
+    }
+
+    /// Makes a project in an empty folder of the engine's, and opens it.
+    pub(super) fn new_project(&mut self, dir: &Path) -> Result<()> {
+        run::root(dir).context("a project is made in the folder of the engine")?;
+        let path = files::new_project(dir)?;
+        self.open_project(&path)?;
+        self.open_asset(&Asset { kind: AssetKind::Scene, name: "main".into() });
         Ok(())
     }
 
@@ -236,12 +284,12 @@ impl Editor {
     /// The files on the disk changed: lists the assets again and checks the project.
     pub(super) fn refresh(&mut self) -> Result<()> {
         if let Some(p) = &self.project {
-            // The classes or the chain of `extends` may have changed as well.
-            let images = p.images.clone();
+            // The classes may have changed as well.
+            let (images, new_in) = (p.images.clone(), p.new_in.clone());
             let mut p = Project::open(&p.path)?;
-            p.images = images;
+            (p.images, p.new_in) = (images, new_in);
             p.rescan()?;
-            self.docs.open(&p.materials, false)?;
+            self.docs.open(&p.path, false)?;
             self.project = Some(p);
         }
         self.check();
@@ -293,38 +341,71 @@ impl Editor {
         self.maps.insert(id, state);
     }
 
-    /// Saves, then builds the game and, with `play`, starts it in the open scene: at the selected spawn, else at
-    /// `start`, else at the first one.
+    /// Saves, then builds the game of the project as it is and starts it.
+    pub(super) fn run_game(&mut self) {
+        if self.project.is_some() && !self.runner.running() && self.save_all() {
+            self.print("Run the game");
+            self.launch(None, true);
+        }
+    }
+
+    /// Saves, then builds the game and, with `play`, starts it in the open scene: at the selected
+    /// spawn, else at the default one.
     pub(super) fn run_map(&mut self, play: bool) {
         let Some(id) = self.active else { return };
         if self.runner.running() || !self.save_all() {
             return;
         }
-        let (Some(s), Some(p), Some(d)) = (self.scene(id), &self.project, self.docs.get(id)) else {
-            return;
-        };
-        let name = d.title.trim_end_matches(".scene").to_string();
+        let Some(s) = self.scene(id) else { return };
         let selected = self.maps.get(&id).and_then(|m| match &m.selection[..] {
             [Key::Spawn(n)] => Some(n.clone()),
             _ => None,
         });
-        let spawns = &s.file.spawns;
-        let start = || spawns.contains_key("start").then(|| "start".to_string());
-        let Some(spawn) = selected.or_else(start).or_else(|| spawns.keys().next().cloned()) else {
+        if s.file.spawns.is_empty() {
             self.dialog = Some(Dialog::Error("The scene has no spawn to start at".into()));
             return;
-        };
-        let r = run::write_project(&p.path, &name, &spawn);
-        if let Some(project) = self.report(r) {
-            match play {
-                true => self.print(&format!("Run {name} at {spawn}")),
-                false => self.print(&format!("Build {name}")),
-            }
-            self.building = !play;
-            self.shown_panels[Panel::Console as usize] = true;
-            self.front = Some(Panel::Console);
-            self.runner.start(project, play.then(Vec::new), self.wake.clone());
         }
+        let place = selected.map_or(Place::Default, Place::Spawn);
+        let start = StartAt { scene: s.name.clone(), place };
+        self.print(&format!("{} {start}", if play { "Run" } else { "Build" }));
+        self.launch(Some(start), play);
+    }
+
+    /// Same as Run map, with the player under the free camera.
+    pub(super) fn run_camera(&mut self) {
+        let Some(id) = self.active else { return };
+        let Some(s) = self.scene(id) else { return };
+        if self.runner.running() {
+            return;
+        }
+        let Some(v) = self.views.iter().find(|v| v.0 == id) else { return };
+        let free = v.1.free();
+        let (eye, ahead) = (free.pos, free.forward());
+        let yaw = (-ahead.x).atan2(-ahead.z);
+        let [w, h] = s.file.size.map(|v| v as f32 * 2.0);
+        if !(0.0..w).contains(&eye.x) || !(0.0..h).contains(&eye.z) {
+            self.dialog = Some(Dialog::Error("The camera is outside of the map".into()));
+            return;
+        }
+        if !self.save_all() {
+            return;
+        }
+        let pos = vec![f64::from(eye.x), f64::from(eye.z)];
+        let place = Place::At(Spawn { pos, yaw: f64::from(yaw.to_degrees()).rem_euclid(360.0) });
+        let start = StartAt { scene: s.name.clone(), place };
+        self.print(&format!("Run {start}"));
+        self.launch(Some(start), true);
+    }
+
+    fn launch(&mut self, start: Option<StartAt>, play: bool) {
+        let Some(p) = &self.project else { return };
+        // Every scene: a door of the open one may lead to a scene the game does not have.
+        let scenes = start.as_ref().map(|_| p.names(AssetKind::Scene));
+        let game = run::Game { project: p.path.clone(), options: Options { start, scenes } };
+        self.building = !play;
+        self.shown_panels[Panel::Console as usize] = true;
+        self.front = Some(Panel::Console);
+        self.runner.start(game, play.then(Vec::new), self.wake.clone());
     }
 
     pub(super) fn poll_run(&mut self) {
@@ -353,6 +434,10 @@ impl Editor {
     pub(super) fn poll_check(&mut self) {
         let Some((report, again)) = self.checker.poll() else { return };
         self.problems = report.problems;
+        let folders = self.project.iter().flat_map(|p| p.folder_problems());
+        let problem = |text| Problem { error: false, text, file: None, entity: None, cell: None };
+        self.problems.extend(folders.map(problem));
+        self.settings_ui.size = report.size;
         self.print(&report.log);
         if again {
             self.check();
@@ -370,7 +455,7 @@ impl Editor {
 
     /// Closes a tab without saving.
     pub(super) fn close(&mut self, id: usize) {
-        let materials = self.project.as_ref().map(|p| p.materials.clone());
+        let materials = self.project.as_ref().map(|p| p.path.clone());
         let mut r = Ok(());
         match self.docs.get_mut(id) {
             Some(d) if Some(&d.path) == materials.as_ref() => {
@@ -408,6 +493,7 @@ impl Editor {
         match after {
             After::Close(id) => self.close(id),
             After::Quit => self.quit = true,
+            After::NewProject => self.pick = Some(Pick::NewProject),
             After::OpenProject(None) => self.pick = Some(Pick::Project),
             After::OpenProject(Some(p)) => {
                 let r = self.open_project(&p);
@@ -416,27 +502,36 @@ impl Editor {
         }
     }
 
-    /// The materials, with the changes that are not saved.
-    pub(super) fn materials(&self) -> Vec<(String, Material)> {
-        let doc = self.project.as_ref().and_then(|p| {
-            let d = self.docs.list.iter().find(|d| d.path == p.materials)?;
-            match &*d.history.now {
-                Content::Project(f) => f.materials.clone(),
-                _ => None,
+    /// The project file, with the changes that are not saved.
+    pub(super) fn settings_file(&self) -> Option<ProjectFile> {
+        let p = self.project.as_ref()?;
+        let d = self.docs.list.iter().find(|d| d.path == p.path)?;
+        match &*d.history.now {
+            Content::Project(f) => Some(f.clone()),
+            _ => None,
+        }
+    }
+
+    /// Changes the project file: one step to undo in its tab.
+    pub(super) fn edit_settings(&mut self, f: impl FnOnce(&mut ProjectFile)) {
+        let Some(p) = &self.project else { return };
+        let Some(d) = self.docs.list.iter_mut().find(|d| d.path == p.path) else { return };
+        d.history.edit(|c| {
+            if let Content::Project(p) = c {
+                f(p);
             }
         });
-        doc.map(|m| m.0).unwrap_or_default()
+    }
+
+    /// The materials, with the changes that are not saved.
+    pub(super) fn materials(&self) -> Vec<(String, Material)> {
+        let file = self.settings_file();
+        file.and_then(|f| f.materials).map(|m| m.0).unwrap_or_default()
     }
 
     /// Changes the materials: one step to undo in the project's tab.
     pub(super) fn edit_materials(&mut self, f: impl FnOnce(&mut Vec<(String, Material)>)) {
-        let Some(p) = &self.project else { return };
-        let Some(d) = self.docs.list.iter_mut().find(|d| d.path == p.materials) else { return };
-        d.history.edit(|c| {
-            if let Content::Project(ProjectFile { materials, .. }) = c {
-                f(&mut materials.get_or_insert_with(Ordered::default).0);
-            }
-        });
+        self.edit_settings(|p| f(&mut p.materials.get_or_insert_with(Ordered::default).0));
     }
 
     /// An operation on the files of the project. Everything is saved, and every document is

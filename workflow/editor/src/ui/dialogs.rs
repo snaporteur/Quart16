@@ -24,6 +24,7 @@ pub enum After {
     Quit,
     /// The file to open, or the system's dialog.
     OpenProject(Option<PathBuf>),
+    NewProject,
 }
 
 #[derive(Clone)]
@@ -33,6 +34,9 @@ pub enum Dialog {
     /// A document whose file was changed by another program.
     Changed(usize),
     New(AssetKind, String),
+    /// In a folder, and of a folder.
+    NewFolder(PathBuf, String),
+    RenameFolder(PathBuf, String),
     Duplicate(Asset, String),
     Rename(Asset, String),
     /// The asset and the files that name it.
@@ -114,6 +118,8 @@ impl Dialog {
             Dialog::Unsaved(_) => "Unsaved changes".into(),
             Dialog::Changed(_) => "File changed".into(),
             Dialog::New(k, _) => format!("New {}", k.singular()),
+            Dialog::NewFolder(..) => "New folder".into(),
+            Dialog::RenameFolder(..) => "Rename the folder".into(),
             Dialog::Duplicate(a, _) => format!("Duplicate {}", a.name),
             Dialog::Rename(a, _) => format!("Rename {}", a.name),
             Dialog::Delete(a, _) => format!("Delete {}", a.name),
@@ -390,6 +396,10 @@ impl Editor {
                 "Create",
                 move |name| Dialog::New(kind, name),
                 move |e, name| {
+                    if kind == AssetKind::Text {
+                        e.new_text(name);
+                        return;
+                    }
                     // A plain colour if there is one.
                     let list = e.materials();
                     let plain = list.iter().find(|m| m.1.color.is_some());
@@ -404,6 +414,30 @@ impl Editor {
                     }
                 },
             ),
+            Dialog::NewFolder(parent, name) => {
+                let again = parent.clone();
+                self.named(
+                    ui,
+                    name,
+                    "Create",
+                    move |name| Dialog::NewFolder(again, name),
+                    move |e, name| {
+                        if e.file_operation(|p| files::create_folder(p, &parent, &name).map(drop)) {
+                            e.show_folder(Some(parent.join(name)));
+                        }
+                    },
+                )
+            }
+            Dialog::RenameFolder(path, name) => {
+                let again = path.clone();
+                self.named(
+                    ui,
+                    name,
+                    "Rename",
+                    move |name| Dialog::RenameFolder(again, name),
+                    move |e, name| e.rename_folder(&path, &name),
+                )
+            }
             Dialog::Duplicate(asset, name) => {
                 let again = asset.clone();
                 self.named(
@@ -443,12 +477,16 @@ impl Editor {
                     ui.text(format!("{} file(s) name it and will not compile:", users.len()));
                     users.iter().take(12).for_each(|u| ui.bullet_text(u));
                 }
-                if asset.kind != AssetKind::Material {
+                if !matches!(asset.kind, AssetKind::Material | AssetKind::Text) {
                     ui.text("Everything is saved first. This cannot be undone.");
                 }
                 if button(ui, "Delete") {
                     return act(move |e| {
-                        if asset.kind == AssetKind::Material {
+                        if asset.kind == AssetKind::Text {
+                            e.edit_settings(|p| {
+                                p.texts.iter_mut().for_each(|t| t.0.retain(|x| x.0 != asset.name));
+                            });
+                        } else if asset.kind == AssetKind::Material {
                             e.edit_materials(|m| m.retain(|x| x.0 != asset.name));
                         } else {
                             e.file_operation(|p| files::delete(p, &asset));
@@ -667,6 +705,19 @@ impl Editor {
             return Step::Close;
         }
         Step::Stay(Dialog::Material(f))
+    }
+
+    fn new_text(&mut self, name: String) {
+        self.flush_settings();
+        let taken =
+            self.settings_file().and_then(|f| f.texts).is_some_and(|t| t.get(&name).is_some());
+        if taken {
+            self.dialog = Some(Dialog::Error(format!("there is already a text named {name:?}")));
+            return;
+        }
+        self.edit_settings(|p| {
+            p.texts.get_or_insert_with(Default::default).0.push((name, String::new()));
+        });
     }
 
     /// Adds or changes a material, unless it would stay the same.

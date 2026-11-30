@@ -18,7 +18,9 @@ recompiles changed assets.
 |---|---|---|
 | Change the fog (start, end, colour, off) | `environment.fog` in `assets/scenes/city.scene.json` | rebuild |
 | Change the sky colour | `environment.sky` in the scene file | rebuild |
-| Change the sun or the ambient light | `sun` in `assets/project.json` | rebuild |
+| Change the sun or the ambient light of a scene | `environment.sun` of the scene (Map properties) | rebuild |
+| Change which object is the player, the car, a weapon… | `objects` in `assets/project.json` (Project Settings > Objects); a new role: `objects` in `classes.json`, then `DATA_OBJECT_<ROLE>` in `g_defs.c` | rebuild. Sizes and driving stay in `g_defs.h` |
+| Start a gamestate | `gamestates` in `project.json` (global) or `start.gamestates` of a scene | rebuild |
 | Move the player spawn point | `spawns.start` in `assets/scenes/city.scene.json` (`yaw` in degrees counter-clockwise, 0 = north); `start` in `assets/project.json` names the scene and the spawn | rebuild |
 | Change walk, run and jump speeds, character size, health | `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h` | rebuild |
 | Change the follow camera | `G_CAM_*` (on foot), `G_VEH_CAM_*` (driving) in `game/g_defs.h`; elevations, lag rates, clearance in `g_camera_config` (`game/g_defs.c`); a scene's distance: `camera` in its file | rebuild, `test_game` |
@@ -43,7 +45,7 @@ recompiles changed assets.
 |---|---|---|
 | Write or change a cutscene | `assets/cutscenes/<name>.cutscene.json` ([formats](formats.md#6-cutscene-file); `intro` and `talk` are the examples); start it with `g_cutscene_play(e, DATA_CUTSCENE_<NAME>)` | rebuild |
 | React to a cutscene event, chain cutscenes | `cutscene_event` and `point_cutscene` entities in the scene file ([formats §9](formats.md#9-entities-classes-and-loadgroups)); in C, `g_cut_on_event`, `g_cut_on_end` | rebuild, `test_cutscene` |
-| Change or remove the intro | `start.cutscene` in `assets/project.json`, `assets/cutscenes/intro.cutscene.json` | rebuild; `test_city` (`the_city_starts_with_its_intro`) |
+| Change or remove the intro | `start.cutscene` in `assets/scenes/city.scene.json`, `assets/cutscenes/intro.cutscene.json` | rebuild; `test_city` (`the_city_starts_with_its_intro`) |
 | Change what the game does during a cutscene | `g_cutscene_play`, `g_cutscene_update` in `g_cutscene.c` | rebuild, `test_cutscene` |
 | Change the cutscene buttons or the subtitle look | `E_CUTSCENE_BTN_*` in `engine/e_engine.h`; `E_SUBTITLE_*` in `engine/core/e_config.h` (box width also in `SUBTITLE_W`, `compiler/cutscene.rs`); drawing in `e_cut_draw_line` (`engine/play/e_cutscene.c`) | rebuild |
 | Write a cutscene in C | the `e_cutscene` structs (`engine/e_assets.h`), `e_cutscene_play_data` and the loop documented above `e_cutscene_play` in `e_engine.h` | rebuild |
@@ -188,11 +190,13 @@ The source formats (`workflow/formats/src/`), shared by the compiler and the edi
 
 | File | Role |
 |---|---|
-| `lib.rs` | `Sources` (a whole project, for the compiler), the limits shared with the engine |
-| `project.rs`, `scene.rs`, `object.rs`, `volume.rs`, `character.rs`, `cutscene.rs`, `logic.rs` | the types, readers and per-file checks. `ProjectFile`, `SceneFile`, `GroupFile` are the files as written; `Project` (`extends` followed) and `Scene` (with its groups and grids) are what the compiler uses |
+| `lib.rs` | `Sources` (a whole project, for the compiler), `Options` and `StartAt` (another start), the limits shared with the engine |
+| `project.rs`, `scene.rs`, `object.rs`, `volume.rs`, `character.rs`, `cutscene.rs`, `logic.rs` | the types, readers and per-file checks. `ProjectFile`, `SceneFile`, `GroupFile` are the files as written; `Project` (checked) and `Scene` (with its groups and grids) are what the compiler uses |
 | `terrain.rs`, `pgm.rs` | the terrain grids, read and written |
 | `write.rs` | the canonical layout of the written files; saving in one step |
-| `file.rs` | JSON, names, folder scanning |
+| `file.rs` | JSON, names, scanning one folder |
+| `tree.rs` | the files in any folder of the assets, `folder.json` |
+| `errors.rs` | several errors in one: **a new pass collects its errors with it** |
 
 To add a key to a file: the type (with `skip_serializing_if` for a default), the checks next to
 it, the compiler pass, [formats](formats.md).
@@ -211,7 +215,8 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `doc/map.rs` | the operations on a scene: move, turn, add, copy, loadgroups, resize |
 | `doc/terrain.rs` | the displacement brush, painting cells, steep cells |
 | `doc/object.rs` | modelling: blocks, cutting, vertices, faces, texture mapping, collisions |
-| `doc/files.rs` | create, duplicate, rename, delete, import |
+| `doc/files.rs` | create, duplicate, rename, move, delete, import; folders; new projects |
+| `ui/project.rs` | the Project Settings tab |
 | `check/mod.rs`, `check/run.rs` | the background check with the compiler; building and running the game |
 | `settings.rs` | the recent projects |
 | `geom/camera.rs`, `geom/grid.rs` | view cameras (axes of each view, zoom, pan, look), grid steps and lines |

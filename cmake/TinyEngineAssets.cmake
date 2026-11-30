@@ -4,10 +4,11 @@
 # tinyengine_compiler, executable E_ASSET_COMPILER). It runs on the build
 # machine, in native and cross builds alike.
 #
-#   e_add_assets(<name> <project.json>)
+#   e_add_assets(<name> <project.json> [START <start>] [SCENES <a,b>])
 #       Generates ${E_GENERATED_DIR}/<name>/data.c and data.h from an asset
-#       project file; the files next to it (scenes/, objects/, textures/...) are
-#       its inputs. Defines the target tinyengine_assets_<name> and appends the
+#       project file; the files of its folder and subfolders are its inputs. START
+#       and SCENES replace the start and the scenes of the project (the options
+#       --start and --scenes of the compiler). Defines the target tinyengine_assets_<name> and appends the
 #       output directory to the global property E_DATASET_DIRS.
 #       A target that compiles or includes the files must call
 #       add_dependencies(<target> tinyengine_assets_<name>), and must be defined
@@ -37,32 +38,47 @@ function(e_tracked_files out_var manifest title)
     set(${out_var} "${files}" PARENT_SCOPE)
 endfunction()
 
-# <project.json> -> its absolute path, its directory and its file name.
-function(e_asset_project project out_file out_dir out_name)
+# <project.json> -> its absolute path and its directory.
+function(e_asset_project project out_file out_dir)
     get_filename_component(file "${project}" ABSOLUTE BASE_DIR "${PROJECT_SOURCE_DIR}")
     if(NOT EXISTS "${file}" OR IS_DIRECTORY "${file}")
         message(FATAL_ERROR "asset project file not found: ${file}")
     endif()
     get_filename_component(dir "${file}" DIRECTORY)
-    get_filename_component(name "${file}" NAME)
     set(${out_file} "${file}" PARENT_SCOPE)
     set(${out_dir} "${dir}" PARENT_SCOPE)
-    set(${out_name} "${name}" PARENT_SCOPE)
 endfunction()
 
 function(e_add_assets name project)
-    e_asset_project("${project}" project_file assets_dir project_name)
+    # Either may be empty, which cmake_parse_arguments warns about.
+    set(arg_START "")
+    set(arg_SCENES "")
+    set(keyword "")
+    foreach(a IN LISTS ARGN)
+        if(a MATCHES "^(START|SCENES)$")
+            set(keyword "${a}")
+        else()
+            set(arg_${keyword} "${a}")
+        endif()
+    endforeach()
+    set(options)
+    if(arg_START)
+        list(APPEND options --start "${arg_START}")
+    endif()
+    if(arg_SCENES)
+        list(APPEND options --scenes "${arg_SCENES}")
+    endif()
+    e_asset_project("${project}" project_file assets_dir)
     set(out_dir "${E_GENERATED_DIR}/${name}")
     set(outputs "${out_dir}/data.c" "${out_dir}/data.h")
     set(manifest "${E_GENERATED_DIR}/${name}.manifest")
-    e_tracked_files(inputs "${manifest}" "project: ${project_file}" "${assets_dir}/*")
+    e_tracked_files(inputs "${manifest}" "project: ${project_file} ${options}" "${assets_dir}/*")
 
     add_custom_command(
         OUTPUT ${outputs}
-        COMMAND "${E_ASSET_COMPILER}" "${assets_dir}" --project "${project_name}"
-                -o "${out_dir}"
+        COMMAND "${E_ASSET_COMPILER}" "${assets_dir}" ${options} -o "${out_dir}"
         DEPENDS "${E_ASSET_COMPILER}" tinyengine_compiler "${manifest}" ${inputs}
-        COMMENT "Compiling the '${name}' assets (${project_name})"
+        COMMENT "Compiling the '${name}' assets (${project_file} ${options})"
         VERBATIM)
     add_custom_target(tinyengine_assets_${name} DEPENDS ${outputs})
     add_dependencies(tinyengine_assets_${name} tinyengine_compiler)
@@ -70,12 +86,11 @@ function(e_add_assets name project)
 endfunction()
 
 function(e_add_asset_report target project)
-    e_asset_project("${project}" project_file assets_dir project_name)
+    e_asset_project("${project}" project_file assets_dir)
     # The compiler always writes its outputs: they go to a scratch directory, so
     # the report never races with, or touches, the files being compiled.
     add_custom_target(${target}
-        COMMAND "${E_ASSET_COMPILER}" "${assets_dir}" --project "${project_name}"
-                -o "${E_GENERATED_DIR}/${target}" --report
+        COMMAND "${E_ASSET_COMPILER}" "${assets_dir}" -o "${E_GENERATED_DIR}/${target}" --report
         COMMENT "Asset report of ${project_file}"
         USES_TERMINAL VERBATIM)
     add_dependencies(${target} tinyengine_compiler)

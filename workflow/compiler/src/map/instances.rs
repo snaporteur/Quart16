@@ -7,6 +7,7 @@ use super::{MapContext, Sphere};
 use crate::ir::{
     CHUNK_SIZE_M, HEIGHT_STEP_M, IrChunk, IrInstance, degrees_to_angle, m_to_8_8, rotate_ypr,
 };
+use crate::source::errors::Errors;
 use crate::source::scene::{Instance, Scene};
 use crate::source::volume::Role;
 
@@ -28,12 +29,15 @@ pub(super) fn place(
     ctx: &MapContext,
 ) -> Result<Placed> {
     let mut slots = Vec::with_capacity(scene.instances.len());
+    let mut errors = Errors::default();
     for inst in &scene.instances {
-        let (chunk, placed) =
-            instance(inst, (cw, ch), ctx).with_context(|| format!("instance {:?}", inst.id))?;
+        let placed =
+            instance(inst, (cw, ch), ctx).with_context(|| format!("instance {:?}", inst.id));
+        let Some((chunk, placed)) = errors.take(placed) else { continue };
         slots.push((chunk, chunks[chunk].instances.len()));
         chunks[chunk].instances.push(placed);
     }
+    errors.finish()?;
 
     for chunk in chunks.iter_mut() {
         if chunk.instances.len() > usize::from(u16::MAX) {

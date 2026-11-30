@@ -762,3 +762,39 @@ E_TEST(ram_does_not_depend_on_the_map_size)
     E_REQUIRE(s != NULL);
     E_CHECK_EQ_INT(s->heap_persistent_used, persistent);
 }
+
+/* A door at yaw 0 in front of the camera, with the light of
+ * `d`: the frame in g_frame. */
+static int render_wall(const e_game_data *d)
+{
+    present_log log;
+    e_engine *e = e_init(d);
+    e_camera *cam;
+    if (e == NULL) return 0;
+    cam = e_engine_camera(e);
+    cam->pos = e_v3(FX(34), FX(4), FX(34));
+    e_camera_look_at(cam, e_v3(FX(28), FX(2), FX(28)));
+    e_draw_prefab(e, DATA_PREFAB_DOOR, e_v3(FX(30), 0, FX(30)), 0);
+    return render_once(e, &log) != NULL;
+}
+
+E_TEST(relight_follows_the_sun_of_the_scene)
+{
+    e_game_data d = g_game_data;
+    E_REQUIRE(render_wall(&d));
+    memcpy(g_ref_frame, g_frame, sizeof g_frame);
+    /* The same sun, computed instead of read. */
+    d.relight = 1;
+    E_REQUIRE(render_wall(&d));
+    E_CHECK(memcmp(g_ref_frame, g_frame, sizeof g_frame) == 0);
+    /* Night: meshes at yaw 0 follow only when told to. */
+    d.ambient = 8;
+    d.sun_dir[0] = d.sun_dir[2] = 0;
+    d.sun_dir[1] = -E_FX_ONE;
+    d.relight = 0;
+    E_REQUIRE(render_wall(&d));
+    memcpy(g_ref_frame, g_frame, sizeof g_frame);
+    d.relight = 1;
+    E_REQUIRE(render_wall(&d));
+    E_CHECK(memcmp(g_ref_frame, g_frame, sizeof g_frame) != 0);
+}

@@ -9,11 +9,12 @@ use anyhow::{Context, Result, bail};
 use serde::Serialize;
 use tinyengine_formats::cutscene::{CUTSCENE_SUFFIX, Cutscene};
 use tinyengine_formats::file::scan;
-use tinyengine_formats::object::{MAP_BLOCKS, OBJECT_SUFFIX, Object};
+use tinyengine_formats::object::{OBJECT_SUFFIX, Object};
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
 use tinyengine_formats::traffic::Traffic;
+use tinyengine_formats::tree::{assets_of, blocks_dir, scan_all};
 use tinyengine_formats::write;
 
 use super::Kind;
@@ -40,9 +41,14 @@ pub struct Scene {
     pub cutscenes: Vec<(String, Cutscene)>,
 }
 
+/// The assets folder a file is in.
+pub fn assets(file: &Path) -> PathBuf {
+    assets_of(file).unwrap_or_else(|| file.parent().unwrap_or(Path::new(".")).to_path_buf())
+}
+
 /// The cutscenes of a scene. One that cannot be read is left to the compiler.
 fn cutscenes(scene: &Path, name: &str) -> Vec<(String, Cutscene)> {
-    let files = scan(&cutscene::folder(scene), CUTSCENE_SUFFIX).unwrap_or_default();
+    let files = scan_all(&assets(scene), CUTSCENE_SUFFIX).unwrap_or_default();
     let read = files.into_iter().filter_map(|(n, p)| Some((n, Cutscene::read(&p).ok()?)));
     read.filter(|c| c.1.scene == name).collect()
 }
@@ -50,8 +56,7 @@ fn cutscenes(scene: &Path, name: &str) -> Vec<(String, Cutscene)> {
 /// The folder of the blocks of a scene file.
 pub fn block_dir(scene: &Path) -> PathBuf {
     let file = scene.file_name().and_then(|f| f.to_str()).unwrap_or_default();
-    let assets = scene.parent().and_then(Path::parent).unwrap_or(Path::new("."));
-    assets.join("objects").join(MAP_BLOCKS).join(file.trim_end_matches(SCENE_SUFFIX))
+    blocks_dir(&assets(scene)).join(file.trim_end_matches(SCENE_SUFFIX))
 }
 
 /// The files of the blocks of a scene file, `(name, path)`.
@@ -226,8 +231,9 @@ impl Content {
                 }
                 for (name, c) in &a.cutscenes {
                     let old = b.cutscenes.iter().find(|o| o.0 == *name).map(|o| &o.1);
-                    std::fs::create_dir_all(cutscene::folder(path))?;
-                    save_json(&cutscene::file(path, name), c, old)?;
+                    let file = cutscene::file(path, name);
+                    std::fs::create_dir_all(file.parent().unwrap_or(Path::new(".")))?;
+                    save_json(&file, c, old)?;
                 }
                 let gone = |o: &&(String, Cutscene)| a.cutscenes.iter().all(|c| c.0 != o.0);
                 for (name, _) in b.cutscenes.iter().filter(gone) {

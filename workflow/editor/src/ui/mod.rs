@@ -12,6 +12,7 @@ mod map;
 mod object;
 mod object_forms;
 mod object_panel;
+mod project;
 mod properties;
 mod shell;
 mod sidebar;
@@ -62,6 +63,7 @@ pub struct Keys {
     /// Movement of the mouse while it is held in place, in points.
     pub look: [f32; 2],
     pub run: bool,
+    pub run_game: bool,
     /// The key pressed with Ctrl (Cmd on macOS), by its character, and whether Shift is held.
     pub shortcut: Option<(char, bool)>,
 }
@@ -71,6 +73,9 @@ pub struct Keys {
 pub enum Pick {
     Project,
     ImportTexture,
+    ImportFont,
+    /// A folder.
+    NewProject,
     /// Of a texture document.
     ReplaceTexture(usize),
 }
@@ -165,6 +170,7 @@ pub struct Editor {
     /// Grid step, metres.
     grid: f32,
     dock: Dock,
+    settings_ui: project::SettingsState,
     dialog: Option<Dialog>,
     /// The form in the window "Properties", and the one in the window Edit Properties opens,
     /// which is empty without a selection.
@@ -239,6 +245,7 @@ impl Editor {
             tiled: false,
             grid: 1.0,
             dock: Dock::default(),
+            settings_ui: project::SettingsState::default(),
             dialog: None,
             inspector: None,
             popup: None,
@@ -283,6 +290,7 @@ impl Editor {
         self.dialogs(ui);
         if ui.is_mouse_released(imgui::MouseButton::Left) {
             self.dragged = None;
+            self.dock.end_drag();
         }
         out.pick = self.pick.take();
         out.quit = self.quit;
@@ -652,7 +660,7 @@ mod tests {
 
     #[test]
     fn materials_are_edited_with_the_history_of_the_project() {
-        let mut d = Driver::new(&["test.project.json"]);
+        let mut d = Driver::new(&["project.json"]);
         d.settle();
         let n = d.editor.materials().len();
         d.editor.dialog = Some(Dialog::new_material());
@@ -738,7 +746,7 @@ mod tests {
         }
 
         fn map() -> Self {
-            let mut d = Self::new(&["test.project.json", "scenes/test.scene.json"]);
+            let mut d = Self::new(&["project.json", "scenes/test.scene.json"]);
             d.settle();
             d
         }
@@ -1185,6 +1193,7 @@ mod tests {
             error: true,
             text: String::new(),
             file: Some(d.dir.join("scenes/test.scene.json")),
+            entity: None,
             cell: Some([4, 7]),
         });
         let out = d.settle();
@@ -1322,7 +1331,7 @@ mod tests {
             tinyengine_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
         file.scenes = None;
         tinyengine_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
-        let c = tinyengine_compiler::compile::compile_project(&d.dir, "project.json").unwrap();
+        let c = tinyengine_compiler::compile::compile(&d.dir).unwrap();
         let k = c.game.scenes.iter().position(|s| s.name == "valley").unwrap();
         assert!(!c.game.scenes[k].roads.lanes.is_empty(), "roads");
         assert!(c.game.scenes[k].map.chunks.iter().any(|c| !c.slopes.is_empty()), "relief");
@@ -1389,7 +1398,7 @@ mod tests {
             tinyengine_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
         file.scenes = None;
         tinyengine_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
-        let c = tinyengine_compiler::compile::compile_project(&d.dir, "project.json").unwrap();
+        let c = tinyengine_compiler::compile::compile(&d.dir).unwrap();
         let town = c.game.scenes.iter().find(|s| s.name == "town").unwrap();
         assert_eq!((town.roads.nodes.len(), town.roads.lanes.len()), (4, 8));
         let walk = |c: &tinyengine_compiler::ir::IrCell| c.flags & 0x40 != 0;
@@ -1896,7 +1905,7 @@ mod tests {
 
     impl Driver {
         fn story() -> Self {
-            let mut d = Self::new(&["test.project.json", "gamestates/story.gamestate.json"]);
+            let mut d = Self::new(&["project.json", "gamestates/story.gamestate.json"]);
             d.settle();
             d
         }
@@ -1917,7 +1926,7 @@ mod tests {
     fn looking_at_gamestates_changes_nothing() {
         use crate::doc::gamestate::Row;
         // A sub-gamestate opens the document of its main one.
-        let mut d = Driver::new(&["test.project.json", "gamestates/mission_01.gamestate.json"]);
+        let mut d = Driver::new(&["project.json", "gamestates/mission_01.gamestate.json"]);
         d.settle();
         assert_eq!(d.active().title, "story.gamestate");
         let id = d.editor.active.unwrap();
@@ -1972,7 +1981,7 @@ mod tests {
     fn a_gamestate_with_a_sub_gamestate_is_made_from_nothing() {
         use crate::doc::gamestate::Row;
         use serde_json::json;
-        let mut d = Driver::new(&["test.project.json"]);
+        let mut d = Driver::new(&["project.json"]);
         d.settle();
         d.editor.dialog = Some(Dialog::New(AssetKind::Gamestate, "quest".into()));
         d.settle();
@@ -2041,13 +2050,15 @@ mod tests {
         d.editor.open_path(&d.dir.join("gamestates/story.gamestate.json")).unwrap();
         d.settle();
         d.press("Started with the game");
+        assert!(d.editor.settings_file().unwrap().gamestates.is_empty(), "its scene starts it");
+        d.press("start test");
         d.editor.select = Some(id);
         d.settle();
         d.gs_at("quest", Row::General);
         d.press("Started with the game");
         d.shortcut('s', true);
         assert!(d.dir.join("gamestates/duel.gamestate.json").is_file());
-        let c = tinyengine_compiler::compile::compile_project(&d.dir, "test.project.json");
+        let c = tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small());
         let c = c.unwrap_or_else(|e| panic!("{e:#}"));
         let names: Vec<_> = c.game.logic.machines.iter().map(|m| m.name.clone()).collect();
         assert_eq!(names, ["quest", "duel"]);
@@ -2218,7 +2229,7 @@ mod tests {
 
     #[test]
     fn an_animation_is_made_and_its_parts_are_turned_in_the_views() {
-        let mut d = Driver::new(&["test.project.json", "objects/player.object.json"]);
+        let mut d = Driver::new(&["project.json", "objects/player.object.json"]);
         d.settle();
         let id = d.editor.active.unwrap();
         d.front(Panel::Animation);
@@ -2281,5 +2292,273 @@ mod tests {
                 .iter()
                 .all(|a| a.name != "wave")
         );
+    }
+
+    fn folder_path(d: &Driver, f: &str) -> PathBuf {
+        d.dir.join(f)
+    }
+
+    /// Drags what is under a point onto another one, in several movements.
+    fn drag_onto(d: &mut Driver, from: Vec2, to: Vec2) {
+        d.drag(MouseButton::Left, from, to - from);
+    }
+
+    #[test]
+    fn folders_are_made_filled_renamed_and_deleted() {
+        let mut d = Driver::new(&["project.json", "scenes/test.scene.json"]);
+        d.settle();
+        let root = d.dir.clone();
+        d.editor.dialog = Some(Dialog::NewFolder(root.clone(), String::new()));
+        d.settle();
+        d.text("world");
+        d.key(Key::Enter);
+        let file = tinyengine_formats::tree::FolderFile::read(&root.join("world/folder.json"));
+        assert_eq!(file.unwrap().id, "world");
+        // A new asset goes to the folder that is shown.
+        d.editor.dialog = Some(Dialog::New(AssetKind::Object, "crate".into()));
+        d.settle();
+        d.press("Create");
+        assert!(root.join("world/crate.object.json").is_file());
+        assert!(d.mark("crate").is_some() && d.mark("pistol").is_none(), "what the folder holds");
+
+        // A scene moves whole, and its open document follows it.
+        d.editor.open_path(&root.join("scenes/test.scene.json")).unwrap();
+        d.press("folder scenes");
+        let (from, to) = (d.find_button("test"), d.find_button("folder world"));
+        drag_onto(&mut d, from, to);
+        for f in ["scene.json", "scene.walk.pgm", "scene.traffic.bin", "mission_01.group.json"] {
+            assert!(root.join(format!("world/test.{f}")).is_file(), "{f}");
+            assert!(!root.join(format!("scenes/test.{f}")).exists(), "{f}");
+        }
+        let doc = d.editor.docs.list.iter().find(|x| x.title == "test.scene").unwrap();
+        assert_eq!(doc.path, folder_path(&d, "world/test.scene.json"));
+        assert!(!doc.changed_on_disk());
+        let id = doc.id;
+        let pos = Vec3::new(30.0, 4.0, 30.0);
+        d.editor.edit_scene(id, |s| {
+            mapdoc::add_spawn(s, "added".into(), pos);
+            s.cutscenes.iter_mut().for_each(|c| c.1.duration += 1.0);
+        });
+        assert!(d.editor.save_all());
+        let text = std::fs::read_to_string(root.join("world/test.scene.json")).unwrap();
+        assert!(text.contains("added") && !root.join("scenes/test.scene.json").exists());
+        assert!(root.join("cutscenes/talk.cutscene.json").is_file(), "the cutscene stays");
+
+        // A folder goes into another one, then is renamed.
+        let (from, to) = (d.find_button("folder cutscenes"), d.find_button("folder world"));
+        drag_onto(&mut d, from, to);
+        assert!(
+            root.join("world/cutscenes/talk.cutscene.json").is_file(),
+            "{:?}",
+            d.editor.dialog.is_some()
+        );
+        d.editor.rename_folder(&root.join("world"), "earth");
+        d.settle();
+        assert!(d.editor.dialog.is_none());
+        assert!(root.join("earth/crate.object.json").is_file());
+        let f = tinyengine_formats::tree::FolderFile::read(&root.join("earth/folder.json"));
+        assert_eq!(f.unwrap().id, "world", "the id stays");
+        let doc = d.editor.docs.get(id).unwrap();
+        assert_eq!(doc.path, folder_path(&d, "earth/test.scene.json"));
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
+        tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
+
+        // What the format needs stays, and a folder that holds something too.
+        let delete = |d: &mut Driver, f: &str| {
+            let path = d.dir.join(f);
+            let ok = d.editor.file_operation(|p| crate::doc::files::delete_folder(p, &path));
+            d.editor.dialog = None;
+            ok
+        };
+        assert!(!delete(&mut d, "earth") && !delete(&mut d, "fonts") && !delete(&mut d, "objects"));
+        let empty = root.join("earth/empty");
+        assert!(d.editor.file_operation(|p| {
+            crate::doc::files::create_folder(p, &root.join("earth"), "empty").map(drop)
+        }));
+        assert!(delete(&mut d, "earth/empty") && !empty.exists());
+        // Into itself, or where it makes no sense.
+        use crate::doc::files::Item;
+        for (item, to) in [
+            (Item::Folder(d.dir.join("earth")), "earth/cutscenes"),
+            (Item::Asset(Asset { kind: AssetKind::Texture, name: "road".into() }), "fonts"),
+            (Item::Folder(d.dir.join("objects")), "earth"),
+        ] {
+            let to = d.dir.join(to);
+            d.editor.move_item(&item, &to);
+            assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))), "{item:?}");
+            d.editor.dialog = None;
+        }
+    }
+
+    #[test]
+    fn gamestates_and_cutscenes_are_edited_in_any_folder() {
+        let mut d = Driver::new(&["project.json"]);
+        d.settle();
+        let far = d.dir.join("a/b");
+        assert!(d.editor.file_operation(|p| {
+            let a = crate::doc::files::create_folder(p, &p.dir, "a")?;
+            crate::doc::files::create_folder(p, &a, "b").map(drop)
+        }));
+        use crate::doc::files::Item;
+        let item = |kind, name: &str| Item::Asset(Asset { kind, name: name.into() });
+        // A sub-gamestate is not listed, but its file moves with the folder it is in.
+        d.editor.move_item(&item(AssetKind::Gamestate, "story"), &far);
+        d.editor.move_item(&item(AssetKind::Cutscene, "talk"), &far);
+        assert!(d.editor.dialog.is_none());
+        d.open(AssetKind::Gamestate, "story");
+        assert_eq!(d.gs().files.len(), 3, "the missions are found where they are");
+        let id = d.editor.active.unwrap();
+        d.editor.docs.get_mut(id).unwrap().history.edit(|c| {
+            let Content::Gamestate(g) = c else { panic!() };
+            g.get_mut("mission_01").unwrap().vars.0[0].1 = 5;
+        });
+        assert!(d.editor.save_all());
+        let text = std::fs::read_to_string(d.dir.join("gamestates/mission_01.gamestate.json"));
+        assert!(text.unwrap().contains("\"kills\": 5"));
+        assert!(!far.join("mission_01.gamestate.json").exists());
+        // Opening a cutscene opens its scene.
+        d.open(AssetKind::Cutscene, "talk");
+        assert_eq!(d.active().title, "test.scene");
+        let id = d.editor.active.unwrap();
+        assert_eq!(d.editor.cutscene(id).unwrap().scene, "test");
+        d.editor.edit_scene(id, |s| s.cutscenes[0].1.duration += 1.0);
+        assert!(d.editor.save_all());
+        assert!(!d.dir.join("cutscenes/talk.cutscene.json").exists());
+        assert!(far.join("talk.cutscene.json").is_file());
+    }
+
+    #[test]
+    fn folders_have_a_colour_and_their_ids_are_unique() {
+        let mut d = Driver::new(&["project.json"]);
+        let path = d.dir.join("objects");
+        assert!(d.editor.file_operation(|p| {
+            crate::doc::files::set_color(p, &path, Some("#5b8c3a".into()))
+        }));
+        let file = tinyengine_formats::tree::FolderFile::read(&path.join("folder.json")).unwrap();
+        assert_eq!((file.id.as_str(), file.color.as_deref()), ("objects", Some("#5b8c3a")));
+        // A folder copied by another program has the id of the first one.
+        std::fs::copy(path.join("folder.json"), d.dir.join("scenes/folder.json")).unwrap();
+        d.editor.focus();
+        d.editor.check();
+        d.wait_check();
+        let p = d.editor.problems.iter().find(|p| p.text.contains("have the id")).unwrap();
+        assert!(!p.error);
+    }
+
+    #[test]
+    fn project_settings_are_edited_undone_and_compiled() {
+        let mut d = Driver::new(&["project.json"]);
+        d.editor.open_settings();
+        d.settle();
+        assert_eq!(d.active().title, "Project Settings");
+        for s in ["Objects", "Texts", "Font", "Budgets", "Classes", "Game"] {
+            d.press(s);
+        }
+        assert!(!d.active().history.dirty(), "looking changes nothing");
+        let file = |d: &Driver| d.editor.settings_file().unwrap();
+        d.press("Every scene");
+        assert_eq!(file(&d).scenes, None);
+        d.press("Every scene");
+        assert_eq!(file(&d).scenes.unwrap(), ["bends", "city", "test", "test_room"]);
+        d.press("box city");
+        assert!(file(&d).scenes.unwrap().contains(&"city".into()), "the start scene stays");
+        d.press("box bends");
+        assert!(!file(&d).scenes.unwrap().contains(&"bends".into()));
+        d.shortcut('z', false);
+        assert!(file(&d).scenes.unwrap().contains(&"bends".into()));
+
+        // A text being typed is one step, and saving takes it.
+        d.press("Texts");
+        let at = d.find_button("text hud_health");
+        d.drag(MouseButton::Left, at, Vec2::ZERO);
+        d.key(Key::End);
+        d.text("XY");
+        assert_eq!(file(&d).texts.unwrap().get("hud_health").unwrap(), "Vie");
+        d.shortcut('s', false);
+        let text = std::fs::read_to_string(d.dir.join("project.json")).unwrap();
+        assert!(text.contains("VieXY"), "{text}");
+        d.key(Key::Enter);
+        d.editor.dialog = Some(Dialog::New(AssetKind::Text, "extra".into()));
+        d.settle();
+        d.press("Create");
+        assert!(file(&d).texts.unwrap().get("extra").is_some());
+        assert!(d.mark("settings problem").is_none());
+        // What the compiler refuses is said at once.
+        d.editor.edit_settings(|f| f.objects.0.retain(|o| o.0 != "player"));
+        assert!(d.mark("settings problem").is_some());
+        d.shortcut('z', false);
+        assert!(d.mark("settings problem").is_none());
+        assert!(d.editor.save_all());
+        tinyengine_compiler::compile::compile(&d.dir).unwrap();
+    }
+
+    #[test]
+    fn a_text_is_renamed_where_it_is_used() {
+        let mut d = Driver::new(&["project.json"]);
+        d.settle();
+        let asset = |n: &str| Asset { kind: AssetKind::Text, name: n.into() };
+        d.editor.dialog = Some(Dialog::Rename(asset("obj_goal"), "goal".into()));
+        d.settle();
+        d.press("Rename");
+        assert!(d.editor.dialog.is_none());
+        let text = std::fs::read_to_string(d.dir.join("project.json")).unwrap();
+        assert!(text.contains("\"goal\"") && !text.contains("obj_goal"));
+        tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
+        // One the C code names stays.
+        d.editor.dialog = Some(Dialog::Rename(asset("hud_health"), "life".into()));
+        d.settle();
+        d.press("Rename");
+        assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))));
+    }
+
+    #[test]
+    fn map_properties_have_the_start_and_the_sun() {
+        let mut d = Driver::map();
+        let id = d.editor.active.unwrap();
+        let s = d.scene();
+        d.editor.dialog = Some(Dialog::Map(Box::new(properties::MapForm::new(id, &s))));
+        d.settle();
+        d.press("OK");
+        assert_eq!(format!("{:?}", d.scene().file), format!("{:?}", s.file), "nothing changes");
+        d.editor.edit_scene(id, |s| {
+            s.file.environment.sun.ambient = 0.9;
+            s.file.start.spawn = Some("from_room".into());
+        });
+        assert!(d.editor.save_all());
+        let c = tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small());
+        let g = c.unwrap().game;
+        assert_eq!(g.start().ambient, 230);
+        assert!(g.scenes.iter().find(|s| s.name == "test_room").unwrap().relight);
+        assert!(d.editor.look(id).is_some());
+    }
+
+    #[test]
+    fn a_new_project_compiles() {
+        let _d = Driver::new(&["project.json"]);
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path().join("game");
+        let path = crate::doc::files::new_project(&dir).unwrap();
+        let c = tinyengine_compiler::compile::compile(&dir).unwrap();
+        assert_eq!((c.game.start().name.as_str(), c.game.prefabs.len()), ("main", 1));
+        assert!(c.warnings.is_empty(), "{:?}", c.warnings);
+        let p = Project::open(&path).unwrap();
+        assert!(p.folder_problems().is_empty() && p.folders.iter().all(|f| f.file.is_some()));
+        assert!(crate::doc::files::new_project(&dir).is_err(), "not empty");
+        assert!(crate::doc::files::new_project(&dir.join("inside")).is_err(), "in a project");
+    }
+
+    #[test]
+    fn every_scene_is_checked_even_out_of_the_game() {
+        let mut d = Driver::new(&["project.json"]);
+        d.wait_check();
+        assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
+        let path = d.dir.join("scenes/test.scene.json");
+        let text = std::fs::read_to_string(&path).unwrap();
+        std::fs::write(&path, text.replacen("\"ramp\"", "\"gone\"", 1)).unwrap();
+        d.editor.check();
+        d.wait_check();
+        let p = d.editor.problems.iter().find(|p| p.error).unwrap().clone();
+        assert_eq!((p.file, p.entity.as_deref()), (Some(path), Some("ramp_001")), "{}", p.text);
     }
 }

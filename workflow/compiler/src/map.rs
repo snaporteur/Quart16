@@ -21,7 +21,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::ir::{CHUNK_CELLS, IrMap, degrees_to_angle, to_fx};
 use crate::light::Lighting;
-use crate::source::scene::Scene;
+use crate::source::scene::{Scene, Spawn};
 use crate::source::volume::Volume;
 
 pub use self::terrain::ground_height;
@@ -105,9 +105,14 @@ pub fn spawn(scene: &Scene, map: &IrMap, name: &str) -> Result<([i32; 3], u16)> 
         let known: Vec<&str> = scene.spawns.keys().map(String::as_str).collect();
         format!("spawn {name:?} is not in the scene (spawns: {})", known.join(", "))
     })?;
+    place(s, map).with_context(|| format!("spawn {name:?}"))
+}
+
+/// A position and a heading in the scene.
+pub fn place(s: &Spawn, map: &IrMap) -> Result<([i32; 3], u16)> {
     let (x, z) = (s.pos[0], s.pos[s.pos.len() - 1]);
-    let ground = ground_height(map, x, z)
-        .with_context(|| format!("spawn {name:?} ({x}, {z}) m is outside the scene"))?;
+    let ground =
+        ground_height(map, x, z).with_context(|| format!("({x}, {z}) m is outside the scene"))?;
     let y = if s.pos.len() == 3 { s.pos[1] } else { ground };
     Ok(([to_fx(x), to_fx(y), to_fx(z)], degrees_to_angle(s.yaw)))
 }

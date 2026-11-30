@@ -1,11 +1,10 @@
 {
-  "format": "tinyengine.scene", "version": 3,
+  "format": "tinyengine.scene", "version": 4,
   "size": [16, 16],
   "pvs": false,
   "environment": {
     "sky": "#303030",
-    "fog": { "enabled": false }
-  },
+    "fog": { "enabled": false }, "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
   "camera": { "distance": 3 },
   "terrain": { "materials": ["concrete"] },
   "spawns": { "start": { "pos": [16, 18], "yaw": 0 } },

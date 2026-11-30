@@ -105,6 +105,7 @@ impl Editor {
         if let Some(_bar) = ui.begin_main_menu_bar() {
             top = ui.window_size()[1];
             self.menus(ui);
+            self.run_buttons(ui);
         }
         let [w, h] = ui.io().display_size;
         let flags = WindowFlags::NO_DECORATION
@@ -274,8 +275,41 @@ impl Editor {
         }
     }
 
+    /// Run game, Build map, Run map and Stop, at the right of the menu bar.
+    fn run_buttons(&mut self, ui: &Ui) {
+        let labels = ["Run game", "Build map", "Run map", "Stop"];
+        let pad = 2.0 * ui.clone_style().frame_padding[0];
+        let width: f32 = labels.iter().map(|l| ui.calc_text_size(l)[0] + pad + 6.0).sum();
+        let x = ui.window_size()[0] - width - 10.0;
+        if x > ui.cursor_pos()[0] {
+            ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
+        }
+        let busy = self.runner.running();
+        let scene = self.active.is_some_and(|id| self.scene(id).is_some());
+        let enabled = [self.project.is_some() && !busy, scene && !busy, scene && !busy, busy];
+        let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
+        for (k, label) in labels.into_iter().enumerate() {
+            let clicked = {
+                let _d = ui.begin_disabled(!enabled[k]);
+                ui.small_button(label)
+            };
+            #[cfg(test)]
+            super::tests::record_item(ui, label);
+            match (clicked, k) {
+                (true, 0) => self.run_game(),
+                (true, 1) => self.run_map(false),
+                (true, 2) => self.run_map(true),
+                (true, _) => self.runner.stop(),
+                _ => {}
+            }
+        }
+    }
+
     fn menus(&mut self, ui: &Ui) {
         if let Some(_m) = ui.begin_menu("File") {
+            if ui.menu_item("New project...") {
+                self.ask_new_project();
+            }
             if ui.menu_item_config("Open project...").shortcut(shortcut("O")).build() {
                 self.ask_project();
             }
@@ -344,11 +378,18 @@ impl Editor {
         if let Some(_m) = ui.begin_menu("Map") {
             let scene = self.active.filter(|&id| self.scene(id).is_some());
             let free = scene.is_some() && !self.runner.running();
+            let any = self.project.is_some() && !self.runner.running();
+            if ui.menu_item_config("Run game").shortcut("F5").enabled(any).build() {
+                self.run_game();
+            }
             if ui.menu_item_config("Build map").enabled(free).build() {
                 self.run_map(false);
             }
             if ui.menu_item_config("Run map").shortcut("F9").enabled(free).build() {
                 self.run_map(true);
+            }
+            if ui.menu_item_config("Run map from the camera").enabled(free).build() {
+                self.run_camera();
             }
             if ui.menu_item_config("Stop").enabled(self.runner.running()).build() {
                 self.runner.stop();
@@ -421,9 +462,8 @@ impl Editor {
         if kind == Kind::Gamestate {
             return self.gamestate_editor(ui, id, area);
         }
-        if !kind.has_views() {
-            message(ui, area, "This editor is not implemented yet");
-            return path;
+        if kind == Kind::Project {
+            return self.project_editor(ui, id, area, input, out);
         }
         let i = self.views.iter().position(|v| v.0 == id).unwrap_or_else(|| {
             self.views.push((id, Views::new()));
@@ -457,6 +497,9 @@ impl Editor {
         ui.set_cursor_screen_pos([x + 40.0, y + 40.0]);
         ui.group(|| {
             let _spacing = ui.push_style_var(StyleVar::ItemSpacing([8.0, 8.0]));
+            if ui.button("New project...") {
+                self.pick = Some(Pick::NewProject);
+            }
             if ui.button("Open project...") {
                 self.pick = Some(Pick::Project);
             }

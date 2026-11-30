@@ -8,23 +8,25 @@
 
 mod scenes;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 
 use anyhow::{Context, Result, bail};
 
 use crate::cutscene;
 use crate::font;
-use crate::ir::{IrCutscene, IrFont, IrGame, IrLut, IrMap, IrScene, to_fx};
+use crate::ir::{IrCutscene, IrFont, IrGame, IrLut, IrMap, IrScene};
 use crate::library::{Library, Materials};
 use crate::light::Lighting;
 use crate::logic;
 use crate::palette;
 use crate::prefab::{Prefabs, Resources};
-use crate::source::project::{DEFAULT_PROJECT, Project};
+use crate::source::errors::Errors;
+use crate::source::logic::Classes;
+use crate::source::project::Project;
 use crate::source::scene::Scene;
 use crate::source::volume::Role;
-use crate::source::{SceneSource, Sources};
+use crate::source::{Options, SceneSource, Sources};
 
 pub use crate::pvs::PvsStats;
 
@@ -42,20 +44,29 @@ pub struct Compiled {
 
 /// Loads, validates and quantizes everything under `assets_dir` (which holds `project.json`).
 pub fn compile(assets_dir: &Path) -> Result<Compiled> {
-    compile_project(assets_dir, DEFAULT_PROJECT)
+    compile_with(assets_dir, &Options::default())
 }
 
-/// Same as [`compile`] with another project file of `assets_dir` (e.g. `test.project.json`,
-/// which `extends` the game's with another start scene).
-pub fn compile_project(assets_dir: &Path, project_name: &str) -> Result<Compiled> {
-    compile_sources(Sources::load(assets_dir, project_name)?)
+/// Same as [`compile`], with another start or other scenes.
+pub fn compile_with(assets_dir: &Path, options: &Options) -> Result<Compiled> {
+    compile_sources(Sources::load(assets_dir, options)?)
 }
 
 /// Checks the references between the sources, reads their images and quantizes everything
 /// into the IR.
 pub fn compile_sources(sources: Sources) -> Result<Compiled> {
-    let Sources { assets_dir, project, scenes, start, objects, cutscenes, classes, gamestates } =
-        sources;
+    let Sources {
+        assets_dir,
+        project,
+        scenes,
+        start,
+        at,
+        roots,
+        objects,
+        cutscenes,
+        classes,
+        gamestates,
+    } = sources;
     let (names, scenes): (Vec<String>, Vec<Scene>) =
         scenes.into_iter().map(|SceneSource { name, scene }| (name, scene)).unzip();
     // The start scene first: it numbers its terrain materials and its shade table first.
@@ -63,8 +74,8 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         std::iter::once(start).chain((0..names.len()).filter(|&i| i != start)).collect();
     let mut res = Resources {
         materials: Materials::new(&project.materials),
-        library: Library::new(assets_dir.join("textures")),
-        light: Lighting::new(project.sun.direction, project.sun.ambient),
+        library: Library::new(&assets_dir)?,
+        light: Lighting::new(&scenes[start].environment.sun),
     };
 
     // Terrain materials before the objects', so DATA_GROUND_* are the first material indices.
@@ -72,21 +83,32 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let fog_end_m = scenes[start].environment.fog.range().1;
     let prefabs = Prefabs::build(objects, fog_end_m, &mut res)?;
     let prefab_index = prefabs.index();
-    let player_prefab = *prefab_index.get(&project.player).with_context(|| {
-        format!("project: player {:?} is not an object of objects/", project.player)
-    })?;
+    let roles = roles(&project, &classes, &prefab_index)?;
+    let player_prefab = roles
+        .iter()
+        .find(|r| r.0 == PLAYER_ROLE)
+        .and_then(|r| r.1)
+        .with_context(|| format!("project objects: {PLAYER_ROLE:?} has no object"))?;
+    for t in &classes.texts {
+        if !project.texts.contains_key(t) {
+            bail!("project: the text {t:?} is missing (the game's code uses it)");
+        }
+    }
     let prop_keys = prop_keys(&scenes)?;
     let Texts { font, texts } = load_texts(&assets_dir, &project)?;
 
-    let inputs = scenes::Inputs::new(&names, &scenes, &prefabs, &prop_keys, &texts, &res.light);
+    let inputs = scenes::Inputs::new(&names, &scenes, &prefabs, &prop_keys, &texts);
     let mut ir_scenes = Vec::new();
     let mut pvs = Vec::new();
+    let mut errors = Errors::default();
     for (si, scene) in scenes.iter().enumerate() {
-        let start_spawn = (si == start).then_some(project.start.spawn.as_str());
-        let (ir, stats) = inputs.build(si, scene, &grounds.scenes[si], start_spawn)?;
+        let at = at.as_ref().filter(|_| si == start);
+        let built = inputs.build(si, scene, &grounds.scenes[si], at, &res.light);
+        let Some((ir, stats)) = errors.take(built) else { continue };
         ir_scenes.push(ir);
         pvs.push(stats);
     }
+    errors.finish()?;
 
     // Cutscenes of the compiled scenes, and the one the game starts with.
     let maps: Vec<(&str, &IrMap)> = ir_scenes.iter().map(|s| (s.name.as_str(), &s.map)).collect();
@@ -96,7 +118,9 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         font: font.as_ref(),
         scenes: &maps,
     };
-    let (cutscenes, events) = cutscene::build_all(&cutscenes, &known)?;
+    let cut = errors.take(cutscene::build_all(&cutscenes, &known));
+    errors.finish()?;
+    let (cutscenes, events) = cut.unwrap_or_default();
     let has_zone = |p: u16| prefabs.volumes[usize::from(p)].iter().any(|v| v.role == Role::Zone);
     let logic = logic::build(&logic::Inputs {
         names: &names,
@@ -104,17 +128,21 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         ir_scenes: &ir_scenes,
         classes: &classes,
         gamestates: &gamestates,
-        roots: &project.gamestates,
+        roots: &roots,
+        roles: &roles,
         texts: &texts,
         prefabs: &prefab_index,
         cutscenes: &cutscenes,
         events: &events,
         has_zone: &has_zone,
     })?;
-    let intro = intro_cutscene(&project, &cutscenes, start)?;
+    let intro = match &scenes[start].start.cutscene {
+        Some(name) => Some(intro_cutscene(name, &cutscenes, start)?),
+        None => None,
+    };
 
     // Palette, texels, material colours and shade tables.
-    let Resources { materials, library: mut lib, light } = res;
+    let Resources { materials, library: mut lib, .. } = res;
     let (pal565, used) =
         palette::palettize(&mut lib.textures, &mut lib.materials, ir_scenes[start].sky)?;
     let luts = shade_luts(&mut ir_scenes, &scenes, &order, &pal565, used);
@@ -124,14 +152,13 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         palette: pal565,
         palette_used: used,
         luts,
-        sun_dir: light.to_sun.map(to_fx),
-        ambient: (project.sun.ambient * 255.0).round() as u8,
         textures: lib.textures,
         materials: lib.materials,
         meshes: prefabs.meshes,
         prefabs: prefabs.list,
         grounds: grounds.all,
         player_prefab,
+        roles,
         font,
         texts,
         cutscenes,
@@ -144,24 +171,49 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     Ok(Compiled { game, project, scenes, warnings: lib.warnings, pvs })
 }
 
-/// The index in `cutscenes` of the cutscene the game starts with (`start.cutscene`), which
-/// must play in the start scene.
-fn intro_cutscene(
+/// The role every game must give to an object.
+const PLAYER_ROLE: &str = "player";
+
+/// The prefab of each role of `classes.json` (none when the project gives it no object), in the
+/// order of that file.
+fn roles(
     project: &Project,
-    cutscenes: &[IrCutscene],
-    start: usize,
-) -> Result<Option<usize>> {
-    let Some(name) = &project.start.cutscene else { return Ok(None) };
+    classes: &Classes,
+    prefabs: &HashMap<String, u16>,
+) -> Result<Vec<(String, Option<u16>)>> {
+    let known = |role: &str| role == PLAYER_ROLE || classes.objects.iter().any(|o| o.0 == role);
+    for (role, object) in &project.objects.0 {
+        if !known(role) {
+            bail!("project objects: {role:?} is not a role of classes.json (\"objects\")");
+        }
+        if !prefabs.contains_key(object) {
+            bail!("project objects: {role} {object:?} is not an object");
+        }
+    }
+    let mut all = classes.objects.clone();
+    if all.iter().all(|r| r.0 != PLAYER_ROLE) {
+        all.insert(0, (PLAYER_ROLE.into(), true));
+    }
+    let mut out = Vec::new();
+    for (role, required) in all {
+        let prefab = project.objects.get(&role).map(|o| prefabs[o]);
+        if required && prefab.is_none() {
+            bail!("project objects: {role:?} has no object, and the game's code needs one");
+        }
+        out.push((role, prefab));
+    }
+    Ok(out)
+}
+
+/// The index in `cutscenes` of the one the game starts with, which must play in the start scene.
+fn intro_cutscene(name: &str, cutscenes: &[IrCutscene], start: usize) -> Result<usize> {
     let i = cutscenes.iter().position(|c| c.name == *name).with_context(|| {
-        format!(
-            "project start: cutscene {name:?} is not a cutscene of the compiled scenes \
-             (cutscenes/<name>.cutscene.json)"
-        )
+        format!("start of the scene: cutscene {name:?} is not a cutscene of the compiled scenes")
     })?;
     if usize::from(cutscenes[i].scene) != start {
-        bail!("project start: cutscene {name:?} does not play in the start scene");
+        bail!("start of the scene: cutscene {name:?} does not play in the start scene");
     }
-    Ok(Some(i))
+    Ok(i)
 }
 
 /// Unused textures and materials are not emitted; says so in the warnings.

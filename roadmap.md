@@ -17,13 +17,16 @@ Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)
 ## Editor
 
 A Hammer-like editor of a whole game's content, as `workflow/editor`: specification and
-milestones in [docs/editor.md](docs/editor.md). M0 to M8 are done (prototype, writable
-source formats, shell, map, terrain, objects, blocks of maps, gamestates, cinematics and animations); the project settings and the finish (M9) are next. The compiler still stops at the first error, without its position.
+milestones in [docs/editor.md](docs/editor.md). M0 to M9 are done (prototype, writable
+source formats, shell, map, terrain, objects, blocks of maps, gamestates, cinematics and animations, project settings and folders).
 
-Known limits of the editor, beside M9:
+Known limits of the editor:
 
 - Renames are not followed everywhere: a cutscene in other scenes, an animation in cutscenes, names
   in another main gamestate, and nothing in C. A loadgroup cannot be renamed.
+- The collision size and the driving of a car are constants of `src/game/g_defs.h`: another object for
+  the role `car` changes its look only (types in JSON, below).
+- The materials are to be simplified (the owner, 2026-11-30).
 - Painting the faces of blocks takes a click per face. The far mesh of an object is not edited.
 
 ## Types in JSON
@@ -58,8 +61,7 @@ The current build has never run on a calculator. To do:
 Open design questions:
 
 - camera settings per zone;
-- a light of their own for interiors instead of the global sun (one more precomputed light per
-  face and scene);
+- sprites of their own for the scenes with another sun than the start one (they keep its light);
 - pedestrians on bridges: a walkable cell has one level. Roads have heights, but cars on a bridge
   have never been tried.
 

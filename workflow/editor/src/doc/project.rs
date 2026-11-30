@@ -1,16 +1,19 @@
 //! The open project: its file, what it says, and the list of its assets.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
+use tinyengine_formats::cutscene::CUTSCENE_SUFFIX;
 use tinyengine_formats::file::scan;
 use tinyengine_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
 use tinyengine_formats::object::OBJECT_SUFFIX;
-use tinyengine_formats::project::{Project as Merged, ProjectFile};
+use tinyengine_formats::project::{PROJECT_FILE, Project as Merged};
 use tinyengine_formats::scene::SCENE_SUFFIX;
+use tinyengine_formats::tree::{self, FOLDER_FILE, FONTS, FolderFile, TEXTURE_SUFFIX, scan_all};
 
-use super::content::{Content, Image};
+use super::content::Image;
 
 /// The types of assets the content browser shows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -20,15 +23,19 @@ pub enum AssetKind {
     Material,
     Texture,
     Gamestate,
+    Cutscene,
+    /// A text of the project file, shown by the Project Settings only.
+    Text,
 }
 
 impl AssetKind {
-    pub const ALL: [AssetKind; 5] = [
+    pub const ALL: [AssetKind; 6] = [
         AssetKind::Scene,
         AssetKind::Object,
         AssetKind::Material,
         AssetKind::Texture,
         AssetKind::Gamestate,
+        AssetKind::Cutscene,
     ];
 
     pub fn label(self) -> &'static str {
@@ -38,6 +45,8 @@ impl AssetKind {
             AssetKind::Material => "Materials",
             AssetKind::Texture => "Textures",
             AssetKind::Gamestate => "Gamestates",
+            AssetKind::Cutscene => "Cutscenes",
+            AssetKind::Text => "Texts",
         }
     }
 
@@ -48,17 +57,20 @@ impl AssetKind {
             AssetKind::Material => "material",
             AssetKind::Texture => "texture",
             AssetKind::Gamestate => "gamestate",
+            AssetKind::Cutscene => "cutscene",
+            AssetKind::Text => "text",
         }
     }
 
-    /// Folder and file name suffix; a material has no file.
+    /// The folder of the new ones and the file name suffix; a material has no file.
     pub fn place(self) -> Option<(&'static str, &'static str)> {
         match self {
             AssetKind::Scene => Some(("scenes", SCENE_SUFFIX)),
             AssetKind::Object => Some(("objects", OBJECT_SUFFIX)),
-            AssetKind::Texture => Some(("textures", ".png")),
+            AssetKind::Texture => Some(("textures", TEXTURE_SUFFIX)),
             AssetKind::Gamestate => Some(("gamestates", GAMESTATE_SUFFIX)),
-            AssetKind::Material => None,
+            AssetKind::Cutscene => Some(("cutscenes", CUTSCENE_SUFFIX)),
+            AssetKind::Material | AssetKind::Text => None,
         }
     }
 }
@@ -70,20 +82,33 @@ pub struct Asset {
     pub name: String,
 }
 
+/// A folder of the assets.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Folder {
+    pub path: PathBuf,
+    /// Its settings. A folder that has none, or whose file cannot be read, is shown without.
+    pub file: Option<FolderFile>,
+}
+
 pub struct Project {
     /// The project file.
     pub path: PathBuf,
     /// Its folder, the assets.
     pub dir: PathBuf,
-    /// The file that holds the materials: the project file, or the one it extends.
-    pub materials: PathBuf,
     pub classes: Classes,
     /// Every asset with a file, by type then by name. A gamestate run by another is left out.
     pub assets: Vec<Asset>,
+    /// Where every one is, those that are left out of the list included.
+    files: HashMap<Asset, PathBuf>,
+    /// The folders, the parents first.
+    pub folders: Vec<Folder>,
+    /// Where new assets go; none is the folder of their type.
+    pub new_in: Option<PathBuf>,
     /// Another number each time the assets are listed: what was read from them is out of date.
     pub revision: u64,
-    /// The images of the textures, by name.
+    /// The images of the textures, by name, and of the fonts.
     pub images: Vec<(String, Image)>,
+    pub fonts: Vec<(String, Image)>,
 }
 
 impl Project {
@@ -92,16 +117,18 @@ impl Project {
             path.canonicalize().with_context(|| format!("cannot open {}", path.display()))?;
         Merged::load(&path)?;
         let dir = path.parent().unwrap_or(Path::new(".")).to_path_buf();
-        let materials = material_file(&path)?;
         let classes = Classes::load(&dir)?;
         let mut p = Self {
             path,
             dir,
-            materials,
             classes,
             assets: Vec::new(),
+            files: HashMap::new(),
+            folders: Vec::new(),
+            new_in: None,
             revision: 0,
             images: Vec::new(),
+            fonts: Vec::new(),
         };
         p.rescan()?;
         Ok(p)
@@ -112,14 +139,25 @@ impl Project {
         static NEXT: AtomicU64 = AtomicU64::new(1);
         self.revision = NEXT.fetch_add(1, Ordering::Relaxed);
         self.assets.clear();
-        let old = std::mem::take(&mut self.images);
-        for kind in AssetKind::ALL {
-            let Some((folder, suffix)) = kind.place() else { continue };
-            let dir = self.dir.join(folder);
-            if !dir.is_dir() {
-                continue;
+        self.files.clear();
+        let file = |path: &PathBuf| FolderFile::read(&path.join(FOLDER_FILE)).ok();
+        let folders = tree::folders(&self.dir)?.into_iter();
+        self.folders = folders.map(|path| Folder { file: file(&path), path }).collect();
+        if self.new_in.as_ref().is_some_and(|n| self.folders.iter().all(|f| f.path != *n)) {
+            self.new_in = None;
+        }
+        let (old, old_fonts) = (std::mem::take(&mut self.images), std::mem::take(&mut self.fonts));
+        let sheets = self.dir.join(FONTS);
+        let sheets = if sheets.is_dir() { scan(&sheets, TEXTURE_SUFFIX)? } else { Vec::new() };
+        for (name, path) in sheets {
+            if let Ok(i) = Image::load(&path) {
+                let same = old_fonts.iter().find(|o| o.0 == name && o.1.png == i.png);
+                self.fonts.push((name.clone(), same.map_or(i, |o| o.1.clone())));
             }
-            let found = scan(&dir, suffix)?;
+        }
+        for kind in AssetKind::ALL {
+            let Some((_, suffix)) = kind.place() else { continue };
+            let found = scan_all(&self.dir, suffix)?;
             let run: Vec<String> = match kind {
                 AssetKind::Gamestate => found.iter().flat_map(|f| run_by(&f.1)).collect(),
                 _ => Vec::new(),
@@ -133,20 +171,71 @@ impl Project {
                     let i = same.map_or(i, |o| o.1.clone());
                     self.images.push((name.clone(), i));
                 }
-                if !run.contains(&name) {
-                    self.assets.push(Asset { kind, name });
+                let asset = Asset { kind, name };
+                if !run.contains(&asset.name) {
+                    self.assets.push(asset.clone());
                 }
+                self.files.insert(asset, path);
             }
         }
         Ok(())
     }
 
-    /// The file of an asset; a material is in the project file.
+    /// The file of an asset, or the one it would have; a material is in the project file.
     pub fn file(&self, asset: &Asset) -> PathBuf {
-        match asset.kind.place() {
-            Some((folder, suffix)) => self.dir.join(folder).join(format!("{}{suffix}", asset.name)),
-            None => self.materials.clone(),
+        if let Some(f) = self.files.get(asset) {
+            return f.clone();
         }
+        match asset.kind.place() {
+            Some((folder, suffix)) => {
+                let dir = self.new_in.clone().unwrap_or_else(|| self.dir.join(folder));
+                dir.join(format!("{}{suffix}", asset.name))
+            }
+            None => self.path.clone(),
+        }
+    }
+
+    /// What is wrong with the settings of the folders.
+    pub fn folder_problems(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        for (k, f) in self.folders.iter().enumerate() {
+            let shown = f.path.join(FOLDER_FILE);
+            match &f.file {
+                None if shown.is_file() => {
+                    let e = FolderFile::read(&shown).err();
+                    out.extend(e.map(|e| format!("{e:#}")));
+                }
+                Some(x) => {
+                    let same = |o: &&Folder| o.file.as_ref().is_some_and(|y| y.id == x.id);
+                    if let Some(o) = self.folders[..k].iter().find(same) {
+                        let (a, b) = (o.path.display(), f.path.display());
+                        out.push(format!("two folders have the id {:?}: {a} and {b}", x.id));
+                    }
+                }
+                None => {}
+            }
+        }
+        out
+    }
+
+    /// The names of the assets of a kind, in their folder or not, alphabetical.
+    pub fn names(&self, kind: AssetKind) -> Vec<String> {
+        let mut out: Vec<String> =
+            self.files.keys().filter(|a| a.kind == kind).map(|a| a.name.clone()).collect();
+        out.sort();
+        out
+    }
+
+    /// The files of a kind, `(name, path)`, alphabetical.
+    pub fn files(&self, kind: AssetKind) -> Vec<(String, PathBuf)> {
+        let mut out: Vec<(String, PathBuf)> = self
+            .files
+            .iter()
+            .filter(|f| f.0.kind == kind)
+            .map(|f| (f.0.name.clone(), f.1.clone()))
+            .collect();
+        out.sort();
+        out
     }
 
     pub fn image(&self, texture: &str) -> Option<&Image> {
@@ -161,25 +250,9 @@ fn run_by(path: &Path) -> Vec<String> {
     states.into_iter().filter_map(|(_, s)| s.run).collect()
 }
 
-/// The first file of the chain of `extends` that has materials, else the last one.
-fn material_file(path: &Path) -> Result<PathBuf> {
-    let mut path = path.to_path_buf();
-    loop {
-        let Content::Project(p) = Content::load(super::Kind::Project, &path)? else {
-            unreachable!()
-        };
-        let ProjectFile { materials, extends, .. } = p;
-        match extends {
-            Some(base) if materials.is_none() => path = path.with_file_name(base),
-            _ => return Ok(path),
-        }
-    }
-}
-
 /// The project file of the assets folder a file is in.
 pub fn find(file: &Path) -> Option<PathBuf> {
-    let file = file.canonicalize().ok()?;
-    file.ancestors().skip(1).take(3).map(|d| d.join("project.json")).find(|p| p.is_file())
+    Some(tree::assets_of(&file.canonicalize().ok()?)?.join(PROJECT_FILE))
 }
 
 #[cfg(test)]
@@ -190,7 +263,7 @@ mod tests {
     #[test]
     fn a_project_lists_its_assets() {
         let (_t, dir) = assets();
-        let p = Project::open(&dir.join("test.project.json")).unwrap();
+        let p = Project::open(&dir.join("project.json")).unwrap();
         let of = |k| {
             let l = p.assets.iter().filter(|a| a.kind == k);
             l.map(|a| a.name.as_str()).collect::<Vec<_>>()
@@ -199,7 +272,6 @@ mod tests {
         assert_eq!(of(AssetKind::Gamestate), ["story"], "the missions are run by the story");
         assert_eq!(of(AssetKind::Object).len(), 15);
         assert_eq!(of(AssetKind::Texture), ["road", "sidewalk"]);
-        assert_eq!(p.materials, dir.join("project.json"), "where the materials are");
         assert_eq!(p.image("road").unwrap().size, [32, 32]);
         assert!(p.assets.iter().all(|a| p.file(a).is_file()));
         assert_eq!(find(&dir.join("objects/car.object.json")), Some(dir.join("project.json")));

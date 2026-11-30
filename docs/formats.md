@@ -1,8 +1,8 @@
 # Source formats (projects, scenes, objects, cutscenes, logic)
 
 The contract between the asset compiler (`workflow/compiler/`), the engine and the editor. The
-types are in `workflow/formats/`, which also writes the files in one canonical layout. Every source file is version 1, except the scenes (version 2); the compiled data format is `src/engine/e_assets.h`,
-version `E_ASSETS_VERSION` 14. Code comments cite the section numbers of this document: keep
+types are in `workflow/formats/`, which also writes the files in one canonical layout. Every source file is version 1, except the scenes (version 4) and the project (version 2); the compiled data format is `src/engine/e_assets.h`,
+version `E_ASSETS_VERSION` 16. Code comments cite the section numbers of this document: keep
 them. Object attachments (§5.4) are not implemented, and the compiler rejects them. There is no
 audio.
 
@@ -29,7 +29,6 @@ audio.
 ```
 assets/
   project.json                  global settings and the start values
-  test.project.json             another project: the small test map
   scenes/<name>.scene.json      one world: terrain materials, environment, placed objects
   scenes/<name>.scene.ground.pgm   terrain: material of each cell (binary PGM image)
   scenes/<name>.scene.heights.pgm  terrain: four corner heights of each cell
@@ -42,6 +41,19 @@ assets/
   cutscenes/<name>.cutscene.json  camera, actors, events and subtitles over time
   textures/<name>.png
   fonts/<name>.png              glyph sheet for the text
+```
+
+The folders are free: this is the layout of the demo. The suffix of a file says what it is, and
+the compiler finds it in any folder. Fixed: `project.json` and `classes.json` at the top, the glyph
+sheets in `fonts/` (every other PNG is a texture), the blocks of the maps in `objects/maps/`, and
+the grids, the traffic and the loadgroups of a scene next to it. A name is unique among the files
+of its type, whatever their folders: references are names, so moving a file changes nothing else.
+
+A folder may hold a `folder.json`, for the editor; the compiler does not read it. `id` is unique and
+stays when the folder is renamed or moved, `color` is optional:
+
+```json
+{ "format": "tinyengine.folder", "version": 1, "id": "city_assets", "color": "#5b8c3a" }
 ```
 
 The build compiles a project with `E_GAME_PROJECT` ([build.md](build.md#assets)).
@@ -75,16 +87,18 @@ Common rules:
 | `DATA_CLASS_*`, `DATA_IN_*`, `DATA_OUT_*`, `DATA_KEY_<CLASS>_<KEY>`, `DATA_<ENUM>_*`, `DATA_STATE_*` | `classes.json` |
 | `DATA_ENT_<SCENE>_<ID>`, `DATA_GROUP_<SCENE>_<NAME>` | entities with a state, loadgroups |
 | `DATA_GAMESTATE_*`, `DATA_GS_STATE_<G>_<STATE>`, `DATA_VAR_<G>_*`, `DATA_FLAG_*`, `DATA_RESULT_<G>_*` | gamestates |
-| `DATA_INTRO_CUTSCENE` | `start.cutscene`, when set |
+| `DATA_OBJECT_<ROLE>` | the prefab of each role of `classes.json`, `E_NO_PREFAB` without object |
+| `DATA_INTRO_CUTSCENE` | `start.cutscene` of the start scene, when set |
 
 ## 3. Project file
 
 ```json
 {
-  "format": "tinyengine.project", "version": 1,
-  "start": { "scene": "city", "spawn": "start" },
-  "player": "player",
-  "sun": { "direction": [-0.4, -1.0, -0.3], "ambient": 0.35 },
+  "format": "tinyengine.project", "version": 2,
+  "start": "city",
+  "scenes": ["city"],
+  "gamestates": [],
+  "objects": { "player": "player", "pedestrian": "pedestrian", "car": "car" },
   "materials": {
     "road":     { "texture": "road" },
     "sidewalk": { "texture": "sidewalk" },
@@ -97,12 +111,12 @@ Common rules:
 }
 ```
 
-- `start.scene` and `start.spawn`: where the game begins. `start.cutscene` (optional): a
-  cutscene of the start scene that the game plays when it starts (`DATA_INTRO_CUTSCENE`).
-- `player`: the object drawn for the player.
-- `gamestates` (optional, at most 4): the gamestates started with the game, side by side (§10).
-- `sun`: `direction` is the way the light travels (default `[-0.4, -1, -0.3]`), `ambient` the
-  light of faces turned away, 0 to 1 (default 0.35). The same for every scene.
+- `start`: the scene the game starts in. Where in it, its intro and its light belong to the scene
+  (§4).
+- `objects`: the object of each **role** of `classes.json` (§9.3), by name. `player` is always
+  required.
+- `gamestates` (optional): the **global** gamestates, started with the game whatever its start
+  scene, side by side (§10). With those of the start scene (§4), at most 4.
 - `scenes`: the list of scenes to compile (default: every file of `scenes/`); the start scene
   must be one of them. Objects are found by scanning their folder.
 - A material has exactly one of `color` or `texture`; `unlit` and `no_fog` are optional
@@ -115,10 +129,8 @@ Common rules:
   `max_tris_per_object` (256), `max_verts_per_object` (512). Exceeding one is an error.
 - `font` and `texts`: see §7. `texts` maps a name to a string; the game reads it as
   `DATA_TEXT_<NAME>`. Texts need a font.
-- `"extends": "project.json"` starts from another project file: its top-level keys are replaced
-  by those of this one (whole values, no deep merge), up to 8 files deep. The small test map is
-  `test.project.json`, which extends `project.json` and changes `start` and `scenes`, so both
-  builds have the same objects, materials and `DATA_PREFAB_*` values.
+- A game has one project file. `--start` and `--scenes` ([build](build.md#assets)) compile another
+  start or other scenes without changing it: the tests and the editor's runs use them.
 
 The compiler warns about unused textures and materials, dropped degenerate triangles, objects
 larger than 16 m, and objects that disappear before the start scene's fog is full.
@@ -127,13 +139,15 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
 
 ```json
 {
-  "format": "tinyengine.scene", "version": 3,
+  "format": "tinyengine.scene", "version": 4,
   "size": [128, 128],
   "pvs": true,
   "environment": {
     "sky": "#8cb8e0",
-    "fog": { "enabled": true, "start": 12, "end": 26, "color": "#8cb8e0" }
+    "fog": { "enabled": true, "start": 12, "end": 26, "color": "#8cb8e0" },
+    "sun": { "direction": [-0.4, -1.0, -0.3], "ambient": 0.35 }
   },
+  "start": { "spawn": "start", "cutscene": "intro", "gamestates": ["story"] },
   "terrain": { "materials": ["road", "sidewalk", "grass"] },
   "spawns": { "start": { "pos": [131.0, 108.0], "yaw": 270 } },
   "entities": [
@@ -152,8 +166,14 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
   (26, at most 26), `color` (the sky). `0 ≤ start < end`.
 - `spawns` (at least one): `pos` is `[x, z]` (standing on the terrain) or `[x, y, z]`; `yaw` in
   degrees. Sorted by name they are `e_game_data.spawns` (`DATA_SPAWN_<SCENE>_<NAME>`); the
-  default one (`spawn_pos`) is the project's start spawn in the start scene, else `start`,
-  else the first.
+  default one (`spawn_pos`) is `start.spawn`, else `start`, else the first.
+- `start` (optional), what happens when the game starts in this scene: `spawn`; `cutscene`, one of
+  this scene, which the game plays (`DATA_INTRO_CUTSCENE`); `gamestates`, started once at that
+  moment, with the global ones. Going through a door starts and ends none.
+- `environment.sun`: `direction` is the way the light travels (default `[-0.4, -1, -0.3]`),
+  `ambient` the light of faces turned away, 0 to 1 (default 0.35). The light of the meshes and of
+  the sprites is the start scene's: in a scene with another sun the engine computes the one of the
+  meshes (`e_game_data.relight`), and the sprites keep it.
 - `camera` (optional): `{ "distance": 3 }`, the follow camera's distance in metres in this
   scene (0.5 to 20), for small interiors.
 
@@ -645,6 +665,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 { "format": "tinyengine.classes", "version": 1,
   "enums": { "actor_type": ["player", "pedestrian"], "vehicle_type": ["car"] },
   "state_data": { "objective": "text", "marker": "entity" },
+  "objects": { "player": "required", "car": "optional" },
+  "texts": ["hud_health"],
   "classes": [
     { "name": "game_text", "value": true,
       "keys": { "text": { "type": "text" }, "seconds": { "type": "fixed", "default": 4 } },
@@ -657,6 +679,10 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
 - A class with an engine class's name adds to it. The enums name the game's C types, in order
   (the demo asserts that they match).
+
+`objects` lists the roles the game's code gives to objects of the project (§3), `required` or
+`optional`; a vehicle whose role has no object cannot be placed. `texts` lists the texts the code
+names: the project must have them.
 
 ### 9.4 Loadgroups
 

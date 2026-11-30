@@ -4,8 +4,9 @@ use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
 use serde::Serialize;
-use tinyengine_compiler::compile::compile_project;
+use tinyengine_compiler::compile::compile_with;
 use tinyengine_compiler::emit_c;
+use tinyengine_compiler::source::Options;
 use tinyengine_compiler::source::cutscene::{CUTSCENE_SUFFIX, Cutscene};
 use tinyengine_compiler::source::logic::{GAMESTATE_SUFFIX, Gamestate};
 use tinyengine_compiler::source::object::{OBJECT_SUFFIX, Object};
@@ -14,7 +15,14 @@ use tinyengine_compiler::source::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, 
 use tinyengine_compiler::source::terrain::TerrainGrids;
 use tinyengine_compiler::source::write;
 
-const PROJECTS: [&str; 2] = ["project.json", "test.project.json"];
+/// The games of the test assets.
+fn games() -> [Options; 3] {
+    [
+        Options::default(),
+        Options::of("test", &["test", "test_room"]),
+        Options::of("bends", &["bends"]),
+    ]
+}
 
 fn copy(src: &Path, dst: &Path) {
     std::fs::create_dir_all(dst).unwrap();
@@ -61,10 +69,10 @@ fn rewrite_scene(path: &Path) {
 
 /// `data.c` and `data.h` of each project.
 fn outputs(assets: &Path) -> Vec<[String; 2]> {
-    PROJECTS
+    games()
         .iter()
-        .map(|p| {
-            let c = compile_project(assets, p).unwrap();
+        .map(|o| {
+            let c = compile_with(assets, o).unwrap();
             [emit_c::emit_data_c(&c.game), emit_c::emit_data_h(&c.game).unwrap()]
         })
         .collect()
@@ -109,6 +117,6 @@ fn rewritten_files_compile_to_the_same_c() {
     assert!(kinds.iter().all(|&n| n > 0), "{kinds:?}");
     let (before, after) = (outputs(&assets), outputs(tmp.path()));
     for (k, (b, a)) in before.iter().zip(&after).enumerate() {
-        assert!(b == a, "{} compiles to something else", PROJECTS[k]);
+        assert!(b == a, "game {k} compiles to something else");
     }
 }

@@ -72,7 +72,7 @@
  *      the screen; both windings are kept for E_FACE_DOUBLE_SIDED faces, for
  *      sprites and for the flat tops and sides of the grid, whose visibility
  *      is decided analytically.
- *    - Light: e_face.light for yaw 0, recomputed from the rotated normal and
+ *    - Light: e_face.light for yaw 0 (unless e_game_data.relight), recomputed from the rotated normal and
  *      sun_dir otherwise (ambient + (255 - ambient) * max(0, n.sun), the
  *      compiler's formula); E_MAT_UNLIT is full light.
  *    - Fog: from the depth Z, fog start -> level 0 to fog end ->

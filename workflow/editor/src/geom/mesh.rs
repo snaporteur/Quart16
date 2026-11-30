@@ -244,7 +244,8 @@ mod tests {
     #[test]
     fn objects_have_the_triangles_the_compiler_makes() {
         let (_t, dir) = assets();
-        let c = tinyengine_compiler::compile::compile_project(&dir, "test.project.json").unwrap();
+        let c =
+            tinyengine_compiler::compile::compile_with(&dir, &crate::doc::tests::small()).unwrap();
         for p in &c.game.prefabs {
             let m = Model::new(&object(&p.name));
             let mesh = &c.game.meshes[usize::from(p.mesh_full)];

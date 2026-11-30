@@ -12,7 +12,7 @@ use crate::map::{self, MapContext, Sphere};
 use crate::prefab::{Prefabs, Resources};
 use crate::pvs::{self, PrefabBox, PvsStats};
 use crate::roads;
-use crate::source::scene::Scene;
+use crate::source::scene::{Scene, Spawn};
 use crate::source::volume::Volume;
 
 /// The default spawn of a scene other than the start one, when it has it.
@@ -62,7 +62,6 @@ pub struct Inputs<'a> {
     prefab_volumes: &'a [Vec<Volume>],
     prop_keys: &'a [String],
     text_names: Vec<String>,
-    light: Lighting,
 }
 
 impl<'a> Inputs<'a> {
@@ -72,7 +71,6 @@ impl<'a> Inputs<'a> {
         prefabs: &'a Prefabs,
         prop_keys: &'a [String],
         texts: &[(String, String)],
-        light: &Lighting,
     ) -> Self {
         Self {
             names,
@@ -83,29 +81,29 @@ impl<'a> Inputs<'a> {
             prefab_volumes: &prefabs.volumes,
             prop_keys,
             text_names: texts.iter().map(|(n, _)| n.clone()).collect(),
-            light: *light,
         }
     }
 
     /// Builds scene `si`, whose terrain materials are `grounds`. Its default spawn
-    /// (`e_game_data.spawn_pos`) is the project's `start.spawn` in the start scene
-    /// (`start_spawn`), which must have it; in another scene it is `start`, else the first
-    /// one. The shade table (`IrScene::lut`) is left for the palette pass.
+    /// (`e_game_data.spawn_pos`) is `at`, else its `start.spawn`, else `start`, else the first
+    /// one. `baked` is the light of the faces of the meshes. The shade table (`IrScene::lut`) is left for the palette pass.
     pub fn build(
         &self,
         si: usize,
         scene: &Scene,
         grounds: &[IrGround],
-        start_spawn: Option<&str>,
+        at: Option<&Spawn>,
+        baked: &Lighting,
     ) -> Result<(IrScene, PvsStats)> {
         let name = &self.names[si];
         let ctx = || format!("scene {name}");
+        let light = Lighting::new(&scene.environment.sun);
         let ground_materials: Vec<u8> = grounds.iter().map(|g| g.material).collect();
         let map_ctx = MapContext {
             prefab_index: &self.prefab_index,
             prefab_spheres: &self.spheres,
             ground_materials: &ground_materials,
-            light: &self.light,
+            light: &light,
             prefab_volumes: self.prefab_volumes,
             prop_keys: self.prop_keys,
             scene_names: self.names,
@@ -135,14 +133,22 @@ impl<'a> Inputs<'a> {
             let (pos, yaw) = map::spawn(scene, &map, spawn).with_context(ctx)?;
             spawns.push((spawn.clone(), IrSpawn { pos, yaw }));
         }
-        let default = start_spawn.unwrap_or(DEFAULT_SPAWN);
+        let wanted = scene.start.spawn.as_deref();
+        let default = wanted.unwrap_or(DEFAULT_SPAWN);
         let spawn = match spawns.iter().find(|(n, _)| n == default) {
             Some((_, s)) => *s,
-            None if start_spawn.is_some() => bail!(
-                "project start: spawn {default:?} is not in scene {name} (spawns: {})",
+            None if wanted.is_some() => bail!(
+                "scene {name}: start: spawn {default:?} is not in it (spawns: {})",
                 self.spawn_names[si].join(", ")
             ),
             None => spawns[0].1,
+        };
+        let spawn = match at {
+            Some(s) => {
+                let (pos, yaw) = map::place(s, &map).with_context(ctx)?;
+                IrSpawn { pos, yaw }
+            }
+            None => spawn,
         };
 
         let ir = IrScene {
@@ -154,6 +160,9 @@ impl<'a> Inputs<'a> {
             lut: 0,
             map,
             roads,
+            sun_dir: light.to_sun.map(to_fx),
+            ambient: (light.ambient * 255.0).round() as u8,
+            relight: light != *baked,
             spawn,
             spawns,
             camera_dist: scene.camera.as_ref().map_or(0, |c| to_fx(c.distance)),

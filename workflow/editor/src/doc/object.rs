@@ -1450,6 +1450,6 @@ mod tests {
         collision_boxes(&mut o, &[], true);
         complete(&mut o, |m| m == "road");
         tinyengine_formats::write::save(&path, &o).unwrap();
-        tinyengine_compiler::compile::compile_project(&dir, "project.json").unwrap();
+        tinyengine_compiler::compile::compile(&dir).unwrap();
     }
 }

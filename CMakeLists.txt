@@ -47,6 +47,8 @@
 #                        default follows the toolchain (else desktop). numworks
 #                        without a cross toolchain is the host build.
 #   E_GAME_PROJECT       asset project of the game (default assets/project.json)
+#   E_GAME_START         where it starts instead (scene, scene:spawn, scene@x,z,yaw)
+#   E_GAME_SCENES        its scenes instead of the project's, separated by commas
 #   E_WERROR             warnings are errors
 #   E_STRICT_CONVERSION  -Wconversion -Wsign-conversion on device code
 #   E_BUILD_TESTS        tests and benchmarks (default ON, OFF when cross compiling)
@@ -57,8 +59,8 @@
 # Generated data (data.c, data.h), in ${build}/generated/:
 #   game/    E_GAME_PROJECT: the game
 #   city/    tests/assets/project.json, the city (tests only)
-#   small/   tests/assets/test.project.json, the small test map (tests only)
-#   bends/   tests/assets/bends.project.json, roads of any angle (tests only)
+#   small/   tests/assets/project.json from its scene `test` (tests only)
+#   bends/   the same from `bends`, roads of any angle (tests only)
 cmake_minimum_required(VERSION 3.20)
 project(tinyengine LANGUAGES C)
 
@@ -146,12 +148,17 @@ get_filename_component(game_project "${E_GAME_PROJECT}" ABSOLUTE
 set(E_GAME_DATASET game)
 set(E_GAME_DATA_DIR "${E_GENERATED_DIR}/${E_GAME_DATASET}")
 
-e_add_assets(${E_GAME_DATASET} "${game_project}")
+set(E_GAME_START "" CACHE STRING
+    "Where the game starts instead of the project's start: scene, scene:spawn or scene@x,z,yaw")
+set(E_GAME_SCENES "" CACHE STRING
+    "The scenes of the game instead of the project's, separated by commas")
+e_add_assets(${E_GAME_DATASET} "${game_project}" START "${E_GAME_START}"
+    SCENES "${E_GAME_SCENES}")
 if(E_BUILD_TESTS)
     # A frozen copy of the demo's assets: editing assets/ breaks no test.
     e_add_assets(city tests/assets/project.json)
-    e_add_assets(small tests/assets/test.project.json)
-    e_add_assets(bends tests/assets/bends.project.json)
+    e_add_assets(small tests/assets/project.json START test SCENES test,test_room)
+    e_add_assets(bends tests/assets/project.json START bends SCENES bends)
 endif()
 e_add_asset_report(asset_report "${game_project}")
 
