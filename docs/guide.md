@@ -36,7 +36,8 @@ recompiles changed assets.
 | Tune corpses, flight and alerts | `G_AI_CORPSE_*`, `G_AI_*_ALARM_RADIUS`, `G_AI_ALERT_FLEE_TIME`, `G_AI_FLEE_*` in `g_defs.h`; `G_WPN_ALARM_RADIUS` in `g_weapon.h` for shots | rebuild |
 | Tune pedestrian walking | `G_AI_PED_*`, `G_AI_CROSS_TIME`, `G_AI_DODGE_TIME`, `G_AI_FREEZE_ODDS` in `g_defs.h` | rebuild |
 | Draw where cars drive, or pedestrians walk | the editor's Traffic and Walk tools; `<scene>.scene.traffic.bin`, `.walk.pgm` ([formats §4.1, §4.3](formats.md#43-traffic)) | rebuild |
-| Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
+| Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
+| Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
 | Tune driving | `G_AI_CAR_*` in `g_defs.h`; constants of `e_ai_traffic.c` | rebuild, `test_ai` |
 | Tune weapons (damage, fire rate, range, auto-aim cone, ammunition) | `g_wpn_defs` in `game/g_weapon.c` (damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
 | Change the auto-aim candidates, impacts and the weapon in hand | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_*`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
@@ -293,6 +294,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |
 | `test_vehicle`, `test_vehicle_city` | car physics, collisions, entering and leaving |
 | `test_ai` | pedestrians, threats, orders, drivers, spawner on the city |
+| `test_features` | on the map `features`: attacks |
 | `test_bends` | the traffic on roads of any angle |
 | `test_weapon` | weapons: fire rate, auto-aim, walls, impacts |
 | `test_death`, `test_death_city` | deaths, crushing, alerts, respawn; a long run in the city |
@@ -303,4 +305,4 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 
 Helpers: `e_test.h` (framework, `E_TEST_GAME_STUBS`), `game_unity.h` (the whole game in one
 test), `e_ai_set_enabled(e, 0)` (keeps the spawner out of tests that check pool indices),
-`city/data.c` and `small/data.c`, from `tests/assets/` (one executable cannot include both).
+`city/data.c`, `small/data.c` and `features/data.c`, from `tests/assets/` (one executable cannot include both).

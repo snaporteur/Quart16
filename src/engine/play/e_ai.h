@@ -75,6 +75,15 @@
  *     along the walkable direction that leads farthest away, for flee_time after
  *     the last threat.
  *
+ * Attacks (E_AI_ORDER_ATTACK). What the actor attacks with is the game's: the
+ * configuration gives a function that tells how far it reaches (0: it has nothing)
+ * and the intent bits that use it. The actor runs to its target, by anywhere, until
+ * it sees it within three quarters of its reach; it then stands, faces it every
+ * frame and sets the bits while it does, until the target is out of reach or of
+ * sight, or in a vehicle (it then goes on following it). Nothing frightens it. At
+ * the wheel it drives there and gets out near its target, unless that one drives.
+ * The order is done when the target is dead, and fails when its slot is freed.
+ *
  * Paths (e_ai_path.c): a breadth-first search in a window of E_AI_PATH_SIDE cells
  * around the walker, one search at a time, E_AI_PATH_CELLS cells per frame. The
  * walker keeps the first E_AI_PATH_STEPS steps, and asks again at their end.
@@ -217,6 +226,12 @@ typedef struct e_ai_config {
     e_fx     death_alarm_radius;  /* metres around a death; 0: none */
     e_fx     hit_alarm_radius;    /* around an actor a vehicle hurt; 0: none */
 
+    /* Attacks. */
+    e_fx   (*attack_range)(e_engine *e, int actor); /* metres the actor reaches
+                                     with what it holds, 0: nothing to attack with;
+                                     NULL: nobody can be told to attack */
+    uint16_t attack_buttons;      /* intent bits that attack (E_INTENT_GAME) */
+
     uint32_t seed;                /* random seed, not 0 */
 } e_ai_config;
 
@@ -269,6 +284,7 @@ enum { E_AI_DIR_N = 0, E_AI_DIR_W = 1, E_AI_DIR_S = 2, E_AI_DIR_E = 3 };
 #define E_AI_CROSS    0x20u     /* it looked: it may step onto the crossing */
 #define E_AI_FROZEN   0x10u     /* E_AI_WALK_DODGE: it does not move */
 #define E_AI_SHAKEN   0x08u     /* E_AI_WALK_DODGE: it flees afterwards */
+#define E_AI_AIMING   0x04u     /* E_AI_WALK_ORDER: it attacks from where it stands */
 
 /* Orders (e_ai_order). */
 enum {
@@ -276,7 +292,8 @@ enum {
     E_AI_ORDER_STAY = 1,    /* stands, or stops its vehicle */
     E_AI_ORDER_GOTO = 2,    /* goes to a point, by the pavements or the roads */
     E_AI_ORDER_FOLLOW = 3,  /* follows an actor, on foot or at the wheel */
-    E_AI_ORDER_FLEE = 4     /* runs, or drives, away from a point */
+    E_AI_ORDER_FLEE = 4,    /* runs, or drives, away from a point */
+    E_AI_ORDER_ATTACK = 5   /* goes to an actor and attacks it */
 };
 
 /* Flags of an order. */
@@ -287,8 +304,9 @@ enum {
 /* State of an order (e_ai_order_state). */
 enum {
     E_AI_ORDER_BUSY = 0,    /* being carried out */
-    E_AI_ORDER_DONE = 1,    /* GOTO arrived, FLEE is far enough: it waits there */
-    E_AI_ORDER_FAILED = 2   /* no way, or the actor to follow is gone */
+    E_AI_ORDER_DONE = 1,    /* GOTO arrived, FLEE is far enough, the target of
+                               ATTACK is dead: it waits there */
+    E_AI_ORDER_FAILED = 2   /* no way, or the actor to follow or attack is gone */
 };
 
 /* e_vehicle.brain.mode of a driver. */
@@ -369,7 +387,8 @@ void e_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius);
 /*
  * Gives an order to an actor of the AI, on foot or at the wheel: kind is
  * E_AI_ORDER_WANDER..., (x, z) the point of GOTO and FLEE, `target` the actor of
- * FOLLOW, flags E_AI_ORDER_RUN... It replaces the previous one. A threatened actor
+ * FOLLOW and ATTACK, flags E_AI_ORDER_RUN... (ATTACK is always RUN, ANYWHERE and
+ * CALM). It replaces the previous one. A threatened actor
  * reacts first (unless CALM), then goes on. The order is kept when it gets in or
  * out of a vehicle and lost when its slot is freed. Returns 0 for an actor that
  * is not the AI's or is dead, or an invalid order.
@@ -381,6 +400,9 @@ int e_ai_order_state(e_engine *e, int actor);
 
 /* The kind of an actor's order. */
 int e_ai_order_kind(e_engine *e, int actor);
+
+/* The actor of its order (FOLLOW, ATTACK), or -1. */
+int e_ai_order_target(e_engine *e, int actor);
 
 /* ------------------------------------------------------------------------- */
 /* Queries                                                                   */

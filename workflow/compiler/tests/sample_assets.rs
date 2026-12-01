@@ -997,6 +997,21 @@ fn entities_and_gamestates_are_compiled() {
     assert!(m.occluders.iter().all(|v| v.entity == 0));
 }
 
+/// The game's keys of a class of the engine follow the engine's, and have their constants.
+#[test]
+fn a_game_adds_keys_to_a_class_of_the_engine() {
+    let c = compile_with(&assets(), &Options::of("features", &["features"])).unwrap();
+    let h = emit_c::emit_data_h(&c.game).unwrap();
+    for d in ["DATA_KEY_NPC_SPAWNER_WEAPON 6", "DATA_KEY_NPC_SPAWNER_AMMO 7", "DATA_WEAPON_RIFLE 2"]
+    {
+        assert!(h.contains(&format!("#define {d}\n")), "{d}");
+    }
+    assert!(!h.contains("DATA_KEY_NPC_SPAWNER_TYPE"), "the engine's own are E_KEY_*");
+    let l = &c.game.logic;
+    let thug = l.ents.iter().find(|e| e.name == "features_thug").unwrap();
+    assert_eq!(l.keys[usize::from(thug.first_key) + 6..][..2], [1, 90]);
+}
+
 #[test]
 fn wrong_entities_are_refused() {
     let scene = "scenes/test.scene.json";

@@ -11,6 +11,7 @@ after editing a map or a texture here, and commit its output.
 | `textures/road.png`, `textures/sidewalk.png` | `src/textures.rs` |
 | `scenes/bends.scene.*` (grids and traffic) | `src/maps/bends.rs` |
 | `scenes/city.scene.{ground,heights,flags,walk}.pgm`, `.traffic.bin` | `src/maps/city.rs` |
+| `scenes/features.scene.{ground,heights}.pgm` | `src/maps/features.rs` |
 | `scenes/test.scene.{ground,heights,flags,walk}.pgm`, `.traffic.bin` | `src/maps/test_map.rs` |
 | `scenes/test_room.scene.{ground,heights}.pgm` (no flags file) | `src/maps/test_room.rs` |
 

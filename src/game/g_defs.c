@@ -3,6 +3,7 @@
  * from the constants of g_defs.h and the generated data (data.h).
  */
 #include "g_defs.h"
+#include "g_weapon.h"
 #include "data.h"
 
 /* ------------------------------------------------------------------------- */
@@ -171,6 +172,8 @@ const e_ai_config g_ai_config = {
     .alert_flee_time = G_AI_ALERT_FLEE_TIME,
     .death_alarm_radius = G_AI_DEATH_ALARM_RADIUS,
     .hit_alarm_radius = G_AI_CRASH_ALARM_RADIUS,
+    .attack_range = g_weapon_reach,
+    .attack_buttons = G_INTENT_FIRE,
     .seed = G_AI_SEED,
 };
 

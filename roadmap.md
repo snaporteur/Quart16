@@ -10,7 +10,6 @@ Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)
 - **Moving objects** (an animated `func_door`, a lift): an object of the scene cannot move, and
   the 28 places of `E_MAX_DYNAMIC` are taken by the demo.
 - **Triggers touched by others than the player**: one zone query per tracked actor and frame.
-- **Attacking** for spawned actors: orders are to go, follow, flee, stay and wander.
 - **Content in the city**: it has no entity yet; the demo of the module is the small test project.
 - **Saving**: the state is one block without pointers but to flash; no platform code stores it.
 

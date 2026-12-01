@@ -339,7 +339,8 @@ void e_ai_alert(e_engine *e, e_fx x, e_fx z, e_fx radius)
     }
     for (i = 0; i < n; i++) {
         e_actor *a = e_actor_get(e, i);
-        if (!e_ai_is_walker(a) || !e_ai__within(a->body.x, a->body.z, x, z, radius)) {
+        if (!e_ai_is_walker(a) || (ai->walkers[i].flags & E_AI_ORDER_CALM) ||
+            !e_ai__within(a->body.x, a->body.z, x, z, radius)) {
             continue;
         }
         e_ai__flee_until(ai, &a->brain, ai->cfg->alert_flee_time);
@@ -354,9 +355,16 @@ int e_ai_order(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, uns
     struct e_ai *ai = e_ai__module(e);
     e_actor *a = e_actor_get(e, actor);
     e_ai_walker *w;
+    const int aimed = kind == E_AI_ORDER_FOLLOW || kind == E_AI_ORDER_ATTACK;
     if (ai == NULL || !e_actor_alive(a) || a->ctrl != E_CTRL_AI || kind < E_AI_ORDER_WANDER ||
-        kind > E_AI_ORDER_FLEE || (kind == E_AI_ORDER_FOLLOW && e_actor_get(e, target) == NULL)) {
+        kind > E_AI_ORDER_ATTACK || (aimed && e_actor_get(e, target) == NULL)) {
         return 0;
+    }
+    if (kind == E_AI_ORDER_ATTACK) {
+        if (ai->cfg->attack_range == NULL || target == actor) {
+            return 0;
+        }
+        flags |= E_AI_ORDER_RUN | E_AI_ORDER_ANYWHERE | E_AI_ORDER_CALM;
     }
     w = &ai->walkers[actor];
     memset(w, 0, sizeof(*w));
@@ -365,7 +373,9 @@ int e_ai_order(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, uns
     w->x = x;
     w->z = z;
     w->cx = -1;
-    w->target = (int8_t)(kind == E_AI_ORDER_FOLLOW ? target : -1);
+    w->target = (int8_t)(aimed ? target : -1);
+    a->intent.buttons = (uint16_t)(a->intent.buttons & ~(unsigned)ai->cfg->attack_buttons);
+    a->brain.arg = (uint8_t)(a->brain.arg & ~E_AI_AIMING);
     if (!(a->flags & E_ACTOR_IN_VEHICLE) && a->brain.mode != E_AI_WALK_NEW) {
         a->brain.mode = E_AI_WALK_GO;
         a->brain.arg |= E_AI_URGENT;
@@ -385,6 +395,17 @@ int e_ai_order_kind(e_engine *e, int actor)
     const struct e_ai *ai = e_ai__module(e);
     return ai != NULL && e_actor_get(e, actor) != NULL ? ai->walkers[actor].order
                                                        : E_AI_ORDER_WANDER;
+}
+
+int e_ai_order_target(e_engine *e, int actor)
+{
+    const struct e_ai *ai = e_ai__module(e);
+    if (ai == NULL || e_actor_get(e, actor) == NULL ||
+        (ai->walkers[actor].order != E_AI_ORDER_FOLLOW &&
+         ai->walkers[actor].order != E_AI_ORDER_ATTACK)) {
+        return -1;
+    }
+    return ai->walkers[actor].target;
 }
 
 void e_ai_clear(e_engine *e)
@@ -458,6 +479,16 @@ static void e_ai_react(e_engine *e, const e_play_event *ev)
         memset(&ai->walkers[ev->actor], 0, sizeof(ai->walkers[0]));
         return;
     }
+    if (ev->kind == E_PLAY_ACTOR_REMOVING) {
+        /* Nobody follows or attacks whoever takes the slot next. */
+        int i;
+        for (i = 0; i < e_actor_capacity(e); i++) {
+            if (ai->walkers[i].target == ev->actor) {
+                ai->walkers[i].target = -1;
+            }
+        }
+        return;
+    }
     if (ev->kind == E_PLAY_VEHICLE_LEFT) {
         /* Thrown out of its vehicle: it runs from it. */
         e_actor *d = e_actor_get(e, ev->actor);
@@ -489,7 +520,8 @@ static int e_ai_pick_type(e_engine *e, int vehicles, const uint8_t *list, int n)
 }
 
 static const e_ai_ops e_ai_module_ops = { e_ai_react, e_ai_reset, e_ai_update, e_ai_order,
-                                            e_ai_order_state, e_ai_pick_type };
+                                            e_ai_order_state, e_ai_order_kind,
+                                            e_ai_pick_type };
 
 int e_ai_init(e_engine *e, const e_ai_config *cfg)
 {

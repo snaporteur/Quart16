@@ -200,7 +200,7 @@ Build notes:
 - Sources are globbed under `src/engine/`, `src/game/` and `tests/test_*.c`: adding a file needs
   no build change. A new `g_*.c` must also be added to `tests/game_unity.h`.
 - Tests link the engine built with `E_DEBUG` (`E_ASSERT` on). The game and the data are not
-  linked into them: a test includes `city/data.c`, `small/data.c`, `bends/data.c` or `flow/data.c` (from `tests/assets/`), then `game_unity.h` to run
+  linked into them: a test includes `city/data.c`, `small/data.c`, `bends/data.c`, `features/data.c` or `flow/data.c` (from `tests/assets/`), then `game_unity.h` to run
   the real game, or `E_TEST_GAME_STUBS()`. One executable cannot include both maps.
 - Tests that check exact pool indices call `e_ai_set_enabled(e, 0)`, so the spawner stays out.
 - `E_TEST_PPM_DIR=<dir>` before running a test writes its frames as PPM.

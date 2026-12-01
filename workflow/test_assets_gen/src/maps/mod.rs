@@ -6,6 +6,7 @@
 
 mod bends;
 mod city;
+mod features;
 mod test_map;
 mod test_room;
 
@@ -14,10 +15,11 @@ use tinyengine_formats::traffic::Traffic;
 use crate::terrain::Terrain;
 
 /// Every terrain with its scene name, and its traffic when it is not that of its streets.
-pub fn all() -> [(&'static str, Terrain, Option<Traffic>); 4] {
+pub fn all() -> [(&'static str, Terrain, Option<Traffic>); 5] {
     [
         ("bends", bends::terrain(), Some(bends::traffic())),
         ("city", city::terrain(), None),
+        ("features", features::terrain(), None),
         ("test", test_map::terrain(), None),
         ("test_room", test_room::terrain(), None),
     ]

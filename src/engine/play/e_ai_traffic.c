@@ -166,6 +166,9 @@ typedef struct e_traffic_view {
     int  oncoming;      /* a vehicle uses the left of the road, or could */
 } e_traffic_view;
 
+/* A driver that attacks gets out this near to its target. */
+#define E_TRAFFIC_OUT E_FX(12)
+
 /* Nothing farther than this matters to a driver. */
 #define E_TRAFFIC_SIGHT E_FX(26)
 
@@ -426,7 +429,8 @@ static int e_traffic_next(e_engine *e, int driver, int lane)
     const e_ai_walker *w = &ai->walkers[driver];
     const unsigned choice = e_ai__rand(ai);
     int i, next, n = e_road_exit_count(d, lane);
-    if ((w->order != E_AI_ORDER_GOTO && w->order != E_AI_ORDER_FOLLOW) || w->cx < 0) {
+    if ((w->order != E_AI_ORDER_GOTO && w->order != E_AI_ORDER_FOLLOW &&
+         w->order != E_AI_ORDER_ATTACK) || w->cx < 0) {
         return e_road_next_lane(d, lane, choice);
     }
     for (i = 0; i < n; i++) {
@@ -442,6 +446,26 @@ static int e_traffic_next(e_engine *e, int driver, int lane)
         next = e_road_lane_towards(d, lane, e_road_lane_at(d, w->cx)->to);
     }
     return next != E_ROAD_NONE ? next : e_road_next_lane(d, lane, choice);
+}
+
+/* 1 when a driver that attacks goes on on foot: its target does not drive, and it
+ * is near it, or at the point of the road nearest to it. */
+static int e_traffic_get_out(e_engine *e, const e_vehicle *v, const e_ai_walker *w,
+                             const e_actor *t)
+{
+    const e_game_data *d = e_engine_world(e)->data;
+    e_road_lane_info l;
+    e_fx x, z;
+    if (t->flags & E_ACTOR_IN_VEHICLE) {
+        return 0;
+    }
+    if (w->cx < 0 || e_ai__within(v->body.x, v->body.z, t->body.x, t->body.z, E_TRAFFIC_OUT)) {
+        return e_ai__within(v->body.x, v->body.z, t->body.x, t->body.z, E_TRAFFIC_OUT);
+    }
+    e_road_lane_info_get(d, w->cx, &l);
+    e_road_lane_point(d, w->cx, e_fxclamp(e_traffic_along(&l, t->body.x, t->body.z), 0, l.length),
+                      &x, &z, NULL);
+    return e_ai__within(v->body.x, v->body.z, x, z, E_FX(6));
 }
 
 /* Carries out the order of a driver; 1 when it must stop. */
@@ -464,11 +488,12 @@ static int e_traffic_obey(e_engine *e, e_vehicle *v, int driver)
         }
         return w->state == E_AI_ORDER_DONE;
     }
-    if (w->order == E_AI_ORDER_FOLLOW) {
+    if (w->order == E_AI_ORDER_FOLLOW || w->order == E_AI_ORDER_ATTACK) {
         e_fx x, z;
         t = e_actor_get(e, w->target);
         if (!e_actor_alive(t)) {
-            w->state = E_AI_ORDER_FAILED;
+            w->state = t != NULL && w->order == E_AI_ORDER_ATTACK ? E_AI_ORDER_DONE
+                                                                  : E_AI_ORDER_FAILED;
             return 1;
         }
         x = t->body.x;
@@ -482,11 +507,16 @@ static int e_traffic_obey(e_engine *e, e_vehicle *v, int driver)
             w->z = z;
             w->cx = -1;
         }
+        if (w->order == E_AI_ORDER_ATTACK && e_traffic_get_out(e, v, w, t)) {
+            e_actor_get(e, driver)->intent.buttons =
+                v->speed < E_FX_HALF && v->speed > -E_FX_HALF ? E_INTENT_USE : 0u;
+            return 1;
+        }
     }
     if (w->cx < 0) {
         w->cx = (int16_t)e_traffic_lane_of(e, w->x, w->z);
         if (w->cx < 0) {
-            w->state = w->order == E_AI_ORDER_FOLLOW ? E_AI_ORDER_BUSY : E_AI_ORDER_FAILED;
+            w->state = w->order == E_AI_ORDER_GOTO ? E_AI_ORDER_FAILED : E_AI_ORDER_BUSY;
             return 1;
         }
         if (v->brain.mode == E_AI_DRIVE_LANE && v->brain.hold == E_LANE_NONE) {
@@ -507,7 +537,7 @@ static int e_traffic_obey(e_engine *e, e_vehicle *v, int driver)
         e_fx ahead;
         e_road_lane_info_get(e_engine_world(e)->data, v->brain.lane, &l);
         ahead = e_fxmul(w->x - v->body.x, l.dx) + e_fxmul(w->z - v->body.z, l.dz);
-        if (w->order == E_AI_ORDER_FOLLOW) {
+        if (w->order != E_AI_ORDER_GOTO) {
             return 1;
         }
         if (ahead < E_FX(3)) {
@@ -669,7 +699,9 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
         br->timer = 0;
     }
     if (e_traffic_obey(e, v, di)) {
+        const uint16_t out = it->buttons & E_INTENT_USE;
         e_traffic_brake(v, it);
+        it->buttons = out;
         return;
     }
     if (br->next_lane == E_LANE_NONE) {

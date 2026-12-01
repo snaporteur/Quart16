@@ -28,6 +28,7 @@ typedef struct e_ai_ops {
     void (*update)(e_engine *e, e_fx dt);
     int  (*order)(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, unsigned flags);
     int  (*order_state)(e_engine *e, int actor);
+    int  (*order_kind)(e_engine *e, int actor);
     /* One of the n >= 1 entries of a list of actor (vehicle) types. */
     int  (*pick)(e_engine *e, int vehicles, const uint8_t *list, int n);
 } e_ai_ops;

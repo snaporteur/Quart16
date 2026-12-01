@@ -1,0 +1,19 @@
+{
+  "format": "tinyengine.scene", "version": 5,
+  "size": [16, 16],
+  "environment": { "fog": { "enabled": false }, "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
+  "terrain": { "materials": ["concrete"] },
+  "spawns": {
+    "start": { "pos": [8, 24], "yaw": 0 },
+    "elsewhere": { "pos": [28, 28], "yaw": 0 }
+  },
+  "entities": [
+    { "id": "killed", "class": "math_counter" },
+    { "id": "thug", "class": "npc_spawner", "pos": [24, 0, 8], "yaw": 180,
+      "keys": { "type": "pedestrian", "auto": false, "weapon": "pistol", "ammo": 90 },
+      "outputs": [ { "on": "OnTargetDead", "target": "killed", "input": "Add", "param": 1 } ] },
+    { "id": "victim", "class": "npc_spawner", "pos": [24, 0, 24], "yaw": 0,
+      "keys": { "type": "pedestrian", "auto": false } },
+    { "id": "wall", "object": "block_low", "pos": [16, 0.25, 8], "class": "prop_dynamic" }
+  ]
+}

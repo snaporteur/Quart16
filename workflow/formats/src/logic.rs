@@ -44,6 +44,9 @@ pub struct Class {
     pub object: bool,
     #[serde(default)]
     pub keys: Ordered<Key>,
+    /// How many of its keys are the engine's (`E_KEY_*`): the game's follow them.
+    #[serde(skip)]
+    pub engine_keys: usize,
     #[serde(default)]
     pub inputs: Ordered<String>,
     #[serde(default)]
@@ -147,6 +150,7 @@ impl Classes {
             add_names(&mut c.outputs, &class.outputs);
             class.inputs.0.extend(engine.base.inputs.0.iter().cloned());
             class.outputs.0.extend(engine.base.outputs.0.iter().cloned());
+            class.engine_keys = class.keys.0.len();
             c.classes.push(class);
         }
         c.engine = (c.classes.len(), c.inputs.len(), c.outputs.len());

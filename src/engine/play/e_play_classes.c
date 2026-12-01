@@ -130,6 +130,8 @@ static void spawn(e_engine *e, int ent)
     }
     if (index < 0) return;   /* full: again next frame */
     *value = index + 1;
+    e_play__emit(e, E_PLAY_ENTITY_SPAWNED, t->cls == E_CLASS_NPC_SPAWNER ? index : -1, -1,
+                 t->cls == E_CLASS_NPC_SPAWNER ? -1 : index, ent);
     e_logic_fire(e, ent, E_OUT_ON_SPAWN, 0, -1);
 }
 
@@ -270,6 +272,7 @@ static int npc_input(e_engine *e, int ent, const e_ent_msg *m)
     case E_IN_FOLLOW: kind = E_AI_ORDER_FOLLOW; break;
     case E_IN_FLEE_FROM: kind = E_AI_ORDER_FLEE; break;
     case E_IN_STAY: kind = E_AI_ORDER_STAY; break;
+    case E_IN_ATTACK: kind = E_AI_ORDER_ATTACK; break;
     case E_IN_WANDER: kind = E_AI_ORDER_WANDER; break;
     default: return 0;
     }
@@ -283,7 +286,7 @@ static int npc_input(e_engine *e, int ent, const e_ent_msg *m)
         t = cls_of(e, (int)m->param) == E_CLASS_VEHICLE_SPAWNER ? NULL : e_actor_get(e, target);
         x = t != NULL ? t->body.x : d->ents[m->param].pos[0];
         z = t != NULL ? t->body.z : d->ents[m->param].pos[2];
-        if (t == NULL && kind == E_AI_ORDER_FOLLOW) return 1;
+        if (t == NULL && (kind == E_AI_ORDER_FOLLOW || kind == E_AI_ORDER_ATTACK)) return 1;
     }
     if (e_logic_key(e, ent, E_KEY_NPC_RUN)) flags |= E_AI_ORDER_RUN;
     if (e_logic_key(e, ent, E_KEY_NPC_CALM)) flags |= E_AI_ORDER_CALM;
@@ -315,9 +318,11 @@ static int set_input(e_engine *e, int ent, const e_ent_msg *m)
     return 1;
 }
 
-/* Tells when the actor of an npc_spawner has arrived: it then stays. */
+/* Tells when the actor of an npc_spawner has arrived, or when the one it attacks is
+ * dead: it then stays. */
 static void npc_arrived(e_engine *e, int ent)
 {
+    int out;
     const e_play *p = e_engine_play(e);
     const int index = e_play_spawned(e, ent);
     const e_actor *a = e_actor_get(e, index);
@@ -325,9 +330,11 @@ static void npc_arrived(e_engine *e, int ent)
         p->ai_ops->order_state(e, index) != E_AI_ORDER_DONE) {
         return;
     }
+    out = p->ai_ops->order_kind(e, index) == E_AI_ORDER_ATTACK ? E_OUT_ON_TARGET_DEAD
+                                                               : E_OUT_ON_ARRIVED;
     (void)p->ai_ops->order(e, index, E_AI_ORDER_STAY, 0, 0, -1,
                            e_logic_key(e, ent, E_KEY_NPC_CALM) ? E_AI_ORDER_CALM : 0);
-    e_logic_fire(e, ent, E_OUT_ON_ARRIVED, 0, -1);
+    e_logic_fire(e, ent, out, 0, -1);
 }
 
 static int set_event(e_engine *e, int ent, int event, int32_t arg)

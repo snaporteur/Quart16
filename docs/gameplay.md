@@ -69,6 +69,7 @@ Set it in `g_init` before the first spawn to see every spawn.
 | `E_PLAY_PLAYER_CHANGED` | `e_actor_set_player` | previous player |
 | `E_PLAY_VEHICLE_SPAWNED`, `_REMOVING` | vehicle slots | |
 | `E_PLAY_VEHICLE_ENTERED`, `_LEFT` | an actor gets in or out (also thrown out or dying) | |
+| `E_PLAY_ENTITY_SPAWNED` | a spawner entity brought an actor or a vehicle | the entity (its keys tell the game what to give it) |
 | `E_PLAY_VEHICLE_HIT` | a vehicle hits an actor hard enough to hurt it | driver; impact speed, m/s |
 
 The listener may read everything and change the game's own data. It **must not spawn or remove**
@@ -175,9 +176,14 @@ as the player's.
   finish crossing; take turns at the junctions (the first to ask goes, after about 10 s they go
   anyway); drive round what is parked when the left is free; back out when stuck; speed up for a
   while when there is an alert.
-- **Orders** (`e_ai_order`): wander, stay, go to a point, follow an actor, flee from a point, on foot
-  or at the wheel; flags to run, to leave the pavement, to fear nothing. `e_ai_order_state` tells
+- **Orders** (`e_ai_order`): wander, stay, go to a point, follow an actor, flee from a point, attack an
+  actor, on foot or at the wheel; flags to run, to leave the pavement, to fear nothing. `e_ai_order_state` tells
   when it is done. In data: the inputs of `npc_spawner`.
+- **Attacks** (`E_AI_ORDER_ATTACK`): the engine approaches, faces, checks the range and the line of
+  sight, and sets the intent bits `attack_buttons`; how far the actor reaches comes from the game
+  (`attack_range`). Attackers fear nothing. One at the wheel drives near its target and gets out.
+  Nobody shoots at who drives: actors in a vehicle cannot be hurt. In the demo an attacker hits
+  nobody but its target, for a third of the damage and half as often (`G_WPN_NPC_*`).
 - **Spawner:** every `spawn_period` frames it removes its own walkers, corpses and vehicles
   that are too far or hidden too long, and spawns at most one vehicle (with its driver) and one
   walker, out of view, between `spawn_min_dist` and `spawn_max_dist` from the camera, in the

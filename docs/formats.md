@@ -695,7 +695,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `trigger_once` | | | `OnTrigger`, `OnStartTouch` |
 | `func_button` | `once` | `Press` | `OnPressed` (USE in its zone) |
 | `prop_dynamic` | `hidden`, `solid` | `Show`, `Hide`, `EnableCollision`, `DisableCollision` | |
-| `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm`, `object` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived` |
+| `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm`, `object` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom`, `Attack` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived`, `OnTargetDead` |
 | `vehicle_spawner` | `type`, `auto`, `object` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
 | `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
 | `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |
@@ -722,7 +722,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
   `pool_object` (an object of the pool the key `type` names; empty: one is drawn).
   An input type ending with `?` may have no parameter (0). A key without `default` is required.
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
-- A class with an engine class's name adds to it. The enums name the game's C types, in order
+- A class with an engine class's name adds to it; the keys it adds are `DATA_KEY_<CLASS>_<KEY>` too
+  (the demo gives `npc_spawner` the keys `weapon` and `ammo`, what its character attacks with). The enums name the game's C types, in order
   (the demo asserts that they match). Those of `actor_type` and `vehicle_type` are pools, or the player.
 
 `objects` lists the roles the game's code gives to objects of the project (§3): `required` or

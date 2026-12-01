@@ -19,6 +19,8 @@ static const int8_t e_walk_dir_z[4] = { -1, 0, 1, 0 };
 /* Arrived at the point of an order; behind the actor it follows. */
 #define E_WALK_ARRIVED E_FX_FRAC(3, 5)
 #define E_WALK_BEHIND  E_FX(2)
+/* It attacks what is this near to its heading. */
+#define E_WALK_FACING  E_ANGLE_DEG(10)
 /* How far it looks for a straight way, metres. */
 #define E_WALK_LINE    16
 /* An order of flight is carried out this far. */
@@ -532,13 +534,90 @@ static int e_walk_go(const e_walk_ctx *k, e_fx x, e_fx z, e_fx close)
     return 0;
 }
 
+/* The place of an actor, or of its vehicle. */
+static void e_walk_place(e_engine *e, const e_actor *t, e_fx *x, e_fx *z)
+{
+    const e_body *b = &t->body;
+    if ((t->flags & E_ACTOR_IN_VEHICLE) && t->vehicle >= 0) {
+        b = &e_engine_play(e)->vehicles->items[t->vehicle].body;
+    }
+    *x = b->x;
+    *z = b->z;
+}
+
+/* Goes to a place that moves. */
+static void e_walk_pursue(const e_walk_ctx *k, e_fx x, e_fx z)
+{
+    e_ai_walker *me = k->me;
+    /* It moved: the way is out of date. */
+    int moved = !e_ai__within(x, z, me->x, me->z, E_FX(4));
+    if (moved && me->path != E_AI_PATH_WAIT) {
+        me->path = E_AI_PATH_NONE;
+    }
+    if (moved) {
+        me->x = x;
+        me->z = z;
+    }
+    me->tries = 0;      /* the actor it follows may come back in reach */
+    (void)e_walk_go(k, x, z, E_WALK_BEHIND);
+}
+
+/* Faces (x, z), and attacks while it does. */
+static void e_walk_aim(const struct e_ai *ai, e_actor *a, e_fx x, e_fx z)
+{
+    int32_t err = (int16_t)(e_angle)(e_ai__yaw_of(x - a->body.x, z - a->body.z) - a->heading);
+    e_walk_clear_intent(&a->intent);
+    a->intent.turn = e_fxclamp((e_fx)(((int64_t)err * E_FX_ONE) / E_ANGLE_DEG(30)), -E_FX_ONE,
+                               E_FX_ONE);
+    if (err < E_WALK_FACING && err > -E_WALK_FACING) {
+        a->intent.buttons = ai->cfg->attack_buttons;
+    }
+}
+
+/* 1 when nothing of the world stands between the chests of two actors. */
+static int e_walk_sees(const e_walk_ctx *k, const e_actor *t)
+{
+    const e_body *a = &k->a->body, *b = &t->body;
+    return !e_world_raycast(k->w, e_v3(a->x, a->y + a->height - a->height / 4, a->z),
+                            e_v3(b->x, b->y + b->height - b->height / 4, b->z), NULL);
+}
+
+/* Carries out an attack. */
+static void e_walk_attack(const e_walk_ctx *k)
+{
+    e_ai_walker *me = k->me;
+    e_actor_brain *br = &k->a->brain;
+    const e_actor *t = e_actor_get(k->e, me->target);
+    const int aiming = (br->arg & E_AI_AIMING) != 0;
+    e_fx x, z, range;
+    br->mode = E_AI_WALK_ORDER;
+    br->arg = (uint8_t)(br->arg & ~E_AI_AIMING);
+    if (!e_actor_alive(t)) {
+        me->state = t == NULL ? E_AI_ORDER_FAILED : E_AI_ORDER_DONE;
+        e_walk_clear_intent(&k->a->intent);
+        return;
+    }
+    e_walk_place(k->e, t, &x, &z);
+    range = k->ai->cfg->attack_range(k->e, k->index);
+    if (!aiming) {
+        range -= range / 4;     /* a target that moves stays in reach */
+    }
+    if (!(t->flags & E_ACTOR_IN_VEHICLE) &&
+        e_ai__within(k->a->body.x, k->a->body.z, x, z, range) && e_walk_sees(k, t)) {
+        br->arg |= E_AI_AIMING;
+        me->path = E_AI_PATH_NONE;
+        e_walk_aim(k->ai, k->a, x, z);
+        return;
+    }
+    e_walk_pursue(k, x, z);
+}
+
 /* Carries out the order of the walker. */
 static void e_walk_obey(const e_walk_ctx *k)
 {
     e_ai_walker *me = k->me;
     const e_actor *t;
     e_fx x, z;
-    int moved;
     if (me->state != E_AI_ORDER_BUSY || me->order == E_AI_ORDER_STAY) {
         e_walk_clear_intent(&k->a->intent);
         k->a->brain.mode = E_AI_WALK_ORDER;
@@ -557,24 +636,11 @@ static void e_walk_obey(const e_walk_ctx *k)
             e_walk_clear_intent(&k->a->intent);
             break;
         }
-        x = t->body.x;
-        z = t->body.z;
-        if ((t->flags & E_ACTOR_IN_VEHICLE) && t->vehicle >= 0) {
-            const e_vehicle *v = &e_engine_play(k->e)->vehicles->items[t->vehicle];
-            x = v->body.x;
-            z = v->body.z;
-        }
-        /* It moved: the way is out of date. */
-        moved = !e_ai__within(x, z, me->x, me->z, E_FX(4));
-        if (moved && me->path != E_AI_PATH_WAIT) {
-            me->path = E_AI_PATH_NONE;
-        }
-        if (moved) {
-            me->x = x;
-            me->z = z;
-        }
-        me->tries = 0;      /* the actor it follows may come back in reach */
-        (void)e_walk_go(k, x, z, E_WALK_BEHIND);
+        e_walk_place(k->e, t, &x, &z);
+        e_walk_pursue(k, x, z);
+        break;
+    case E_AI_ORDER_ATTACK:
+        e_walk_attack(k);
         break;
     default:    /* E_AI_ORDER_FLEE */
         if (!e_ai__within(k->a->body.x, k->a->body.z, me->x, me->z, E_WALK_AWAY)) {
@@ -818,6 +884,17 @@ void e_ai__reflex(e_engine *e, e_actor *a, const e_ai_walker *me)
     int cx, cz, px, pz, ok;
     if (a->brain.mode == E_AI_WALK_NEW) {
         a->brain.arg |= E_AI_URGENT;
+        return;
+    }
+    if (a->brain.mode == E_AI_WALK_ORDER && (a->brain.arg & E_AI_AIMING)) {
+        /* An attacker faces its target all the time, and stops with it. */
+        const e_actor *t = e_actor_get(e, me->target);
+        if (e_actor_alive(t) && !(t->flags & E_ACTOR_IN_VEHICLE)) {
+            e_walk_aim(e_ai__module(e), a, t->body.x, t->body.z);
+        } else {
+            e_walk_clear_intent(&a->intent);
+            a->brain.arg |= E_AI_URGENT;
+        }
         return;
     }
     if (!(me->flags & E_AI_ORDER_CALM) && a->brain.mode != E_AI_WALK_DODGE &&

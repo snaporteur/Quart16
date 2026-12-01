@@ -23,6 +23,10 @@
  * - A hit takes def->damage from the target (e_actor_damage, attacker =
  *   shooter). Characters in cars cannot be hit. Every shot alarms the
  *   pedestrians around the shooter (e_ai_alert, G_WPN_ALARM_RADIUS).
+ * - Characters the AI makes attack (e_ai_order, E_AI_ORDER_ATTACK) use the same
+ *   weapons: g_weapon_reach is the engine's attack_range. They only hit who they
+ *   attack, and are handicapped: G_WPN_NPC_DAMAGE, G_WPN_NPC_PERIOD. The keys
+ *   `weapon` and `ammo` of an npc_spawner arm its character (g_weapon_on_event).
  * - Feedback (no animation): the weapon prefab is drawn in the player's hand;
  *   each shot leaves an impact marker (the `impact` prefab) at the hit point
  *   for G_WPN_IMPACT_TIME, at most G_WPN_MAX_IMPACTS at once (oldest
@@ -70,6 +74,11 @@ enum {
 #define G_WPN_START_PISTOL_AMMO 60
 #define G_WPN_START_RIFLE_AMMO  150
 
+/* What an attacker of the AI does with a weapon, against the player's: its damage is
+ * divided, the time between its shots multiplied (the product fits fire_cd). */
+#define G_WPN_NPC_DAMAGE 3
+#define G_WPN_NPC_PERIOD 2
+
 /* One weapon's characteristics (a const table in g_weapon.c). */
 typedef struct g_weapon_def {
     uint8_t  damage;     /* health taken per hit (G_CHAR_MAX_HEALTH = 100) */
@@ -98,8 +107,13 @@ g_arms *g_weapon_arms(int actor);
 void g_weapons_reset(void);
 
 /* Keeps the arms with the characters (game.c's event listener): empty hands in
- * a slot that gets a new character, a ready weapon after a revival. */
-void g_weapon_on_event(const e_play_event *ev);
+ * a slot that gets a new character, the weapon of the npc_spawner that brought it, a
+ * ready weapon after a revival. */
+void g_weapon_on_event(e_engine *e, const e_play_event *ev);
+
+/* How far character `actor` reaches with the weapon in its hand, 0 without one or
+ * without rounds (e_ai_config.attack_range). */
+e_fx g_weapon_reach(e_engine *e, int actor);
 
 /* Gives `rounds` of weapon `w` to character `actor` (clamped to max_ammo) and
  * puts it in hand if it holds nothing. Ignored on an invalid slot or weapon. */

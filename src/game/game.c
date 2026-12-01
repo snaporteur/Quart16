@@ -209,9 +209,8 @@ static const e_play_hooks g_hooks = { g_actor_acted, g_actors_done, NULL };
 /* What happens to the characters and cars: the place for the game's rules. */
 static void g_on_event(e_engine *e, const e_play_event *ev, void *user)
 {
-    (void)e;
     (void)user;
-    g_weapon_on_event(ev);
+    g_weapon_on_event(e, ev);
 }
 
 /* ------------------------------------------------------------------------- */
