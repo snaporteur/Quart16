@@ -24,7 +24,6 @@ Known limits of the editor:
 
 - Renames are not followed everywhere: a cutscene in other scenes, an animation in cutscenes, names
   in another main gamestate, and nothing in C. A loadgroup cannot be renamed.
-- The materials are to be simplified (the owner, 2026-11-30).
 - Painting the faces of blocks takes a click per face. The far mesh of an object is not edited.
 
 ## Types in JSON
