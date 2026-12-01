@@ -85,6 +85,9 @@ typedef struct e_world {
      * It hides instances and volumes; e_set_scene keeps it. */
     const uint8_t *ents;
 
+    uint8_t far_view;             /* 1: the far view is on (e_set_far_view, which
+                                     alone changes it); e_set_scene keeps it */
+    uint8_t pad[3];
     uint32_t active_count;
     e_world_active active[E_MAX_ACTIVE_CHUNKS];
 } e_world;
@@ -181,7 +184,19 @@ int e_world_prop(const e_world *w, uint16_t instance, uint8_t key, int32_t *valu
 
 /* ---- Active chunks ------------------------------------------------------- */
 
-/* Makes the active set the E_ACTIVE_CHUNKS_SIDE^2 square of chunks centred on
+/* Side of the active window, in chunks. Constant without E_FAR_VIEW. */
+static E_INLINE int e_world_window_side(const e_world *w)
+{
+    return E_FAR_VIEW && w->far_view ? E_FAR_CHUNKS_SIDE : E_ACTIVE_CHUNKS_SIDE;
+}
+
+/* The draw distance: E_DRAW_DISTANCE, or E_FAR_DISTANCE in the far view. */
+static E_INLINE e_fx e_world_draw_distance(const e_world *w)
+{
+    return E_FAR_VIEW && w->far_view ? E_FAR_DISTANCE : E_DRAW_DISTANCE;
+}
+
+/* Makes the active set the e_world_window_side()^2 square of chunks centred on
  * the chunk that contains (x, z), clipped to the map (4 chunks at a map corner,
  * 6 on an edge, 9 inside, with a side of 3). A point outside the map uses the
  * nearest chunk of the map as the centre. Cheap when the centre chunk did not

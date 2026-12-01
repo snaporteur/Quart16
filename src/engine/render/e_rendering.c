@@ -27,7 +27,7 @@ int e_renderer_init(e_renderer *r, const e_game_data *data, e_arena *persistent)
  * the game data (the scene's fog); fog_end == 0 (hand-built data) means the
  * E_FOG_START / E_DRAW_DISTANCE defaults. With the fog off (start == end ==
  * E_DRAW_DISTANCE) every level starts at the far plane, so nothing on screen is
- * fogged. */
+ * fogged. The far view multiplies both by E_FAR_SCALE. */
 static void r_fog_setup(e_renderer *r, const e_game_data *data)
 {
     e_fx fs = E_FOG_START, fe = E_DRAW_DISTANCE;
@@ -37,6 +37,10 @@ static void r_fog_setup(e_renderer *r, const e_game_data *data)
         fe = data->fog_end;
     }
     E_ASSERT(fs >= 0 && fs <= fe && fe <= E_DRAW_DISTANCE);
+    if (E_FAR_VIEW && r->far_view) {
+        fs *= E_FAR_SCALE;
+        fe *= E_FAR_SCALE;
+    }
     r->fog_z[0] = 0;
     for (k = 1; k < E_FOG_LEVELS; k++) {
         r->fog_z[k] = fs + (e_fx)(((int64_t)(fe - fs) * (2 * k - 1)) /
@@ -108,6 +112,11 @@ static void r_frame_begin(e_render_frame *f, e_renderer *r, const e_camera *cam,
     f->w = w;
     f->arena = arena;
     e_view_setup(&f->view, cam);
+    e_view_set_far(&f->view, e_world_draw_distance(w));
+    if (E_FAR_VIEW && r->far_view != w->far_view) {
+        r->far_view = w->far_view;
+        r_fog_setup(r, r->data);
+    }
 
     f->inst = E_ARENA_NEW(arena, e_render_inst, E_MAX_INSTANCES_VISIBLE);
     f->verts = E_ARENA_NEW(arena, e_rvert, E_MAX_VERTS);

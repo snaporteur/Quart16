@@ -92,13 +92,22 @@ static double timed_render(e_engine *e)
     return now_us() - t0;
 }
 
+static int g_far;   /* `bench_city far`: the far view */
+
+static e_engine *bench_init(void)
+{
+    e_engine *e = e_init(&g_game_data);
+    (void)e_set_far_view(e, g_far);
+    return e;
+}
+
 static void drive(totals *t)
 {
     static const double route[][2] = {
         { 131, 108 }, { 252, 108 }, { 252, 252 }, { 4, 252 }, { 4, 4 }, { 56, 4 },
         { 56, 52 }, { 80, 52 }, { 80, 108 }, { 131, 108 },
     };
-    e_engine *e = e_init(&g_game_data);
+    e_engine *e = bench_init();
     g_state *s = g_get_state();
     e_actor *pl = g_player();
     const e_world *w = e_engine_world(e);
@@ -134,7 +143,7 @@ static double rnd(void)
 
 static void random_views(totals *t)
 {
-    e_engine *e = e_init(&g_game_data);
+    e_engine *e = bench_init();
     const e_world *w = e_engine_world(e);
     e_camera *cam = e_engine_camera(e);
     int n;
@@ -180,8 +189,9 @@ static void report(const char *name, void (*fn)(totals *))
     printf("        frame hash %08x\n", hash);
 }
 
-int main(void)
+int main(int argc, char **argv)
 {
+    g_far = argc > 1 && strcmp(argv[1], "far") == 0;
     printf("tinyengine city host benchmark (%s)\n",
 #if defined(E_PROFILE_RASTER)
            "E_PROFILE_RASTER"

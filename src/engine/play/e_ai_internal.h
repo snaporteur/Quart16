@@ -260,8 +260,9 @@ int e_ai__hidden(const struct e_ai *ai, const e_view *view, e_fx x, e_fx y, e_fx
  * reached. */
 int e_ai__hidden_too_long(uint8_t *runs, int hidden, int limit);
 
-/* 1 when (x, z) is farther than despawn_dist from the camera. */
-int e_ai__too_far(const struct e_ai *ai, const e_view *view, e_fx x, e_fx z);
+/* 1 when (x, z) is farther than despawn_dist from the camera (the far view adds
+ * what it adds to the draw distance, like to spawn_max_dist). */
+int e_ai__too_far(const struct e_ai *ai, const e_world *w, const e_view *view, e_fx x, e_fx z);
 
 /* 1 when (x, z) is a valid spawn place: in the ring around the camera, in the
  * active chunks, out of view. */

@@ -177,7 +177,8 @@ typedef struct e_renderer {
                                        the frustum (tests, debugging) */
     uint8_t   raster_path;          /* E_RASTER_PATH_*, 0 (cached) by
                                        default; tests and benchmarks only */
-    uint8_t   pad0[2];
+    uint8_t   far_view;             /* the world's far_view fog_z was made for */
+    uint8_t   pad0;
     uint32_t  pvs_culled;           /* chunks of the last frame skipped by the
                                        PVS (they were in the frustum) */
     e_color  *band_color;           /* E_SCREEN_W * E_BAND_H, persistent */

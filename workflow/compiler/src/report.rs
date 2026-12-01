@@ -90,7 +90,7 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
             st.map.chunks.len() * 256
         ),
     );
-    row("pvs", s.pvs, format!("{} visibility masks (64 B per chunk)", s.pvs / 2));
+    row("pvs", s.pvs, "visibility masks (64 B per chunk, 128 B more with the far view)".into());
     row(
         "roads",
         s.roads,

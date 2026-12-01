@@ -49,6 +49,8 @@
 #   E_GAME_PROJECT       asset project of the game (default assets/project.json)
 #   E_GAME_START         where it starts instead (scene, scene:spawn, scene@x,z,yaw)
 #   E_GAME_SCENES        its scenes instead of the project's, separated by commas
+#   E_FAR_VIEW           the 52 m view: OFF (not compiled), ON (off at start, the
+#                        default) or START (on at start)
 #   E_WERROR             warnings are errors
 #   E_STRICT_CONVERSION  -Wconversion -Wsign-conversion on device code
 #   E_BUILD_TESTS        tests and benchmarks (default ON, OFF when cross compiling)
@@ -101,6 +103,15 @@ if(CMAKE_CROSSCOMPILING)
     set(E_TESTS_DEFAULT OFF)
 else()
     set(E_TESTS_DEFAULT ON)
+endif()
+set(E_FAR_VIEW ON CACHE STRING "The 52 m view: OFF, ON (off at start) or START (on at start)")
+set_property(CACHE E_FAR_VIEW PROPERTY STRINGS OFF ON START)
+if(E_FAR_VIEW STREQUAL "START")
+    set(E_FAR_VIEW_VALUE 2)
+elseif(E_FAR_VIEW)
+    set(E_FAR_VIEW_VALUE 1)
+else()
+    set(E_FAR_VIEW_VALUE 0)
 endif()
 option(E_WERROR "Treat warnings as errors" OFF)
 option(E_STRICT_CONVERSION "Add -Wconversion -Wsign-conversion for device code" OFF)

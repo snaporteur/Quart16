@@ -13,9 +13,9 @@
     "pistol": "optional", "rifle": "optional", "impact": "optional"
   },
   "texts": ["debug_fps"],
-  "ui_values": ["health", "weapon", "ammo", "pistol_ammo", "rifle_ammo", "objective", "distance", "message"],
+  "ui_values": ["health", "weapon", "ammo", "pistol_ammo", "rifle_ammo", "objective", "distance", "message", "far_view"],
   "classes": [
-    { "name": "player", "inputs": { "GiveAmmo": "int", "SelectWeapon": "int" } },
+    { "name": "player", "inputs": { "GiveAmmo": "int", "SelectWeapon": "int", "ToggleFarView": "none" } },
     { "name": "trigger_changescene", "zone": true,
       "keys": { "scene": { "type": "scene" }, "spawn": { "type": "spawn" },
                 "use": { "type": "bool", "default": true } } },

@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 18u
+#define E_ASSETS_VERSION 19u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -231,7 +231,8 @@ enum {
  * is not drawn. The same d gives the instance its fog level, so with
  * lod_dist[E_LOD_IMPOSTOR] == E_DRAW_DISTANCE an instance only disappears once
  * it is in full fog (no pop-in). Distances increase and the last one is at most
- * E_DRAW_DISTANCE.
+ * E_DRAW_DISTANCE. In the far view the last distance, and the levels that reach
+ * it, are multiplied by E_FAR_SCALE; the levels before keep theirs.
  */
 /* ------------------------------------------------------------------------- */
 /* Sprite impostors (any prefab may have them)                               */
@@ -437,6 +438,9 @@ typedef struct e_slope {
  * E_PVS_EYE_MAX, the engine draws only the active chunks of the mask of the
  * camera's region at the lowest level that covers its height. pvs == NULL
  * (npvs == 0) means "everything is potentially visible".
+ * chunk->pvs_far has the same masks for the far view (E_FAR_VIEW): the window
+ * and the distance are E_FAR_CHUNKS_SIDE and E_FAR_DISTANCE, and the bit is
+ * (dz + 2) * E_FAR_CHUNKS_SIDE + (dx + 2).
  * The compiler's algorithm is described in workflow/compiler/src/pvs.rs. It assumes
  * that SOLID cells, and the cells a hiding volume covers (solid, collision or
  * occluder role), are opaque columns (what draws them fills them) and that the
@@ -504,6 +508,14 @@ typedef struct e_prop {
     int32_t  value;
 } e_prop;
 
+/* e_chunk.pvs_far in the generated data, whose masks are compiled only with the
+ * far view. */
+#if E_FAR_VIEW
+#  define E_FAR_PVS(p) (p)
+#else
+#  define E_FAR_PVS(p) NULL
+#endif
+
 /*
  * A 16 x 16 cell piece of the map. Chunk (cx, cz) covers world X in
  * [cx * E_CHUNK_SIZE, (cx + 1) * E_CHUNK_SIZE) and the same for Z.
@@ -517,6 +529,8 @@ typedef struct e_chunk {
     const uint8_t    *packed;     /* compressed payload, or NULL */
     const uint16_t   *pvs;        /* E_PVS_MASKS visibility masks (above), or
                                      NULL: no PVS, draw every active chunk */
+    const uint32_t   *pvs_far;    /* E_PVS_MASKS masks of the far view, or NULL
+                                     like pvs (always NULL without E_FAR_VIEW) */
     const e_slope    *slopes;     /* nslopes corner sets of the sloped cells,
                                      or NULL */
     const e_volref   *vols;       /* nvols volumes that overlap the chunk, or

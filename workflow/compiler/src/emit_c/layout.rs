@@ -269,6 +269,7 @@ pub(super) const E_CHUNK: CStruct = CStruct {
         ("instances", Ptr),
         ("packed", Ptr),
         ("pvs", Ptr),
+        ("pvs_far", Ptr),
         ("slopes", Ptr),
         ("vols", Ptr),
         ("packed_size", U32),
@@ -752,7 +753,7 @@ mod tests {
         assert_eq!(E_IMPOSTOR.size(), 24);
         assert_eq!(E_IMPOSTOR_FRAME.size(), 4);
         assert_eq!(E_SLOPE.size(), 6);
-        assert_eq!(E_CHUNK.size(), 52);
+        assert_eq!(E_CHUNK.size(), 56);
         assert_eq!(E_VOLUME.size(), 36);
         assert_eq!(E_VOLREF.size(), 6);
         assert_eq!(E_PROP.size(), 8);
@@ -772,7 +773,7 @@ mod tests {
         assert_eq!(E_ROAD_GRAPH.size(), 28);
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
-        assert_eq!(E_CHUNK.layout(8).0, 80);
+        assert_eq!(E_CHUNK.layout(8).0, 88);
         assert_eq!(E_GAME_DATA.layout(8).0, 248);
         assert_eq!(E_CUT_ACTOR.layout(8).0, 16);
         assert_eq!(E_CUT_SUBTITLE.layout(8).0, 24);

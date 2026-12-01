@@ -75,6 +75,7 @@ e_engine *e_init(const e_game_data *data)
         return NULL;
     }
     e_world_init(&e->world, data);
+    e->world.far_view = E_FAR_VIEW == 2;
 
     spawn = e_v3(data->spawn_pos[0], data->spawn_pos[1] + E_DEFAULT_CAM_TARGET_Y,
                  data->spawn_pos[2]);
@@ -92,6 +93,7 @@ int e_set_scene(e_engine *e, const e_game_data *scene)
 {
     const e_game_data *d;
     const uint8_t *ents;
+    uint8_t far_view;
     E_ASSERT(e != NULL);
     d = e->data;
     if (scene == NULL || scene->version != E_ASSETS_VERSION || scene->materials != d->materials ||
@@ -103,10 +105,27 @@ int e_set_scene(e_engine *e, const e_game_data *scene)
     e_cut_reset(&e->cutscene);
     e_renderer_set_data(&e->renderer, scene);
     ents = e->world.ents;
+    far_view = e->world.far_view;
     e_world_init(&e->world, scene);
     e->world.ents = ents;
+    e->world.far_view = far_view;
     e_world_update_active(&e->world, scene->spawn_pos[0], scene->spawn_pos[2]);
     return 1;
+}
+
+int e_set_far_view(e_engine *e, int on)
+{
+    E_ASSERT(e != NULL);
+    if (!E_FAR_VIEW) return 0;
+    e->world.far_view = on != 0;
+    e_world_update_active(&e->world, e->camera.pos.x, e->camera.pos.z);
+    return 1;
+}
+
+int e_far_view(const e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return E_FAR_VIEW ? e->world.far_view : -1;
 }
 
 void e_update(e_engine *e, const e_input *in, e_fx dt)

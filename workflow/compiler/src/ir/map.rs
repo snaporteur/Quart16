@@ -59,6 +59,8 @@ pub struct IrChunk {
     /// Potentially visible sets: [`PVS_MASKS`](super::PVS_MASKS) masks of the active window,
     /// see `pvs.rs`. Empty when no PVS was computed (emitted as `NULL`).
     pub pvs: Vec<u16>,
+    /// The same for the far view (its window has 25 chunks).
+    pub pvs_far: Vec<u32>,
 }
 
 /// A plane over a volume's base: `h = h0 + gx (x - p0.x) + gz (z - p0.z)` (`e_vplane`), 16.16.

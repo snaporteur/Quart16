@@ -24,21 +24,29 @@ else()
     set(core_type STATIC)
 endif()
 
-function(e_add_core target)
+# The far view: E_FAR_VIEW, and off at start in the tests and benchmarks, which
+# set what they need.
+set(far_view_tests ${E_FAR_VIEW_VALUE})
+if(far_view_tests EQUAL 2)
+    set(far_view_tests 1)
+endif()
+
+function(e_add_core target far_view)
     add_library(${target} ${core_type} ${sources} ${headers})
     target_include_directories(${target} PUBLIC ${include_directories})
-    target_compile_definitions(${target} PUBLIC E_TARGET_${E_TARGET_UPPER}=1)
+    target_compile_definitions(${target} PUBLIC E_TARGET_${E_TARGET_UPPER}=1
+        E_FAR_VIEW=${far_view})
     e_setup_device_target(${target})
 endfunction()
 
-e_add_core(tinyengine_core)
+e_add_core(tinyengine_core ${E_FAR_VIEW_VALUE})
 target_compile_definitions(tinyengine_core PUBLIC $<$<CONFIG:Debug>:E_DEBUG=1>)
 
 if(E_BUILD_TESTS)
-    e_add_core(tinyengine_core_dbg)
+    e_add_core(tinyengine_core_dbg ${far_view_tests})
     target_compile_definitions(tinyengine_core_dbg PUBLIC E_DEBUG=1)
 
-    e_add_core(tinyengine_core_prof)
+    e_add_core(tinyengine_core_prof ${far_view_tests})
     target_compile_definitions(tinyengine_core_prof PUBLIC E_PROFILE_RASTER=1)
     set_target_properties(tinyengine_core_prof PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()

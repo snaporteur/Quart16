@@ -143,15 +143,16 @@ void e_world_update_active(e_world *w, e_fx x, e_fx z)
     int32_t ccx = (int32_t)(x >> E_CHUNK_SHIFT), ccz = (int32_t)(z >> E_CHUNK_SHIFT);
     int32_t x0, z0, x1, z1, cx, cz;
     uint32_t n = 0;
+    int side = e_world_window_side(w);
 
     if (ccx < 0) ccx = 0;
     if (ccx > w->chunks_w - 1) ccx = w->chunks_w - 1;
     if (ccz < 0) ccz = 0;
     if (ccz > w->chunks_h - 1) ccz = w->chunks_h - 1;
-    x0 = ccx - E_ACTIVE_CHUNKS_SIDE / 2;
-    z0 = ccz - E_ACTIVE_CHUNKS_SIDE / 2;
-    x1 = x0 + E_ACTIVE_CHUNKS_SIDE;
-    z1 = z0 + E_ACTIVE_CHUNKS_SIDE;
+    x0 = ccx - side / 2;
+    z0 = ccz - side / 2;
+    x1 = x0 + side;
+    z1 = z0 + side;
     if (x0 < 0) x0 = 0;
     if (z0 < 0) z0 = 0;
     if (x1 > w->chunks_w) x1 = w->chunks_w;

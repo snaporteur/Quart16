@@ -12,14 +12,14 @@ own collisions and zones, and a road graph. It is read in place from flash
 | Cell | 2 m × 2 m | `E_CELL_SIZE` |
 | Height unit | 0.25 m, one byte: 0 to 63.75 m | `E_HEIGHT_STEP` |
 | Chunk | 16 × 16 cells, 32 m × 32 m | `E_CHUNK_CELLS`, `E_CHUNK_SIZE` |
-| Active window | 3 × 3 chunks around the camera | `E_ACTIVE_CHUNKS_SIDE` |
+| Active window | 3 × 3 chunks around the camera, 5 × 5 in the far view | `E_ACTIVE_CHUNKS_SIDE`, `E_FAR_CHUNKS_SIDE` |
 | Map size | whole chunks; the compiler accepts up to 1 023 chunks per scene | |
 
 Axes are those of the whole project: X east, Z south, Y up. Cell (cx, cz) covers
 X in [2 cx, 2 cx + 2) and the same for Z; chunk (cx, cz) is
 `chunks[cz * chunks_w + cx]` and its cell (x, z) is `cells[z * 16 + x]`.
 
-An `e_world` holds only the map size and the nine pointers of the active window. The engine
+An `e_world` holds only the map size and the pointers of the active window (9, or 25 entries when `E_FAR_VIEW` is compiled). The engine
 owns one (`e_engine_world`); `e_world_init` and `e_world_update_active` are the only functions
 that write it, so everything else takes a `const e_world *`.
 

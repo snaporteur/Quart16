@@ -67,16 +67,22 @@ int e_ai__hidden_too_long(uint8_t *runs, int hidden, int limit)
     return *runs >= limit;
 }
 
-int e_ai__too_far(const struct e_ai *ai, const e_view *view, e_fx x, e_fx z)
+/* How much farther than the config's distances the far view reaches. */
+static E_INLINE e_fx e_ai_far_extra(const e_world *w)
 {
-    e_fx far = ai->cfg->despawn_dist;
+    return e_world_draw_distance(w) - E_DRAW_DISTANCE;
+}
+
+int e_ai__too_far(const struct e_ai *ai, const e_world *w, const e_view *view, e_fx x, e_fx z)
+{
+    e_fx far = ai->cfg->despawn_dist + e_ai_far_extra(w);
     return e_ai__dist2(x, z, view->pos.x, view->pos.z) > e_fxmul(far, far);
 }
 
 int e_ai__spawn_place(const struct e_ai *ai, const e_world *w, const e_view *view, e_fx x,
                       e_fx z, e_fx radius)
 {
-    e_fx near_ = ai->cfg->spawn_min_dist, far_ = ai->cfg->spawn_max_dist;
+    e_fx near_ = ai->cfg->spawn_min_dist, far_ = ai->cfg->spawn_max_dist + e_ai_far_extra(w);
     e_fx d2 = e_ai__dist2(x, z, view->pos.x, view->pos.z);
     if (d2 < e_fxmul(near_, near_) || d2 > e_fxmul(far_, far_) ||
         !e_ai_cell_active(w, e_ai__cell(x), e_ai__cell(z))) {
@@ -138,7 +144,8 @@ static void e_ai_spawn_walker(e_engine *e, const e_view *view)
     for (t = 0; t < cfg->spawn_tries; t++) {
         e_angle yaw = (e_angle)e_ai__rand(ai);
         e_fx r = cfg->spawn_min_dist +
-                 (e_fx)e_ai__rand_below(ai, (uint32_t)(cfg->spawn_max_dist -
+                 (e_fx)e_ai__rand_below(ai, (uint32_t)(cfg->spawn_max_dist +
+                                                       e_ai_far_extra(w) -
                                                        cfg->spawn_min_dist));
         e_vec3 f = e_yaw_forward(yaw);
         int cx = e_ai__cell(view->pos.x + e_fxmul(f.x, r));
@@ -181,7 +188,7 @@ static void e_ai_despawn_actors(e_engine *e, const e_view *view)
             (void)e_ai__hidden_too_long(&ai->hidden[i], hidden, cfg->hidden_limit);
             if (a->dead_time >= E_ACTOR_DEAD_TICKS(cfg->corpse_time) ||
                 ai->hidden[i] >= cfg->corpse_hidden_limit ||
-                e_ai__too_far(ai, view, a->body.x, a->body.z)) {
+                e_ai__too_far(ai, e_engine_world(e), view, a->body.x, a->body.z)) {
                 e_actor_remove(e, i);
                 ai->hidden[i] = 0;
             }
@@ -193,7 +200,7 @@ static void e_ai_despawn_actors(e_engine *e, const e_view *view)
         }
         hidden = e_ai__hidden(ai, view, a->body.x, a->body.y, a->body.z, E_FX(2));
         if (e_ai__hidden_too_long(&ai->hidden[i], hidden, cfg->hidden_limit) ||
-            e_ai__too_far(ai, view, a->body.x, a->body.z)) {
+            e_ai__too_far(ai, e_engine_world(e), view, a->body.x, a->body.z)) {
             e_actor_remove(e, i);
             ai->hidden[i] = 0;
         }
@@ -210,6 +217,7 @@ static void e_ai_spawner(e_engine *e)
     int i, n = e_actor_capacity(e), budget, reserved = 0, target, excess;
 
     e_view_setup(&view, e_engine_camera(e));
+    e_view_set_far(&view, e_world_draw_distance(e_engine_world(e)));
 
     /* Despawn: too far, or hidden for too long. */
     if (traffic != NULL) {

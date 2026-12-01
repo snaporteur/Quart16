@@ -53,6 +53,10 @@ static int g_lg_input(e_engine *e, int ent, const e_ent_msg *m)
             g_weapon_select(g_player_index(), (int)m->param);
             return 1;
         }
+        if (m->input == DATA_IN_TOGGLE_FAR_VIEW) {
+            (void)e_set_far_view(e, e_far_view(e) == 0);
+            return 1;
+        }
         if (m->input != DATA_IN_GIVE_AMMO) return 0;
         if (m->param > 0) {
             g_weapon_give(g_player_index(), G_WPN_PISTOL,

@@ -52,6 +52,10 @@
 //! region is split in two, down to single cells, where an unblocked pair makes B visible. A
 //! coarse probe of single-cell pairs runs first, since most visible pairs are found at once.
 //!
+//! The far view (`E_FAR_VIEW`) has masks of its own, `IrChunk::pvs_far`: the same test with a
+//! window of `FAR_CHUNKS_SIDE`² chunks (25-bit masks) and a reach of `FAR_DISTANCE_M` ×
+//! `FRUSTUM_CORNER_RATIO` (63.6 m).
+//!
 //! The targets are built in [`targets`]; [`occluders`] turns the hiding volumes into the
 //! opaque cells the test knows.
 
@@ -59,9 +63,9 @@ mod occluders;
 mod targets;
 
 use crate::ir::{
-    ACTIVE_CHUNKS_SIDE, CELL_SIZE_M, CELL_SOLID, CHUNK_CELLS, DRAW_DISTANCE_M,
-    FRUSTUM_CORNER_RATIO, HEIGHT_STEP_M, IrMap, PVS_EYE_HEIGHTS_M, PVS_MASKS, PVS_REGION_CELLS,
-    PVS_REGIONS_SIDE,
+    ACTIVE_CHUNKS_SIDE, CELL_SIZE_M, CELL_SOLID, CHUNK_CELLS, DRAW_DISTANCE_M, FAR_CHUNKS_SIDE,
+    FAR_DISTANCE_M, FRUSTUM_CORNER_RATIO, HEIGHT_STEP_M, IrMap, PVS_EYE_HEIGHTS_M, PVS_MASKS,
+    PVS_REGION_CELLS, PVS_REGIONS_SIDE,
 };
 
 use self::occluders::occlude_cells;
@@ -84,6 +88,8 @@ struct Grid {
     h: i32,
     /// Top of each SOLID cell in metres, `NEG_INFINITY` elsewhere.
     occ: Vec<f64>,
+    /// Farthest visible point, in metres.
+    reach: f64,
 }
 
 impl Grid {
@@ -105,7 +111,7 @@ impl Grid {
         // Too far to be drawn whatever the direction.
         let dx = (m(reach.x0) - ex1).max(ex0 - m(reach.x1)).max(0.0);
         let dz = (m(reach.z0) - ez1).max(ez0 - m(reach.z1)).max(0.0);
-        if dx.hypot(dz) > DRAW_DISTANCE_M * FRUSTUM_CORNER_RATIO {
+        if dx.hypot(dz) > self.reach {
             return true;
         }
         let len = ((tx0 + tx1 - ex0 - ex1) / 2.0).hypot((tz0 + tz1 - ez0 - ez1) / 2.0);
@@ -172,12 +178,13 @@ pub fn compute_visibility(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
     let stats = compute(&mut opaque, boxes);
     for (c, o) in map.chunks.iter_mut().zip(opaque.chunks) {
         c.pvs = o.pvs;
+        c.pvs_far = o.pvs_far;
     }
     stats
 }
 
-/// Computes the PVS masks of every chunk of `map` into `IrChunk::pvs` (`PVS_MASKS` each,
-/// see the module documentation). `boxes[p]` is the bounding box of prefab p's full mesh.
+/// Computes the PVS masks of every chunk of `map` into `IrChunk::pvs` and `pvs_far` (`PVS_MASKS`
+/// each, see the module documentation). `boxes[p]` is the bounding box of prefab p's full mesh.
 fn compute(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
     let (cw, ch) = (i32::from(map.cw), i32::from(map.ch));
     let n = CHUNK_CELLS as i32;
@@ -192,14 +199,38 @@ fn compute(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
             }
         }
     }
-    let grid = Grid { w, h, occ };
+    let mut grid = Grid { w, h, occ, reach: DRAW_DISTANCE_M * FRUSTUM_CORNER_RATIO };
 
     let targets: Vec<Targets> =
         (0..ch * cw).map(|ci| targets::of_chunk(map, ci, boxes, top)).collect();
 
-    let half = (ACTIVE_CHUNKS_SIDE / 2) as i32;
-    let rc = PVS_REGION_CELLS as i32;
     let mut stats = PvsStats::default();
+    for (c, masks) in masks(&grid, cw, ch, &targets, ACTIVE_CHUNKS_SIDE, &mut stats) {
+        map.chunks[c].pvs = masks.into_iter().map(|m| m as u16).collect();
+    }
+    // The report is about the normal view.
+    grid.reach = FAR_DISTANCE_M * FRUSTUM_CORNER_RATIO;
+    let far = &mut PvsStats::default();
+    for (c, masks) in masks(&grid, cw, ch, &targets, FAR_CHUNKS_SIDE, far) {
+        map.chunks[c].pvs_far = masks;
+    }
+    stats
+}
+
+/// The masks of every chunk (its index first) for a window of `side`² chunks.
+fn masks(
+    grid: &Grid,
+    cw: i32,
+    ch: i32,
+    targets: &[Targets],
+    side: usize,
+    stats: &mut PvsStats,
+) -> Vec<(usize, Vec<u32>)> {
+    let n = CHUNK_CELLS as i32;
+    let side = side as i32;
+    let half = side / 2;
+    let rc = PVS_REGION_CELLS as i32;
+    let mut all = Vec::with_capacity(targets.len());
     for az in 0..ch {
         for ax in 0..cw {
             let mut masks = Vec::with_capacity(PVS_MASKS);
@@ -208,14 +239,13 @@ fn compute(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
                     for rx in 0..PVS_REGIONS_SIDE as i32 {
                         let (x0, z0) = (ax * n + rx * rc, az * n + rz * rc);
                         let re = Rect { x0, z0, x1: x0 + rc, z1: z0 + rc };
-                        let mut mask = 0u16;
+                        let mut mask = 0u32;
                         for bz in (az - half).max(0)..=(az + half).min(ch - 1) {
                             for bx in (ax - half).max(0)..=(ax + half).min(cw - 1) {
-                                let bit =
-                                    (bz - az + half) * ACTIVE_CHUNKS_SIDE as i32 + (bx - ax + half);
+                                let bit = (bz - az + half) * side + (bx - ax + half);
                                 let keep = (bx, bz) == (ax, az) || {
                                     let tg = &targets[(bz * cw + bx) as usize];
-                                    let v = probe(&grid, re, he, tg)
+                                    let v = probe(grid, re, he, tg)
                                         || grid.visible(re, tg.rect, he, tg);
                                     stats.candidates[level] += 1;
                                     stats.visible[level] += usize::from(v);
@@ -230,10 +260,10 @@ fn compute(map: &mut IrMap, boxes: &[PrefabBox]) -> PvsStats {
                     }
                 }
             }
-            map.chunks[(az * cw + ax) as usize].pvs = masks;
+            all.push(((az * cw + ax) as usize, masks));
         }
     }
-    stats
+    all
 }
 
 /// A quick search for one unblocked (eye cell, target cell) pair on a coarse lattice.
@@ -310,6 +340,21 @@ mod tests {
         assert_eq!(m.chunks[4].pvs, [0x1FF; PVS_MASKS]);
         let corner = bit(0, 0) | bit(1, 0) | bit(0, 1) | bit(1, 1);
         assert!(m.chunks[0].pvs.iter().all(|&v| v & !corner == 0));
+    }
+
+    #[test]
+    fn the_far_view_sees_farther_and_walls_still_hide() {
+        // From the middle of 5 open chunks in a row, the far masks hold the whole row.
+        let mut m = map(5, 1, |_, _| None);
+        compute(&mut m, &[]);
+        let row: u32 = 0x1F << 10;
+        assert_eq!(m.chunks[2].pvs_far.len(), PVS_MASKS);
+        assert!(m.chunks[2].pvs_far.iter().all(|&v| v & !row == 0));
+        assert!(m.chunks[2].pvs_far.contains(&row));
+        // A 2-cell thick, 20 m wall in chunk 1 hides chunk 2 from chunk 0, far view or not.
+        let mut m = map(3, 1, |x, _| (30..=31).contains(&x).then_some(80));
+        compute(&mut m, &[]);
+        assert!(m.chunks[0].pvs_far.iter().all(|&v| v & (1 << 14) == 0));
     }
 
     #[test]

@@ -33,7 +33,7 @@ does not link the code. Without the module every entity is there, loadgroups inc
 **To add a class to the game:** declare it in `assets/classes.json`, then answer to its inputs and
 events (`E_ENT_EV_*`) in an `e_class_set`, like `g_lg_input` and `g_lg_event`. The numbers are
 `DATA_CLASS_*`, `DATA_IN_*`, `DATA_OUT_*` and `DATA_KEY_<CLASS>_<KEY>`. A class of the game with the
-name of an engine's class adds to it (the demo gives the player `GiveAmmo`).
+name of an engine's class adds to it (the demo gives the player `GiveAmmo` and `ToggleFarView`).
 
 **To add one to the engine:** `workflow/compiler/src/classes.json` (at the end of the list), the
 enums of `e_assets.h`, and the code. The generated data asserts that they match.

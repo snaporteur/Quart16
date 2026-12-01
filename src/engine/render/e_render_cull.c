@@ -13,19 +13,20 @@
 static uint32_t r_pvs_mask(const e_renderer *r, const e_world *w, e_vec3 p)
 {
     const e_chunk *ch;
-    int gx, gz, level;
+    int gx, gz, level, k;
     if (!r->use_pvs || p.y > E_PVS_EYE_MAX || p.x < 0 || p.z < 0 || p.x >= w->size_x ||
         p.z >= w->size_z)
         return R_PVS_ALL;
     gx = (int)(p.x >> E_CELL_SHIFT);
     gz = (int)(p.z >> E_CELL_SHIFT);
     ch = e_world_chunk_of_cell(w, gx, gz);
-    if (ch->pvs == NULL || ch->npvs != E_PVS_MASKS) return R_PVS_ALL;
     level = p.y > E_PVS_EYE_LOW;
-    return ch->pvs[(level * E_PVS_REGIONS_SIDE +
-                    (gz & (E_CHUNK_CELLS - 1)) / E_PVS_REGION_CELLS) *
-                       E_PVS_REGIONS_SIDE +
-                   (gx & (E_CHUNK_CELLS - 1)) / E_PVS_REGION_CELLS];
+    k = (level * E_PVS_REGIONS_SIDE + (gz & (E_CHUNK_CELLS - 1)) / E_PVS_REGION_CELLS) *
+            E_PVS_REGIONS_SIDE +
+        (gx & (E_CHUNK_CELLS - 1)) / E_PVS_REGION_CELLS;
+    if (ch->npvs != E_PVS_MASKS) return R_PVS_ALL;
+    if (E_FAR_VIEW && w->far_view) return ch->pvs_far != NULL ? ch->pvs_far[k] : R_PVS_ALL;
+    return ch->pvs != NULL ? ch->pvs[k] : R_PVS_ALL;
 }
 
 /* The frustum test and the LOD depth (e_assets.h) of an object with full mesh
@@ -81,7 +82,7 @@ static void r_cull_instance(e_render_frame *f, uint16_t prefab, e_vec3 pos, e_an
 {
     const e_prefab *pf;
     const e_mesh *m0;
-    e_fx dist, radius;
+    e_fx dist, radius, last, end;
     int tilted = pitch != 0 || roll != 0;
     e_render_inst *ri;
 
@@ -111,7 +112,12 @@ static void r_cull_instance(e_render_frame *f, uint16_t prefab, e_vec3 pos, e_an
     ri->mirror = 0;
     ri->skirt = (uint8_t)skirt;
     ri->u.mesh = m0;
-    if (dist < pf->lod_dist[E_LOD_FULL]) {
+    /* In the far view the level that reaches the last distance goes on up to
+     * `end`. */
+    last = pf->lod_dist[E_LOD_IMPOSTOR];
+    end = E_FAR_VIEW && f->w->far_view ? last * E_FAR_SCALE : last;
+#define R_LOD_END(l) (pf->lod_dist[l] == last ? end : pf->lod_dist[l])
+    if (dist < R_LOD_END(E_LOD_FULL)) {
         const e_character *ch = pf->character;
         if (ch != NULL && anim >= 0 && anim < ch->nanims && !tilted &&
             ch->nparts <= E_CHARACTER_MAX_PARTS) {
@@ -119,9 +125,9 @@ static void r_cull_instance(e_render_frame *f, uint16_t prefab, e_vec3 pos, e_an
             ri->u.character = ch;
             ri->aux = (uint16_t)anim;
         }
-    } else if (pf->mesh[E_LOD_BOX] != NULL && dist < pf->lod_dist[E_LOD_BOX]) {
+    } else if (pf->mesh[E_LOD_BOX] != NULL && dist < R_LOD_END(E_LOD_BOX)) {
         ri->u.mesh = pf->mesh[E_LOD_BOX];
-    } else if (dist < pf->lod_dist[E_LOD_IMPOSTOR]) {
+    } else if (dist < end) {
         if (pf->impostor != NULL && !tilted) {
             int mirror;
             ri->kind = E_RENDER_INST_SPRITE;
@@ -136,13 +142,14 @@ static void r_cull_instance(e_render_frame *f, uint16_t prefab, e_vec3 pos, e_an
         return;
     }
     f->ninst++;
+#undef R_LOD_END
 }
 
 /* The instances placed in chunk ch, whose corner is at (ox, oz). */
 static void r_cull_chunk_instances(e_render_frame *f, const e_chunk *ch, e_fx ox, e_fx oz)
 {
     /* Every on-screen point of the chunk is at least this deep. Once the chunk
-     * leaves the window (32 m) it is 26 m: full fog. */
+     * leaves the window (32 m, far view 64 m) it is past 26 m (52 m): full fog. */
     e_fx zmin = e_render_min_depth(&f->view, ox, ox + E_CHUNK_SIZE, oz, oz + E_CHUNK_SIZE);
     uint32_t k;
     for (k = 0; k < ch->ninstances; k++) {
@@ -163,6 +170,7 @@ void e_render_cull(e_render_frame *f)
     e_world *w = f->w;
     const e_vec3 eye = f->view.pos;
     uint32_t i, n, mask = r_pvs_mask(r, w, eye);
+    int side = e_world_window_side(w);
     int ccx = (int)(eye.x >> E_CHUNK_SHIFT), ccz = (int)(eye.z >> E_CHUNK_SHIFT);
 
     r->pvs_culled = 0;
@@ -173,8 +181,7 @@ void e_render_cull(e_render_frame *f)
         const e_chunk *ch = e_world_active_chunk(w, i, &cx, &cz);
         e_fx ox = (e_fx)cx << E_CHUNK_SHIFT, oz = (e_fx)cz << E_CHUNK_SHIFT;
         /* The chunk's bit in a PVS mask: its place in the window. */
-        int bit = (cz - ccz + E_ACTIVE_CHUNKS_SIDE / 2) * E_ACTIVE_CHUNKS_SIDE +
-                  (cx - ccx + E_ACTIVE_CHUNKS_SIDE / 2);
+        int bit = (cz - ccz + side / 2) * side + (cx - ccx + side / 2);
         f->chunk_visible[i] = (uint8_t)e_view_box_visible(
             &f->view,
             e_v3(ox + E_VTX_TO_FX(ch->bbox_min.x), E_VTX_TO_FX(ch->bbox_min.y),

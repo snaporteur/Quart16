@@ -83,7 +83,7 @@ static const e_cell map_a_01[E_CHUNK_CELL_COUNT] = {
 static const e_cell map_flat[E_CHUNK_CELL_COUNT] = { FLOOR(0) };
 
 #define CHUNK_S(cells, slopes, n) \
-    { (cells), NULL, NULL, NULL, (slopes), NULL, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 0, 0, (n), 0, 0 }
+    { (cells), NULL, NULL, NULL, NULL, (slopes), NULL, 0, 0, 0, { 0, 0, 0 }, { 0, 0, 0 }, 0, 0, (n), 0, 0 }
 #define CHUNK(cells) CHUNK_S(cells, NULL, 0)
 
 static const e_chunk map_a_chunks[4] = {
@@ -668,7 +668,7 @@ static const e_prop map_d_props[3] = {
     { 1, 1, 0, 42 }, { 1, 2, 0, -5 }, { 1, 4, 0, 7 },
 };
 static const e_chunk map_d_chunk[1] = {
-    { map_flat, map_d_instances, NULL, NULL, NULL, map_d_refs, 0, 2, 0, { 0, 0, 0 },
+    { map_flat, map_d_instances, NULL, NULL, NULL, NULL, map_d_refs, 0, 2, 0, { 0, 0, 0 },
       { 0, 0, 0 }, 0, 0, 0, 4, 0 },
 };
 static const e_game_data map_d = {
