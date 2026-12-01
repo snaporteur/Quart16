@@ -18,12 +18,18 @@
 typedef struct e_overlay_item {
     int16_t x, y;      /* top left, screen pixels; a rectangle is already
                           clipped to the screen */
-    int16_t w;         /* text: number of glyphs; rectangle: width in pixels */
+    int16_t w;         /* text: number of glyphs; rectangle: width in pixels;
+                          image: index into e_ui_data.images */
     int16_t h;         /* rectangle: height in pixels; text: unused */
     e_color color;
     int16_t first;     /* text: index of its first glyph in e_overlay.glyphs;
-                          rectangle: -1 */
+                          else E_OVERLAY_* */
 } e_overlay_item;
+
+/* e_overlay_item.first of what is not a text. */
+#define E_OVERLAY_RECT  (-1)
+#define E_OVERLAY_DIM   (-2)
+#define E_OVERLAY_IMAGE (-3)
 
 /* The elements of one frame, drawn in the order they were added. */
 typedef struct e_overlay {
@@ -52,8 +58,16 @@ void e_overlay_text(e_overlay *o, const e_font *font, int x, int y, const char *
 /* Queues a filled rectangle, clipped to the screen (empty ones are ignored). */
 void e_overlay_rect(e_overlay *o, int x, int y, int w, int h, e_color color);
 
+/* Same, halving the brightness of what is there instead of filling. */
+void e_overlay_dim(e_overlay *o, int x, int y, int w, int h);
+
+/* Queues image `image` (e_ui_data.images, a valid index) with its top left
+ * corner at (x, y), pixel for pixel. It is clipped when it is drawn. */
+void e_overlay_image(e_overlay *o, int x, int y, int image);
+
 /* Draws the queue into the rows of band `b`, over what is there. `font` is the
- * one the text was queued with (NULL: rectangles only). */
-void e_overlay_draw(const e_overlay *o, const e_font *font, const e_band *b);
+ * one the text was queued with (NULL: no text), `ui` holds the images. */
+void e_overlay_draw(const e_overlay *o, const e_font *font, const e_ui_data *ui,
+                    const e_band *b);
 
 #endif /* E_TEXT_H */

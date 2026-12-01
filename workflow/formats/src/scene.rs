@@ -21,7 +21,7 @@ pub const SCENE_FORMAT: &str = "tinyengine.scene";
 pub const SCENE_SUFFIX: &str = ".scene.json";
 
 /// Version of the scene format.
-pub const SCENE_VERSION: u32 = 4;
+pub const SCENE_VERSION: u32 = 5;
 
 /// `format` value and file name suffix (after `<scene>.<name>`) of a loadgroup file.
 pub const GROUP_FORMAT: &str = "tinyengine.group";
@@ -108,9 +108,6 @@ pub struct SceneStart {
     /// The default spawn of the scene (default: `start`, else the first one).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub spawn: Option<String>,
-    /// A cutscene of the scene, played when the game starts here (`DATA_INTRO_CUTSCENE`).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cutscene: Option<String>,
     /// The gamestates started when the game starts here, with the global ones.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub gamestates: Vec<String>,

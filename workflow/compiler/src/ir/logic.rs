@@ -105,6 +105,8 @@ pub struct IrMachine {
 #[derive(Debug, Clone, Default)]
 pub struct IrLogic {
     pub ents: Vec<IrEnt>,
+    /// How many of them, the last ones, are panels and buttons.
+    pub ui_ents: usize,
     pub outputs: Vec<IrOutput>,
     pub keys: Vec<i32>,
     pub groups: Vec<IrGroup>,

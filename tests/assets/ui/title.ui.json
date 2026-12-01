@@ -1,0 +1,14 @@
+{
+  "format": "tinyengine.ui",
+  "version": 1,
+  "type": "menu",
+  "background": "opaque",
+  "color": "#101828",
+  "widgets": [
+    { "type": "rect", "pos": [0, 52], "size": [320, 2], "color": "#f0c040" },
+    { "type": "rect", "pos": [0, 88], "size": [320, 2], "color": "#f0c040" },
+    { "type": "text", "pos": [160, 66], "text": "T I N Y   C I T Y", "align": "center", "text_color": "#f0c040" },
+    { "type": "button", "id": "play", "pos": [110, 130], "size": [100, 18], "text": "Jouer", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828" },
+    { "type": "text", "pos": [160, 200], "text": "A : valider", "align": "center", "text_color": "#8090a8" }
+  ]
+}

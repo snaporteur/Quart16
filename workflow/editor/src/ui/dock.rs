@@ -12,6 +12,7 @@ use crate::doc::files::{self, Item};
 use crate::doc::map;
 use crate::doc::project::{Asset, AssetKind, Folder};
 use tinyengine_formats::profile::ProfileKind;
+use tinyengine_formats::ui::PanelType;
 
 /// Size of an asset in the browser: its picture, then its name.
 const CARD: [f32; 2] = [92.0, 84.0];
@@ -252,6 +253,12 @@ impl Editor {
                 self.dialog = Some(Dialog::New(kind, String::new()));
             }
         }
+        if ui.menu_item("UI panel") {
+            self.dialog = Some(Dialog::NewPanel(PanelType::Menu, String::new()));
+        }
+        if ui.menu_item("Import UI image...") {
+            self.pick = Some(Pick::ImportImage);
+        }
         if ui.menu_item("Import texture...") {
             self.pick = Some(Pick::ImportTexture);
         }
@@ -444,6 +451,9 @@ impl Editor {
         let image = |name: &str| self.project.as_ref().and_then(|p| p.image(name));
         match asset.kind {
             AssetKind::Texture => picture = image(&asset.name),
+            AssetKind::Image => {
+                picture = self.project.as_ref().and_then(|p| p.ui_image(&asset.name));
+            }
             AssetKind::Material => {
                 if let Some((_, m)) = materials.iter().find(|m| m.0 == asset.name) {
                     let [r, g, b] = color_of(m);
@@ -463,6 +473,7 @@ impl Editor {
             AssetKind::Object => "object",
             AssetKind::Gamestate => "states",
             AssetKind::Cutscene => "cutscene",
+            AssetKind::Panel => "ui",
             AssetKind::Profile(ProfileKind::Vehicle) => "vehicle",
             AssetKind::Profile(ProfileKind::Actor) => "actor",
             _ => "",

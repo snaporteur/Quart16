@@ -10,8 +10,6 @@
 
 /* The cutscene on screen (DATA_CUTSCENE_*). */
 static int16_t g_cut_id;
-/* g_cutscene_set_intro. */
-static uint8_t g_cut_no_intro;
 
 /* ------------------------------------------------------------------------- */
 /* The game's reactions: edit these                                          */
@@ -35,20 +33,6 @@ static void g_cut_on_end(e_engine *e, int id)
 /* ------------------------------------------------------------------------- */
 /* Playing                                                                   */
 /* ------------------------------------------------------------------------- */
-
-void g_cutscene_set_intro(int enabled)
-{
-    g_cut_no_intro = (uint8_t)!enabled;
-}
-
-void g_cutscene_intro(e_engine *e)
-{
-#ifdef DATA_INTRO_CUTSCENE
-    if (!g_cut_no_intro) (void)g_cutscene_play(e, DATA_INTRO_CUTSCENE);
-#else
-    (void)e;
-#endif
-}
 
 int g_cutscene_play(e_engine *e, int id)
 {

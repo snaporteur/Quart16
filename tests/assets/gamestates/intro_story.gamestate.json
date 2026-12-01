@@ -1,0 +1,16 @@
+{
+  "format": "tinyengine.gamestate",
+  "version": 1,
+  "start": "leave_title",
+  "states": {
+    "leave_title": {
+      "enter": [{ "send": "title/to_city", "input": "Change" }],
+      "on": [{ "output": "title/to_city.OnArrive", "do": [{ "goto": "intro" }] }]
+    },
+    "intro": {
+      "enter": [{ "send": "title/intro", "input": "Play" }],
+      "on": [{ "output": "title/intro.OnEnd", "do": [{ "goto": "city" }] }]
+    },
+    "city": {}
+  }
+}

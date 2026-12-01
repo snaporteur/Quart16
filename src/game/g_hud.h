@@ -2,15 +2,21 @@
  * g_hud.h - the on-screen information, drawn with the engine's 2D layer
  * (e_draw_text, e_draw_rect).
  *
- *   - Top left, always: the player's health and, on foot, the weapon in hand
- *     with its rounds.
+ *   - The panels (e_ui.h): this module gives them their values (classes.json,
+ *     "ui_values") and draws them. What the HUD looks like is in
+ *     assets/ui/hud.ui.json.
+ *       health       of the player
+ *       weapon       in hand, G_WPN_*; -1 in a car
+ *       ammo         rounds of the weapon in hand
+ *       pistol_ammo, rifle_ammo   rounds; 0: not held
+ *       objective    a text of the project, -1: none
+ *       distance     to its marker in metres, -1 without a marker, -2 without an
+ *                    objective
+ *       message      the text of the last game_text, -1: none
  *   - Top right, in the debug free camera only: the frame rate and the position
- *     of the camera.
- *
- * The words come from the project's `texts` (assets/project.json,
- * DATA_TEXT_*); change them there. The frame rate is measured from the dt the
- * platform gives g_update, so a platform that clamps dt (100 ms on the
- * calculators) never shows less than 10.
+ *     of the camera, drawn here. The frame rate is measured from the dt the
+ *     platform gives g_update, so a platform that clamps dt (100 ms on the
+ *     calculators) never shows less than 10.
  *
  * File-local names in g_hud.c use the g_hud_ prefix.
  */
@@ -23,9 +29,6 @@
  * text, in pixels. */
 #define G_HUD_EDGE        2
 #define G_HUD_PAD         3
-/* Tops of the objective's line and of the message's (g_logic.h). */
-#define G_HUD_OBJECTIVE_Y 202
-#define G_HUD_MESSAGE_Y   60
 #define G_HUD_FG          E_RGB(255, 255, 255)
 #define G_HUD_BG          E_RGB(0, 0, 0)
 
@@ -41,7 +44,7 @@ void g_hud_reset(void);
 /* Counts one frame of dt seconds (once per g_update). */
 void g_hud_update(e_fx dt);
 
-/* Queues the HUD for the next frame (once per g_update, after the camera
+/* Queues the panels and the debug values for the next frame (once per g_update, after the camera
  * moved). */
 void g_hud_draw(e_engine *e);
 

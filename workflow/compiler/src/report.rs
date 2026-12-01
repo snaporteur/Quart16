@@ -137,6 +137,18 @@ pub fn report(g: &IrGame, limits: &Limits) -> String {
             ),
         );
     }
+    if !g.ui.panels.is_empty() {
+        let widgets: usize = g.ui.panels.iter().map(|p| p.widgets.len()).sum();
+        row(
+            "ui",
+            s.ui,
+            format!(
+                "{} panel(s), {widgets} widgets, {} image(s)",
+                g.ui.panels.len(),
+                g.ui.images.len()
+            ),
+        );
+    }
     row(
         "text",
         s.text,

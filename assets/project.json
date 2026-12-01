@@ -1,8 +1,8 @@
 {
   "format": "tinyengine.project",
   "version": 4,
-  "scenes": ["city"],
-  "start": "city",
+  "scenes": ["city", "title"],
+  "start": "title",
   "gamestates": [],
   "objects": {
     "player": "player",

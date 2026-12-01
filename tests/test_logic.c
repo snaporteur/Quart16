@@ -429,7 +429,7 @@ E_TEST(two_missions_in_a_row_with_a_failure)
     e_engine *e = game();
     int metres, k;
     E_CHECK_EQ_INT(e_logic_machine(e, 0), DATA_GAMESTATE_STORY);
-    E_CHECK(g_logic_objective(e, &metres) == NULL);
+    E_CHECK(g_logic_objective(e, &metres) < 0);
     E_CHECK(!crate_blocks(e));
     E_CHECK_EQ_INT(e_actor_count(e), 1);
 
@@ -438,7 +438,7 @@ E_TEST(two_missions_in_a_row_with_a_failure)
     E_CHECK_EQ_INT(e_logic_machine(e, 0), DATA_GAMESTATE_MISSION_01);
     E_CHECK_EQ_INT(e_actor_count(e), 3);
     E_CHECK(crate_blocks(e));
-    E_CHECK(strcmp(g_logic_objective(e, &metres), e_text(&g_game_data, DATA_TEXT_OBJ_GUARDS)) == 0);
+    E_CHECK(g_logic_objective(e, &metres) == DATA_TEXT_OBJ_GUARDS);
     E_CHECK(metres > 20 && metres < 32);
     e_actor_kill(e, e_play_spawned(e, DATA_ENT_TEST_GUARD_1), g_player_index());
     steps(e, 2);
@@ -451,10 +451,10 @@ E_TEST(two_missions_in_a_row_with_a_failure)
     E_CHECK_EQ_INT(e_logic_machine(e, 0), DATA_GAMESTATE_STORY);
     E_CHECK_EQ_INT(e_actor_count(e), 1);
     E_CHECK(!crate_blocks(e));
-    E_CHECK(strcmp(g_logic_message(e), e_text(&g_game_data, DATA_TEXT_MISSION_FAILED)) == 0);
+    E_CHECK(g_logic_message(e) == DATA_TEXT_MISSION_FAILED);
     steps(e, 150); /* respawned, the message is gone */
     E_CHECK(e_actor_alive(g_player()));
-    E_CHECK(g_logic_message(e) == NULL);
+    E_CHECK(g_logic_message(e) < 0);
 
     /* Again, from the start. */
     phone(e);

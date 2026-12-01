@@ -9,7 +9,7 @@
 # The benchmarks are not CTest tests; their figures mean something in Release.
 #
 # The game and its data are not linked into the tests: a test includes the data
-# it runs on, "city/data.c", "small/data.c" or "bends/data.c" (generated into
+# it runs on, "city/data.c", "small/data.c", "bends/data.c" or "flow/data.c" (in
 # E_GENERATED_DIR), then game_unity.h when it runs the real game. The data.h of
 # the included data wins; city/ on the include path only lets the game's
 # #include "data.h" resolve.
@@ -25,7 +25,7 @@ function(e_add_host_program target source core)
         target_link_libraries(${target} PRIVATE m)
     endif()
     add_dependencies(${target} tinyengine_assets_city tinyengine_assets_small
-        tinyengine_assets_bends)
+        tinyengine_assets_bends tinyengine_assets_flow)
     e_setup_target(${target})
 endfunction()
 

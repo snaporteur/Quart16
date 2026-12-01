@@ -13,6 +13,7 @@ mod material;
 mod object;
 mod object_forms;
 mod object_panel;
+mod panel;
 mod profile;
 mod project;
 mod properties;
@@ -75,6 +76,8 @@ pub struct Keys {
 pub enum Pick {
     Project,
     ImportTexture,
+    /// Of the panels.
+    ImportImage,
     ImportFont,
     /// A folder.
     NewProject,
@@ -175,6 +178,11 @@ pub struct Editor {
     settings_ui: project::SettingsState,
     material_draft: Option<material::Draft>,
     profile_draft: Option<profile::Draft>,
+    /// The editors of the panels, by document, and the widgets that were copied.
+    panels: HashMap<usize, panel::PanelState>,
+    widgets: Vec<tinyengine_formats::ui::Widget>,
+    /// A dialog a form asks for while it is drawn.
+    ask: std::cell::RefCell<Option<Dialog>>,
     dialog: Option<Dialog>,
     /// The form in the window "Properties", and the one in the window Edit Properties opens,
     /// which is empty without a selection.
@@ -252,6 +260,9 @@ impl Editor {
             settings_ui: project::SettingsState::default(),
             material_draft: None,
             profile_draft: None,
+            panels: HashMap::new(),
+            widgets: Vec::new(),
+            ask: Default::default(),
             dialog: None,
             inspector: None,
             popup: None,
@@ -293,6 +304,9 @@ impl Editor {
         self.poll_run();
         self.shortcuts(ui, input.keys);
         self.shell(ui, input, &mut out);
+        if let Some(d) = self.ask.take() {
+            self.dialog = Some(d);
+        }
         self.dialogs(ui);
         if ui.is_mouse_released(imgui::MouseButton::Left) {
             self.dragged = None;
@@ -2504,7 +2518,7 @@ mod tests {
         d.press("Every scene");
         assert_eq!(file(&d).scenes, None);
         d.press("Every scene");
-        assert_eq!(file(&d).scenes.unwrap(), ["bends", "city", "test", "test_room"]);
+        assert_eq!(file(&d).scenes.unwrap(), ["bends", "city", "test", "test_room", "title"]);
         d.press("box city");
         assert!(file(&d).scenes.unwrap().contains(&"city".into()), "the start scene stays");
         d.press("box bends");
@@ -2595,6 +2609,128 @@ mod tests {
         assert!(!d.active().history.dirty());
     }
 
+    fn ui_panel(d: &Driver) -> tinyengine_formats::ui::Panel {
+        d.editor.panel(d.editor.active.unwrap()).unwrap()
+    }
+
+    /// A pixel of the calculator's screen, where the tab shows it.
+    fn pixel(d: &mut Driver, x: f32, y: f32) -> Vec2 {
+        let (at, zoom) = (d.find_button("screen"), d.find_button("pixel").x);
+        at + Vec2::new(x + 0.5, y + 0.5) * zoom
+    }
+
+    #[test]
+    fn widgets_are_drawn_moved_resized_and_undone() {
+        let mut d = Driver::new(&["project.json"]);
+        d.settle();
+        d.open(AssetKind::Panel, "title");
+        let zoom = d.find_button("pixel").x;
+        let first = ui_panel(&d);
+        assert!(!d.active().history.dirty(), "looking changes nothing");
+
+        // Drawn from A to B; the grid is 2 pixels.
+        d.press("tool Button");
+        let from = pixel(&mut d, 20.0, 160.0);
+        d.drag(MouseButton::Left, from, Vec2::new(60.0, 20.0) * zoom);
+        let w = ui_panel(&d).widgets.last().unwrap().clone();
+        assert_eq!(
+            (w.pos, w.size, w.id.as_deref()),
+            ([20, 160], Some([60, 20]), Some("button_001"))
+        );
+        assert_eq!(ui_panel(&d).widgets.len(), first.widgets.len() + 1);
+
+        // Moved, then its right side.
+        let at = pixel(&mut d, 40.0, 170.0);
+        d.drag(MouseButton::Left, at, Vec2::new(10.0, 6.0) * zoom);
+        assert_eq!(ui_panel(&d).widgets.last().unwrap().pos, [30, 166]);
+        let side = pixel(&mut d, 90.0, 176.0) - Vec2::splat(zoom * 0.5);
+        d.drag(MouseButton::Left, side, Vec2::new(20.0, 0.0) * zoom);
+        let w = ui_panel(&d).widgets.last().unwrap().clone();
+        assert_eq!((w.pos, w.size), ([30, 166], Some([80, 20])));
+        d.key(Key::RightArrow);
+        assert_eq!(ui_panel(&d).widgets.last().unwrap().pos, [32, 166]);
+
+        // Each of them is one step.
+        for _ in 0..4 {
+            d.shortcut('z', false);
+        }
+        assert!(!d.active().history.dirty());
+        assert_eq!(ui_panel(&d).widgets.len(), first.widgets.len());
+        d.shortcut('z', true);
+
+        // Copied, pasted, deleted.
+        let at = pixel(&mut d, 40.0, 170.0);
+        d.drag(MouseButton::Left, at, Vec2::ZERO);
+        d.shortcut('c', false);
+        d.shortcut('v', false);
+        assert_eq!(ui_panel(&d).buttons().last().unwrap().id.as_deref(), Some("button_002"));
+        d.key(Key::Delete);
+        assert_eq!(ui_panel(&d).buttons().count(), 2);
+        d.shortcut('s', false);
+        assert!(!d.active().history.dirty());
+        tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
+    }
+
+    #[test]
+    fn a_panel_is_created_as_a_menu_or_an_overlay() {
+        use tinyengine_formats::ui::{Background, PanelType};
+        let mut d = Driver::new(&["project.json"]);
+        d.settle();
+        for (kind, name) in [("Overlay", "score"), ("Menu", "pause")] {
+            d.editor.dialog = Some(Dialog::NewPanel(PanelType::Menu, name.into()));
+            d.settle();
+            d.press(kind);
+            d.press("Create");
+            assert!(d.editor.dialog.is_none());
+            assert_eq!(d.active().title, format!("{name}.ui"));
+        }
+        assert_eq!(ui_panel(&d).kind, PanelType::Menu);
+        // Without a selection the properties are the panel's.
+        d.editor.shown_panels = [true; Panel::ALL.len()];
+        d.editor.properties();
+        d.settle();
+        d.press("Opaque");
+        assert_eq!(ui_panel(&d).background, Background::Opaque);
+        assert!(d.active().history.dirty(), "kept once the mouse is up");
+        d.press("shown");
+        assert!(ui_panel(&d).shown);
+        d.shortcut('z', false);
+        assert!(!ui_panel(&d).shown && ui_panel(&d).background == Background::Opaque);
+        // An overlay takes no button.
+        d.open(AssetKind::Panel, "score");
+        d.press("tool Button");
+        let at = pixel(&mut d, 20.0, 20.0);
+        d.drag(MouseButton::Left, at, Vec2::new(90.0, 60.0));
+        assert!(ui_panel(&d).widgets.is_empty());
+    }
+
+    #[test]
+    fn a_button_is_renamed_where_gamestates_name_it() {
+        let mut d = Driver::new(&["project.json"]);
+        d.settle();
+        d.open(AssetKind::Panel, "title");
+        d.editor.properties();
+        let at = pixel(&mut d, 160.0, 139.0);
+        d.drag(MouseButton::Left, at, Vec2::ZERO);
+        d.press("Rename...");
+        assert!(matches!(d.editor.dialog, Some(Dialog::Rename(..))));
+        d.editor.dialog = None;
+        d.settle();
+        let asset = Asset { kind: AssetKind::Button, name: "title/play".into() };
+        d.editor.dialog = Some(Dialog::Rename(asset, "start".into()));
+        d.settle();
+        d.press("Rename");
+        assert!(d.editor.dialog.is_none());
+        let main = std::fs::read_to_string(d.dir.join("gamestates/main.gamestate.json")).unwrap();
+        assert!(main.contains("ui/title/start.OnPressed") && !main.contains("play"));
+        assert_eq!(ui_panel(&d).buttons().next().unwrap().id.as_deref(), Some("start"));
+        // The lists of the gamestates and of the outputs have them.
+        let n = properties::Names::of_gamestate(&d.editor, 0);
+        assert!(n.far.contains(&("ui/title/start".into(), "ui_button".into())));
+        let has = |t: &str, o: &str| n.outputs_of(t).iter().any(|x| x.0 == o);
+        assert!(has("ui/title", "OnCancel") && has("ui/title/start", "OnPressed"));
+    }
+
     #[test]
     fn a_text_is_renamed_where_it_is_used() {
         let mut d = Driver::new(&["project.json"]);
@@ -2608,7 +2744,7 @@ mod tests {
         assert!(text.contains("\"goal\"") && !text.contains("obj_goal"));
         tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
         // One the C code names stays.
-        d.editor.dialog = Some(Dialog::Rename(asset("hud_health"), "life".into()));
+        d.editor.dialog = Some(Dialog::Rename(asset("debug_fps"), "rate".into()));
         d.settle();
         d.press("Rename");
         assert!(matches!(d.editor.dialog, Some(Dialog::Error(_))));

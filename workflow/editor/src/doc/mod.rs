@@ -9,6 +9,7 @@
 //! - [`terrain`]: shaping and painting the ground of a scene.
 //! - [`traffic`]: the nodes and the roads the cars follow.
 //! - [`object`]: modelling, collisions.
+//! - [`panel`]: the widgets of a panel of the user interface.
 //! - [`project`]: the open project and the list of its assets.
 //! - [`refs`]: the references between files.
 //! - [`files`]: creating, duplicating, renaming and deleting assets.
@@ -21,6 +22,7 @@ pub mod gamestate;
 pub mod history;
 pub mod map;
 pub mod object;
+pub mod panel;
 pub mod project;
 pub mod refs;
 pub mod shapes;
@@ -45,6 +47,8 @@ pub enum Kind {
     Material,
     Profile,
     Texture,
+    /// A menu or an overlay.
+    Panel,
 }
 
 impl Kind {
@@ -60,6 +64,8 @@ impl Kind {
             (".material.json", Kind::Material, ".material"),
             (".vehicle.json", Kind::Profile, ".vehicle"),
             (".actor.json", Kind::Profile, ".actor"),
+            (".ui.json", Kind::Panel, ".ui"),
+            (".image.png", Kind::Texture, ".image.png"),
             (".png", Kind::Texture, ".png"),
         ] {
             if let Some(name) = file.strip_suffix(suffix).filter(|n| !n.is_empty()) {
@@ -216,6 +222,8 @@ pub mod tests {
         assert_eq!(of("walker.actor.json"), Some((Kind::Profile, "walker.actor".into())));
         assert_eq!(of("road.png"), Some((Kind::Texture, "road.png".into())));
         assert_eq!(of("project.json"), Some((Kind::Project, "Project Settings".into())));
+        assert_eq!(of("hud.ui.json"), Some((Kind::Panel, "hud.ui".into())));
+        assert_eq!(of("logo.image.png"), Some((Kind::Texture, "logo.image.png".into())));
         assert_eq!(of("classes.json"), None);
         assert_eq!(of(".png"), None);
     }

@@ -32,6 +32,7 @@
 //! | `IrRoads`                  | `s_road_nodes[]`, `s_road_lanes[]`, `s_roads` (`e_road_graph`) |
 //! | `IrGame`                   | `g_game_data` (`e_game_data`)                             |
 //! | `IrLogic`                  | `s_logic` (`e_logic_data`) and its tables                 |
+//! | `IrUi`                     | `s_ui` (`e_ui_data`) and its tables                       |
 //! | object/ground/player names | `DATA_*` macros in `data.h`                               |
 //!
 //! The files of `emit_c/`: `layout` (the struct tables), `literals` (C text), `sizes` (the
@@ -48,6 +49,7 @@ mod prefabs;
 mod roads;
 mod scene;
 mod sizes;
+mod ui;
 
 use std::fmt::Write as _;
 
@@ -58,7 +60,7 @@ pub use self::layout::TARGET_PTR_SIZE;
 pub use self::sizes::{Sizes, mesh_bytes, roads_bytes, sizes};
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 17;
+pub const ASSETS_VERSION: u32 = 18;
 /// How `data.h` includes `e_assets.h` (its directory is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 
@@ -87,6 +89,7 @@ pub fn emit_data_c(g: &IrGame) -> String {
     assets::text(&mut o, g);
     cutscenes::cutscenes(&mut o, g);
     logic::logic(&mut o, g);
+    ui::ui(&mut o, g);
     for k in 0..g.scenes.len() {
         scene::scene(&mut o, g, k);
     }

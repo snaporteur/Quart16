@@ -12,12 +12,16 @@
     "player": "required", "pedestrian": "actors", "corpse": "optional", "car": "vehicles",
     "pistol": "optional", "rifle": "optional", "impact": "optional"
   },
-  "texts": ["debug_fps", "hud_health", "weapon_none", "weapon_pistol", "weapon_rifle"],
+  "texts": ["debug_fps"],
+  "ui_values": ["health", "weapon", "ammo", "pistol_ammo", "rifle_ammo", "objective", "distance", "message"],
   "classes": [
-    { "name": "player", "inputs": { "GiveAmmo": "int" } },
+    { "name": "player", "inputs": { "GiveAmmo": "int", "SelectWeapon": "int" } },
     { "name": "trigger_changescene", "zone": true,
       "keys": { "scene": { "type": "scene" }, "spawn": { "type": "spawn" },
                 "use": { "type": "bool", "default": true } } },
+    { "name": "point_changescene",
+      "keys": { "scene": { "type": "scene" }, "spawn": { "type": "spawn" } },
+      "inputs": { "Change": "none" }, "outputs": { "OnArrive": "none" } },
     { "name": "trigger_teleport", "zone": true,
       "keys": { "target": { "type": "entity" } } },
     { "name": "info_target" },

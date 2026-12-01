@@ -4,9 +4,8 @@
  * sections 6 and 8.4).
  *
  * To add a cutscene: write assets/cutscenes/<name>.cutscene.json, regenerate,
- * and call g_cutscene_play(e, DATA_CUTSCENE_<NAME>). To react to its events or
- * to its end, edit g_cut_on_event and g_cut_on_end in g_cutscene.c. The one
- * named by `start.cutscene` of the start scene plays when the game starts.
+ * and send Play to a point_cutscene. To react to its events or
+ * to its end, use the entities (point_cutscene, cutscene_event) and the gamestates.
  *
  * While it plays:
  *   - the world stands still: no AI, no movement, no weapon;
@@ -30,13 +29,6 @@
  * changing nothing, when the engine refuses it (e_cutscene_play) or the player
  * is dead. Callable from the game's code, not from g_cut_on_event. */
 int g_cutscene_play(e_engine *e, int id);
-
-/* g_init's last step: plays the intro, if the data has one. */
-void g_cutscene_intro(e_engine *e);
-
-/* Whether g_init plays the intro (DATA_INTRO_CUTSCENE): 1 by default. For
- * tests and benchmarks that start in the game; it survives g_init. */
-void g_cutscene_set_intro(int enabled);
 
 /*
  * g_update's first step. While a cutscene is on, runs one frame of it and

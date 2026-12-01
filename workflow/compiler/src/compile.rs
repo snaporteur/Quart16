@@ -15,9 +15,7 @@ use anyhow::{Context, Result, bail};
 
 use crate::cutscene;
 use crate::font;
-use crate::ir::{
-    IrCutscene, IrFont, IrGame, IrLut, IrMap, IrPool, IrPoolItem, IrProfile, IrScene, NO_PREFAB,
-};
+use crate::ir::{IrFont, IrGame, IrLut, IrMap, IrPool, IrPoolItem, IrProfile, IrScene, NO_PREFAB};
 use crate::library::{Library, Materials};
 use crate::light::Lighting;
 use crate::logic;
@@ -31,6 +29,7 @@ use crate::source::project::{Project, RoleObjects};
 use crate::source::scene::Scene;
 use crate::source::volume::Role;
 use crate::source::{Options, SceneSource, Sources};
+use crate::ui;
 
 pub use crate::pvs::PvsStats;
 
@@ -72,6 +71,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         cutscenes,
         classes,
         gamestates,
+        panels,
     } = sources;
     let (names, scenes): (Vec<String>, Vec<Scene>) =
         scenes.into_iter().map(|SceneSource { name, scene }| (name, scene)).unzip();
@@ -120,7 +120,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     }
     errors.finish()?;
 
-    // Cutscenes of the compiled scenes, and the one the game starts with.
+    // Cutscenes of the compiled scenes.
     let maps: Vec<(&str, &IrMap)> = ir_scenes.iter().map(|s| (s.name.as_str(), &s.map)).collect();
     let known = cutscene::Known {
         prefabs: &prefabs.list,
@@ -138,6 +138,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         ir_scenes: &ir_scenes,
         classes: &classes,
         gamestates: &gamestates,
+        panels: &panels,
         roots: &roots,
         pools: &pools,
         texts: &texts,
@@ -146,10 +147,15 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         events: &events,
         has_zone: &has_zone,
     })?;
-    let intro = match &scenes[start].start.cutscene {
-        Some(name) => Some(intro_cutscene(name, &cutscenes, start)?),
-        None => None,
-    };
+    let first_ent = logic.ents.len() - logic.ui_ents;
+    let ui = ui::build(&ui::Inputs {
+        assets: &assets_dir,
+        panels: &panels,
+        values: &classes.ui_values,
+        texts: &texts,
+        font: font.as_ref(),
+        first_ent,
+    })?;
 
     // Palette, texels, material colours and shade tables.
     let Resources { materials, library: mut lib, .. } = res;
@@ -175,8 +181,8 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         texts,
         cutscenes,
         events,
-        intro,
         logic,
+        ui,
         scenes: ir_scenes,
         start,
     };
@@ -299,17 +305,6 @@ fn warn_animations(pools: &[IrPool], prefabs: &Prefabs, lib: &mut Library) {
             }
         }
     }
-}
-
-/// The index in `cutscenes` of the one the game starts with, which must play in the start scene.
-fn intro_cutscene(name: &str, cutscenes: &[IrCutscene], start: usize) -> Result<usize> {
-    let i = cutscenes.iter().position(|c| c.name == *name).with_context(|| {
-        format!("start of the scene: cutscene {name:?} is not a cutscene of the compiled scenes")
-    })?;
-    if usize::from(cutscenes[i].scene) != start {
-        bail!("start of the scene: cutscene {name:?} does not play in the start scene");
-    }
-    Ok(i)
 }
 
 /// Unused textures and materials are not emitted; says so in the warnings.

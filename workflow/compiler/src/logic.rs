@@ -15,7 +15,8 @@ use crate::ir::{
 };
 use crate::source::errors::Errors;
 use crate::source::logic::{Class, Classes, Cond, Gamestate, Rule};
-use crate::source::scene::{Instance, Scene};
+use crate::source::scene::{Instance, Output, Scene};
+use crate::source::ui::{BUTTON_CLASS, PANEL_CLASS, Panel, UI_PREFIX, WidgetType};
 
 /// The limits of `core/e_config.h`.
 const MAX_ENTS: usize = 512;
@@ -52,6 +53,7 @@ pub struct Inputs<'a> {
     pub ir_scenes: &'a [IrScene],
     pub classes: &'a Classes,
     pub gamestates: &'a [(String, Gamestate)],
+    pub panels: &'a [(String, Panel)],
     pub roots: &'a [String],
     /// The pools of the project.
     pub pools: &'a [IrPool],
@@ -65,11 +67,13 @@ pub struct Inputs<'a> {
 
 /// A live entity while its names are resolved.
 struct Ent<'a> {
-    /// Index of its scene, none for the player.
+    /// Index of its scene, none for the player, the panels and the buttons.
     scene: Option<usize>,
     name: String,
     id: String,
     src: Option<&'a Instance>,
+    outputs: &'a [Output],
+    disabled: bool,
     cls: u8,
 }
 
@@ -150,6 +154,8 @@ impl<'a> Pass<'a> {
             name: "!player".into(),
             id: "player".into(),
             src: None,
+            outputs: &[],
+            disabled: false,
             cls: PLAYER_CLASS,
         });
         for (si, s) in self.inp.scenes.iter().enumerate() {
@@ -187,10 +193,30 @@ impl<'a> Pass<'a> {
                     name: i.target_name().to_string(),
                     id: i.id.clone(),
                     src: Some(i),
+                    outputs: &i.outputs,
+                    disabled: i.disabled,
                     cls,
                 });
             }
         }
+        // The panels, each followed by its buttons: named `ui/title`, `ui/title/play`.
+        let (panel_cls, button_cls) =
+            (self.inp.classes.find(PANEL_CLASS)?.0, self.inp.classes.find(BUTTON_CLASS)?.0);
+        let before = self.ents.len();
+        let inp = self.inp;
+        for (name, p) in inp.panels {
+            let mut add = |name: String, outputs, disabled, cls| {
+                let id = name.replace('/', "_");
+                self.ents.push(Ent { scene: None, name, id, src: None, outputs, disabled, cls });
+            };
+            let panel = format!("{UI_PREFIX}/{name}");
+            add(panel.clone(), &p.outputs[..], false, panel_cls);
+            for w in p.widgets.iter().filter(|w| w.kind == WidgetType::Button) {
+                let id = w.id.as_deref().unwrap_or_default();
+                add(format!("{panel}/{id}"), &w.outputs[..], w.disabled, button_cls);
+            }
+        }
+        self.ir.ui_ents = self.ents.len() - before;
         for (what, n, max) in
             [("entities", self.ents.len(), MAX_ENTS), ("loadgroups", self.groups.len(), MAX_GROUPS)]
         {
@@ -356,19 +382,25 @@ impl<'a> Pass<'a> {
     }
 
     /// The entities `pattern` names: `!player`, `<name>` or `<scene>/<name>`, with `*`s. Without
-    /// a scene it looks in `scene`, or everywhere when there is none (gamestates).
+    /// a scene it looks in `scene`, or everywhere when there is none (gamestates, panels). The
+    /// panels and the buttons are only found as `ui/<panel>` and `ui/<panel>/<button>`.
     fn find(&self, pattern: &str, scene: Option<usize>) -> Result<Vec<usize>> {
+        let ui = pattern.strip_prefix(UI_PREFIX).is_some_and(|p| p.starts_with('/'));
+        let depth = |s: &str| s.matches('/').count();
         let (scene, pat) = match pattern.split_once('/') {
+            _ if ui => (None, pattern),
             Some((s, p)) => (Some(self.scene_index(s)?), p),
             None => (scene, pattern),
         };
         let found: Vec<usize> = (0..self.ents.len())
             .filter(|&i| {
                 let e = &self.ents[i];
-                if pat == "!player" {
+                if ui {
+                    glob(pat, &e.name) && depth(pat) == depth(&e.name)
+                } else if pat == "!player" {
                     i == 0
                 } else {
-                    i > 0 && (scene.is_none() || e.scene == scene) && glob(pat, &e.name)
+                    e.src.is_some() && (scene.is_none() || e.scene == scene) && glob(pat, &e.name)
                 }
             })
             .collect();
@@ -437,16 +469,16 @@ impl<'a> Pass<'a> {
                 let name = format!("{}/{}", self.inp.names[si], self.inp.scenes[si].groups[g].name);
                 group = self.group(&name)?;
             }
-            if s.disabled {
-                flags |= START_DISABLED;
-            }
             if s.reset {
                 flags |= RESET;
             }
         }
+        if self.ents[i].disabled {
+            flags |= START_DISABLED;
+        }
         let name = match scene {
             Some(si) => format!("{}_{}", self.inp.names[si], self.ents[i].id),
-            None => "player".into(),
+            None => self.ents[i].id.clone(),
         };
         self.ir.ents.push(IrEnt {
             name,
@@ -522,6 +554,10 @@ impl<'a> Pass<'a> {
         let e = &self.ents[i];
         match e.scene {
             Some(s) => format!("scene {}: entity {:?}", self.inp.names[s], e.id),
+            None if e.name.contains('/') => {
+                let panel = e.name.split('/').nth(1).unwrap_or_default();
+                format!("panel {panel:?}: {:?}", e.name)
+            }
             None => format!("entity {:?}", e.id),
         }
     }
@@ -537,7 +573,7 @@ impl<'a> Pass<'a> {
 
     fn messages_of(&mut self, i: usize) -> Result<()> {
         {
-            let outputs = &self.ents[i].src.expect("not the player").outputs;
+            let outputs = self.ents[i].outputs;
             for o in outputs {
                 let place = self.place(i);
                 let err = || format!("{place}: output {} -> {}.{}", o.on, o.target, o.input);

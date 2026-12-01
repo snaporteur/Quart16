@@ -83,7 +83,7 @@ impl Editor {
             Panel::Animation => kind == Some(Kind::Object),
             Panel::Place | Panel::Groups | Panel::Cinematic => kind == Some(Kind::Scene),
             Panel::Tool => match kind {
-                Some(Kind::Object) => true,
+                Some(Kind::Object | Kind::Panel) => true,
                 Some(Kind::Scene) => {
                     !matches!(self.tool, Tool::Select | Tool::Magnify | Tool::Camera | Tool::Entity)
                 }
@@ -356,7 +356,7 @@ impl Editor {
             }
             ui.separator();
             let has_views = |e: &Self, id| e.docs.get(id).is_some_and(|d| d.kind.has_views());
-            let views = self.active.filter(|&id| has_views(self, id));
+            let views = self.active.filter(|&id| has_views(self, id) || self.is_panel(id));
             for (label, key, f) in [
                 ("Cut", "X", Self::cut as fn(&mut Self, usize)),
                 ("Copy", "C", Self::copy),
@@ -467,6 +467,9 @@ impl Editor {
         }
         if kind == Kind::Profile {
             return self.profile_editor(ui, id, area);
+        }
+        if kind == Kind::Panel {
+            return self.panel_editor(ui, id, area, input, out);
         }
         if kind == Kind::Project {
             return self.project_editor(ui, id, area, input, out);

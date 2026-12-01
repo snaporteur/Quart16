@@ -78,6 +78,8 @@ struct GameFile {
     #[serde(default)]
     texts: Vec<String>,
     #[serde(default)]
+    ui_values: Vec<String>,
+    #[serde(default)]
     classes: Vec<Class>,
 }
 
@@ -110,6 +112,8 @@ pub struct Classes {
     pub objects: Vec<ObjectRole>,
     /// The texts the C code names: the project must have them.
     pub texts: Vec<String>,
+    /// The values the C code gives to the panels (`e_ui_set`): the index is their number.
+    pub ui_values: Vec<String>,
 }
 
 fn add_names(list: &mut Vec<String>, names: &Ordered<String>) {
@@ -165,6 +169,16 @@ impl Classes {
             c.objects.push(ObjectRole { name: role, required: need == "required", pool });
         }
         c.texts = game.texts;
+        for (i, v) in game.ui_values.iter().enumerate() {
+            check_name(v).context("ui_values")?;
+            if game.ui_values[..i].contains(v) {
+                bail!("ui_values: {v:?} is there twice");
+            }
+        }
+        if game.ui_values.len() > super::ui::MAX_VALUES {
+            bail!("ui_values: more than {}", super::ui::MAX_VALUES);
+        }
+        c.ui_values = game.ui_values;
         for mut class in game.classes {
             check_name(&class.name).context("class")?;
             add_names(&mut c.inputs, &class.inputs);

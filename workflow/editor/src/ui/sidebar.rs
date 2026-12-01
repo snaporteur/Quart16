@@ -2,6 +2,8 @@
 
 use imgui::{StyleColor, StyleVar, Ui};
 
+use tinyengine_formats::ui::{BUTTON_CLASS, PANEL_CLASS};
+
 use super::Editor;
 use super::dialogs::Dialog;
 use super::map::{INFO_SPAWN, PROP_STATIC, Tool};
@@ -108,6 +110,7 @@ impl Editor {
             (Some(Kind::Scene), Tool::Clip) => self.clip_panel(ui, id),
             (Some(Kind::Scene), Tool::Vertex) => self.vertex_panel(ui, id),
             (Some(Kind::Object), _) => self.object_panel(ui, id),
+            (Some(Kind::Panel), _) => self.panel_tool(ui, id),
             _ => ui.text_disabled("This tool has no setting"),
         }
     }
@@ -150,7 +153,7 @@ impl Editor {
         ui.set_next_item_width(-1.0);
         if let Some(_c) = ui.begin_combo("##class", &self.placing) {
             let classes = p.classes.classes.iter().map(|c| c.name.as_str());
-            let classes = classes.filter(|c| *c != PROP_STATIC && *c != "player");
+            let classes = classes.filter(|c| *c != PROP_STATIC && *c != "player" && !is_ui(c));
             for n in [PROP_STATIC, INFO_SPAWN].into_iter().chain(classes) {
                 if ui.selectable_config(n).selected(n == self.placing).build() {
                     self.placing = n.to_string();
@@ -227,6 +230,11 @@ impl Editor {
         }
         self.maps.insert(id, state);
     }
+}
+
+/// The class of a panel or of a button, which no scene places.
+pub(super) fn is_ui(class: &str) -> bool {
+    class == PANEL_CLASS || class == BUTTON_CLASS
 }
 
 fn group_dialog(s: &crate::doc::content::Scene, id: usize, name: &str) -> Option<Dialog> {

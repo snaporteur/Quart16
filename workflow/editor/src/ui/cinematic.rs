@@ -783,12 +783,6 @@ impl Editor {
                 }
                 s.cutscenes.sort_by(|a, b| a.0.cmp(&b.0));
                 // The entities of the scene that play it.
-                s.file
-                    .start
-                    .cutscene
-                    .iter_mut()
-                    .filter(|c| *c == old)
-                    .for_each(|c| *c = name.into());
                 let groups = s.groups.iter_mut().flat_map(|g| &mut g.1.entities);
                 for i in s.file.entities.iter_mut().chain(groups) {
                     let Some(Ok(c)) = i.class.as_deref().map(|c| classes.find(c)) else { continue };

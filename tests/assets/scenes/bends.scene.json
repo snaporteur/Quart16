@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.scene", "version": 4,
+  "format": "tinyengine.scene", "version": 5,
   "size": [64, 64],
   "environment": { "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
   "terrain": { "materials": ["concrete"] },

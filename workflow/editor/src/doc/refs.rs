@@ -8,7 +8,9 @@ use tinyengine_formats::material::{Material, NO_MATERIAL};
 use tinyengine_formats::object::Object;
 use tinyengine_formats::profile::Profile;
 use tinyengine_formats::project::{ProjectFile, RoleObjects};
-use tinyengine_formats::scene::{Instance, SceneFile};
+use tinyengine_formats::scene::{Instance, Output, SceneFile};
+
+use tinyengine_formats::ui::{Panel, Piece, UI_PREFIX, pieces};
 
 use super::project::AssetKind as K;
 
@@ -30,6 +32,28 @@ fn before(kind: K, s: &mut String, sep: char, f: Visit) {
     }
 }
 
+/// What names entities: a scene, or a panel and maybe one of its buttons, comes first. An output
+/// may follow (`ui/title/play.OnPressed`).
+fn target(s: &mut String, f: Visit) {
+    let Some(rest) = s.strip_prefix(UI_PREFIX).and_then(|r| r.strip_prefix('/')) else {
+        return before(K::Scene, s, '/', f);
+    };
+    let (path, output) = match rest.split_once('.') {
+        Some((p, o)) => (p.to_string(), format!(".{o}")),
+        None => (rest.to_string(), String::new()),
+    };
+    let mut path = path;
+    if path.contains('/') {
+        f(K::Button, &mut path);
+    }
+    let (mut panel, button) = match path.split_once('/') {
+        Some((p, b)) => (p.to_string(), format!("/{b}")),
+        None => (path, String::new()),
+    };
+    f(K::Panel, &mut panel);
+    *s = format!("{UI_PREFIX}/{panel}{button}{output}");
+}
+
 /// A value of a type of `classes.json`.
 fn typed(ty: &str, v: &mut Value, f: Visit) {
     match (ty.trim_end_matches('?'), v) {
@@ -39,7 +63,7 @@ fn typed(ty: &str, v: &mut Value, f: Visit) {
         ("pool_object", v) if v.as_str() != Some("") => value(K::Object, v, f),
         ("text", v) => value(K::Text, v, f),
         ("cutscene", v) => value(K::Cutscene, v, f),
-        ("entity" | "group", Value::String(s)) => before(K::Scene, s, '/', f),
+        ("entity" | "group", Value::String(s)) => target(s, f),
         _ => {}
     }
 }
@@ -57,6 +81,37 @@ fn param(input: &str, v: &mut Value, classes: &Classes, f: Visit) {
     }
 }
 
+fn outputs(list: &mut [Output], classes: &Classes, f: Visit) {
+    for o in list {
+        target(&mut o.target, f);
+        if let Some(p) = &mut o.param {
+            param(&o.input, p, classes, f);
+        }
+    }
+}
+
+pub fn panel(p: &mut Panel, classes: &Classes, f: Visit) {
+    outputs(&mut p.outputs, classes, f);
+    for w in &mut p.widgets {
+        outputs(&mut w.outputs, classes, f);
+        if let Some(i) = &mut w.image {
+            f(K::Image, i);
+        }
+        if let Some(Ok(list)) = w.text.as_deref().map(pieces) {
+            let of = |p: Piece| match p {
+                Piece::Text(t) => t,
+                Piece::Value(n) => format!("{{{n}}}"),
+                Piece::ValueText(n) => format!("{{@{n}}}"),
+                Piece::Named(mut n) => {
+                    f(K::Text, &mut n);
+                    format!("{{text:{n}}}")
+                }
+            };
+            w.text = Some(list.into_iter().map(of).collect());
+        }
+    }
+}
+
 pub fn entities(list: &mut [Instance], classes: &Classes, f: Visit) {
     for i in list {
         if !i.object.is_empty() {
@@ -69,12 +124,7 @@ pub fn entities(list: &mut [Instance], classes: &Classes, f: Visit) {
                 }
             }
         }
-        for o in &mut i.outputs {
-            before(K::Scene, &mut o.target, '/', f);
-            if let Some(p) = &mut o.param {
-                param(&o.input, p, classes, f);
-            }
-        }
+        outputs(&mut i.outputs, classes, f);
         for v in i.props.values_mut() {
             if let Value::String(s) = v
                 && let Some(name) = s.strip_prefix("scene:")
@@ -95,9 +145,6 @@ pub fn entities(list: &mut [Instance], classes: &Classes, f: Visit) {
 
 pub fn scene(s: &mut SceneFile, classes: &Classes, f: Visit) {
     s.terrain.materials.iter_mut().for_each(|m| f(K::Material, m));
-    if let Some(c) = &mut s.start.cutscene {
-        f(K::Cutscene, c);
-    }
     s.start.gamestates.iter_mut().for_each(|g| f(K::Gamestate, g));
     entities(&mut s.entities, classes, f);
 }
@@ -183,7 +230,7 @@ fn data(d: &mut Map<String, Value>, classes: &Classes, f: Visit) {
 fn actions(list: &mut [Value], classes: &Classes, f: Visit) {
     for a in list.iter_mut().filter_map(Value::as_object_mut) {
         if let Some(Value::String(s)) = a.get_mut("send") {
-            before(K::Scene, s, '/', f);
+            target(s, f);
         }
         let input = a.get("input").and_then(Value::as_str).unwrap_or_default().to_string();
         if let Some(p) = a.get_mut("param") {
@@ -195,7 +242,7 @@ fn actions(list: &mut [Value], classes: &Classes, f: Visit) {
 fn rules(list: &mut [Rule], classes: &Classes, f: Visit) {
     for r in list {
         if let Some(o) = &mut r.output {
-            before(K::Scene, o, '/', f);
+            target(o, f);
         }
         for c in &mut r.conds {
             for s in [&mut c.once, &mut c.never].into_iter().flatten() {

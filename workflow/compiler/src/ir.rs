@@ -30,6 +30,7 @@ mod game;
 mod logic;
 mod map;
 mod roads;
+mod ui;
 mod units;
 
 pub use assets::*;
@@ -38,6 +39,7 @@ pub use game::*;
 pub use logic::*;
 pub use map::*;
 pub use roads::*;
+pub use ui::*;
 pub use units::*;
 
 // ---------------------------------------------------------------------------------------------

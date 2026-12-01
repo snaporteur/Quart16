@@ -12,6 +12,9 @@ use super::object::MAP_BLOCKS;
 /// File name suffix of a texture. Those of [`FONTS`] are glyph sheets.
 pub const TEXTURE_SUFFIX: &str = ".png";
 
+/// File name suffix of an image of the panels, which is no texture.
+pub const IMAGE_SUFFIX: &str = ".image.png";
+
 /// Folder of the assets folder that holds the glyph sheets.
 pub const FONTS: &str = "fonts";
 
@@ -107,6 +110,7 @@ fn list(assets: &Path, suffix: &str) -> Result<Vec<(String, PathBuf)>> {
             if let Some(name) = file.strip_suffix(suffix)
                 && !name.is_empty()
                 && !name.starts_with('.')
+                && (suffix != TEXTURE_SUFFIX || !file.ends_with(IMAGE_SUFFIX))
                 && p.is_file()
             {
                 out.push((name.to_string(), p));
@@ -144,6 +148,7 @@ mod tests {
             "b.object.json",
             "city/shops/a.object.json",
             "city/t.png",
+            "ui/logo.image.png",
             "fonts/f.png",
             "fonts/sub/g.png",
             ".git/c.object.json",
@@ -154,6 +159,7 @@ mod tests {
         let names = |s| scan_all(t.path(), s).unwrap().into_iter().map(|f| f.0).collect::<Vec<_>>();
         assert_eq!(names(".object.json"), ["a", "b"]);
         assert_eq!(names(".png"), ["t"]);
+        assert_eq!(names(IMAGE_SUFFIX), ["logo"]);
         assert_eq!(
             find(t.path(), "a", ".object.json"),
             Some(t.path().join("city/shops/a.object.json"))

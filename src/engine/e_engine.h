@@ -258,6 +258,17 @@ void e_draw_text(e_engine *e, int x, int y, const char *text, e_color color);
  */
 void e_draw_rect(e_engine *e, int x, int y, int w, int h, e_color color);
 
+/* Same, halving the brightness of what is already there. */
+void e_draw_dim(e_engine *e, int x, int y, int w, int h);
+
+/* Draws image `image` of the panels (e_assets.h, e_ui_data.images) with its top
+ * left corner at (x, y), in the next e_render only; nothing for an invalid one. */
+void e_draw_image(e_engine *e, int x, int y, int image);
+
+/* The next e_render fills the screen with `color` instead of drawing the world
+ * and the objects; the 2D layer is drawn over it. */
+void e_draw_no_world(e_engine *e, e_color color);
+
 /* Width in pixels of the widest line of `text` in the game's font (0 without a
  * font), e.g. to right-align or centre it. */
 int e_text_width(const e_game_data *d, const char *text);
