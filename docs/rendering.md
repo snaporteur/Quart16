@@ -14,7 +14,7 @@ descriptions are the header comments of `e_rendering.h`, `e_raster.h` and `e_cam
 | Colour | RGB565, one 256-entry palette per game with a light × fog look-up table |
 | Depth | 16-bit, proportional to 1/z, bigger is closer, 0 is infinitely far |
 | Camera | yaw and pitch (±80°), no roll; horizontal field of view 60° (focal 277.1 px) |
-| Depth range | near plane 0.25 m, far plane 26 m (`E_NEAR`, `E_DRAW_DISTANCE`) |
+| Depth range | near plane 0.25 m, far plane 26 m (`E_NEAR`, `E_DRAW_DISTANCE`), 52 m in the far view (`E_FAR_DISTANCE`) |
 | Arithmetic | fixed point only; no division per pixel |
 
 `e_render(e, present, user)` calls `present` once per band, top to bottom.
@@ -40,6 +40,12 @@ All per-frame memory comes from the frame arena, emptied at the start of `e_rend
 
 **Active chunks.** The world keeps the 3×3 chunks (32 m each) around the chunk of the camera
 (`e_world_update_active`), fewer at the edges of the map. Nothing else is considered.
+
+**Far view** (`e_set_far_view`, compiled unless `E_FAR_VIEW` is `OFF`): the window is 5×5, the far
+plane 52 m, and the scene's fog distances are doubled, whatever they are. The level of detail that
+reaches the last distance of an object goes on to twice that distance; the levels before keep theirs.
+The spawner's maximum and despawn distances grow by 26 m, with the same number of characters and
+cars, so they are sparser. Weapon ranges do not change.
 
 **Frustum.** A chunk is kept when its bounding box (cells and instances) touches the frustum.
 The six planes are world-space normals tested relative to the camera, so they stay precise
@@ -277,7 +283,7 @@ overflows.
 
 The measured figures come from `bench_city` on the host (3 000 random cameras up to 25 m).
 
-**Draw distance.** `E_DRAW_DISTANCE` cannot exceed 32 m × 9/11 ≈ 26.18 m with the 3×3 window
+**Draw distance.** With the far view the limit is 52.4 m, checked the same way. `E_DRAW_DISTANCE` cannot exceed 32 m × 9/11 ≈ 26.18 m with the 3×3 window
 (a static assertion in `e_config.h`): a point on screen at depth Z is at most 11/9 × Z away
 from the camera, and every point within 32 m is in the window, so up to that depth no geometry
 enters or leaves the window while it is visible. Changing the draw distance involves the

@@ -58,6 +58,10 @@ pub use crate::source::DRAW_DISTANCE_M;
 pub const FRUSTUM_CORNER_RATIO: f64 = 11.0 / 9.0;
 /// Side of the active chunk window around the camera's chunk (`E_ACTIVE_CHUNKS_SIDE`).
 pub const ACTIVE_CHUNKS_SIDE: usize = 3;
+/// Draw distance of the far view (`E_FAR_DISTANCE`).
+pub const FAR_DISTANCE_M: f64 = DRAW_DISTANCE_M * 2.0;
+/// Side of the active chunk window in the far view (`E_FAR_CHUNKS_SIDE`).
+pub const FAR_CHUNKS_SIDE: usize = 5;
 /// Screen width in pixels (`E_SCREEN_W`): no line of a text may be wider.
 pub const SCREEN_W: usize = 320;
 

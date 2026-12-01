@@ -25,20 +25,23 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects; assets version 18), entities with
+  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects; assets version 19), entities with
   messages, loadgroups and gamestates, the user interface (panels: menus and overlays, `src/engine/ui`), the demo game (its title, intro and flow are gamestates) on the engine's
   modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools, the panels), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-12-01:** 30/30 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 269
-  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 109 616,
-  `.rodata` 274 842, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 45.0 fps on
-  the scripted run (title, city, weapon menu; 50.1 in the city alone, 48.1 before the panels); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 474 400 B; engine
-  heap of the demo on the host: persistent 56 000 B, frame peak 73 216 B.
+- **Verified 2026-12-01:** 30/30 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 270
+  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 110 056,
+  `.rodata` 283 502, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 45.0 fps on
+  the scripted run (title, city, weapon menu; 50.1 in the city alone, 48.1 before the panels); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 483 620 B; engine
+  heap of the demo on the host: persistent 56 256 B, frame peak 73 216 B. Far view (52 m, 5×5 chunks,
+  CMake `E_FAR_VIEW`, SELECT menu) on: 38.4 fps on the emulator's scripted run instead of 44.7,
+  frame peak 79 816 B, nothing dropped (`bench_city far`).
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
   Linux, and most of M7 to M9, the Traffic and Walk tools, the pools, the profiles and the panels by hand; the cost of a `dim` background on the Casio; the cost of the AI and of a second sun (`relight`) on a
-  calculator; cars on bridges.
+  calculator; cars on bridges; the far view on either calculator; the 2 Rust tests that play the game
+  with the far view compiled (they need a display: they build it, and the window cannot open).
 - **Next:** [roadmap.md](roadmap.md).
 
 ## Targets and hard constraints

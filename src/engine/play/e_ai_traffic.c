@@ -864,7 +864,7 @@ static void e_traffic_despawn(e_engine *e, const e_view *view)
         }
         hidden = e_ai__hidden(ai, view, v->body.x, v->body.y, v->body.z, E_FX(3));
         if (e_ai__hidden_too_long(&hidden_runs[i], hidden, ai->cfg->hidden_limit) ||
-            e_ai__too_far(ai, view, v->body.x, v->body.z)) {
+            e_ai__too_far(ai, e_engine_world(e), view, v->body.x, v->body.z)) {
             e_vehicle_remove(e, i);
             hidden_runs[i] = 0;
         }

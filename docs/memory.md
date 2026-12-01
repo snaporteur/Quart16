@@ -53,7 +53,7 @@ optional: it checks the room first and only costs speed when there is none.
 ### Persistent use
 
 On the 32-bit calculators, from the struct sizes of the ARM build (the desktop, with 8-byte
-pointers, measured **56 000 B** on the test city, 2026-12-01):
+pointers, measured **56 256 B** on the test city, 2026-12-01):
 
 | Allocation | Bytes |
 |---|---|
@@ -97,7 +97,7 @@ With the demo, persistent use plus the peak is about 127 KB of 140 KB (`numworks
 | One more dynamic object (`E_MAX_DYNAMIC`) | 28 B |
 | The 2D layer | 12 B per item (`E_MAX_OVERLAY_ITEMS`), 1 B per character |
 | A bigger map, more scenes, more textures | no RAM: flash only |
-| More active chunks (`E_ACTIVE_CHUNKS_SIDE`) | about 12 B each, but larger per-frame loads |
+| The far view compiled (`E_FAR_VIEW`) | 128 B of engine heap; 132 B of flash per chunk (masks and a pointer); switched on, frame arena peak 79 816 B instead of 73 216 (host, `bench_city far`) |
 
 ## Flash
 
@@ -110,7 +110,7 @@ The game data of the demo city takes **194 214 B** (189.7 KiB):
 | volumes | 25 632 | 336 volumes and their chunk lists |
 | palettes | 17 478 | one palette and its shade table |
 | meshes | 9 332 | 29 meshes, 488 triangles |
-| pvs | 4 096 | 64 B per chunk |
+| pvs | 4 096 | 64 B per chunk (and 128 B with the far view) |
 | roads | 13 254 | 52 nodes, 136 lanes, their routes |
 | tables, text, cutscenes | 4 005 | materials, objects, font, texts, the intro |
 
@@ -122,8 +122,8 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 390 378 B (`.text` 109 616, `.rodata` 274 842, icon and name) |
-| Casio `TinyEngine.g3a` | 474 400 B |
+| NumWorks `tinyengine.bin` | 399 478 B (`.text` 110 056, `.rodata` 283 502, icon and name) |
+| Casio `TinyEngine.g3a` | 483 620 B |
 
 The Casio links every engine object without removing unused sections, so modules a game does not
 use still take flash there ([build.md](build.md#compiling-efficiently)).

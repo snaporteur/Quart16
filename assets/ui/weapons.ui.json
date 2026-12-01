@@ -6,7 +6,7 @@
   "open": "SELECT",
   "outputs": [{ "on": "OnCancel", "target": "!self", "input": "Hide" }],
   "widgets": [
-    { "type": "rect", "pos": [88, 56], "size": [144, 108], "color": "#101828" },
+    { "type": "rect", "pos": [88, 56], "size": [144, 132], "color": "#101828" },
     { "type": "text", "pos": [160, 64], "text": "Armes", "align": "center", "text_color": "#f0c040" },
     { "type": "button", "id": "hands", "pos": [100, 82], "size": [120, 18], "text": "{text:weapon_none}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "outputs": [
       { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 0 },
@@ -19,6 +19,11 @@
     { "type": "button", "id": "rifle", "pos": [100, 130], "size": [120, 18], "text": "{text:weapon_rifle} {rifle_ammo}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "rifle_ammo", "op": ">", "to": 0 }, "outputs": [
       { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 2 },
       { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
-    ] }
+    ] },
+    { "type": "button", "id": "far_view", "pos": [100, 154], "size": [120, 18], "text": "Vue lointaine", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "far_view", "op": ">=", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "ToggleFarView" }
+    ] },
+    { "type": "text", "pos": [160, 176], "text": "26 m", "align": "center", "text_color": "#8090a8", "visible": { "value": "far_view", "to": 0 } },
+    { "type": "text", "pos": [160, 176], "text": "52 m", "align": "center", "text_color": "#f0c040", "visible": { "value": "far_view", "to": 1 } }
   ]
 }

@@ -36,7 +36,7 @@
  * Frustum: six planes, each stored as a world-space unit normal n pointing
  *   inside and an offset d: a point P is inside when (P - pos).n >= d. The four
  *   side planes go through the camera (d = 0); near is Z >= E_NEAR and far is
- *   Z <= E_DRAW_DISTANCE. Tests take camera-relative maths only, so they stay
+ *   Z <= E_DRAW_DISTANCE (e_view_set_far moves it). Tests take camera-relative maths only, so they stay
  *   precise anywhere on the map.
  */
 #ifndef E_CAMERA_H
@@ -56,7 +56,7 @@
 #define E_INVZ_K 16383
 
 E_STATIC_ASSERT((int64_t)E_INVZ_K * E_FX_ONE / E_NEAR <= 65535, invz_k_fits_at_the_near_plane);
-E_STATIC_ASSERT((int64_t)E_INVZ_K * E_FX_ONE / E_DRAW_DISTANCE >= 16, invz_k_is_precise_at_the_far_plane);
+E_STATIC_ASSERT((int64_t)E_INVZ_K * E_FX_ONE / E_FAR_DISTANCE >= 16, invz_k_is_precise_at_the_far_plane);
 
 /* The camera the game moves. pitch is a signed angle, see above. */
 typedef struct e_camera {
@@ -114,6 +114,10 @@ void e_camera_follow(e_camera *cam, e_vec3 target, e_angle yaw, e_fx distance,
 
 /* Builds the view of a camera: basis, projection constants, frustum planes. */
 void e_view_setup(e_view *v, const e_camera *cam);
+
+/* Moves the far plane of a view (E_DRAW_DISTANCE after e_view_setup) to the
+ * depth `distance`: e_world_draw_distance. */
+void e_view_set_far(e_view *v, e_fx distance);
 
 /* World point -> view space (X right, Y up, Z forward), camera-relative. The
  * point must be within ~18 km of the camera. */

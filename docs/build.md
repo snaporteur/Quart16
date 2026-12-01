@@ -242,6 +242,7 @@ build: [workflow/test_assets_gen](../workflow/test_assets_gen/README.md).
 | `E_TARGET` | from the toolchain, else `desktop` | `desktop`, `numworks` or `casio`; `numworks` without a cross toolchain is the host build |
 | `E_GAME_PROJECT` | `assets/project.json` | asset project of the game |
 | `E_GAME_START`, `E_GAME_SCENES` | empty | the compiler's `--start` and `--scenes` |
+| `E_FAR_VIEW` | ON | the 52 m view: `OFF` not compiled, `ON` off at start, `START` on at start |
 | `E_WERROR` | OFF (ON in the desktop presets) | warnings are errors |
 | `E_STRICT_CONVERSION` | OFF (ON in `strict`) | `-Wconversion -Wsign-conversion` on device code |
 | `E_BUILD_TESTS` | ON, OFF when cross compiling | tests and benchmarks |

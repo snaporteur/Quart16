@@ -172,6 +172,17 @@ e_engine *e_init(const e_game_data *data);
  */
 int e_set_scene(e_engine *e, const e_game_data *scene);
 
+/*
+ * Turns the far view (e_config.h, E_FAR_VIEW) on or off, at any time, menus and
+ * cutscenes included: no allocation, effective from the next e_render. Scene
+ * changes keep it; e_init resets it. Returns 0 and does nothing when it is not
+ * compiled.
+ */
+int e_set_far_view(e_engine *e, int on);
+
+/* 1 when the far view is on, 0 when it is off, -1 when it is not compiled. */
+int e_far_view(const e_engine *e);
+
 /* Advances the game by dt seconds (e_fx, e.g. E_FX_FRAC(1, 24)); calls
  * g_update. `in` must not be NULL. */
 void e_update(e_engine *e, const e_input *in, e_fx dt);

@@ -120,10 +120,16 @@ To change the distance itself (`D`, in metres):
 | Tests that write 26 | `tests/test_weapon.c` (range check, test prefab LODs), `tests/test_rendering.c` (`fog_range_comes_from_the_game_data`), `workflow/compiler/tests/sample_assets.rs` (fog and lamp distances) |
 
 **Upper limit:** `D` ≤ 32 m × 9/11 ≈ **26.18 m** with the 3×3 chunk window (static assert at
-the end of `e_config.h`). Going further is an engine change: `E_ACTIVE_CHUNKS_SIDE` 5
-(`D` ≤ ~52 m) and `ACTIVE_CHUNKS_SIDE` in `compiler/ir.rs`; the PVS masks are 16 bits
-(`e_chunk.pvs`, `compiler/pvs.rs`) and 25 are needed, so widen them and bump the assets
-version; then measure the frame buffers, the NumWorks RAM and the Casio frame rate again.
+the end of `e_config.h`).
+
+**The far view** (52 m, 5×5 chunks; at most 64 m × 9/11 ≈ 52.4 m):
+
+| To | Use |
+|---|---|
+| Leave it out, compile it, start with it | the CMake option `E_FAR_VIEW` = `OFF`, `ON` (default, off at start), `START` |
+| Switch it in the game | SELECT menu, "Vue lointaine" (`assets/ui/weapons.ui.json`): input `ToggleFarView` of the player (`g_logic.c`), ui value `far_view` (`g_hud.c`; -1: not compiled) |
+| Switch it in C | `e_set_far_view`, `e_far_view` (`e_engine.h`) |
+| Change its distance | `E_FAR_SCALE`, `E_FAR_CHUNKS_SIDE` in `core/e_config.h` and `FAR_DISTANCE_M`, `FAR_CHUNKS_SIDE` in `compiler/ir.rs` |
 
 ## 2. Engine (`src/engine/`)
 

@@ -77,6 +77,9 @@ static void write_ppm(const char *name, const e_color *frame)
 /* Two reference renderers (PVS on / off) outside the engine heap            */
 /* ------------------------------------------------------------------------- */
 
+#if E_FAR_VIEW
+static e_color g_saved[E_SCREEN_W * E_SCREEN_H];
+#endif
 static uint8_t g_mem[2][E_HEAP_SIZE];
 static e_arena g_persist[2], g_frame_arena[2];
 static e_renderer g_r[2];   /* [0] with the PVS, [1] without */
@@ -149,6 +152,10 @@ E_TEST(city_data)
         for (k = 0; k < E_PVS_MASKS; k++) {
             int cx = (int)(i % 8), cz = (int)(i / 8), b;
             E_CHECK(ch->pvs[k] & (1u << 4));
+#if E_FAR_VIEW
+            E_REQUIRE(ch->pvs_far != NULL);
+            E_CHECK(ch->pvs_far[k] & (1u << 12));
+#endif
             for (b = 0; b < 9; b++) {
                 int x = cx + b % 3 - 1, z = cz + b / 3 - 1;
                 if (x < 0 || z < 0 || x >= 8 || z >= 8) E_CHECK(!(ch->pvs[k] & (1u << b)));
@@ -160,7 +167,7 @@ E_TEST(city_data)
 /* Random cameras all over the city, below E_PVS_EYE_MAX and outside the
  * buildings: the frame with the PVS is pixel-identical to the frame without,
  * and the PVS does skip chunks of the frustum. */
-E_TEST(pvs_never_hides_a_visible_pixel)
+static void pvs_hides_nothing(int far_view)
 {
     e_engine *e = e_init(&g_game_data);
     const e_world *w;
@@ -170,6 +177,7 @@ E_TEST(pvs_never_hides_a_visible_pixel)
     int n;
     E_REQUIRE(e != NULL);
     refs_init();
+    if (far_view) E_CHECK(e_set_far_view(e, 1));
     w = e_engine_world(e);
     cam = e_engine_camera(e);
     for (n = 0; n < 8000; n++) {
@@ -208,6 +216,58 @@ E_TEST(pvs_never_hides_a_visible_pixel)
     E_CHECK_EQ_INT(drawn[0] + culled, drawn[1]);
     E_CHECK(culled_frames > frames / 10);
 }
+
+E_TEST(pvs_never_hides_a_visible_pixel)
+{
+    pvs_hides_nothing(0);
+}
+
+#if E_FAR_VIEW
+E_TEST(far_pvs_never_hides_a_visible_pixel)
+{
+    pvs_hides_nothing(1);
+}
+
+/* The far view is switched while the game runs: the window, the distance and
+ * the picture follow, and switching back gives the first picture again. Nothing
+ * drawn goes over the limits of the frame. */
+E_TEST(the_far_view_is_switched_at_run_time)
+{
+    e_engine *e = e_init(&g_game_data);
+    const e_world *w;
+    e_camera *cam;
+    target t;
+    int k;
+    E_REQUIRE(e != NULL);
+    w = e_engine_world(e);
+    cam = e_engine_camera(e);
+    E_CHECK_EQ_INT(e_far_view(e), E_FAR_VIEW == 2);
+    E_CHECK(e_set_far_view(e, 0));
+    cam->pos = e_v3(FX(131), FX(3), FX(108));
+    cam->yaw = deg_to_angle(-90);
+    cam->pitch = deg_to_angle(-5);
+    for (k = 0; k < 3; k++) {
+        E_CHECK(e_set_far_view(e, k == 1));
+        E_CHECK_EQ_INT(e_far_view(e), k == 1);
+        E_CHECK_EQ_INT(e_world_draw_distance(w), k == 1 ? E_FX(52) : E_FX(26));
+        t.frame = g_frame[k == 1];
+        t.next_y = 0;
+        t.bad = 0;
+        e_render(e, present_band, &t);
+        E_CHECK_EQ_INT(e_world_active_count(w), k == 1 ? 25 : 9);
+        E_CHECK_EQ_INT(e_get_stats(e)->tris_dropped, 0);
+        write_ppm(k == 1 ? "far_on.ppm" : "far_off.ppm", t.frame);
+        if (k == 0) memcpy(g_saved, g_frame[0], sizeof(g_saved));
+    }
+    E_CHECK(memcmp(g_frame[0], g_saved, sizeof(g_saved)) == 0);
+    E_CHECK(memcmp(g_frame[0], g_frame[1], sizeof(g_saved)) != 0);
+    /* A change of scene keeps it. */
+    E_CHECK(e_set_far_view(e, 1));
+    E_CHECK(e_set_scene(e, &g_game_data));
+    E_CHECK_EQ_INT(e_far_view(e), 1);
+    E_CHECK_EQ_INT(e_world_active_count(w), 25);
+}
+#endif
 
 /* A block of buildings hides the chunks behind it: on the south sidewalk of a
  * block of row 2 (cell (86, 72), chunk (5, 2)), 2.9 m up and looking south

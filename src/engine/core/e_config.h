@@ -177,7 +177,28 @@
  * never compressed (see e_world.h), so there is no decompression cache.
  */
 #define E_ACTIVE_CHUNKS_SIDE 3
-#define E_MAX_ACTIVE_CHUNKS  (E_ACTIVE_CHUNKS_SIDE * E_ACTIVE_CHUNKS_SIDE)
+
+/*
+ * The far view (e_set_far_view): the fog and the draw distance are doubled and
+ * the active window is E_FAR_CHUNKS_SIDE^2 chunks. E_FAR_VIEW (CMake option of
+ * the same name): 0 not compiled, 1 compiled and off at start, 2 compiled and
+ * on at start. Its cost when compiled: the larger window in the engine state
+ * (128 B), the PVS masks of the larger window in flash (132 B per chunk).
+ * E_FAR_DISTANCE obeys the rule of E_DRAW_DISTANCE: 64 m * 9/11 = 52.4 m at
+ * most.
+ */
+#ifndef E_FAR_VIEW
+#  define E_FAR_VIEW 1
+#endif
+#define E_FAR_SCALE       2     /* what the far view multiplies distances by */
+#define E_FAR_DISTANCE    (E_DRAW_DISTANCE * E_FAR_SCALE)   /* 52 m */
+#define E_FAR_CHUNKS_SIDE 5
+
+#if E_FAR_VIEW
+#  define E_MAX_ACTIVE_CHUNKS (E_FAR_CHUNKS_SIDE * E_FAR_CHUNKS_SIDE)
+#else
+#  define E_MAX_ACTIVE_CHUNKS (E_ACTIVE_CHUNKS_SIDE * E_ACTIVE_CHUNKS_SIDE)
+#endif
 
 /*
  * Potentially visible sets (e_assets.h, workflow/compiler/src/pvs.rs). A chunk is cut
@@ -314,12 +335,18 @@ E_STATIC_ASSERT(E_MAX_VERTS <= 65535, vertex_indices_fit_in_uint16);
 E_STATIC_ASSERT(E_MAX_TRIS <= 65535, triangle_indices_fit_in_uint16);
 E_STATIC_ASSERT(E_MESH_MAX_VERTS <= E_MAX_VERTS, a_mesh_fits_in_the_vertex_buffer);
 E_STATIC_ASSERT(E_ACTIVE_CHUNKS_SIDE % 2 == 1, active_window_is_centred);
-E_STATIC_ASSERT(E_MAX_ACTIVE_CHUNKS <= 16, pvs_masks_hold_the_window);
+E_STATIC_ASSERT(E_ACTIVE_CHUNKS_SIDE * E_ACTIVE_CHUNKS_SIDE <= 16, pvs_masks_hold_the_window);
+E_STATIC_ASSERT(E_FAR_CHUNKS_SIDE * E_FAR_CHUNKS_SIDE < 32, far_pvs_masks_hold_the_window);
+E_STATIC_ASSERT(E_FAR_CHUNKS_SIDE % 2 == 1, far_window_is_centred);
+E_STATIC_ASSERT(E_FAR_VIEW >= 0 && E_FAR_VIEW <= 2, far_view_is_0_1_or_2);
 E_STATIC_ASSERT(E_CHUNK_CELLS % E_PVS_REGION_CELLS == 0, pvs_regions_tile_a_chunk);
 E_STATIC_ASSERT(E_PVS_EYE_LOW < E_PVS_EYE_MAX, pvs_levels_increase);
 E_STATIC_ASSERT((int64_t)E_DRAW_DISTANCE * E_FRUSTUM_CORNER_NUM <=
                     (int64_t)(E_ACTIVE_CHUNKS_SIDE / 2) * E_CHUNK_SIZE * E_FRUSTUM_CORNER_DEN,
                 active_chunks_cover_the_draw_distance);
+E_STATIC_ASSERT((int64_t)E_FAR_DISTANCE * E_FRUSTUM_CORNER_NUM <=
+                    (int64_t)(E_FAR_CHUNKS_SIDE / 2) * E_CHUNK_SIZE * E_FRUSTUM_CORNER_DEN,
+                far_chunks_cover_the_far_distance);
 E_STATIC_ASSERT(E_FOG_START < E_DRAW_DISTANCE, fog_starts_before_the_far_plane);
 E_STATIC_ASSERT(E_NEAR > 0 && E_NEAR < E_DRAW_DISTANCE, near_plane_is_valid);
 E_STATIC_ASSERT(E_STEP_MAX % E_HEIGHT_STEP == 0, step_max_is_whole_height_units);

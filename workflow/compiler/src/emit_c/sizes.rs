@@ -145,7 +145,7 @@ pub fn sizes(g: &IrGame) -> Sizes {
         z.chunks += m.chunks.len() * (CHUNK_CELLS * CHUNK_CELLS * E_CELL.size() + E_CHUNK.size())
             + ninst * E_INSTANCE.size()
             + m.chunks.iter().map(|c| c.slopes.len()).sum::<usize>() * E_SLOPE.size();
-        z.pvs += m.chunks.iter().map(|c| c.pvs.len() * 2).sum::<usize>();
+        z.pvs += m.chunks.iter().map(|c| c.pvs.len() * 2 + c.pvs_far.len() * 4).sum::<usize>();
         z.tables += E_GAME_DATA.size() + sc.spawns.len() * E_SPAWN.size();
         z.roads += roads_bytes(&sc.roads);
         z.volumes +=

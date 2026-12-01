@@ -144,6 +144,7 @@ static void g_hud_values(e_engine *e)
     e_ui_set(e, DATA_UI_VALUE_OBJECTIVE, objective);
     e_ui_set(e, DATA_UI_VALUE_DISTANCE, objective < 0 ? -2 : metres);
     e_ui_set(e, DATA_UI_VALUE_MESSAGE, g_logic_message(e));
+    e_ui_set(e, DATA_UI_VALUE_FAR_VIEW, e_far_view(e));
 }
 
 void g_hud_draw(e_engine *e)

@@ -117,6 +117,11 @@ void e_view_setup(e_view *v, const e_camera *cam)
     v->floor_cam.invz_k = v->invz_k;
 }
 
+void e_view_set_far(e_view *v, e_fx distance)
+{
+    v->planes[E_FRUSTUM_FAR].d = -distance;
+}
+
 static E_INLINE int32_t cam_sat_xy(int64_t a)
 {
     if (a > E_CAM_XY_MAX) return (int32_t)E_CAM_XY_MAX;

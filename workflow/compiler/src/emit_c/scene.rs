@@ -115,6 +115,18 @@ fn visibility(o: &mut String, p: &str, m: &IrMap) {
             }
         }
         o.push_str("};\n");
+        let _ = writeln!(
+            o,
+            "#if E_FAR_VIEW\n/* The same for the far view: bit (dz + 2) * 5 + dx + 2. */\nstatic \
+             const uint32_t s_{p}pvs_far[{npvs}] = {{"
+        );
+        for (ci, c) in m.chunks.iter().enumerate() {
+            if !c.pvs_far.is_empty() {
+                let items: Vec<String> = c.pvs_far.iter().map(|v| format!("0x{v:07X}")).collect();
+                let _ = writeln!(o, "    /* {ci} */ {},", items.join(","));
+            }
+        }
+        o.push_str("};\n#endif\n");
     }
 }
 
@@ -256,6 +268,13 @@ fn chunks(o: &mut String, p: &str, m: &IrMap) {
                 ),
                 ("packed", "NULL".into()),
                 ("pvs", ptr_or_null(!c.pvs.is_empty(), format!("&s_{p}pvs[{pvs_off}]"))),
+                (
+                    "pvs_far",
+                    ptr_or_null(
+                        !c.pvs_far.is_empty(),
+                        format!("E_FAR_PVS(&s_{p}pvs_far[{pvs_off}])"),
+                    ),
+                ),
                 ("slopes", ptr_or_null(!c.slopes.is_empty(), format!("&s_{p}slopes[{slope_off}]"))),
                 ("vols", ptr_or_null(!c.vols.is_empty(), format!("&s_{p}volrefs[{vol_off}]"))),
                 ("packed_size", "0".into()),
