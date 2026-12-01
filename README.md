@@ -51,7 +51,8 @@ ctest --preset desktop
 | Jump | B | X |
 | Fire (hold) | X | A |
 | Enter or leave a car, take a door | Y | S |
-| Next weapon | SELECT | Backspace |
+| Weapon menu | SELECT | Backspace |
+| Menu: move, press, cancel | arrows, A, B | arrows, Z, X |
 | Orbit the camera | L / R | Q / W |
 | Debug free camera | START | Enter |
 | Cutscene: go on / skip | A / SELECT | Z / Backspace |

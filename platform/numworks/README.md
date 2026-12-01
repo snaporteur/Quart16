@@ -156,7 +156,7 @@ otherwise. `NW_CPU_FACTOR=1` gives the uncalibrated model.
 NW_CPU_FACTOR=2 cmake --build --preset numworks-emu-shots
 ```
 
-Measured on the current build (2026-11-29):
+Measured on 2026-11-29, on an older build (the default script has changed since):
 
 | Script | Average | Fastest to slowest frame |
 |---|---|---|
@@ -198,7 +198,7 @@ Keys: arrows, Enter = OK, Backspace = Back, Esc or H = Home (quits), Left Shift 
 Left Ctrl = Alpha, X = x,n,t, V = var, E = EXE, T = Toolbox.
 
 The scripted runs (`-shots`) are set by CMake cache variables: `E_SIM_FRAMES`, `E_SIM_INPUT`
-("count:keys;…", the default starts by skipping the intro with Toolbox, then stands, walks,
+("count:keys;…", the default goes past the title with OK, skips the intro with Toolbox, then stands, walks,
 turns, runs and orbits), `E_SIM_SHOT_AT` and, for the host build, `E_SIM_DT_MS`. CMake turns
 them into the environment variables read by the programs (documented at the top of
 `sim/eadk_sim.c`):

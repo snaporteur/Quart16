@@ -26,6 +26,7 @@ The screen is 320×222 RGB565 on every target, with a view depth limit of 26 m.
                      |  e_engine.h, e_play.h and the module headers
  engine        src/engine
                  logic/      entities and their messages, loadgroups, gamestates
+                 ui/         panels: menus and overlays (on logic/ and the 2D layer)
                  play/       actors, vehicles, AI, cameras, cutscenes, frame order
                  render/     pipeline, camera, rasterizer, 2D layer, characters
                  world/      grid, volumes, collisions, raycast, roads
@@ -67,6 +68,7 @@ C99, one public entry header, `e_engine.h`. Directories depend downwards:
 | `e_assets.h` | the data contract with the compiler (`E_ASSETS_VERSION`) | `core/` |
 | `world/` | `e_world*` (cells, volumes, movement, raycast), `e_roads.*` | data, `core/` |
 | `render/` | `e_rendering*`, `e_render_*`, `e_raster*`, `e_camera.*`, `e_text.*`, `e_anim.*` | `world/`, data, `core/` |
+| `ui/` | `e_ui*` | the public API, `logic/` |
 | `play/` | `e_play*`, `e_actor*`, `e_vehicle*`, `e_ai*`, `e_game_camera.*`, `e_cutscene.*` | the public API, the world and the camera; the cutscene player also queues into the renderer |
 | `e_engine.*` | the `e_engine` struct, which owns all of the above | everything |
 

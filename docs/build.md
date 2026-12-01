@@ -226,7 +226,7 @@ cargo run --manifest-path workflow/Cargo.toml -- assets --start test --scenes te
 | Option | Meaning |
 |---|---|
 | `<ASSETS_DIR>` | the folder with the project file, `scenes/`, `objects/`... |
-| `--start <place>` | where the game starts instead: `scene`, `scene:spawn`, `scene@x,z,yaw` or `scene@x,y,z,yaw` (metres, degrees). The intro is not played |
+| `--start <place>` | where the game starts instead: `scene`, `scene:spawn`, `scene@x,z,yaw` or `scene@x,y,z,yaw` (metres, degrees) |
 | `--scenes <a,b>` | the scenes to compile instead of the project's |
 | `-o, --out <dir>` | where `data.c` and `data.h` go (default: the current directory) |
 | `--report` | print the budget report |
