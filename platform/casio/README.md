@@ -104,8 +104,7 @@ An option stays in its build directory's cache until set again.
 TinyBench (`TinyBench.g3a`) is the benchmark of the Casio port. Launched from MENU, it
 
 - runs memory and ALU micro-benchmarks at both clocks;
-- plays a fixed input script (stand, walk, turn, run, orbit; 336 frames of 1/24 s, the intro
-  off) once at 117 MHz and once at 191 MHz, showing the frames;
+- plays a fixed input script (stand, walk, turn, run, orbit; 336 frames of 1/24 s) once at 117 MHz and once at 191 MHz, showing the frames;
 - writes `TEBENCH.txt` at the root of the storage memory: fps, every engine stage, the raster
   detail (clear, setup, clip, flat, tex, floor), pixels, triangle setups, and fps per script
   segment. The report is written with one `BFile_Write` in the OS world: writing it through
@@ -113,8 +112,8 @@ TinyBench (`TinyBench.g3a`) is the benchmark of the Casio port. Launched from ME
 
 Plug the calculator in over USB to read the file, and keep it in
 [docs/bench](../../docs/bench/README.md). The script and the report format stay fixed so that
-measurements compare over time. TinyBench plays the demo game (it turns the intro off with
-`g_cutscene_set_intro`).
+measurements compare over time. TinyBench plays the demo game from the scene `city`, without the title and the
+intro: the preset `casio-bench` sets `E_GAME_START=city`.
 
 **Last measurement** (2026-11-28, Graph 90+E, a build older than the current one):
 **24.0 fps at 191 MHz, 14.4 fps at 117 MHz**; at 191 MHz a frame was 41.6 ms: rasterizing 25.2

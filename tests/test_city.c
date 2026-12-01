@@ -162,7 +162,6 @@ E_TEST(city_data)
  * and the PVS does skip chunks of the frustum. */
 E_TEST(pvs_never_hides_a_visible_pixel)
 {
-    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     const e_world *w;
     e_camera *cam;
@@ -215,7 +214,6 @@ E_TEST(pvs_never_hides_a_visible_pixel)
  * along the road, the blocks of row 3 hide two chunks of the frustum. */
 E_TEST(a_building_block_hides_a_chunk)
 {
-    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     e_camera *cam;
     long diff;
@@ -251,7 +249,6 @@ E_TEST(frames_of_the_city)
     };
     unsigned k;
     for (k = 0; k < E_ARRAY_COUNT(spots); k++) {
-        g_cutscene_set_intro(0);
         e_engine *e = e_init(&g_game_data);
         g_state *s = g_get_state();
         e_actor *pl = g_player();
@@ -314,7 +311,6 @@ E_TEST(drive_across_the_city)
     static double t_cross = 0, t_other = 0;
     long n_cross = 0, n_other = 0, bad = 0, nf = 0, i;
     double worst_us = 0;
-    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     g_state *s = g_get_state();
     e_actor *pl = g_player();
@@ -431,7 +427,6 @@ E_TEST(drive_across_the_city)
  * orbit of the head everywhere in the city. */
 E_TEST(camera_never_climbs_onto_a_roof)
 {
-    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     e_actor *pl = g_player();
     const e_world *w;
@@ -482,20 +477,18 @@ E_TEST(camera_never_climbs_onto_a_roof)
     E_CHECK_EQ_INT(in_wall, 0);
 }
 
-/* The city starts with its intro (assets/cutscenes/intro.cutscene.json): it
+/* The intro (assets/cutscenes/intro.cutscene.json), as the gamestates start it: it
  * plays within the frame budgets and leaves the game as it starts without it. */
-E_TEST(the_city_starts_with_its_intro)
+E_TEST(the_intro_fits_the_budgets)
 {
     e_engine *e;
     e_input in;
     target t = { g_frame[0], 0, 0 };
     uint32_t drops = 0;
     int i, waits = 0;
-    g_cutscene_set_intro(1);
     e = e_init(&g_game_data);
-    g_cutscene_set_intro(0);
     E_REQUIRE(e != NULL);
-    E_CHECK(e_cutscene_running(e));
+    E_CHECK(g_cutscene_play(e, DATA_CUTSCENE_INTRO));
     for (i = 0; i < 600 && g_get_state()->cutscene; i++) {
         int press = e_cutscene_waiting(e);
         waits += press;

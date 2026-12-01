@@ -130,9 +130,9 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
 
     t0 = e_platform_time_us();
     r_frame_begin(&f, r, cam, w, frame);
-    e_render_cull(&f);
+    if (!r->no_world) e_render_cull(&f);
     t1 = e_platform_time_us();
-    e_render_transform(&f);
+    if (!r->no_world) e_render_transform(&f);
     e_render_bin(&f, &bins);
     t2 = e_platform_time_us();
     e_render_draw_bands(&f, &bins, target, present, user, &raster_us, &present_us);
@@ -150,5 +150,6 @@ void e_renderer_frame(e_renderer *r, const e_camera *cam, e_world *w, e_arena *f
     st->verts_drawn = f.nverts;
     st->bin_entries = f.nbin;
     r->ndynamic = 0;
+    r->no_world = 0;
     e_overlay_clear(&r->overlay);
 }

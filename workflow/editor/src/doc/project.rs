@@ -13,7 +13,10 @@ use tinyengine_formats::object::OBJECT_SUFFIX;
 use tinyengine_formats::profile::ProfileKind;
 use tinyengine_formats::project::{PROJECT_FILE, Project as Merged};
 use tinyengine_formats::scene::SCENE_SUFFIX;
-use tinyengine_formats::tree::{self, FOLDER_FILE, FONTS, FolderFile, TEXTURE_SUFFIX, scan_all};
+use tinyengine_formats::tree::{
+    self, FOLDER_FILE, FONTS, FolderFile, IMAGE_SUFFIX, TEXTURE_SUFFIX, scan_all,
+};
+use tinyengine_formats::ui::UI_SUFFIX;
 
 use super::content::Image;
 
@@ -28,12 +31,17 @@ pub enum AssetKind {
     Cutscene,
     /// How the vehicles, or the actors, of a pool behave.
     Profile(ProfileKind),
+    /// A panel of the user interface, and an image of them.
+    Panel,
+    Image,
+    /// A button of a panel, `<panel>/<button>`: it has no file of its own.
+    Button,
     /// A text of the project file, shown by the Project Settings only.
     Text,
 }
 
 impl AssetKind {
-    pub const ALL: [AssetKind; 8] = [
+    pub const ALL: [AssetKind; 10] = [
         AssetKind::Scene,
         AssetKind::Object,
         AssetKind::Material,
@@ -42,6 +50,8 @@ impl AssetKind {
         AssetKind::Cutscene,
         AssetKind::Profile(ProfileKind::Vehicle),
         AssetKind::Profile(ProfileKind::Actor),
+        AssetKind::Panel,
+        AssetKind::Image,
     ];
 
     pub fn singular(self) -> &'static str {
@@ -54,6 +64,9 @@ impl AssetKind {
             AssetKind::Cutscene => "cutscene",
             AssetKind::Profile(ProfileKind::Vehicle) => "vehicle profile",
             AssetKind::Profile(ProfileKind::Actor) => "actor profile",
+            AssetKind::Panel => "panel",
+            AssetKind::Image => "image",
+            AssetKind::Button => "button",
             AssetKind::Text => "text",
         }
     }
@@ -68,7 +81,9 @@ impl AssetKind {
             AssetKind::Cutscene => Some(("cutscenes", CUTSCENE_SUFFIX)),
             AssetKind::Material => Some(("materials", MATERIAL_SUFFIX)),
             AssetKind::Profile(k) => Some(("profiles", k.suffix())),
-            AssetKind::Text => None,
+            AssetKind::Panel => Some(("ui", UI_SUFFIX)),
+            AssetKind::Image => Some(("ui", IMAGE_SUFFIX)),
+            AssetKind::Text | AssetKind::Button => None,
         }
     }
 }
@@ -109,6 +124,8 @@ pub struct Project {
     /// The images of the textures, by name, and of the fonts.
     pub images: Vec<(String, Image)>,
     pub fonts: Vec<(String, Image)>,
+    /// Those of the panels.
+    pub ui_images: Vec<(String, Image)>,
 }
 
 impl Project {
@@ -130,6 +147,7 @@ impl Project {
             materials: Vec::new(),
             images: Vec::new(),
             fonts: Vec::new(),
+            ui_images: Vec::new(),
         };
         p.rescan()?;
         Ok(p)
@@ -153,6 +171,7 @@ impl Project {
             self.new_in = None;
         }
         let (old, old_fonts) = (std::mem::take(&mut self.images), std::mem::take(&mut self.fonts));
+        let old_ui = std::mem::take(&mut self.ui_images);
         let sheets = self.dir.join(FONTS);
         let sheets = if sheets.is_dir() { scan(&sheets, TEXTURE_SUFFIX)? } else { Vec::new() };
         for (name, path) in sheets {
@@ -176,6 +195,12 @@ impl Project {
                     let same = old.iter().find(|o| o.0 == name && o.1.png == i.png);
                     let i = same.map_or(i, |o| o.1.clone());
                     self.images.push((name.clone(), i));
+                }
+                if kind == AssetKind::Image
+                    && let Ok(i) = Image::load(&path)
+                {
+                    let same = old_ui.iter().find(|o| o.0 == name && o.1.png == i.png);
+                    self.ui_images.push((name.clone(), same.map_or(i, |o| o.1.clone())));
                 }
                 if kind == AssetKind::Material
                     && let Ok(m) = Material::read(&path)
@@ -249,6 +274,10 @@ impl Project {
         out
     }
 
+    pub fn ui_image(&self, name: &str) -> Option<&Image> {
+        self.ui_images.iter().find(|i| i.0 == name).map(|i| &i.1)
+    }
+
     pub fn image(&self, texture: &str) -> Option<&Image> {
         self.images.iter().find(|i| i.0 == texture).map(|i| &i.1)
     }
@@ -279,8 +308,10 @@ mod tests {
             let l = p.assets.iter().filter(|a| a.kind == k);
             l.map(|a| a.name.as_str()).collect::<Vec<_>>()
         };
-        assert_eq!(of(AssetKind::Scene), ["bends", "city", "test", "test_room"]);
-        assert_eq!(of(AssetKind::Gamestate), ["story"], "the missions are run by the story");
+        assert_eq!(of(AssetKind::Scene), ["bends", "city", "test", "test_room", "title"]);
+        let main = ["main", "story"];
+        assert_eq!(of(AssetKind::Gamestate), main, "the others are run by these");
+        assert_eq!(of(AssetKind::Panel), ["hud", "title"]);
         assert_eq!(of(AssetKind::Object).len(), 15);
         assert_eq!(of(AssetKind::Texture), ["road", "sidewalk"]);
         assert_eq!(of(AssetKind::Material).len(), 24);

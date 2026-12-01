@@ -8,6 +8,7 @@
  * allocation. The controls and the frame order are listed in game.h.
  */
 #include "game.h"
+#include "e_ui.h"
 #include "data.h"
 
 #include <string.h>
@@ -257,7 +258,6 @@ void g_init(e_engine *e)
 
     g_camera_follow(e, &none, 0);
     g_logic_start(e);
-    g_cutscene_intro(e);
 }
 
 void g_update(e_engine *e, const e_input *input, e_fx dt)
@@ -265,48 +265,55 @@ void g_update(e_engine *e, const e_input *input, e_fx dt)
     e_input frame = *input;
     const e_input *in = &frame;
     e_actor *p;
+    int paused = 0;
 
     /* 0. A cutscene has the frame to itself. */
     g_s.frames++;
     g_hud_update(dt);
     if (g_cutscene_update(e, &frame, dt)) return;
 
-    /* 1. Debug toggle. */
+    /* 1. The menus, then the debug toggle. */
+    if (!g_s.debug || e_ui_menu(e) >= 0) paused = e_ui_update(e, &frame);
+    if (paused) dt = 0;
     if (in->pressed & E_BTN_START) {
         g_s.debug = (uint8_t)!g_s.debug;
         g_s.cam.snap = 1;
     }
 
-    /* 2. Player controller, and respawn: SELECT in debug mode, or a dead
-     *    player once dead for G_PLAYER_RESPAWN_TIME (in play mode). */
-    p = g_player();
-    if ((g_s.debug && (in->pressed & E_BTN_SELECT)) ||
-        (!g_s.debug && (p->flags & E_ACTOR_DEAD) &&
-         p->dead_time >= E_ACTOR_DEAD_TICKS(G_PLAYER_RESPAWN_TIME))) {
-        g_spawn(e);
-    }
-    if (g_s.debug || (p->flags & E_ACTOR_DEAD)) {
-        memset(&p->intent, 0, sizeof(p->intent));   /* input ignored */
-    } else {
-        p->intent = g_intent_from_input(in);
-    }
+    if (!paused) {
+        /* 2. Player controller, and respawn: SELECT in debug mode, or a dead
+         *    player once dead for G_PLAYER_RESPAWN_TIME (in play mode). */
+        p = g_player();
+        if ((g_s.debug && (in->pressed & E_BTN_SELECT)) ||
+            (!g_s.debug && (p->flags & E_ACTOR_DEAD) &&
+             p->dead_time >= E_ACTOR_DEAD_TICKS(G_PLAYER_RESPAWN_TIME))) {
+            g_spawn(e);
+        }
+        if (g_s.debug || (p->flags & E_ACTOR_DEAD)) {
+            memset(&p->intent, 0, sizeof(p->intent));   /* input ignored */
+        } else {
+            p->intent = g_intent_from_input(in);
+        }
 
-    /* 3. Brains, characters, weapons, cars: everything moves. */
-    e_play_update(e, dt, g_s.debug ? g_player_index() : -1, &g_hooks);
+        /* 3. Brains, characters, weapons, cars: everything moves. */
+        e_play_update(e, dt, g_s.debug ? g_player_index() : -1, &g_hooks);
+    }
 
     /* 4. The entities and the gamestates, now that nothing moves. */
     g_logic_update(e, dt);
+
+    /* 5. A door or a gamestate asked for another scene; not under a cutscene
+     *    that was just started: after it. */
+    if (!g_s.cutscene && g_s.next_scene >= 0) {
+        g_scene_switch(e, g_s.next_scene, g_s.next_spawn);
+        g_s.next_scene = -1;
+        g_logic_arrived(e);
+    }
     if (g_s.cutscene) {
         /* One was just started: show its first frame. */
         (void)e_cutscene_step(e, NULL, 0);
         e_play_draw(e);
         return;
-    }
-
-    /* 5. A door asked for another scene. */
-    if (g_s.next_scene >= 0) {
-        g_scene_switch(e, g_s.next_scene, g_s.next_spawn);
-        g_s.next_scene = -1;
     }
 
     /* 6. Camera. */

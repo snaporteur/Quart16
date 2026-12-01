@@ -31,6 +31,7 @@ mod prefab;
 mod pvs;
 mod roads;
 mod texture;
+mod ui;
 
 /// The source files, in their own crate.
 pub use tinyengine_formats as source;

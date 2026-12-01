@@ -98,7 +98,6 @@ static void drive(totals *t)
         { 131, 108 }, { 252, 108 }, { 252, 252 }, { 4, 252 }, { 4, 4 }, { 56, 4 },
         { 56, 52 }, { 80, 52 }, { 80, 108 }, { 131, 108 },
     };
-    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     g_state *s = g_get_state();
     e_actor *pl = g_player();
@@ -135,7 +134,6 @@ static double rnd(void)
 
 static void random_views(totals *t)
 {
-    g_cutscene_set_intro(0);
     e_engine *e = e_init(&g_game_data);
     const e_world *w = e_engine_world(e);
     e_camera *cam = e_engine_camera(e);

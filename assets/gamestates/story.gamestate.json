@@ -1,29 +1,16 @@
 {
-  "format": "tinyengine.gamestate", "version": 1,
-  "flags": ["story_done"],
-  "start": "free",
+  "format": "tinyengine.gamestate",
+  "version": 1,
+  "start": "leave_title",
   "states": {
-    "free": {
-      "on": [
-        { "output": "test/phone.OnPressed", "if": [ { "never": "mission_01.done" } ],
-          "do": [ { "goto": "m1" } ] },
-        { "output": "test/phone.OnPressed",
-          "if": [ { "once": "mission_01.done" }, { "never": "mission_02.done" } ],
-          "do": [ { "goto": "m2" } ] }
-      ] },
-    "m1": {
-      "run": "mission_01",
-      "on": [
-        { "result": "done", "do": [ { "send": "test/text_done", "input": "Show" }, { "goto": "free" } ] },
-        { "result": "failed",
-          "do": [ { "send": "test/text_failed", "input": "Show" }, { "goto": "free" } ] }
-      ] },
-    "m2": {
-      "run": "mission_02",
-      "on": [
-        { "result": "done",
-          "do": [ { "set_flag": "story_done" }, { "send": "test/text_done", "input": "Show" },
-                  { "goto": "free" } ] }
-      ] }
+    "leave_title": {
+      "enter": [{ "send": "title/to_city", "input": "Change" }],
+      "on": [{ "output": "title/to_city.OnArrive", "do": [{ "goto": "intro" }] }]
+    },
+    "intro": {
+      "enter": [{ "send": "title/intro", "input": "Play" }],
+      "on": [{ "output": "title/intro.OnEnd", "do": [{ "goto": "city" }] }]
+    },
+    "city": {}
   }
 }

@@ -236,6 +236,7 @@ fn pick(pick: Pick, window: &Window, proxy: EventLoopProxy<Wake>) {
     let dialog = match pick {
         Pick::Project => dialog.set_title("Open project").add_filter("Project", &["json"]),
         Pick::ImportTexture => dialog.set_title("Import texture").add_filter("PNG", &["png"]),
+        Pick::ImportImage => dialog.set_title("Import image").add_filter("PNG", &["png"]),
         Pick::ImportFont => dialog.set_title("Import font").add_filter("PNG", &["png"]),
         Pick::NewProject => dialog.set_title("Folder of the new project"),
         Pick::ReplaceTexture(_) => dialog.set_title("Replace texture").add_filter("PNG", &["png"]),

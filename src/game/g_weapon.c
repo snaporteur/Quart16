@@ -155,6 +155,17 @@ void g_weapon_next(int actor)
     a->weapon = (uint8_t)w;
 }
 
+void g_weapon_select(int actor, int w)
+{
+    g_arms *a = g_weapon_arms(actor);
+    if (a == NULL || w < 0 || w >= G_WPN_COUNT) {
+        return;
+    }
+    if (w == G_WPN_NONE || a->ammo[w - 1] > 0) {
+        a->weapon = (uint8_t)w;
+    }
+}
+
 /* ------------------------------------------------------------------------- */
 /* Shots                                                                     */
 /* ------------------------------------------------------------------------- */

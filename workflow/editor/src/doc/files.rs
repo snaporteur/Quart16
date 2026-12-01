@@ -15,6 +15,7 @@ use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GroupFile, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
 use tinyengine_formats::tree::{FOLDER_FILE, FONTS, FolderFile, assets_of, blocks_dir};
+use tinyengine_formats::ui::{Panel, PanelType};
 use tinyengine_formats::write;
 
 use super::content::{Image, block_dir, block_files, grid_files, group_files};
@@ -69,6 +70,9 @@ fn each_file(
     }
     for (_, path) in p.files(AssetKind::Gamestate) {
         file!(path, Gamestate::read, |c, f| refs::gamestate(c, &p.classes, f));
+    }
+    for (_, path) in p.files(AssetKind::Panel) {
+        file!(path, Panel::read, |c, f| refs::panel(c, &p.classes, f));
     }
     for (_, path) in p.files(AssetKind::Material) {
         file!(path, Material::read, refs::material_file);
@@ -158,14 +162,26 @@ fn exists(p: &Project, asset: &Asset) -> Result<bool> {
         AssetKind::Text => {
             ProjectFile::read(&p.path)?.texts.is_some_and(|t| t.get(&asset.name).is_some())
         }
+        AssetKind::Button => button(p, &asset.name)?.1.is_some(),
         AssetKind::Object => p.file(asset).exists() || is_block(p, &asset.name)?,
         _ => p.file(asset).exists(),
     })
 }
 
+/// The panel of `<panel>/<button>`, and the place of the button in it.
+fn button(p: &Project, name: &str) -> Result<(PathBuf, Option<usize>)> {
+    let (panel, id) = name.split_once('/').context("a button is in a panel")?;
+    let path = p.file(&Asset { kind: AssetKind::Panel, name: panel.into() });
+    let file = Panel::read(&path)?;
+    Ok((path, file.widgets.iter().position(|w| w.id.as_deref() == Some(id))))
+}
+
 /// Checks the name of a new asset.
 fn check_new(p: &Project, asset: &Asset) -> Result<()> {
-    check_name(&asset.name)?;
+    check_name(match asset.kind {
+        AssetKind::Button => asset.name.split_once('/').map_or("", |n| n.1),
+        _ => &asset.name,
+    })?;
     if asset.kind == AssetKind::Material && asset.name == NO_MATERIAL {
         bail!("\"none\" is reserved");
     }
@@ -206,10 +222,13 @@ fn moves(p: &Project, asset: &Asset, to: &Asset) -> Result<Vec<(PathBuf, PathBuf
 
 /// Renames an asset and everything that names it.
 pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
-    let to = Asset { kind: asset.kind, name: name.to_string() };
+    // A button stays in its panel.
+    let panel = asset.name.split_once('/').filter(|_| asset.kind == AssetKind::Button);
+    let name = &panel.map_or(name.to_string(), |(p, _)| format!("{p}/{name}"));
+    let to = Asset { kind: asset.kind, name: name.clone() };
     check_new(p, &to)?;
     let moves = match asset.kind {
-        AssetKind::Text => Vec::new(),
+        AssetKind::Text | AssetKind::Button => Vec::new(),
         _ => moves(p, asset, &to)?,
     };
     each_file(p, true, |_, kind, n| {
@@ -217,6 +236,13 @@ pub fn rename(p: &Project, asset: &Asset, name: &str) -> Result<()> {
             *n = name.to_string();
         }
     })?;
+    if asset.kind == AssetKind::Button
+        && let (path, Some(i)) = button(p, &asset.name)?
+    {
+        let mut file = Panel::read(&path)?;
+        file.widgets[i].id = name.split_once('/').map(|n| n.1.to_string());
+        write::save(&path, &file)?;
+    }
     if asset.kind == AssetKind::Text {
         if p.classes.texts.contains(&asset.name) {
             bail!("the game's code uses the text {:?}", asset.name);
@@ -248,12 +274,6 @@ pub fn duplicate(p: &Project, asset: &Asset, name: &str) -> Result<()> {
     }
     if asset.kind == AssetKind::Scene {
         copy_blocks(p, asset, &to)?;
-        // A cutscene plays in one scene: the copy has no intro.
-        let file = beside(p, asset, &to);
-        let mut s = SceneFile::read(&file)?;
-        if s.start.cutscene.take().is_some() {
-            write::save(&file, &s)?;
-        }
     }
     Ok(())
 }
@@ -287,7 +307,7 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
         AssetKind::Scene => {
             let (w, h) = (32, 32);
             let file: SceneFile = serde_json::from_value(json!({
-                "format": "tinyengine.scene", "version": 4, "size": [w, h],
+                "format": "tinyengine.scene", "version": 5, "size": [w, h],
                 "terrain": { "materials": [material] },
                 "spawns": { "start": { "pos": [w, h] } } }))?;
             let grids = TerrainGrids {
@@ -314,18 +334,34 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
         }
         AssetKind::Material => write::save(&path, &Material::flat(NEW_COLOR)),
         AssetKind::Profile(kind) => write::save(&path, &Profile::new(kind)),
-        AssetKind::Texture | AssetKind::Cutscene | AssetKind::Text => {
+        AssetKind::Panel => write::save(&path, &Panel::new(PanelType::Menu)),
+        AssetKind::Texture
+        | AssetKind::Image
+        | AssetKind::Cutscene
+        | AssetKind::Button
+        | AssetKind::Text => {
             bail!("a {} is not created from nothing", asset.kind.singular())
         }
     }
 }
 
-/// Copies an image into the textures of the project. Returns its name.
-pub fn import_texture(p: &Project, file: &Path) -> Result<Asset> {
+/// Creates a panel without a widget.
+pub fn create_panel(p: &Project, asset: &Asset, kind: PanelType) -> Result<()> {
+    create(p, asset, "")?;
+    write::save(&p.file(asset), &Panel::new(kind))
+}
+
+/// Copies an image into the textures of the project, or into the images of its panels. Returns
+/// its name.
+pub fn import_image(p: &Project, file: &Path, kind: AssetKind) -> Result<Asset> {
     let image = Image::load(file)?;
-    image.check_texture()?;
-    let name = file.file_stem().and_then(|f| f.to_str()).unwrap_or_default().to_string();
-    let asset = Asset { kind: AssetKind::Texture, name };
+    match kind {
+        AssetKind::Image => image.check_ui()?,
+        _ => image.check_texture()?,
+    }
+    let name = file.file_stem().and_then(|f| f.to_str()).unwrap_or_default();
+    let name = name.trim_end_matches(".image").to_string();
+    let asset = Asset { kind, name };
     check_new(p, &asset)?;
     let path = p.file(&asset);
     if let Some(dir) = path.parent() {
@@ -353,6 +389,8 @@ pub fn import_font(p: &Project, file: &Path) -> Result<String> {
 /// What a new project starts with, taken from the demo: the C code is the same.
 const CLASSES: &str = include_str!("../../../../tests/assets/classes.json");
 const FONT: &[u8] = include_bytes!("../../../../tests/assets/fonts/default.png");
+/// The health and the weapon on screen, with the texts it names.
+const HUD: &str = include_str!("../../../../tests/assets/ui/hud.ui.json");
 const TEMPLATE: &str = include_str!("../../../../tests/assets/project.json");
 
 /// Makes a project in an empty folder: a flat scene, a player, and what the C code needs.
@@ -372,7 +410,7 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
     let game: serde_json::Value = serde_json::from_str(CLASSES)?;
     let needed = |name: &str| game["texts"].as_array().is_some_and(|t| t.iter().any(|n| n == name));
     if let Some(t) = &mut file.texts {
-        t.0.retain(|t| needed(&t.0));
+        t.0.retain(|t| needed(&t.0) || HUD.contains(&format!("{{text:{}}}", t.0)));
     }
     file.start = "main".into();
     file.scenes = None;
@@ -385,12 +423,13 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
     write::save(&path, &file)?;
     let mut p = Project::open(&path)?;
     for name in
-        ["scenes", "objects", "materials", "textures", "gamestates", "cutscenes", "profiles"]
+        ["scenes", "objects", "materials", "textures", "gamestates", "cutscenes", "profiles", "ui"]
     {
         create_folder(&p, &p.dir.clone(), name)?;
         p.rescan()?;
     }
     set_color(&p, &p.dir.join(FONTS), None)?;
+    write::save_bytes(&p.dir.join("ui").join("hud.ui.json"), HUD.as_bytes())?;
     let (h, t) = (0.25, 1.8);
     let player: Object = serde_json::from_value(json!({
         "format": "tinyengine.object", "version": 1,
@@ -572,6 +611,9 @@ mod tests {
             (AssetKind::Material, "lamp_light", "lamp_lightx"),
             (AssetKind::Profile(ProfileKind::Vehicle), "sedan", "sedanx"),
             (AssetKind::Profile(ProfileKind::Actor), "walker", "walkerx"),
+            (AssetKind::Panel, "title", "titlex"),
+            (AssetKind::Button, "title/play", "playx"),
+            (AssetKind::Text, "hud_health", "hud_healthx"),
             (AssetKind::Object, "car", "carx"),
         ] {
             let (_t, dir) = assets();
@@ -579,6 +621,10 @@ mod tests {
             let (from, to) = (asset(kind, old), asset(kind, new));
             assert!(!users(&p, &from).unwrap().is_empty(), "{old} is used");
             rename(&p, &from, new).unwrap_or_else(|e| panic!("{old}: {e:#}"));
+            let to = match kind {
+                AssetKind::Button => asset(kind, "title/playx"),
+                _ => to,
+            };
             let p = Project::open(&dir.join("project.json")).unwrap();
             assert!(users(&p, &from).unwrap().is_empty(), "{old} is still named");
             assert!(!users(&p, &to).unwrap().is_empty() && exists(&p, &to).unwrap());
@@ -631,6 +677,7 @@ mod tests {
             (AssetKind::Object, "fresh"),
             (AssetKind::Gamestate, "fresh"),
             (AssetKind::Material, "fresh"),
+            (AssetKind::Panel, "fresh"),
             (AssetKind::Profile(ProfileKind::Vehicle), "fresh"),
             (AssetKind::Profile(ProfileKind::Actor), "fresh"),
         ] {
@@ -672,8 +719,14 @@ mod tests {
         for (name, w, ok) in [("good", 64, true), ("bad", 33, false), ("Big", 64, false)] {
             let file = tmp.path().join(format!("{name}.png"));
             image::RgbaImage::new(w, 32).save(&file).unwrap();
-            assert_eq!(import_texture(&p, &file).is_ok(), ok, "{name}");
+            assert_eq!(import_image(&p, &file, AssetKind::Texture).is_ok(), ok, "{name}");
         }
         assert!(dir.join("textures/good.png").is_file());
+        for (name, w, ok) in [("logo", 33, true), ("wide", 321, false)] {
+            let file = tmp.path().join(format!("{name}.png"));
+            image::RgbaImage::new(w, 30).save(&file).unwrap();
+            assert_eq!(import_image(&p, &file, AssetKind::Image).is_ok(), ok, "{name}");
+        }
+        assert!(dir.join("ui/logo.image.png").is_file());
     }
 }

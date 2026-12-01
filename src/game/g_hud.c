@@ -3,6 +3,7 @@
  * formatting: the lines are built by hand.
  */
 #include "game.h"
+#include "e_ui.h"
 #include "data.h"
 
 static struct {
@@ -51,9 +52,9 @@ static int32_t g_hud_tenths(e_fx v)
     return (int32_t)((t + (t < 0 ? -(E_FX_ONE / 2) : E_FX_ONE / 2)) / E_FX_ONE);
 }
 
-/* A box of `n` lines against the top of the screen, at its left or right
- * edge, as wide as the widest line. */
-static void g_hud_box(e_engine *e, char lines[][G_HUD_LINE], int n, int right)
+/* A box of `n` lines in the top right corner of the screen, as wide as the widest
+ * line. */
+static void g_hud_box(e_engine *e, char lines[][G_HUD_LINE], int n)
 {
     const e_game_data *d = e_engine_world(e)->data;
     int i, w = 0, line_h, x;
@@ -64,40 +65,11 @@ static void g_hud_box(e_engine *e, char lines[][G_HUD_LINE], int n, int right)
         if (lw > w) w = lw;
     }
     w += 2 * G_HUD_PAD;
-    x = right ? E_SCREEN_W - G_HUD_EDGE - w : G_HUD_EDGE;
+    x = E_SCREEN_W - G_HUD_EDGE - w;
     e_draw_rect(e, x, G_HUD_EDGE, w, n * line_h - 1 + 2 * G_HUD_PAD, G_HUD_BG);
     for (i = 0; i < n; i++) {
         e_draw_text(e, x + G_HUD_PAD, G_HUD_EDGE + G_HUD_PAD + i * line_h, lines[i], G_HUD_FG);
     }
-}
-
-/* "Vie 100", and on foot the weapon in hand: "Pistolet 60". */
-static void g_hud_player(e_engine *e)
-{
-    const e_game_data *d = e_engine_world(e)->data;
-    const e_actor *p = e_actor_player(e);
-    const g_arms *arms = g_weapon_arms(e_actors_player(e));
-    char lines[2][G_HUD_LINE];
-    char *s;
-    int n = 1;
-
-    s = g_hud_put(lines[0], lines[0] + G_HUD_LINE - 1, e_text(d, DATA_TEXT_HUD_HEALTH));
-    s = g_hud_put(s, lines[0] + G_HUD_LINE - 1, " ");
-    g_hud_put_uint(s, lines[0] + G_HUD_LINE - 1, p->health);
-
-    if (!(p->flags & E_ACTOR_IN_VEHICLE)) {
-        const char *end = lines[1] + G_HUD_LINE - 1;
-        int id = arms->weapon == G_WPN_PISTOL  ? DATA_TEXT_WEAPON_PISTOL
-                 : arms->weapon == G_WPN_RIFLE ? DATA_TEXT_WEAPON_RIFLE
-                                               : DATA_TEXT_WEAPON_NONE;
-        s = g_hud_put(lines[1], end, e_text(d, id));
-        if (arms->weapon == G_WPN_PISTOL || arms->weapon == G_WPN_RIFLE) {
-            s = g_hud_put(s, end, " ");
-            g_hud_put_uint(s, end, arms->ammo[arms->weapon - 1]);
-        }
-        n = 2;
-    }
-    g_hud_box(e, lines, n, 0);
 }
 
 /* "FPS 24.0" and "X 128.0 Y 3.5 Z 108.2". */
@@ -128,7 +100,7 @@ static void g_hud_debug(e_engine *e)
         s = g_hud_put(s, end, axis[k]);
         s = g_hud_put_tenths(s, end, g_hud_tenths(v[k]));
     }
-    g_hud_box(e, lines, 2, 1);
+    g_hud_box(e, lines, 2);
 }
 
 void g_hud_reset(void)
@@ -158,40 +130,25 @@ int g_hud_fps10(void)
     return g_hud_s.fps10;
 }
 
-/* A line centred in a box, its top at y. */
-static void g_hud_line(e_engine *e, const char *text, int y)
+/* What the panels show (classes.json, "ui_values"). */
+static void g_hud_values(e_engine *e)
 {
-    const e_game_data *d = e_engine_world(e)->data;
-    int w;
-    if (text == NULL || d->font == NULL) return;
-    w = e_text_width(d, text);
-    e_draw_rect(e, (E_SCREEN_W - w) / 2 - G_HUD_PAD, y, w + 2 * G_HUD_PAD,
-                d->font->h + 2 * G_HUD_PAD, G_HUD_BG);
-    e_draw_text(e, (E_SCREEN_W - w) / 2, y + G_HUD_PAD, text, G_HUD_FG);
-}
-
-/* The objective at the bottom, "Rejoins le carrefour 23 m", and the message. */
-static void g_hud_logic(e_engine *e)
-{
-    char line[G_HUD_LINE + 16];
-    const char *end = line + sizeof(line) - 1;
-    int metres;
-    const char *objective = g_logic_objective(e, &metres);
-    if (objective != NULL) {
-        char *s = g_hud_put(line, end, objective);
-        if (metres >= 0) {
-            s = g_hud_put(s, end, " ");
-            s = g_hud_put_uint(s, end, (uint32_t)metres);
-            g_hud_put(s, end, " m");
-        }
-        g_hud_line(e, line, G_HUD_OBJECTIVE_Y);
-    }
-    g_hud_line(e, g_logic_message(e), G_HUD_MESSAGE_Y);
+    const e_actor *p = e_actor_player(e);
+    const g_arms *a = g_weapon_arms(e_actors_player(e));
+    int metres, objective = g_logic_objective(e, &metres);
+    e_ui_set(e, DATA_UI_VALUE_HEALTH, p->health);
+    e_ui_set(e, DATA_UI_VALUE_WEAPON, (p->flags & E_ACTOR_IN_VEHICLE) ? -1 : a->weapon);
+    e_ui_set(e, DATA_UI_VALUE_AMMO, a->weapon == G_WPN_NONE ? 0 : a->ammo[a->weapon - 1]);
+    e_ui_set(e, DATA_UI_VALUE_PISTOL_AMMO, a->ammo[G_WPN_PISTOL - 1]);
+    e_ui_set(e, DATA_UI_VALUE_RIFLE_AMMO, a->ammo[G_WPN_RIFLE - 1]);
+    e_ui_set(e, DATA_UI_VALUE_OBJECTIVE, objective);
+    e_ui_set(e, DATA_UI_VALUE_DISTANCE, objective < 0 ? -2 : metres);
+    e_ui_set(e, DATA_UI_VALUE_MESSAGE, g_logic_message(e));
 }
 
 void g_hud_draw(e_engine *e)
 {
-    g_hud_player(e);
-    g_hud_logic(e);
+    g_hud_values(e);
+    e_ui_draw(e);
     if (g_get_state()->debug) g_hud_debug(e);
 }

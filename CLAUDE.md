@@ -14,6 +14,7 @@ header opens with a comment describing its module.
 | [docs/architecture.md](docs/architecture.md) | layers, the frame, the engine/game boundary, building another game |
 | [docs/rendering.md](docs/rendering.md), [docs/world.md](docs/world.md), [docs/gameplay.md](docs/gameplay.md) | how each part works, its limits |
 | [docs/logic.md](docs/logic.md) | entities, loadgroups, gamestates |
+| [docs/ui.md](docs/ui.md) | panels: menus, overlays, the title and the HUD |
 | [docs/memory.md](docs/memory.md) | RAM, heap, flash, measured figures |
 | [docs/build.md](docs/build.md) | every build command, assets, VS Code, compiling efficiently |
 | [docs/formats.md](docs/formats.md) | asset source formats (code comments cite its section numbers) |
@@ -24,19 +25,19 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 4, project 4; materials and profiles in files; pools of objects; assets version 17), entities with
-  messages, loadgroups and gamestates, the demo game on the engine's
-  modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools), one CMake build for every target, the NumWorks emulator, the VS Code
+  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects; assets version 18), entities with
+  messages, loadgroups and gamestates, the user interface (panels: menus and overlays, `src/engine/ui`), the demo game (its title, intro and flow are gamestates) on the engine's
+  modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools, the panels), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-12-01:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 256
-  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 106 416,
-  `.rodata` 258 526, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 48.3 fps on
-  the scripted run (mostly the intro, it exercises little AI); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 453 684 B; engine
-  heap of the demo on the host: persistent 52 168 B, frame peak 73 216 B.
+- **Verified 2026-12-01:** 30/30 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 269
+  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 109 616,
+  `.rodata` 274 842, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 45.0 fps on
+  the scripted run (title, city, weapon menu; 50.1 in the city alone, 48.1 before the panels); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 474 400 B; engine
+  heap of the demo on the host: persistent 56 000 B, frame peak 73 216 B.
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
-  Linux, and most of M7 to M9, the Traffic and Walk tools, the pools and the profiles by hand; the cost of the AI and of a second sun (`relight`) on a
+  Linux, and most of M7 to M9, the Traffic and Walk tools, the pools, the profiles and the panels by hand; the cost of a `dim` background on the Casio; the cost of the AI and of a second sun (`relight`) on a
   calculator; cars on bridges.
 - **Next:** [roadmap.md](roadmap.md).
 
@@ -64,12 +65,13 @@ header opens with a comment describing its module.
 ```
 src/engine/     e_engine.h (public API), e_assets.h (data contract), core/, render/, world/,
                 logic/ (entities, gamestates; knows no gameplay module),
+                ui/ (panels, on logic/),
                 play/ (actors, vehicles, AI, cameras, cutscenes; entry e_play.h)
 src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
 assets/         Sources, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
-                materials/, profiles/, textures/, fonts/
+                materials/, profiles/, ui/, textures/, fonts/
 workflow/       Host tools, one Cargo workspace: compiler/, formats/ (source files), test_assets_gen/,
                 editor/ (never part of the game build)
 cmake/          Build modules and toolchain files
@@ -93,7 +95,7 @@ docs/           Documentation; docs/bench/ Casio reports
   seen from above, 0 = north = −Z.
 - **Axes:** right-handed, Y up, X east, Z south (scene array column = X, row = Z). Faces are
   CCW.
-- **One `project.json` per game**; the sun, the default spawn, the intro and the gamestates of the
+- **One `project.json` per game**; the sun, the default spawn and the gamestates of the
   start belong to the scene. C code takes its objects from roles (`DATA_OBJECT_<ROLE>`), not names; a
   role that is a pool (`DATA_POOL_<ROLE>`) has several, each with a profile (`assets/profiles/`).
 - **Where the AI goes** is in files of the scene, never in material names:
@@ -107,13 +109,18 @@ docs/           Documentation; docs/bench/ Casio reports
 - **Logic** ([docs/logic.md](docs/logic.md)): the engine stays generic (open worlds of any kind): no
   word for mission or story in `src/engine/`, and `src/engine/logic/` includes no gameplay header
   (CTest `logic_knows_no_gameplay`).
+- **User interface** ([docs/ui.md](docs/ui.md)): a panel is a menu or an overlay; panels and buttons are
+  entities (`ui/title`, `ui/title/play`). **The flow of the game goes in gamestates, not in C** (the
+  owner, 2026-12-01): C keeps what is critical and offers inputs, outputs and `ui_values`. Respawn and
+  the starting weapons are still C.
 - **Controls** (desktop keys): arrows, A [Z] run, B [X] jump, X [A] fire, Y [S] use,
-  SELECT [Backspace] next weapon, L/R [Q/W] orbit, START [Enter] debug camera.
+  SELECT [Backspace] weapon menu, L/R [Q/W] orbit, START [Enter] debug camera. In menus: arrows, A press, B cancel.
 - `e_assets.h` is the contract with `workflow/compiler`: change both together and bump
   `E_ASSETS_VERSION` and the compiler's `ASSETS_VERSION`.
 - `data.h` names every asset (`DATA_PREFAB_<NAME>`, in alphabetical order: never hard-code an
   index).
-- Tests and benchmarks that start in the city call `g_cutscene_set_intro(0)` to skip the intro.
+- The project starts in `title`; what starts in another scene (`E_GAME_START`, tests, TinyBench) has no
+  title and no intro.
 
 ## Engine rules (`src/`)
 
@@ -190,7 +197,7 @@ Build notes:
 - Sources are globbed under `src/engine/`, `src/game/` and `tests/test_*.c`: adding a file needs
   no build change. A new `g_*.c` must also be added to `tests/game_unity.h`.
 - Tests link the engine built with `E_DEBUG` (`E_ASSERT` on). The game and the data are not
-  linked into them: a test includes `city/data.c`, `small/data.c` or `bends/data.c` (from `tests/assets/`), then `game_unity.h` to run
+  linked into them: a test includes `city/data.c`, `small/data.c`, `bends/data.c` or `flow/data.c` (from `tests/assets/`), then `game_unity.h` to run
   the real game, or `E_TEST_GAME_STUBS()`. One executable cannot include both maps.
 - Tests that check exact pool indices call `e_ai_set_enabled(e, 0)`, so the spawner stays out.
 - `E_TEST_PPM_DIR=<dir>` before running a test writes its frames as PPM.

@@ -186,7 +186,9 @@ typedef struct e_renderer {
                                        (k >= 1); fog_z[0] = 0 */
     uint8_t   light_top;            /* light of a face facing +Y */
     uint8_t   light_side[4];        /* facing +X, -X, +Z, -Z */
-    uint8_t   pad[3];
+    uint8_t   no_world;             /* 1: the next frame is one colour under the
+                                       2D layer (e_draw_no_world) */
+    e_color   no_world_color;
     uint32_t  ndynamic;
     uint32_t  dynamic_dropped;      /* submissions beyond E_MAX_DYNAMIC */
     e_dynamic dynamic[E_MAX_DYNAMIC];

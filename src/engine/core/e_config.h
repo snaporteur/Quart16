@@ -254,9 +254,16 @@
 /* The 2D layer of one frame (e_draw_text, e_draw_rect; e_text.h): how many
  * elements (a rectangle, or one line of text) and how many characters. A full
  * screen line is 53 characters of the 6 px font. RAM: 12 B per element and
- * 1 B per character, in the renderer (persistent arena): 544 B. */
-#define E_MAX_OVERLAY_ITEMS 24
-#define E_MAX_OVERLAY_CHARS 256
+ * 1 B per character, in the renderer (persistent arena): 1 280 B. */
+#define E_MAX_OVERLAY_ITEMS 64
+#define E_MAX_OVERLAY_CHARS 512
+
+/* The user interface (e_ui.h), allocated only when the data has panels. The
+ * compiler checks the first three (workflow/formats/src/ui.rs). */
+#define E_UI_MAX_PANELS  32
+#define E_UI_MAX_WIDGETS 64   /* of one panel */
+#define E_UI_MAX_VALUES  32   /* 4 B each */
+#define E_UI_MAX_MENUS   4    /* shown over one another */
 
 /* Cutscenes (e_cutscene.h). The actors of one cutscene share the
  * E_MAX_DYNAMIC objects of the frame with what the game draws; 8 B of RAM

@@ -8,13 +8,15 @@ use imgui::{ComboBoxFlags, TabBar, TabItem, Ui};
 use serde_json::{Map, Value, json};
 use tinyengine_formats::cutscene::Cutscene;
 use tinyengine_formats::file::check_name;
-use tinyengine_formats::logic::{Classes, Gamestate};
+use tinyengine_formats::logic::{Class, Classes, Gamestate};
 use tinyengine_formats::project::Project as Merged;
 use tinyengine_formats::scene::{Camera, Instance, Output, SceneFile, SceneStart, Spawn, Sun};
+use tinyengine_formats::ui::{BUTTON_CLASS, PANEL_CLASS, Panel, UI_PREFIX};
 
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button, format_color, parse_color};
 use super::gamestate::MAX_ROOTS;
+use super::sidebar::is_ui;
 use crate::doc::content::{Content, Scene, group_files};
 use crate::doc::map::{self, Key};
 use crate::doc::project::AssetKind;
@@ -142,6 +144,15 @@ impl Names {
             n.starts.push((name.clone(), scene.file.start.gamestates.clone()));
             n.scenes.insert(name, (spawns, groups));
         }
+        // The panels and their buttons, those being changed included.
+        for (name, path) in p.files(AssetKind::Panel) {
+            let open = e.docs.list.iter().find(|d| d.path == path).and_then(|d| e.panel(d.id));
+            let Some(panel) = open.or_else(|| Panel::read(&path).ok()) else { continue };
+            n.far.push((format!("{UI_PREFIX}/{name}"), PANEL_CLASS.into()));
+            for b in panel.buttons().filter_map(|w| w.id.as_deref()) {
+                n.far.push((format!("{UI_PREFIX}/{name}/{b}"), BUTTON_CLASS.into()));
+            }
+        }
         n.targets.sort();
         n.targets.dedup();
         n.far.sort();
@@ -232,6 +243,7 @@ impl Names {
         all.filter(|x| {
             matches(target, &x.0)
                 || (!target.contains('/')
+                    && !is_ui(&x.1)
                     && x.0.split_once('/').is_some_and(|n| matches(target, n.1)))
         })
         .map(|x| x.1.as_str())
@@ -674,7 +686,8 @@ impl Editor {
         label(ui, "Class");
         let current = class_of(&f.i).to_string();
         if let Some(_c) = ui.begin_combo("##class", &current) {
-            for c in names.classes.classes.iter().filter(|c| c.name != "player") {
+            for c in names.classes.classes.iter().filter(|c| c.name != "player" && !is_ui(&c.name))
+            {
                 if ui.selectable_config(&c.name).selected(c.name == current).build() {
                     f.i.class = Some(c.name.clone()).filter(|c| c != "prop_static");
                     f.i.keys = c
@@ -818,21 +831,16 @@ impl Editor {
         ui.separator();
         ui.text("When the game starts here");
         let spawns: Vec<String> = scene.file.spawns.keys().cloned().collect();
-        let cutscenes: Vec<String> = scene.cutscenes.iter().map(|c| c.0.clone()).collect();
-        for (name, id, value, list, none) in [
-            ("Spawn", "##spawn", &mut f.start.spawn, &spawns, "(start, else the first)"),
-            ("Intro cutscene", "##intro", &mut f.start.cutscene, &cutscenes, "(none)"),
-        ] {
-            label(ui, name);
-            let shown = value.clone().unwrap_or_else(|| none.into());
-            if let Some(_c) = ui.begin_combo(id, shown) {
-                if ui.selectable(none) {
-                    *value = None;
-                }
-                for n in list {
-                    if ui.selectable(n) {
-                        *value = Some(n.clone());
-                    }
+        let none = "(start, else the first)";
+        label(ui, "Spawn");
+        let shown = f.start.spawn.clone().unwrap_or_else(|| none.into());
+        if let Some(_c) = ui.begin_combo("##spawn", shown) {
+            if ui.selectable(none) {
+                f.start.spawn = None;
+            }
+            for n in &spawns {
+                if ui.selectable(n) {
+                    f.start.spawn = Some(n.clone());
                 }
             }
         }
@@ -929,12 +937,17 @@ fn props(ui: &Ui, list: &mut Map<String, Value>, new: &mut String) {
 fn outputs_tab(ui: &Ui, f: &mut EntityForm) {
     let names = f.names.clone();
     let Ok((_, class)) = names.classes.find(class_of(&f.i)) else { return };
+    outputs_list(ui, &mut f.i.outputs, class, &names);
+}
+
+/// The messages an entity sends, of a class.
+pub(super) fn outputs_list(ui: &Ui, list: &mut Vec<Output>, class: &Class, names: &Names) {
     let outs: Vec<String> = class.outputs.0.iter().map(|o| o.0.clone()).collect();
     let mut targets: Vec<String> =
         ["!player", "!self", "!activator", "!caller"].map(str::to_string).into();
     targets.extend(names.targets.iter().chain(&names.far).map(|t| t.0.clone()));
     let mut gone = None;
-    for (k, o) in f.i.outputs.iter_mut().enumerate() {
+    for (k, o) in list.iter_mut().enumerate() {
         let _id = ui.push_id_usize(k);
         ui.set_next_item_width(150.0);
         if let Some(_c) = ui.begin_combo("##on", &o.on) {
@@ -972,7 +985,7 @@ fn outputs_tab(ui: &Ui, f: &mut EntityForm) {
             ui.same_line();
             if let Some(p) = &mut o.param {
                 ui.set_next_item_width(160.0);
-                typed(ui, "param", ty, p, &names, &names.scene);
+                typed(ui, "param", ty, p, names, &names.scene);
                 ui.same_line();
             }
         }
@@ -984,10 +997,10 @@ fn outputs_tab(ui: &Ui, f: &mut EntityForm) {
         ui.separator();
     }
     if let Some(k) = gone {
-        f.i.outputs.remove(k);
+        list.remove(k);
     }
     if ui.button("Add output") {
-        f.i.outputs.push(Output {
+        list.push(Output {
             on: outs.first().cloned().unwrap_or_default(),
             target: String::new(),
             input: String::new(),

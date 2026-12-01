@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use imgui::{Condition, FocusedWidget, Key, StyleVar, Ui, WindowFlags, WindowFocusedFlags};
 use tinyengine_formats::file::check_name;
 use tinyengine_formats::material::Material;
+use tinyengine_formats::ui::PanelType;
 
 use super::Editor;
 use super::cinematic::CutName;
@@ -34,6 +35,7 @@ pub enum Dialog {
     /// A document whose file was changed by another program.
     Changed(usize),
     New(AssetKind, String),
+    NewPanel(PanelType, String),
     /// In a folder, and of a folder.
     NewFolder(PathBuf, String),
     RenameFolder(PathBuf, String),
@@ -81,6 +83,7 @@ impl Dialog {
             Dialog::Unsaved(_) => "Unsaved changes".into(),
             Dialog::Changed(_) => "File changed".into(),
             Dialog::New(k, _) => format!("New {}", k.singular()),
+            Dialog::NewPanel(..) => "New UI panel".into(),
             Dialog::NewFolder(..) => "New folder".into(),
             Dialog::RenameFolder(..) => "Rename the folder".into(),
             Dialog::Duplicate(a, _) => format!("Duplicate {}", a.name),
@@ -199,6 +202,9 @@ impl Editor {
 
     /// The window "Properties", which docks: always the selection's.
     pub(super) fn properties_panel(&mut self, ui: &Ui) {
+        if let Some(id) = self.active.filter(|&id| self.is_panel(id)) {
+            return self.panel_properties(ui, id);
+        }
         let Some(d) = self.inspector.take() else {
             ui.text_disabled("Nothing is selected");
             return;
@@ -380,6 +386,16 @@ impl Editor {
                     }
                 },
             ),
+            Dialog::NewPanel(kind, name) => {
+                let kind = Editor::new_panel_type(ui, kind);
+                self.named(
+                    ui,
+                    name,
+                    "Create",
+                    move |name| Dialog::NewPanel(kind, name),
+                    move |e, name| e.create_panel(name, kind),
+                )
+            }
             Dialog::NewFolder(parent, name) => {
                 let again = parent.clone();
                 self.named(

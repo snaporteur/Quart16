@@ -138,11 +138,7 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     for (i, (name, _)) in g.texts.iter().enumerate() {
         define(&mut o, format!("DATA_TEXT_{}", macro_name(name)), i.to_string())?;
     }
-    let _ = writeln!(
-        o,
-        "\n/* Cutscenes (e_cutscene_play) and their events (e_cutscene_event). \
-         DATA_INTRO_CUTSCENE,\n * when defined, is the one the game starts with. */"
-    );
+    let _ = writeln!(o, "\n/* Cutscenes (e_cutscene_play) and their events (e_cutscene_event). */");
     define(&mut o, "DATA_CUTSCENE_COUNT".into(), g.cutscenes.len().to_string())?;
     for (i, c) in g.cutscenes.iter().enumerate() {
         define(&mut o, format!("DATA_CUTSCENE_{}", macro_name(&c.name)), i.to_string())?;
@@ -150,9 +146,6 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     define(&mut o, "DATA_EVENT_COUNT".into(), g.events.len().to_string())?;
     for (i, name) in g.events.iter().enumerate() {
         define(&mut o, format!("DATA_EVENT_{}", macro_name(name)), i.to_string())?;
-    }
-    if let Some(i) = g.intro {
-        define(&mut o, "DATA_INTRO_CUTSCENE".into(), i.to_string())?;
     }
     let _ =
         writeln!(o, "\n/* Scenes (index into g_scenes, e_game_data.scene) and their spawns. */");
@@ -192,6 +185,13 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     }
     for (name, v) in logic {
         define(&mut o, name, v.to_string())?;
+    }
+    let _ = writeln!(o, "\n/* Panels (e_ui_show) and their values (e_ui_set). */");
+    for (i, p) in g.ui.panels.iter().enumerate() {
+        define(&mut o, format!("DATA_UI_PANEL_{}", macro_name(&p.name)), i.to_string())?;
+    }
+    for (i, v) in g.ui.values.iter().enumerate() {
+        define(&mut o, format!("DATA_UI_VALUE_{}", macro_name(v)), i.to_string())?;
     }
     let _ = writeln!(o, "\n#endif /* DATA_H */");
     Ok(o)

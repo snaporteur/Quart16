@@ -4,7 +4,7 @@ use crate::color::Rgb;
 
 use super::{
     IrCutscene, IrFont, IrGround, IrLogic, IrMap, IrMaterial, IrMesh, IrPrefab, IrRoads, IrTexture,
-    LIGHT_LEVELS,
+    IrUi, LIGHT_LEVELS,
 };
 
 /// A place where the player can appear (`e_spawn`).
@@ -101,10 +101,9 @@ pub struct IrGame {
     pub cutscenes: Vec<IrCutscene>,
     /// Event names of the cutscenes, alphabetical (`DATA_EVENT_<NAME>`).
     pub events: Vec<String>,
-    /// The cutscene played when the game starts (`start.cutscene` of its scene).
-    pub intro: Option<usize>,
     /// The entities and the gamestates; without entities there is no logic.
     pub logic: IrLogic,
+    pub ui: IrUi,
     /// Scenes in alphabetical order (`DATA_SCENE_<NAME>`).
     pub scenes: Vec<IrScene>,
     /// Index of the start scene (`g_game_data`).

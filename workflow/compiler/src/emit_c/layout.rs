@@ -382,6 +382,72 @@ pub(super) const E_GAME_DATA: CStruct = CStruct {
         ("ncutscenes", U16),
         ("pad7", U16),
         ("logic", Ptr),
+        ("ui", Ptr),
+    ],
+};
+
+pub(super) const E_UI_IMAGE: CStruct = CStruct {
+    name: "e_ui_image",
+    fields: &[
+        ("texels", Ptr),
+        ("palette", Ptr),
+        ("w", U16),
+        ("h", U16),
+        ("transparent", U8),
+        ("pad", Array(&U8, 3)),
+    ],
+};
+pub(super) const E_UI_WIDGET: CStruct = CStruct {
+    name: "e_ui_widget",
+    fields: &[
+        ("text", Ptr),
+        ("max", U32),
+        ("cond_value", U32),
+        ("x", I16),
+        ("y", I16),
+        ("w", U16),
+        ("h", U16),
+        ("color", Color),
+        ("text_color", Color),
+        ("focus_color", Color),
+        ("focus_text_color", Color),
+        ("ent", U16),
+        ("image", U16),
+        ("kind", U8),
+        ("align", U8),
+        ("flags", U8),
+        ("value", U8),
+        ("cond", U8),
+        ("cmp", U8),
+        ("nav", Array(&U8, 4)),
+        ("pad", Array(&U8, 2)),
+    ],
+};
+pub(super) const E_UI_PANEL: CStruct = CStruct {
+    name: "e_ui_panel",
+    fields: &[
+        ("widgets", Ptr),
+        ("ent", U16),
+        ("color", Color),
+        ("open", U16),
+        ("nwidgets", U8),
+        ("menu", U8),
+        ("pause", U8),
+        ("shown", U8),
+        ("background", U8),
+        ("pad", U8),
+    ],
+};
+pub(super) const E_UI_DATA: CStruct = CStruct {
+    name: "e_ui_data",
+    fields: &[
+        ("panels", Ptr),
+        ("images", Ptr),
+        ("overlays", Ptr),
+        ("npanels", U8),
+        ("nimages", U8),
+        ("noverlays", U8),
+        ("nvalues", U8),
     ],
 };
 
@@ -586,7 +652,7 @@ pub(super) const E_FONT: CStruct = CStruct {
 };
 
 /// Every struct of the contract, for the layout checks.
-const ALL_STRUCTS: [&CStruct; 44] = [
+const ALL_STRUCTS: [&CStruct; 48] = [
     &E_VTX16,
     &E_FACE,
     &E_UV,
@@ -630,6 +696,10 @@ const ALL_STRUCTS: [&CStruct; 44] = [
     &E_GS_STATE,
     &E_GS_MACHINE,
     &E_LOGIC_DATA,
+    &E_UI_IMAGE,
+    &E_UI_WIDGET,
+    &E_UI_PANEL,
+    &E_UI_DATA,
     &E_GAME_DATA,
 ];
 
@@ -686,7 +756,9 @@ mod tests {
         assert_eq!(E_VOLUME.size(), 36);
         assert_eq!(E_VOLREF.size(), 6);
         assert_eq!(E_PROP.size(), 8);
-        assert_eq!(E_GAME_DATA.size(), 156);
+        assert_eq!(E_GAME_DATA.size(), 160);
+        assert_eq!(E_UI_WIDGET.size(), 44);
+        assert_eq!(E_UI_PANEL.size(), 16);
         assert_eq!(E_CUT_CAMERA.size(), 32);
         assert_eq!(E_CUT_POSE.size(), 20);
         assert_eq!(E_CUT_ACTOR.size(), 12);
@@ -701,7 +773,7 @@ mod tests {
         // 64-bit desktop.
         assert_eq!(E_MESH.layout(8).0, 56);
         assert_eq!(E_CHUNK.layout(8).0, 80);
-        assert_eq!(E_GAME_DATA.layout(8).0, 240);
+        assert_eq!(E_GAME_DATA.layout(8).0, 248);
         assert_eq!(E_CUT_ACTOR.layout(8).0, 16);
         assert_eq!(E_CUT_SUBTITLE.layout(8).0, 24);
         assert_eq!(E_CUTSCENE.layout(8).0, 48);

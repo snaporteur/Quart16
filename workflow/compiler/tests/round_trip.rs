@@ -15,14 +15,16 @@ use tinyengine_compiler::source::profile::{Profile, ProfileKind};
 use tinyengine_compiler::source::project::ProjectFile;
 use tinyengine_compiler::source::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
 use tinyengine_compiler::source::terrain::TerrainGrids;
+use tinyengine_compiler::source::ui::{Panel, UI_SUFFIX};
 use tinyengine_compiler::source::write;
 
 /// The games of the test assets.
-fn games() -> [Options; 3] {
+fn games() -> [Options; 4] {
     [
         Options::default(),
         Options::of("test", &["test", "test_room"]),
         Options::of("bends", &["bends"]),
+        Options::of("title", &["title", "city"]),
     ]
 }
 
@@ -87,7 +89,7 @@ fn rewritten_files_compile_to_the_same_c() {
     copy(&assets, tmp.path());
     let mut list = Vec::new();
     files(tmp.path(), &mut list);
-    let mut kinds = [0; 8];
+    let mut kinds = [0; 9];
     for p in &list {
         let name = p.file_name().unwrap().to_str().unwrap();
         let ends = |s: &str| name.ends_with(s);
@@ -115,6 +117,9 @@ fn rewritten_files_compile_to_the_same_c() {
         } else if ProfileKind::ALL.iter().any(|k| ends(k.suffix())) {
             rewrite(p, Profile::read);
             7
+        } else if ends(UI_SUFFIX) {
+            rewrite(p, Panel::read);
+            8
         } else {
             // classes.json is not written by any tool; the rest is not JSON.
             assert!(name == "classes.json" || !ends(".json"), "{name} is not covered");

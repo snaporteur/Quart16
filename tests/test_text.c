@@ -100,7 +100,7 @@ static void draw_whole(e_color *img)
     b.h = H;
     b.stride = W;
     fill(img, PAPER);
-    e_overlay_draw(&g_ov, g_game_data.font, &b);
+    e_overlay_draw(&g_ov, g_game_data.font, NULL, &b);
 }
 
 static int differences(const e_color *a, const e_color *b)
@@ -191,7 +191,7 @@ E_TEST(bands_give_the_same_pixels_in_call_order)
         b.y0 = band * E_BAND_H;
         b.h = E_BAND_H;
         b.stride = W + 5;
-        e_overlay_draw(&g_ov, g_game_data.font, &b);
+        e_overlay_draw(&g_ov, g_game_data.font, NULL, &b);
         for (y = 0; y < E_BAND_H; y++) {
             E_CHECK(memcmp(wide + y * (W + 5), g_ref + (b.y0 + y) * W,
                            sizeof(e_color) * W) == 0);
@@ -233,21 +233,21 @@ E_TEST(a_full_queue_drops_whole_elements)
 
     e_overlay_clear(&g_ov);
     g_ov.dropped = 0;
-    for (i = 0; i < 5; i++) e_overlay_text(&g_ov, g_game_data.font, 0, i * 10, line, INK);
-    E_CHECK_EQ_INT(g_ov.nglyphs, 250);
-    e_overlay_text(&g_ov, g_game_data.font, 0, 60, line, INK); /* 300 > 256 */
-    E_CHECK_EQ_INT(g_ov.nitems, 5);
-    E_CHECK_EQ_INT(g_ov.nglyphs, 250);
+    for (i = 0; i < 10; i++) e_overlay_text(&g_ov, g_game_data.font, 0, i * 10, line, INK);
+    E_CHECK_EQ_INT(g_ov.nglyphs, 500);
+    e_overlay_text(&g_ov, g_game_data.font, 0, 110, line, INK); /* 550 > 512 */
+    E_CHECK_EQ_INT(g_ov.nitems, 10);
+    E_CHECK_EQ_INT(g_ov.nglyphs, 500);
     E_CHECK_EQ_INT(g_ov.dropped, 1);
-    e_overlay_text(&g_ov, g_game_data.font, 0, 70, "abcdef", INK);
-    E_CHECK_EQ_INT(g_ov.nitems, 6);
+    e_overlay_text(&g_ov, g_game_data.font, 0, 120, "abcdefghijkl", INK);
+    E_CHECK_EQ_INT(g_ov.nitems, 11);
     E_CHECK_EQ_INT(g_ov.nglyphs, E_MAX_OVERLAY_CHARS);
     /* Nothing to draw takes no room. */
     e_overlay_text(&g_ov, g_game_data.font, 0, 80, "", INK);
     e_overlay_text(&g_ov, g_game_data.font, 0, 80, "\n\n", INK);
     e_overlay_text(&g_ov, NULL, 0, 80, "x", INK);
     e_overlay_text(&g_ov, g_game_data.font, 0, 80, NULL, INK);
-    E_CHECK_EQ_INT(g_ov.nitems, 6);
+    E_CHECK_EQ_INT(g_ov.nitems, 11);
     E_CHECK_EQ_INT(g_ov.dropped, 1);
 }
 

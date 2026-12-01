@@ -348,6 +348,7 @@ fn game_data(o: &mut String, g: &IrGame, k: usize, p: &str) {
         ("cutscenes", ptr_or_null(!g.cutscenes.is_empty(), "s_cutscenes".into())),
         ("ncutscenes", g.cutscenes.len().to_string()),
         ("logic", ptr_or_null(!g.logic.ents.is_empty(), "&s_logic".into())),
+        ("ui", ptr_or_null(!g.ui.panels.is_empty(), "&s_ui".into())),
     ]);
     let _ = writeln!(o, "\nconst e_game_data {} = {gd};", scene_symbol(g, k));
 }

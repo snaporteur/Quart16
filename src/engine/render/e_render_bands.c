@@ -233,6 +233,7 @@ void e_render_draw_bands(e_render_frame *f, const e_render_bins *bins, e_target_
 {
     e_renderer *r = f->r;
     r_cache cache;
+    const e_color clear = r->no_world ? r->no_world_color : r->data->sky_color;
     int band;
 
     cache.arena = f->arena;
@@ -271,11 +272,11 @@ void e_render_draw_bands(e_render_frame *f, const e_render_bins *bins, e_target_
         if (platform_memory)
             e_band_clear_depth(&b);
         else
-            e_band_clear(&b, r->data->sky_color);
+            e_band_clear(&b, clear);
         for (k = 0; k < bins->count[band]; k++)
             r_draw(f, &cache, &b, band, bins->tri[bins->start[band] + k]);
-        if (platform_memory) e_band_fill_sky(&b, r->data->sky_color);
-        e_overlay_draw(&r->overlay, r->data->font, &b);
+        if (platform_memory) e_band_fill_sky(&b, clear);
+        e_overlay_draw(&r->overlay, r->data->font, r->data->ui, &b);
         tb = e_platform_time_us();
         present(user, b.y0, E_BAND_H, b.color);
         *raster_us += tb - ta;

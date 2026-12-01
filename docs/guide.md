@@ -47,15 +47,19 @@ recompiles changed assets.
 
 | I want to… | Edit | Then |
 |---|---|---|
-| Write or change a cutscene | `assets/cutscenes/<name>.cutscene.json` ([formats](formats.md#6-cutscene-file); `intro` and `talk` are the examples); start it with `g_cutscene_play(e, DATA_CUTSCENE_<NAME>)` | rebuild |
+| Write or change a cutscene | `assets/cutscenes/<name>.cutscene.json` ([formats](formats.md#6-cutscene-file); `intro` and `talk` are the examples); start it with a `point_cutscene` entity | rebuild |
 | React to a cutscene event, chain cutscenes | `cutscene_event` and `point_cutscene` entities in the scene file ([formats §9](formats.md#9-entities-classes-and-loadgroups)); in C, `g_cut_on_event`, `g_cut_on_end` | rebuild, `test_cutscene` |
-| Change or remove the intro | `start.cutscene` in `assets/scenes/city.scene.json`, `assets/cutscenes/intro.cutscene.json` | rebuild; `test_city` (`the_city_starts_with_its_intro`) |
+| Change the title, the intro, what follows | `assets/gamestates/main.gamestate.json`, `story.gamestate.json`, the points of `assets/scenes/title.scene.json` ([ui](ui.md#the-demo)) | rebuild; `test_ui` (frozen copy: `intro_story`) |
 | Change what the game does during a cutscene | `g_cutscene_play`, `g_cutscene_update` in `g_cutscene.c` | rebuild, `test_cutscene` |
 | Change the cutscene buttons or the subtitle look | `E_CUTSCENE_BTN_*` in `engine/e_engine.h`; `E_SUBTITLE_*` in `engine/core/e_config.h` (box width also in `SUBTITLE_W`, `compiler/cutscene.rs`); drawing in `e_cut_draw_line` (`engine/play/e_cutscene.c`) | rebuild |
 | Write a cutscene in C | the `e_cutscene` structs (`engine/e_assets.h`), `e_cutscene_play_data` and the loop documented above `e_cutscene_play` in `e_engine.h` | rebuild |
 | Change or add a text | `texts` in `assets/project.json` ([formats](formats.md#7-text-and-subtitles)); in C, `e_text(data, DATA_TEXT_<NAME>)`; on an object, the instance prop `"text:<name>"` | rebuild (a character missing from the font stops the compiler) |
 | Change the font, or add a character | `assets/fonts/default.png` (6×9 cells, white on black, 16 per row) and `font.chars` in `project.json`, in the same order | rebuild; `test_text`, the compiler's `the_font_and_the_texts_are_compiled_and_checked` |
-| Change the HUD | `game/g_hud.c` (`g_hud_player`, `g_hud_debug`), `G_HUD_*` in `g_hud.h` | rebuild, `test_text` |
+| Change the HUD, the title or the weapon menu; add a menu | `assets/ui/*.ui.json`, in the editor ([ui](ui.md)) | rebuild |
+| Show a number of the game in a panel | `ui_values` in `classes.json` (both `assets/` and `tests/assets/`), then `g_hud_values` in `game/g_hud.c` | rebuild |
+| Change the debug information | `g_hud_debug` in `game/g_hud.c` | rebuild, `test_text` |
+| Change how menus behave or are drawn | `ui/e_ui.c`; their buttons `E_UI_BTN_*` in `e_ui.h` | rebuild, `test_ui` |
+| Change scene or play a cutscene from a gamestate | `point_changescene`, `point_cutscene` entities | rebuild, `test_ui` |
 | Draw text or a box on screen | `e_draw_text`, `e_draw_rect`, `e_text_width` (`e_engine.h`), every frame from `g_update` | rebuild |
 | Change the controls | `G_BTN_*` in `game.h`; `g_intent_from_input` in `game.c`; the desktop keys in `main.c`, NumWorks keys in `main_numworks.c`, Casio keys in `main_casio.c`; the controls comment of `game.h` | rebuild |
 | Edit the city layout | placed objects, spawns and terrain materials in `assets/scenes/city.scene.json`; the grids `city.scene.{ground,heights,flags}.pgm`, by hand ([formats §4.1](formats.md#41-terrain)) or through the [generator](../workflow/test_assets_gen/README.md) | rebuild. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps |
@@ -69,7 +73,7 @@ recompiles changed assets.
 | Write a mission, a story, any sequence | `assets/gamestates/<name>.gamestate.json` ([formats §10](formats.md#10-gamestates); `story`, `mission_01`), started by `gamestates` of the project | rebuild, `test_logic` |
 | Add an entity class to the game | `assets/classes.json`, then `g_lg_input`, `g_lg_event` in `game/g_logic.c` | rebuild |
 | Add an entity class to the engine | `compiler/classes.json`, the `E_CLASS_*`, `E_IN_*`, `E_OUT_*`, `E_KEY_*` of `e_assets.h`, then `logic/e_logic.c` or `play/e_play_classes.c` | rebuild, `test_logic` |
-| Show something of the current gamestate | `state_data` in `classes.json`; `e_logic_state_data`; the demo: `g_logic_objective`, `g_hud_logic` | rebuild |
+| Show something of the current gamestate | `state_data` in `classes.json`; `e_logic_state_data`; the demo: `g_logic_objective`, `g_hud_values` | rebuild |
 | Change the limits of the logic | `E_MAX_ENTS`… in `e_config.h` and the same in `compiler/logic.rs` (asserted) | rebuild, `test_logic` |
 | Tilt an object | placed: `pitch`, `roll` on the instance; moving: `e_draw_prefab_rot` | rebuild; `test_rendering` (`tilted_objects`) |
 | Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player` and `pedestrian` are the examples); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
@@ -154,6 +158,7 @@ version; then measure the frame buffers, the NumWorks RAM and the Casio frame ra
 | `play/e_cutscene.*` | cutscene player (public API in `e_engine.h`) | `e_cut_step`, `e_cut_camera_apply`, `e_cut_draw` |
 | `logic/e_logic.h`, `e_logic.c` | entities, messages, loadgroups, zones | `e_logic_init`, `e_logic_start`, `e_logic_update`, `e_logic_use`, `e_logic_fire`, `e_logic_send` |
 | `logic/e_gamestate.c` | state machines | `gs_do`, `gs_rules`, `e_logic_state_data` |
+| `ui/e_ui.*` | panels: menus, overlays, focus, drawing ([ui](ui.md)) | `e_ui_classes`, `e_ui_update`, `e_ui_draw`, `e_ui_set`, `e_ui_show` |
 | `play/e_play_classes.*` | the player's, spawners' and triggers' classes | `e_play_classes`, `e_play_spawned` |
 | `play/*_internal.h`, `e_play_math.h` | shared private layouts and helpers | `e_play__emit` |
 
@@ -164,10 +169,10 @@ version; then measure the frame buffers, the NumWorks RAM and the Casio frame ra
 | `game.h` | **frame order**, controls, `g_state`, button bindings | read its header comment first |
 | `game.c` | `g_init`, `g_update`, controls, respawn, scenes, cameras | `g_intent_from_input`, `g_scene_switch`, `g_place`, `g_set_player` |
 | `g_defs.*` | types, pools, AI, traffic and camera settings, intent bits | `g_actors_config`, `g_vehicles_config`, `g_ai_config`, `g_traffic_config`, `g_camera_config` |
-| `g_weapon.*` | pistol and rifle | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_draw` |
-| `g_hud.*` | health, weapon, debug information | `g_hud_update`, `g_hud_draw` |
-| `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update`, `g_cutscene_set_intro` |
-| `g_logic.*` | the game's entity classes, the objective | `g_logic_update`, `g_logic_use`, `g_logic_objective` |
+| `g_weapon.*` | pistol and rifle | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_select`, `g_weapon_draw` |
+| `g_hud.*` | the values of the panels, debug information | `g_hud_update`, `g_hud_draw` |
+| `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update` |
+| `g_logic.*` | the game's entity classes, the objective | `g_logic_update`, `g_logic_arrived`, `g_logic_use`, `g_logic_objective` |
 
 ## 4. Host tools (`workflow/`)
 
@@ -185,6 +190,7 @@ The asset compiler (`workflow/compiler/`):
 | `pvs.rs`, `pvs/` | visibility sets |
 | `palette.rs` | shared palette and shade tables |
 | `logic.rs`, `classes.json`, `emit_c/logic.rs` | entities and gamestates: names to indices, checks |
+| `ui.rs`, `emit_c/ui.rs` | panels, their texts, navigation and images |
 | `ir.rs`, `ir/` | intermediate representation and the constants shared with the engine |
 | `emit_c.rs`, `emit_c/` | `data.c` and `data.h`; C struct layouts (`layout.rs`), `ASSETS_VERSION` |
 | `report.rs` | the `--report` table and budget checks |
@@ -196,7 +202,7 @@ The source formats (`workflow/formats/src/`), shared by the compiler and the edi
 | File | Role |
 |---|---|
 | `lib.rs` | `Sources` (a whole project, for the compiler), `Options` and `StartAt` (another start), the limits shared with the engine |
-| `project.rs`, `material.rs`, `scene.rs`, `object.rs`, `volume.rs`, `character.rs`, `cutscene.rs`, `logic.rs` | the types, readers and per-file checks. `ProjectFile`, `SceneFile`, `GroupFile` are the files as written; `Project` (checked) and `Scene` (with its groups and grids) are what the compiler uses |
+| `project.rs`, `material.rs`, `scene.rs`, `object.rs`, `volume.rs`, `character.rs`, `cutscene.rs`, `logic.rs`, `ui.rs` | the types, readers and per-file checks. `ProjectFile`, `SceneFile`, `GroupFile` are the files as written; `Project` (checked) and `Scene` (with its groups and grids) are what the compiler uses |
 | `terrain.rs`, `pgm.rs` | the terrain grids, read and written |
 | `write.rs` | the canonical layout of the written files; saving in one step |
 | `file.rs` | JSON, names, scanning one folder |
@@ -223,6 +229,7 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `doc/files.rs` | create, duplicate, rename, move, delete, import; folders; new projects |
 | `ui/project.rs` | the Project Settings tab |
 | `ui/material.rs` | the tab of a material |
+| `doc/panel.rs`, `ui/panel.rs` | the widgets of a panel: what they cover, the operations; its tab, its Tool and Properties windows |
 | `check/mod.rs`, `check/run.rs` | the background check with the compiler; building and running the game |
 | `settings.rs` | the recent projects |
 | `geom/camera.rs`, `geom/grid.rs` | view cameras (axes of each view, zoom, pan, look), grid steps and lines |
@@ -274,6 +281,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_scenes` | scene table, `e_set_scene`, both doors |
 | `test_cutscene` | the cutscene player and the game's side |
 | `test_logic` | the logic module alone, then the demo's entities, loadgroups and gamestates |
+| `test_ui` | menus, focus, overlays, drawing; title, intro and city by gamestates alone |
 | `test_text` | 2D layer against a reference painted from the font, HUD |
 | `test_limbs` | characters, impostors, animations |
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |

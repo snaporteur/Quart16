@@ -109,6 +109,9 @@ void g_weapon_give(int actor, int w, int rounds);
  * through G_WPN_NONE; stays on G_WPN_NONE when it holds nothing. */
 void g_weapon_next(int actor);
 
+/* Puts weapon `w` (G_WPN_*) in hand, if it is held (bare hands always are). */
+void g_weapon_select(int actor, int w);
+
 /*
  * Once per frame, after the characters moved (game.h frame order): for every
  * living character on foot, counts fire_cd down and shoots while

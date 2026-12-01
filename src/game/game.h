@@ -16,8 +16,8 @@
  *   g_defs.c/.h       character and car types, pool sizes, AI, traffic and
  *                     camera settings, the game's intent bits
  *   g_weapon.c/.h     what each character carries, pistol and rifle
- *   g_hud.c/.h        health, weapon and rounds; frame rate and position in
- *                     debug mode
+ *   g_hud.c/.h        the values of the panels (health, rounds...); frame rate and
+ *                     position in debug mode
  *   g_cutscene.c/.h   cutscenes: the game's side of e_cutscene_*, the
  *                     reactions to their events
  *   g_logic.c/.h      the game's entity classes, the objective (e_logic.h)
@@ -34,7 +34,9 @@
  *   0. A cutscene (g_cutscene_update): while one plays, it is the whole frame
  *      (the world stands still, only its two buttons act); in the frame it
  *      ends the steps below follow.
- *   1. START toggles the debug free camera.
+ *   1. The menus (e_ui_update, e_ui.h): what a menu takes is removed from the
+ *      input; under one that pauses the game, steps 2 and 3 are skipped and the
+ *      rest runs with dt = 0. Then START toggles the debug free camera.
  *   2. Respawn, then the player controller. In debug mode SELECT respawns the
  *      player at the spawn point (revived if dead, out of its car); in play
  *      mode a player dead for G_PLAYER_RESPAWN_TIME is respawned the same way
@@ -48,14 +50,15 @@
  *      the player's USE goes to the entity it stands in (a door, a button)
  *      instead of entering a car;
  *      once they all moved, g_weapon_update: cooldowns and shots.
- *   4. The entities and the gamestates: g_logic_update.
- *   5. A scene asked for (next_scene): g_scene_switch.
+ *   4. The entities and the gamestates: g_logic_update. The flow of the game (title,
+ *      intro, missions) is theirs, not this code's.
+ *   5. A scene asked for (next_scene): g_scene_switch, g_logic_arrived.
  *   6. Camera: the debug free camera, or the follow camera on the player, or on
  *      the player's car while it drives; on a dead player it keeps orbiting the
  *      body, its focus lowered to G_CAM_DEAD_FOCUS above the floor.
  *   7. Drawing: e_play_draw (characters on foot, corpses, cars), g_weapon_draw
- *      (weapons in hand, impact markers), then g_hud_draw (the 2D layer, over
- *      the 3D image).
+ *      (weapons in hand, impact markers), then g_hud_draw (the panels and the
+ *      debug values, over the 3D image).
  * In debug mode the player (and the car it drives) is frozen: not moved, still
  * drawn; everything else keeps moving.
  *
@@ -70,7 +73,8 @@
  *   Y            [S]          use: get into the car within reach, or take the
  *                             door
  *   X            [A]          fire the weapon in hand (hold)
- *   SELECT       [Backspace]  next weapon (hands, pistol, rifle)
+ *   SELECT       [Backspace]  the weapon menu (assets/ui/weapons.ui.json); without a
+ *                             panel that SELECT opens: next weapon
  *   L / R        [Q / W]      orbit the camera left / right around the player
  *   START        [Enter]      toggle the debug free camera
  * Play mode, driving:
@@ -78,6 +82,10 @@
  *   LEFT / RIGHT steer
  *   Y            leave the car
  *   L / R, START as on foot (no shooting from a car)
+ * Menu (title, weapons...):
+ *   arrows       move the focus
+ *   A            [Z]          press the button
+ *   B            [X]          cancel (close the weapon menu)
  * Cutscene:
  *   A            [Z]          go on after a waiting subtitle
  *   SELECT       [Backspace]  skip the cutscene

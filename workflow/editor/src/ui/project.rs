@@ -152,7 +152,9 @@ impl Editor {
             }
             f.start = s;
         }
-        ui.text_disabled("Where the game starts in it, its intro and its light: Map properties");
+        ui.text_disabled(
+            "Where the game starts in it, its gamestates and its light: Map properties",
+        );
         ui.separator();
         ui.text("Scenes of the game");
         let mut all = f.scenes.is_none();

@@ -5,8 +5,9 @@
  * here does anything.
  *
  * Classes: trigger_changescene (a door with `use`, else by walking in),
+ * point_changescene (the same, when it is told to; OnArrive once there),
  * trigger_teleport (to an entity), point_cutscene, cutscene_event, game_text,
- * and the player's GiveAmmo.
+ * and the player's GiveAmmo and SelectWeapon (0: hands, 1: pistol, 2: rifle).
  * State data: `objective` (a text) and `marker` (an entity: its distance shows).
  */
 #ifndef G_LOGIC_H
@@ -22,6 +23,11 @@ void g_logic_start(e_engine *e);
  * teleport, a cutscene; a scene change is left in g_state.next_scene). */
 void g_logic_update(e_engine *e, e_fx dt);
 
+/* After the scene change that g_logic_update left in g_state.next_scene: the
+ * point_changescene that asked for it, if one did, fires OnArrive, and what
+ * answers happens at once. */
+void g_logic_arrived(e_engine *e);
+
 /* The player pressed USE on foot: 1 when an entity took it. */
 int g_logic_use(e_engine *e, const e_actor *player);
 
@@ -29,9 +35,9 @@ int g_logic_use(e_engine *e, const e_actor *player);
 void g_logic_cutscene_event(e_engine *e, int event);
 void g_logic_cutscene_end(e_engine *e, int cutscene);
 
-/* The objective and the current message, or NULL; *metres gets the distance to
- * the marker, -1 without one in this scene. */
-const char *g_logic_objective(e_engine *e, int *metres);
-const char *g_logic_message(e_engine *e);
+/* The objective and the current message, as texts of the project, -1: none;
+ * *metres gets the distance to the marker, -1 without one in this scene. */
+int g_logic_objective(e_engine *e, int *metres);
+int g_logic_message(e_engine *e);
 
 #endif /* G_LOGIC_H */

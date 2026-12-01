@@ -225,13 +225,16 @@ The final colour of a pixel is `e_palette_row(palette, fog, light)[index]`.
 
 ## The 2D layer
 
-`e_draw_text` and `e_draw_rect` queue text and filled rectangles, drawn in call order into
+`e_draw_text`, `e_draw_rect`, `e_draw_dim` and `e_draw_image` queue text, filled rectangles,
+rectangles that halve the brightness, and images of the panels, drawn in call order into
 every band over the 3D image and the sky, just before `present`. The text is decoded from
 UTF-8 and its glyph numbers are copied, so a temporary string is fine. The font is a bitmap of
 at most 8×16 pixels, one bit per pixel; a missing character shows as `?`. At most
-`E_MAX_OVERLAY_ITEMS` (24) lines or rectangles and `E_MAX_OVERLAY_CHARS` (256) characters per
+`E_MAX_OVERLAY_ITEMS` (64) elements and `E_MAX_OVERLAY_CHARS` (512) characters per
 frame; what does not fit is dropped. `e_text_width` measures a string and `e_text` returns a
-text of the game data.
+text of the game data. After `e_draw_no_world` the next frame is one colour under this layer:
+culling, transform and rasterization of the world are skipped. The panels ([ui](ui.md)) are drawn
+with it.
 
 ## What the renderer reads
 
@@ -270,7 +273,7 @@ overflows.
 | `E_TEXTURE_MAX_LOG2` | 7 | textures up to 128×128 |
 | `E_RENDER_MAX_PLANES` (`e_rendering.h`) | 48 | cached horizontal planes per frame |
 | `E_CHARACTER_MAX_PARTS` | 16 | parts of a character |
-| `E_MAX_OVERLAY_ITEMS`, `E_MAX_OVERLAY_CHARS` | 24, 256 | the 2D layer |
+| `E_MAX_OVERLAY_ITEMS`, `E_MAX_OVERLAY_CHARS` | 64, 512 | the 2D layer |
 
 The measured figures come from `bench_city` on the host (3 000 random cameras up to 25 m).
 

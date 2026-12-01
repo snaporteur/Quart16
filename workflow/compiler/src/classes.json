@@ -65,6 +65,12 @@
                 "interval": { "type": "fixed", "default": 1 } },
       "outputs": { "OnStartTouch": "none", "OnEndTouch": "none" } },
     { "name": "game_events",
-      "outputs": { "OnActorDied": "none", "OnPlayerKill": "none", "OnVehicleHit": "none" } }
+      "outputs": { "OnActorDied": "none", "OnPlayerKill": "none", "OnVehicleHit": "none" } },
+    { "name": "ui_panel",
+      "inputs": { "Show": "none", "Hide": "none" },
+      "outputs": { "OnShow": "none", "OnHide": "none", "OnCancel": "none" } },
+    { "name": "ui_button",
+      "inputs": { "Press": "none" },
+      "outputs": { "OnPressed": "none", "OnFocus": "none" } }
   ]
 }

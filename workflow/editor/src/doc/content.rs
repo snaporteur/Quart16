@@ -17,6 +17,7 @@ use tinyengine_formats::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile
 use tinyengine_formats::terrain::TerrainGrids;
 use tinyengine_formats::traffic::Traffic;
 use tinyengine_formats::tree::{assets_of, blocks_dir, scan_all};
+use tinyengine_formats::ui::{Panel, SCREEN};
 use tinyengine_formats::write;
 
 use super::Kind;
@@ -96,6 +97,15 @@ impl Image {
         })
     }
 
+    /// Checks that a panel can show it.
+    pub fn check_ui(&self) -> Result<()> {
+        let [w, h] = self.size;
+        if w as i32 > SCREEN[0] || h as i32 > SCREEN[1] {
+            bail!("the image is {w} x {h}: the screen is {} x {}", SCREEN[0], SCREEN[1]);
+        }
+        Ok(())
+    }
+
     /// Checks that it can be a texture.
     pub fn check_texture(&self) -> Result<()> {
         let [w, h] = self.size;
@@ -118,6 +128,7 @@ pub enum Content {
     Material(Material),
     Profile(Profile),
     Texture(Image),
+    Panel(Panel),
 }
 
 /// The loadgroup files of a scene file, `(name, path)`, alphabetical.
@@ -168,6 +179,7 @@ impl Content {
             Kind::Material => Self::Material(Material::read(path)?),
             Kind::Profile => Self::Profile(Profile::read(path)?),
             Kind::Texture => Self::Texture(Image::load(path)?),
+            Kind::Panel => Self::Panel(Panel::read(path)?),
             Kind::Scene => {
                 let file = SceneFile::read(path)?;
                 let [w, h] = file.size;
@@ -205,6 +217,7 @@ impl Content {
             (Self::Object(a), Self::Object(b)) => save_json(path, a, Some(b)),
             (Self::Material(a), Self::Material(b)) => save_json(path, a, Some(b)),
             (Self::Profile(a), Self::Profile(b)) => save_json(path, a, Some(b)),
+            (Self::Panel(a), Self::Panel(b)) => save_json(path, a, Some(b)),
             (Self::Gamestate(a), Self::Gamestate(b)) => {
                 for (name, g) in &a.files {
                     let old = b.get(name);

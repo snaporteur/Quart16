@@ -40,13 +40,15 @@ assets/
   gamestates/<name>.gamestate.json  a state machine (§10)
   cutscenes/<name>.cutscene.json  camera, actors, events and subtitles over time
   materials/<name>.material.json  one surface: a colour or a texture (§3.1)
+  ui/<name>.ui.json             a panel: a menu or an overlay (§11)
+  ui/<name>.image.png           an image of the panels
   textures/<name>.png
   fonts/<name>.png              glyph sheet for the text
 ```
 
 The folders are free: this is the layout of the demo. The suffix of a file says what it is, and
 the compiler finds it in any folder. Fixed: `project.json` and `classes.json` at the top, the glyph
-sheets in `fonts/` (every other PNG is a texture), the blocks of the maps in `objects/maps/`, and
+sheets in `fonts/` (every other PNG is a texture, but for `.image.png`), the blocks of the maps in `objects/maps/`, and
 the grids, the traffic and the loadgroups of a scene next to it. A name is unique among the files
 of its type, whatever their folders: references are names, so moving a file changes nothing else.
 
@@ -91,7 +93,8 @@ Common rules:
 | `DATA_OBJECT_<ROLE>` | the prefab of each role of `classes.json` that takes one object, `E_NO_PREFAB` without |
 | `DATA_POOL_<ROLE>(X)`, `_PICKS(X)`, `_COUNT` | the pools: `X(OBJECT, prefab, PROFILE)` per object, `X(index)` as many times as it weighs, the number of objects |
 | `DATA_VEHICLE_PROFILE_<NAME>_<FIELD>`, `DATA_ACTOR_PROFILE_<NAME>_<FIELD>` | the profiles (§3.2) |
-| `DATA_INTRO_CUTSCENE` | `start.cutscene` of the start scene, when set |
+| `DATA_UI_PANEL_<NAME>`, `DATA_UI_VALUE_<NAME>` | the panels (§11), the values of `classes.json` |
+| `DATA_ENT_UI_<PANEL>`, `DATA_ENT_UI_<PANEL>_<BUTTON>` | their entities |
 
 ## 3. Project file
 
@@ -114,7 +117,7 @@ Common rules:
 }
 ```
 
-- `start`: the scene the game starts in. Where in it, its intro and its light belong to the scene
+- `start`: the scene the game starts in. Where in it, its gamestates and its light belong to the scene
   (§4).
 - `objects`: what each **role** of `classes.json` (§9.3) is given: the name of one object, or for a
   role that is a **pool** a list (at most 32, possibly empty) of objects the game draws from.
@@ -178,7 +181,7 @@ flash until the game uses them.
 
 ```json
 {
-  "format": "tinyengine.scene", "version": 4,
+  "format": "tinyengine.scene", "version": 5,
   "size": [128, 128],
   "pvs": true,
   "environment": {
@@ -186,7 +189,7 @@ flash until the game uses them.
     "fog": { "enabled": true, "start": 12, "end": 26, "color": "#8cb8e0" },
     "sun": { "direction": [-0.4, -1.0, -0.3], "ambient": 0.35 }
   },
-  "start": { "spawn": "start", "cutscene": "intro", "gamestates": ["story"] },
+  "start": { "spawn": "start", "gamestates": ["story"] },
   "terrain": { "materials": ["road", "sidewalk", "grass"] },
   "spawns": { "start": { "pos": [131.0, 108.0], "yaw": 270 } },
   "entities": [
@@ -206,9 +209,8 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
 - `spawns` (at least one): `pos` is `[x, z]` (standing on the terrain) or `[x, y, z]`; `yaw` in
   degrees. Sorted by name they are `e_game_data.spawns` (`DATA_SPAWN_<SCENE>_<NAME>`); the
   default one (`spawn_pos`) is `start.spawn`, else `start`, else the first.
-- `start` (optional), what happens when the game starts in this scene: `spawn`; `cutscene`, one of
-  this scene, which the game plays (`DATA_INTRO_CUTSCENE`); `gamestates`, started once at that
-  moment, with the global ones. Going through a door starts and ends none.
+- `start` (optional), what happens when the game starts in this scene: `spawn`;
+  `gamestates`, started once at that moment, with the global ones. Going through a door starts and ends none.
 - `environment.sun`: `direction` is the way the light travels (default `[-0.4, -1, -0.3]`),
   `ambient` the light of faces turned away, 0 to 1 (default 0.35). The light of the meshes and of
   the sprites is the start scene's: in a scene with another sun the engine computes the one of the
@@ -555,7 +557,7 @@ There is no audio, so subtitles carry all the dialogue. Each one sets its own pa
 
 **2D layer.** `e_draw_text` and `e_draw_rect` queue text and plain rectangles for the next
 frame, like `e_draw_prefab`. They are drawn in call order into each band after the 3D (and
-after the sky fill), before `present`: at most 24 lines or rectangles and 256 characters per
+after the sky fill), before `present`: at most 64 lines, rectangles or images and 512 characters per
 frame. `e_text_width` measures a string.
 
 **Subtitles** sit at the bottom, on a plain black box so that they stay readable: the
@@ -640,7 +642,8 @@ movement, weapons); the spawner's pedestrians and cars are removed to clear the 
 (`e_ai_clear`), the player leaves its car, and what remains is drawn frozen; the HUD is
 hidden; at the end the player is put at its actor's last pose, the follow camera cuts back, and
 `g_cut_on_event` / `g_cut_on_end` fire the outputs of the `cutscene_event` and
-`point_cutscene` entities. `g_init` plays the intro.
+`point_cutscene` entities. A `point_cutscene` may be in another scene than its cutscene: what counts
+is the scene the game is in when it plays. The gamestate `story` plays the intro.
 
 Camera limits: no roll, no zoom (the field of view is fixed), pitch within ±80°, and the
 draw distance stays 26 m around the camera.
@@ -669,7 +672,7 @@ How they behave is in [logic.md](logic.md).
 ### 9.2 Outputs
 
 - `target`: a name of the same scene, or `"<scene>/<name>"`; `*` stands for anything; also `!player`,
-  `!self`, `!activator` (who started it all: the player or nobody) and `!caller`. Several
+  `"ui/<panel>"` and `"ui/<panel>/<button>"` (§11), `!self`, `!activator` (who started it all: the player or nobody) and `!caller`. Several
   targets are several messages. A name that nothing has is an error.
 - `input` and `param`: checked against the target's class. Without `param` the value of the
   output goes along when the types agree.
@@ -696,6 +699,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `vehicle_spawner` | `type`, `auto`, `object` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
 | `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
 | `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |
+| `ui_panel`, `ui_button` (§11 only) | | `Show`, `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
 
 `classes.json` of the assets adds the game's:
@@ -706,6 +710,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
   "state_data": { "objective": "text", "marker": "entity" },
   "objects": { "player": "required", "corpse": "optional", "car": "vehicles" },
   "texts": ["hud_health"],
+  "ui_values": ["health", "ammo"],
   "classes": [
     { "name": "game_text", "value": true,
       "keys": { "text": { "type": "text" }, "seconds": { "type": "fixed", "default": 4 } },
@@ -723,7 +728,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 `objects` lists the roles the game's code gives to objects of the project (§3): `required` or
 `optional` for one object, `vehicles` or `actors` for a pool with profiles of that kind, which may be
 empty; a vehicle whose pool is empty cannot be placed. `texts` lists the texts the code
-names: the project must have them.
+names: the project must have them. `ui_values` lists the values the code gives to the panels (§11).
 
 ### 9.4 Loadgroups
 
@@ -769,3 +774,42 @@ loaded. Others name it `<scene>/<name>`.
 
 The compiler refuses unknown names, states nothing goes to, gamestates that run themselves or more
 than 4 deep, and one that two roots run. A gamestate may only name scenes that are compiled.
+
+## 11. Panels
+
+How they behave is in [ui.md](ui.md).
+
+```json
+{ "format": "tinyengine.ui", "version": 1,
+  "type": "menu", "background": "dim", "open": "SELECT",
+  "outputs": [ { "on": "OnCancel", "target": "!self", "input": "Hide" } ],
+  "widgets": [
+    { "type": "rect", "pos": [88, 56], "size": [144, 108], "color": "#101828" },
+    { "type": "text", "pos": [160, 64], "text": "Armes", "align": "center" },
+    { "type": "button", "id": "pistol", "pos": [100, 106], "size": [120, 18],
+      "text": "{text:weapon_pistol} {pistol_ammo}", "color": "#303850", "focus_color": "#f0c040",
+      "visible": { "value": "pistol_ammo", "op": ">", "to": 0 },
+      "outputs": [ { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" } ] } ] }
+```
+
+- **Panel:** `type` (`menu`, `overlay`), `shown` (there from the start), `outputs` (§9.2). Menu:
+  `pause` (default true), `background` (`none`, `dim`, `opaque` with a `color`), `open` (the button
+  that shows it while there is no menu: `UP`, `DOWN`, `LEFT`, `RIGHT`, `A`, `B`, `X`, `Y`, `L`, `R`,
+  `START`, `SELECT`). Overlay: `order` (the smaller are drawn first).
+- **Widgets** are drawn in the order of the file. `pos` in pixels of the 320×222 screen. `visible`:
+  there only while a value compares (`op`: `==` by default) with `to`.
+
+| Type | Keys |
+|---|---|
+| `rect` | `size`, `color`, or `dim` (halves the brightness of what is behind) |
+| `text` | `text`, `align` (what of it is at `pos`), `text_color` (white), `color` (a box behind it) |
+| `image` | `image`: the name of an `.image.png`, shown pixel for pixel |
+| `bar` | `size`, `value`, `max` (full), `color`, `text_color` (behind it) |
+| `button` (menus) | `id`, `size`, `text` (centred), `color`, `text_color`, `focus_color`, `focus_text_color`, `disabled`, `outputs` |
+
+- **Texts** are written in the panel. `{name}` is replaced by a value, `{@name}` by the text of the
+  project a value numbers (nothing when there is none), `{text:name}` by a text of the project.
+- **Images:** any size up to the screen; the pixels under half opacity are transparent; more than 255
+  colours are reduced.
+- A scene cannot be called `ui`. The entities are named `ui/<panel>` and `ui/<panel>/<button>`, from
+  any scene, gamestate or panel; `*` stays within one level.

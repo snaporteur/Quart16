@@ -20,9 +20,9 @@
 include_guard(GLOBAL)
 
 set(E_SIM_FRAMES "240" CACHE STRING "Frames of the scripted NumWorks run")
-set(E_SIM_INPUT "1:toolbox;19:none;60:up;25:up+left;45:up;40:up+ok;30:var" CACHE STRING
+set(E_SIM_INPUT "2:none;1:ok;3:none;1:toolbox;19:none;60:up;25:up+left;45:up;30:up+ok;3:none;1:toolbox;20:none;1:down;2:none;1:ok;15:none;12:var" CACHE STRING
     "Keys of the scripted NumWorks run")
-set(E_SIM_SHOT_AT "1,20,80,105,150,190,240" CACHE STRING
+set(E_SIM_SHOT_AT "2,20,86,110,155,185,205,220,240" CACHE STRING
     "Frames saved by the scripted NumWorks run")
 set(E_SIM_DT_MS "33" CACHE STRING "Virtual clock of the scripted host run, ms per frame")
 

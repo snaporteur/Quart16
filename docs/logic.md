@@ -23,7 +23,8 @@ share the flags declared by the project's ones and the results they ended with.
 |---|---|---|
 | `engine/logic/` | entities, messages, loadgroups, gamestates; `logic_*`, `math_counter`, `trigger_*`, `func_button`, `prop_dynamic` | the world and the data |
 | `engine/play/e_play_classes.*` | `player`, `npc_spawner`, `vehicle_spawner`, `trigger_hurt`, `game_events` | the actors and vehicles |
-| the game (`game/g_logic.c`) | its own classes (`assets/classes.json`), what a scene change or a cutscene means, the HUD | everything |
+| `engine/ui/` | `ui_panel`, `ui_button`: the panels ([ui](ui.md)) | the logic and the 2D layer |
+| the game (`game/g_logic.c`) | its own classes (`assets/classes.json`), what a scene change or a cutscene means | everything |
 
 The test `logic_knows_no_gameplay` checks the first line. A game registers the sets it wants
 in `e_logic_config.sets`; a set that is not registered, or a game that never calls `e_logic_init`,
@@ -63,6 +64,11 @@ Entering a scene, a respawn or a teleport does not trigger the zones one lands i
 
 A **spawner** owns what it spawned: it goes with its loadgroup, and comes back with its scene unless
 it died. When the pool is full it takes the place of an AI actor or vehicle.
+
+**The flow of a game is gamestates, not C** (the owner, 2026-12-01): the title, the intro and the
+missions of the demo are. A gamestate changes scene with a `point_changescene` (`Change`, then
+`OnArrive` in the frame the player is there) and plays a cutscene with a `point_cutscene`. C keeps
+what runs every frame or is critical, and offers inputs and outputs.
 
 **`snapshot`** keeps the variables and the state of the running gamestate; **`restore`** comes back
 to them (or to the start), with its groups as new and without running `exit`. The demo adds

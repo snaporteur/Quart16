@@ -53,22 +53,22 @@ optional: it checks the room first and only costs speed when there is none.
 ### Persistent use
 
 On the 32-bit calculators, from the struct sizes of the ARM build (the desktop, with 8-byte
-pointers, measured **52 168 B**):
+pointers, measured **56 000 B** on the test city, 2026-12-01):
 
 | Allocation | Bytes |
 |---|---|
 | Band colour buffer, 320 × 37 × 2 | 23 680 |
 | Band depth buffer, 320 × 37 × 2 | 23 680 |
-| Engine state: renderer (1 436 B, with the 28 dynamic objects and the 2D layer), world, camera, cutscene player, statistics | 1 800 |
+| Engine state: renderer (2 172 B, with the 28 dynamic objects and the 2D layer), world, camera, cutscene player, statistics | 2 540 |
 | Actors: module and 12 × 76 B | 928 |
 | Vehicles: module and 8 × 60 B | 496 |
 | AI and traffic: orders and ways (12 × 32 B), path search, threats, one byte per slot | about 1 400 |
-| **Total** | **about 52 000** |
+| Logic (`e_logic`) and panels (`e_ui`, 160 B), in a game that has panels | about 3 060 |
+| **Total** | **about 56 000** |
 
-The logic module (`e_logic`, about 2.9 KB) is added only when the data has entities: the city has
-none; the small test project measures 53 752 B on the desktop.
+The logic module (`e_logic`, about 2.9 KB) is added only when the data has entities, panels included.
 
-That leaves about 92 KB of the NumWorks heap to the frame arena, and about 150 KB on the Casio.
+That leaves about 88 KB of the NumWorks heap to the frame arena, and about 150 KB on the Casio.
 
 ### The frame arena
 
@@ -86,7 +86,7 @@ The first four, **63 808 B**, are allocated at their full capacity every frame: 
 of `e_config.h` frees that RAM at once. The measured peak on the desktop is **73 216 B**
 (`bench_city`, 3 000 random cameras), and about 69–73 KB along the city drive.
 
-With the demo, persistent use plus the peak is about 124 KB of 140 KB.
+With the demo, persistent use plus the peak is about 127 KB of 140 KB (`numworks-host`).
 
 ## What each part costs
 
@@ -122,8 +122,8 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 370 862 B (`.text` 106 416, `.rodata` 258 526, icon and name) |
-| Casio `TinyEngine.g3a` | 453 684 B |
+| NumWorks `tinyengine.bin` | 390 378 B (`.text` 109 616, `.rodata` 274 842, icon and name) |
+| Casio `TinyEngine.g3a` | 474 400 B |
 
 The Casio links every engine object without removing unused sections, so modules a game does not
 use still take flash there ([build.md](build.md#compiling-efficiently)).

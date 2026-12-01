@@ -1348,6 +1348,9 @@ impl Editor {
     }
 
     pub(super) fn copy(&mut self, id: usize) {
+        if self.is_panel(id) {
+            return self.panel_copy(id);
+        }
         self.object_copy(id);
         if let (Some(s), Some(m)) = (self.scene(id), self.maps.get(&id)) {
             let clip = map::copy(&s, &m.selection);
@@ -1359,6 +1362,9 @@ impl Editor {
 
     /// Pastes one grid step aside, in any open scene.
     pub(super) fn paste(&mut self, id: usize) {
+        if self.is_panel(id) {
+            return self.panel_paste(id);
+        }
         if self.object(id).is_some() {
             return self.object_paste(id);
         }
@@ -1374,6 +1380,9 @@ impl Editor {
 
     pub(super) fn cut(&mut self, id: usize) {
         self.copy(id);
+        if self.is_panel(id) {
+            return self.panel_delete(id);
+        }
         let parts = self.objects.get_mut(&id).map(|s| std::mem::take(&mut s.selection));
         if let Some(list) = parts.filter(|l| !l.is_empty() && self.object(id).is_some()) {
             self.edit_object(id, |o| {

@@ -8,6 +8,7 @@ use tinyengine_formats::cutscene::Cutscene;
 use tinyengine_formats::material::Material;
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::Spawn;
+use tinyengine_formats::tree::IMAGE_SUFFIX;
 use tinyengine_formats::{Options, Place, StartAt};
 
 use super::dialogs::{After, Dialog};
@@ -134,6 +135,7 @@ impl Editor {
         self.settings_ui = Default::default();
         self.material_draft = None;
         self.profile_draft = None;
+        self.panels.clear();
         self.docs.open(&p.path, false)?;
         self.settings.add_recent(&p.path);
         self.project = Some(p);
@@ -180,7 +182,8 @@ impl Editor {
     pub fn picked(&mut self, pick: Pick, path: &Path) {
         let r = match pick {
             Pick::Project => self.open_project(path),
-            Pick::ImportTexture => self.import_texture(path),
+            Pick::ImportTexture => self.import_image(path, AssetKind::Texture),
+            Pick::ImportImage => self.import_image(path, AssetKind::Image),
             Pick::ImportFont => self.import_font(path),
             Pick::NewProject => self.new_project(path),
             Pick::ReplaceTexture(id) => self.replace_texture(id, path),
@@ -188,9 +191,9 @@ impl Editor {
         self.report(r);
     }
 
-    fn import_texture(&mut self, path: &Path) -> Result<()> {
+    fn import_image(&mut self, path: &Path, kind: AssetKind) -> Result<()> {
         let Some(p) = &self.project else { return Ok(()) };
-        let asset = files::import_texture(p, path)?;
+        let asset = files::import_image(p, path, kind)?;
         self.refresh()?;
         self.open_asset(&asset);
         Ok(())
@@ -222,7 +225,12 @@ impl Editor {
     /// Another image under the same name. It is written when the document is saved.
     fn replace_texture(&mut self, id: usize, path: &Path) -> Result<()> {
         let image = Image::load(path)?;
-        image.check_texture()?;
+        let ui = self.docs.get(id).is_some_and(|d| d.title.ends_with(IMAGE_SUFFIX));
+        if ui {
+            image.check_ui()?
+        } else {
+            image.check_texture()?
+        }
         if let Some(d) = self.docs.get_mut(id) {
             d.history.edit(|c| *c = Content::Texture(image));
         }
@@ -326,6 +334,9 @@ impl Editor {
     /// The properties of the selection; of the map without one.
     pub(super) fn properties(&mut self) {
         let Some(id) = self.active else { return };
+        if self.is_panel(id) {
+            return self.show_properties();
+        }
         if let Some(o) = self.object(id) {
             let state = self.objects.remove(&id).unwrap_or_default();
             self.part_properties(id, &o, &state);
@@ -472,6 +483,7 @@ impl Editor {
         self.anims.remove(&id);
         self.material_draft.take_if(|x| x.0 == id);
         self.profile_draft.take_if(|x| x.0 == id);
+        self.panels.remove(&id);
         self.shapes_of.remove(&id);
         if self.active == Some(id) {
             self.active = None;

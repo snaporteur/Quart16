@@ -103,7 +103,6 @@ static void bench_pass(int speed, bench_result *res)
     casio_set_speed(speed);
     memset(res, 0, sizeof(*res));
     res->mhz = casio_cpu_mhz();
-    g_cutscene_set_intro(0);         /* measure the game, not the intro */
     engine = e_init(&g_game_data);   /* the same start state for both passes */
     if (engine == NULL) {
         return;

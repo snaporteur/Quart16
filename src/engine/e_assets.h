@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 17u
+#define E_ASSETS_VERSION 18u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -776,7 +776,9 @@ enum {
     E_CLASS_VEHICLE_SPAWNER = 13,  /* play */
     E_CLASS_TRIGGER_HURT = 14,     /* play */
     E_CLASS_GAME_EVENTS = 15,      /* play */
-    E_CLASS_GAME = 16              /* first class of the game */
+    E_CLASS_UI_PANEL = 16,         /* ui */
+    E_CLASS_UI_BUTTON = 17,        /* ui */
+    E_CLASS_GAME = 18              /* first class of the game */
 };
 
 /* Inputs of the engine's classes; the game's follow (DATA_IN_<NAME>). */
@@ -800,6 +802,7 @@ enum {
     E_OUT_ON_FALSE, E_OUT_ON_LOADED, E_OUT_ON_UNLOADED, E_OUT_ON_START_TOUCH,
     E_OUT_ON_END_TOUCH, E_OUT_ON_PRESSED, E_OUT_ON_SPAWN, E_OUT_ON_ARRIVED, E_OUT_ON_ENTERED,
     E_OUT_ON_ACTOR_DIED, E_OUT_ON_PLAYER_KILL, E_OUT_ON_VEHICLE_HIT,
+    E_OUT_ON_SHOW, E_OUT_ON_HIDE, E_OUT_ON_CANCEL, E_OUT_ON_FOCUS,
     E_OUT_GAME
 };
 
@@ -963,6 +966,86 @@ typedef struct e_logic_data {
 } e_logic_data;
 
 /* ------------------------------------------------------------------------- */
+/* User interface (docs/ui.md, docs/formats.md section 11)                   */
+/* ------------------------------------------------------------------------- */
+
+/* "None" of the 8-bit indices. */
+#define E_UI_NONE 0xFFu
+
+/* An image of the panels, in colours of its own: never lit nor fogged, shown
+ * pixel for pixel. 16 bytes (32-bit). */
+typedef struct e_ui_image {
+    const uint8_t *texels;   /* w * h indices, row-major */
+    const e_color *palette;  /* entry 0 is the transparent pixels' */
+    uint16_t w, h;           /* pixels, at most the screen */
+    uint8_t  transparent;    /* 1: it has transparent pixels */
+    uint8_t  pad[3];
+} e_ui_image;
+
+/* e_ui_widget.kind */
+enum { E_UI_RECT = 0, E_UI_TEXT, E_UI_IMAGE, E_UI_BAR, E_UI_BUTTON };
+/* e_ui_widget.align: what of the text is at x. */
+enum { E_UI_LEFT = 0, E_UI_CENTER, E_UI_RIGHT };
+/* e_ui_widget.flags */
+#define E_UI_FILL 0x01u   /* what is behind the text, or the bar, is drawn */
+#define E_UI_DIM  0x02u   /* rectangle: darkens instead of filling */
+/* Directions of e_ui_widget.nav. */
+enum { E_UI_UP = 0, E_UI_DOWN, E_UI_TOWARDS_LEFT, E_UI_TOWARDS_RIGHT };
+
+/* In e_ui_widget.text, one of these then '!' + the number of a value stand for
+ * the value, or for the text of the game (e_text) that it numbers. */
+#define E_UI_CODE_VALUE 1
+#define E_UI_CODE_TEXT  2
+
+/* A piece of a panel. 44 bytes (32-bit). */
+typedef struct e_ui_widget {
+    const char *text;        /* text, button: UTF-8 with codes; else NULL */
+    int32_t  max;            /* bar: the value that fills it, > 0 */
+    int32_t  cond_value;     /* it is there while value `cond` `cmp` this */
+    int16_t  x, y;           /* pixels */
+    uint16_t w, h;           /* rectangle, bar, button; else 0 */
+    e_color  color;          /* filling, or what is behind the text */
+    e_color  text_color;     /* text; what is behind the bar */
+    e_color  focus_color, focus_text_color; /* a button with the focus */
+    uint16_t ent;            /* button: its entity */
+    uint16_t image;          /* image: index into e_ui_data.images */
+    uint8_t  kind;           /* E_UI_RECT... */
+    uint8_t  align;          /* E_UI_LEFT... */
+    uint8_t  flags;          /* E_UI_FILL, E_UI_DIM */
+    uint8_t  value;          /* bar: the value it shows */
+    uint8_t  cond;           /* value, E_UI_NONE: always there */
+    uint8_t  cmp;            /* E_GS_EQ... */
+    uint8_t  nav[4];         /* button: the widget the focus goes to (E_UI_UP...),
+                                E_UI_NONE: none */
+    uint8_t  pad[2];
+} e_ui_widget;
+
+/* e_ui_panel.background */
+enum { E_UI_BG_NONE = 0, E_UI_BG_DIM, E_UI_BG_OPAQUE };
+
+/* A panel: a menu, which takes the buttons, or an overlay. 16 bytes (32-bit). */
+typedef struct e_ui_panel {
+    const e_ui_widget *widgets; /* nwidgets, in the order they are drawn */
+    uint16_t ent;            /* its entity; its buttons' follow */
+    e_color  color;          /* of an opaque background */
+    uint16_t open;           /* E_BTN_* bit that shows it, 0: none */
+    uint8_t  nwidgets;       /* <= E_UI_MAX_WIDGETS */
+    uint8_t  menu;
+    uint8_t  pause;          /* menu: the game stands still under it */
+    uint8_t  shown;          /* there from the start */
+    uint8_t  background;     /* menu: E_UI_BG_* */
+    uint8_t  pad;
+} e_ui_panel;
+
+typedef struct e_ui_data {
+    const e_ui_panel *panels;   /* alphabetical: DATA_UI_PANEL_<NAME> */
+    const e_ui_image *images;   /* or NULL */
+    const uint8_t *overlays;    /* the overlays, in drawing order, or NULL */
+    uint8_t npanels, nimages, noverlays;
+    uint8_t nvalues;            /* DATA_UI_VALUE_<NAME> */
+} e_ui_data;
+
+/* ------------------------------------------------------------------------- */
 /* The whole game                                                            */
 /* ------------------------------------------------------------------------- */
 
@@ -1071,6 +1154,8 @@ typedef struct e_game_data {
 
     const e_logic_data *logic;     /* entities and gamestates, the same in every
                                       scene, or NULL */
+    const e_ui_data *ui;           /* panels and their images, the same in every
+                                      scene, or NULL */
 } e_game_data;
 
 /* ------------------------------------------------------------------------- */
@@ -1100,6 +1185,9 @@ E_STATIC_ASSERT(sizeof(e_gs_rule) == 16, e_gs_rule_is_16_bytes);
 E_STATIC_ASSERT(sizeof(e_gs_action) == 16, e_gs_action_is_16_bytes);
 E_STATIC_ASSERT(sizeof(e_gs_state) == 20, e_gs_state_is_20_bytes);
 E_STATIC_ASSERT(sizeof(e_gs_machine) == 20, e_gs_machine_is_20_bytes);
+E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_ui_image) == 16, e_ui_image_is_16_bytes);
+E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_ui_widget) == 44, e_ui_widget_is_44_bytes);
+E_STATIC_ASSERT(sizeof(void *) != 4 || sizeof(e_ui_panel) == 16, e_ui_panel_is_16_bytes);
 E_STATIC_ASSERT(E_CHUNK_CELL_COUNT == 256, chunk_has_256_cells);
 E_STATIC_ASSERT(sizeof(e_road_node) == 12, e_road_node_is_12_bytes);
 E_STATIC_ASSERT(sizeof(e_road_lane) == 32, e_road_lane_is_32_bytes);

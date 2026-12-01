@@ -12,7 +12,7 @@
 //! and writes them back with [`mod@write`]; the compiler uses [`Sources`].
 //!
 //! One file per format: [`project`], [`profile`], [`material`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
-//! images and its [`traffic`]), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`mod@file`]
+//! images and its [`traffic`]), [`object`] (with its [`volume`]s and [`character`]) , [`cutscene`] and [`ui`] (the panels); [`mod@file`]
 //! holds the rules they share.
 
 /// Cells per chunk side (`E_CHUNK_CELLS`).
@@ -36,6 +36,7 @@ pub mod scene;
 pub mod terrain;
 pub mod traffic;
 pub mod tree;
+pub mod ui;
 pub mod volume;
 pub mod write;
 
@@ -88,7 +89,7 @@ pub struct CutsceneSource {
 #[derive(Debug, Clone, Default)]
 pub struct Options {
     /// Where the game starts, instead of what the project and the scene say. Its scene is
-    /// compiled too, and the cutscene of its start is not played.
+    /// compiled too.
     pub start: Option<StartAt>,
     /// The scenes to compile instead of the project's.
     pub scenes: Option<Vec<String>>,
@@ -187,6 +188,8 @@ pub struct Sources {
     pub classes: Classes,
     /// The gamestates the project starts and the ones they run, by name, in the order found.
     pub gamestates: Vec<(String, Gamestate)>,
+    /// Every panel of the user interface, by name.
+    pub panels: Vec<(String, ui::Panel)>,
 }
 
 impl Sources {
@@ -210,6 +213,7 @@ impl Sources {
         let compiled = loaded.as_ref().map(|s| &s.0[..]).unwrap_or_default();
         let materials = errors.take(material::load_all(assets_dir));
         let profiles = errors.take(profile::load_all(assets_dir));
+        let panels = errors.take(ui::load_all(assets_dir));
         let objects = errors.take(load_objects(assets_dir, compiled));
         let cutscenes = match &loaded {
             Some((scenes, _)) => errors.take(cutscene::load_all(assets_dir, scenes)),
@@ -225,15 +229,14 @@ impl Sources {
         else {
             bail!("the project cannot be read");
         };
-        let (Some(classes), Some(gamestates), Some(materials), Some(profiles)) =
-            (classes, gamestates, materials, profiles)
+        let (Some(classes), Some(gamestates), Some(materials), Some(profiles), Some(panels)) =
+            (classes, gamestates, materials, profiles, panels)
         else {
             bail!("the project cannot be read");
         };
         let mut at = None;
         if let Some(o) = &options.start {
             let s = &mut scenes[start].scene.start;
-            s.cutscene = None;
             match &o.place {
                 Place::Default => {}
                 Place::Spawn(name) => s.spawn = Some(name.clone()),
@@ -254,6 +257,7 @@ impl Sources {
             cutscenes,
             classes,
             gamestates,
+            panels,
         })
     }
 }
@@ -299,6 +303,9 @@ fn load_scenes(assets: &Path, project: &Project) -> Result<(Vec<SceneSource>, us
     let mut errors = Errors::default();
     for name in names {
         file::check_name(&name).with_context(|| format!("scene {name:?}"))?;
+        if name == ui::UI_PREFIX {
+            bail!("a scene cannot be called {name:?}: the panels are");
+        }
         let found = files.iter().find(|f| f.0 == name);
         let found = found.with_context(|| format!("project: there is no scene {name:?}"));
         let Some((_, path)) = errors.take(found) else { continue };

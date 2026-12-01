@@ -17,6 +17,7 @@
 #include "e_cutscene.h"
 #include "e_play_internal.h"
 #include "e_logic_internal.h"
+#include "e_ui_internal.h"
 
 #include <string.h>
 
@@ -31,6 +32,7 @@ struct e_engine {
     e_cutplayer cutscene;
     e_play     play;        /* the gameplay modules the game started */
     struct e_logic *logic;  /* the logic module, NULL: not started */
+    struct e_ui *ui;        /* the panels (e_ui.c), NULL: not started */
 };
 
 /* Default camera: behind the spawn point, see e_engine_camera. */
@@ -173,6 +175,12 @@ struct e_logic **e_engine_logic(e_engine *e)
     return &e->logic;
 }
 
+struct e_ui **e_engine_ui(e_engine *e)
+{
+    E_ASSERT(e != NULL);
+    return &e->ui;
+}
+
 int e_cutscene_play(e_engine *e, int id)
 {
     E_ASSERT(e != NULL);
@@ -249,6 +257,26 @@ void e_draw_rect(e_engine *e, int x, int y, int w, int h, e_color color)
 {
     E_ASSERT(e != NULL);
     e_overlay_rect(&e->renderer.overlay, x, y, w, h, color);
+}
+
+void e_draw_dim(e_engine *e, int x, int y, int w, int h)
+{
+    E_ASSERT(e != NULL);
+    e_overlay_dim(&e->renderer.overlay, x, y, w, h);
+}
+
+void e_draw_image(e_engine *e, int x, int y, int image)
+{
+    E_ASSERT(e != NULL);
+    if (e->data->ui == NULL || image < 0 || image >= e->data->ui->nimages) return;
+    e_overlay_image(&e->renderer.overlay, x, y, image);
+}
+
+void e_draw_no_world(e_engine *e, e_color color)
+{
+    E_ASSERT(e != NULL);
+    e->renderer.no_world = 1;
+    e->renderer.no_world_color = color;
 }
 
 void e_draw_prefab(e_engine *e, uint16_t prefab, e_vec3 pos, e_angle yaw)

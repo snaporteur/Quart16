@@ -904,7 +904,7 @@ fn the_font_and_the_texts_are_compiled_and_checked() {
 
 #[test]
 fn cutscenes_are_compiled_for_the_compiled_scenes() {
-    // The test project has the test map's cutscene only, and no intro.
+    // The test project has the test map's cutscene only.
     let c = sample();
     let g = &c.game;
     assert_eq!(g.cutscenes.len(), 1);
@@ -914,7 +914,6 @@ fn cutscenes_are_compiled_for_the_compiled_scenes() {
         ("talk", "test")
     );
     assert_eq!(g.events, ["give_ammo"]);
-    assert_eq!(g.intro, None);
     let names: Vec<&str> = talk.actors.iter().map(|a| a.name.as_str()).collect();
     assert_eq!(names, ["player", "van", "vendor"]);
     assert_eq!((talk.actors[0].flags, talk.actors[0].prefab), (1, g.player_prefab));
@@ -927,13 +926,9 @@ fn cutscenes_are_compiled_for_the_compiled_scenes() {
     let h = emit_c::emit_data_h(g).unwrap();
     assert!(h.contains("#define DATA_CUTSCENE_TALK 0\n"));
     assert!(h.contains("#define DATA_EVENT_GIVE_AMMO 0\n"));
-    assert!(!h.contains("DATA_INTRO_CUTSCENE 0"));
 
-    // The game's project starts with the intro.
     let city = compile(&assets()).unwrap().game;
     assert_eq!(city.cutscenes.len(), 1);
-    assert_eq!(city.intro, Some(0));
-    assert!(emit_c::emit_data_h(&city).unwrap().contains("#define DATA_INTRO_CUTSCENE 0\n"));
 }
 
 #[test]
@@ -967,30 +962,6 @@ fn cutscenes_are_checked() {
             }
         }),
         "13 actors",
-    );
-
-    has(
-        error({
-            let (_d, tmp) = copy_assets();
-            edit(&tmp.join("scenes/city.scene.json"), |s| s["start"]["cutscene"] = json!("no"));
-            compile(&tmp)
-        }),
-        "not a cutscene of the compiled scenes",
-    );
-    // `talk` plays in the test map, not in a game that starts in the room.
-    has(
-        error({
-            let (_d, tmp) = copy_assets();
-            edit(&tmp.join("project.json"), |p| {
-                p["start"] = json!("test_room");
-                p["scenes"] = json!(["test", "test_room"]);
-            });
-            edit(&tmp.join("scenes/test_room.scene.json"), |s| {
-                s["start"] = json!({ "cutscene": "talk" });
-            });
-            compile(&tmp)
-        }),
-        "does not play in the start scene",
     );
 }
 
@@ -1148,12 +1119,11 @@ fn a_game_can_start_anywhere() {
     assert_eq!((name.as_str(), g.scenes.len()), ("test", 2));
     let from = g.start().spawns.iter().find(|s| s.0 == "from_room").unwrap().1;
     assert_eq!((g.start().spawn.pos, g.start().spawn.yaw), (from.pos, from.yaw));
-    // The ground gives the height; the cutscene of the start is not played.
+    // The ground gives the height.
     let (_, g) = start("city@131,108,90").unwrap();
     let there = g.start().spawn;
     assert_eq!([there.pos[0], there.pos[2]], [131 << 16, 108 << 16]);
     assert_eq!(there.yaw, degrees_to_angle(90.0));
-    assert!(g.intro.is_none() && compile(&assets()).unwrap().game.intro.is_some());
     assert!(format!("{:#}", start("test:nowhere").err().unwrap()).contains("\"nowhere\""));
     assert!(format!("{:#}", start("test@9999,0,0").err().unwrap()).contains("outside"));
     for bad in ["", "a b", "test@1,2", "test@a,b,c", "test:"] {
@@ -1328,4 +1298,67 @@ fn every_error_is_reported() {
     });
     edit(&tmp.join("gamestates/mission_01.gamestate.json"), |g| g["start"] = json!("nowhere"));
     has(&all(&tmp), &["scene test: entity \"relay_0\"", "\"relay_1\"", "gamestate \"mission_01\""]);
+}
+
+#[test]
+fn panels_are_entities() {
+    let g = compile_with(&assets(), &Options::of("title", &["title", "city"])).unwrap().game;
+    let ent = |n: &str| g.logic.ents.iter().position(|e| e.name == n).unwrap();
+    let (title, play) = (ent("ui_title"), ent("ui_title_play"));
+    assert_eq!(play, title + 1);
+    assert_eq!((g.logic.ents[title].scene, g.logic.ui_ents), (0xFF, 3));
+    let panel = g.ui.panels.iter().find(|p| p.name == "title").unwrap();
+    assert_eq!(usize::from(panel.ent), title);
+    let button = panel.widgets.iter().find(|w| w.kind == 4).unwrap();
+    assert_eq!(usize::from(button.ent), play);
+    // The gamestate listens to the button.
+    let l = &g.logic.ents[play];
+    assert_eq!((l.noutputs, g.logic.outputs[usize::from(l.first_output)].to), (1, 3));
+    let h = emit_c::emit_data_h(&g).unwrap();
+    for name in ["DATA_UI_PANEL_TITLE 1", "DATA_UI_VALUE_HEALTH 0", "DATA_ENT_UI_TITLE_PLAY "] {
+        assert!(h.contains(&format!("#define {name}")), "{name}");
+    }
+    let hud = &g.ui.panels[0];
+    assert_eq!(hud.widgets[0].text.as_deref(), Some("Vie \u{1}!"));
+    assert_eq!(hud.widgets[6].text.as_deref(), Some("\u{2}("));
+}
+
+#[test]
+fn panels_are_checked() {
+    let err = |f: fn(&mut Value)| logic_error("ui/title.ui.json", f);
+    for (e, expected) in [
+        (err(|p| p["widgets"][2]["text"] = json!("{nope}")), "the value \"nope\""),
+        (err(|p| p["widgets"][2]["text"] = json!("{text:nope}")), "no text \"nope\""),
+        (err(|p| p["widgets"][2]["text"] = json!("\u{4e2d}")), "no glyph"),
+        (
+            err(|p| p["widgets"][0] = json!({"type":"image","pos":[0,0],"image":"no"})),
+            "no image \"no\"",
+        ),
+        (
+            err(|p| {
+                p["outputs"] = json!([{"on":"OnPressed","target":"!self","input":"Hide"}]);
+            }),
+            "no such output",
+        ),
+        (
+            err(|p| {
+                p["widgets"][3]["outputs"] =
+                    json!([{"on":"OnPressed","target":"ui/nope","input":"Hide"}]);
+            }),
+            "no entity is named \"ui/nope\"",
+        ),
+        (err(|p| p["widgets"][3]["id"] = json!("Play")), "not a valid name"),
+        (err(|p| p["type"] = json!("overlay")), "are for menus"),
+    ] {
+        assert!(e.contains(expected), "{expected:?} not in {e}");
+    }
+    // A pattern without `ui/` never reaches a panel, and `*` stays in one level.
+    let only = |t: &str| {
+        let t = t.to_string();
+        logic_error("ui/title.ui.json", move |p| {
+            p["outputs"] = json!([{"on":"OnCancel","target":t,"input":"Press"}]);
+        })
+    };
+    assert!(only("title").contains("no entity"));
+    assert!(only("ui/*").contains("no input \"Press\""));
 }

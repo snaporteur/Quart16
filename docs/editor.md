@@ -60,7 +60,7 @@ dragging its title or its tab:
 - **One window per open file**, in tabs at first; several can be visible at once. The file's type
   picks the editor. A dot marks unsaved changes. Menus and panels act on the last one used.
 - The windows on the side depend on the document in use: "Class to place" and "LoadGroups" for a
-  scene, "Tool" for an object. "Tool" also shows for a scene with the tools that have settings
+  scene, "Tool" for an object or a panel. "Tool" also shows for a scene with the tools that have settings
   (block, texture, clipping, vertex, displacement). A hidden window keeps its place.
 - The layout is saved beside the list of recent projects (`layout.ini`). The **Window** menu shows
   or hides each window, and resets the layout.
@@ -79,6 +79,7 @@ dragging its title or its tab:
 | Object | object tools | four views | Tool (current texture, block options, display) | Animation |
 | Gamestate | none | tree, states, rules | none | none |
 | Material | none | form (§2) | none | none |
+| Panel | widgets | the screen | Tool (grid, order, values of the preview), Properties | none |
 | Texture | none | enlarged image | information, Replace | none |
 | Project Settings | none | form (§8) | none | none |
 
@@ -181,7 +182,7 @@ out. Camera: click in a 2D view moves the free camera there, a drag turns it.
 | Flags | `disabled`, `reset` |
 
 Map properties (nothing selected): size, sky, fog, sun and ambient light, camera distance, `pvs`, and
-what happens when the game starts there: spawn, intro, gamestates.
+what happens when the game starts there: spawn, gamestates.
 
 ### 4.2 LoadGroups
 
@@ -277,8 +278,9 @@ says what does not compile, or that the build succeeded.
 
 **Run map** (`F9`) saves, builds the desktop preset in the editor's own build directory and
 starts the game in the open scene, at the selected spawn, else at its default one; the output goes to
-the Console (Stop ends it). Every scene is compiled, the intro is not played, and the gamestates are
-the global ones with those of the scene. **Map > Run map from the camera** starts on the ground under the free
+the Console (Stop ends it). Every scene is compiled, and the gamestates are
+the global ones with those of the scene: the title and the intro, which are the title scene's, are not
+there. **Map > Run map from the camera** starts on the ground under the free
 camera. Nothing is written in the project: CMake gets `E_GAME_START` and `E_GAME_SCENES`. It needs
 the desktop toolchain (CMake, a C compiler, raylib).
 
@@ -350,6 +352,22 @@ under the same name, after checking that its sides are powers of two from 8 to 1
 change it can be undone, and it is written when saved. Import adds a texture. (The compiler reduces
 all the colours to the shared palette by itself: there is nothing to check about it.)
 
+### 7.1 Panels
+
+A panel of the user interface ([ui](ui.md)) has a tab. New > UI panel asks for its name and its type,
+menu or overlay; New > Import UI image copies an image for them.
+
+- **Canvas:** the screen of the calculator, with the project's font and images, as large as it fits.
+  A widget tool draws from point A to point B; Select moves (arrows: one grid step), resizes with the
+  handles, adds with Cmd or Ctrl, and selects what a rectangle contains. Delete, Cut, Copy and Paste
+  (between panels too). A drag or a field is one step to undo. The first button shows its focus.
+- **Tool:** grid (1 to 16 px), zoom, another panel shown behind, Bring forward and Send backward, and
+  the values of the preview: they are not saved. What they hide is outlined, and can be selected.
+- **Properties** (docked; Ctrl+Enter, double click or Edit Properties show it): the selected widget, or
+  the panel without a selection, with the outputs and the files that name it. Changes apply at once.
+- **Names:** panels and buttons are proposed wherever an entity is named (outputs, gamestates). Renaming
+  one (the panel in the content browser, the button in its properties) is followed in every file.
+
 ## 8. Project settings
 
 A tab opened by **Edit > Project Settings**. What is typed is one step to undo, once the field is
@@ -365,7 +383,7 @@ left; what the compiler would refuse of the file shows at the top.
 | Classes | read-only: a class needs C code |
 
 Materials and profiles are files (§2), each edited in a tab of its own; a profile says at once what
-the compiler would refuse. Spawn, intro and light of the start are the scene's
+the compiler would refuse. Spawn, gamestates and light of the start are the scene's
 (§4.1).
 
 ## 9. Architecture

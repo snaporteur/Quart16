@@ -1,0 +1,24 @@
+{
+  "format": "tinyengine.ui",
+  "version": 1,
+  "type": "menu",
+  "background": "dim",
+  "open": "SELECT",
+  "outputs": [{ "on": "OnCancel", "target": "!self", "input": "Hide" }],
+  "widgets": [
+    { "type": "rect", "pos": [88, 56], "size": [144, 108], "color": "#101828" },
+    { "type": "text", "pos": [160, 64], "text": "Armes", "align": "center", "text_color": "#f0c040" },
+    { "type": "button", "id": "hands", "pos": [100, 82], "size": [120, 18], "text": "{text:weapon_none}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 0 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "pistol", "pos": [100, 106], "size": [120, 18], "text": "{text:weapon_pistol} {pistol_ammo}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "pistol_ammo", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 1 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "rifle", "pos": [100, 130], "size": [120, 18], "text": "{text:weapon_rifle} {rifle_ammo}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "rifle_ammo", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 2 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] }
+  ]
+}

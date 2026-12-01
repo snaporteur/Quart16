@@ -122,7 +122,7 @@ void e_overlay_text(e_overlay *o, const e_font *font, int x, int y, const char *
     }
 }
 
-void e_overlay_rect(e_overlay *o, int x, int y, int w, int h, e_color color)
+static void e_overlay_box(e_overlay *o, int x, int y, int w, int h, e_color color, int kind)
 {
     e_overlay_item *it;
     if (w <= 0 || h <= 0 || x >= E_SCREEN_W || y >= E_SCREEN_H) return;
@@ -149,10 +149,61 @@ void e_overlay_rect(e_overlay *o, int x, int y, int w, int h, e_color color)
     it->w = (int16_t)w;
     it->h = (int16_t)h;
     it->color = color;
-    it->first = -1;
+    it->first = (int16_t)kind;
 }
 
-void e_overlay_draw(const e_overlay *o, const e_font *font, const e_band *b)
+void e_overlay_rect(e_overlay *o, int x, int y, int w, int h, e_color color)
+{
+    e_overlay_box(o, x, y, w, h, color, E_OVERLAY_RECT);
+}
+
+void e_overlay_dim(e_overlay *o, int x, int y, int w, int h)
+{
+    e_overlay_box(o, x, y, w, h, 0, E_OVERLAY_DIM);
+}
+
+void e_overlay_image(e_overlay *o, int x, int y, int image)
+{
+    e_overlay_item *it;
+    if (x <= -E_SCREEN_W || x >= E_SCREEN_W || y <= -E_SCREEN_H || y >= E_SCREEN_H) return;
+    if (o->nitems >= E_MAX_OVERLAY_ITEMS) {
+        o->dropped++;
+        return;
+    }
+    it = &o->items[o->nitems++];
+    it->x = (int16_t)x;
+    it->y = (int16_t)y;
+    it->w = (int16_t)image;
+    it->h = 0;
+    it->color = 0;
+    it->first = E_OVERLAY_IMAGE;
+}
+
+/* The rows of an image that are in the band, cut at the edges of the screen. */
+static void e_overlay_draw_image(const e_overlay_item *it, const e_ui_image *m, const e_band *b)
+{
+    int x0 = it->x > 0 ? it->x : 0;
+    int x1 = it->x + m->w < E_SCREEN_W ? it->x + m->w : E_SCREEN_W;
+    int y0 = it->y > b->y0 ? it->y : b->y0;
+    int y1 = it->y + m->h < b->y0 + b->h ? it->y + m->h : b->y0 + b->h;
+    const e_color *pal = m->palette;
+    int x, y;
+    for (y = y0; y < y1; y++) {
+        e_color *line = b->color + (y - b->y0) * b->stride;
+        const uint8_t *src = m->texels + (y - it->y) * m->w;
+        if (m->transparent) {
+            for (x = x0; x < x1; x++) {
+                unsigned t = src[x - it->x];
+                if (t != 0) line[x] = pal[t];
+            }
+        } else {
+            for (x = x0; x < x1; x++) line[x] = pal[src[x - it->x]];
+        }
+    }
+}
+
+void e_overlay_draw(const e_overlay *o, const e_font *font, const e_ui_data *ui,
+                    const e_band *b)
 {
     int i;
     for (i = 0; i < o->nitems; i++) {
@@ -161,9 +212,19 @@ void e_overlay_draw(const e_overlay *o, const e_font *font, const e_band *b)
         int y0 = it->y > b->y0 ? it->y : b->y0;
         int y1 = it->y + h < b->y0 + b->h ? it->y + h : b->y0 + b->h;
         int y;
+        if (it->first == E_OVERLAY_IMAGE) {
+            if (ui != NULL) e_overlay_draw_image(it, &ui->images[it->w], b);
+            continue;
+        }
         for (y = y0; y < y1; y++) {
             e_color *line = b->color + (y - b->y0) * b->stride;
             int x = it->x, k, col;
+            if (it->first == E_OVERLAY_DIM) {
+                for (col = 0; col < it->w; col++) {
+                    line[x + col] = (e_color)((line[x + col] & 0xF7DEu) >> 1);
+                }
+                continue;
+            }
             if (it->first < 0) {
                 for (col = 0; col < it->w; col++) line[x + col] = it->color;
                 continue;

@@ -30,7 +30,7 @@ const TEXT_NAMES: [&str; 2] = ["bakery", "florist"];
 fn scene(w: usize, h: usize, extra: serde_json::Value) -> serde_json::Value {
     let n = w * h;
     let mut s = json!({
-        "format": "tinyengine.scene", "version": 4,
+        "format": "tinyengine.scene", "version": 5,
         "size": [w, h],
         "terrain": {
             "materials": ["road", "sidewalk", "grass", "concrete"],
