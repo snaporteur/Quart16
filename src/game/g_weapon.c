@@ -303,6 +303,7 @@ int g_weapon_fire(e_engine *e, int shooter)
     muzzle = g_wpn_chest(ch);
     e_ai_alert(e, ch->body.x, ch->body.z, G_WPN_ALARM_RADIUS);
 
+    if (shooter == g_player_index()) g_police_crime(G_CRIME_SHOT);
     foe = g_wpn_foe(e, shooter);
     target = g_wpn_find_target(e, shooter, ch, d, foe);
     if (target >= 0) {

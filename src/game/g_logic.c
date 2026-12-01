@@ -8,7 +8,9 @@
 
 E_STATIC_ASSERT((int)DATA_ACTOR_TYPE_PLAYER == (int)G_POOL_PLAYER &&
                     (int)DATA_ACTOR_TYPE_PEDESTRIAN == (int)G_POOL_PEDESTRIAN &&
-                    (int)DATA_VEHICLE_TYPE_CAR == (int)G_POOL_CAR,
+                    (int)DATA_ACTOR_TYPE_POLICE == (int)G_POOL_POLICE &&
+                    (int)DATA_VEHICLE_TYPE_CAR == (int)G_POOL_CAR &&
+                    (int)DATA_VEHICLE_TYPE_POLICE_CAR == (int)G_POOL_POLICE_CAR,
                 classes_json_enums_match_g_defs);
 
 static struct {
@@ -51,6 +53,10 @@ static int g_lg_input(e_engine *e, int ent, const e_ent_msg *m)
     case E_CLASS_PLAYER:
         if (m->input == DATA_IN_SELECT_WEAPON) {
             g_weapon_select(g_player_index(), (int)m->param);
+            return 1;
+        }
+        if (m->input == DATA_IN_SET_WANTED) {
+            g_police_set_wanted((int)m->param);
             return 1;
         }
         if (m->input == DATA_IN_TOGGLE_FAR_VIEW) {

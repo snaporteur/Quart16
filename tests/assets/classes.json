@@ -1,8 +1,8 @@
 {
   "format": "tinyengine.classes", "version": 1,
   "enums": {
-    "actor_type": ["player", "pedestrian"],
-    "vehicle_type": ["car"],
+    "actor_type": ["player", "pedestrian", "police"],
+    "vehicle_type": ["car", "police_car"],
     "weapon": ["none", "pistol", "rifle"]
   },
   "state_data": {
@@ -11,12 +11,15 @@
   },
   "objects": {
     "player": "required", "pedestrian": "actors", "corpse": "optional", "car": "vehicles",
-    "pistol": "optional", "rifle": "optional", "impact": "optional"
+    "pistol": "optional", "rifle": "optional", "impact": "optional",
+    "police": "actors", "police_car": "vehicles"
   },
   "texts": ["debug_fps"],
-  "ui_values": ["health", "weapon", "ammo", "pistol_ammo", "rifle_ammo", "objective", "distance", "message", "far_view"],
+  "ui_values": ["health", "weapon", "ammo", "pistol_ammo", "rifle_ammo", "objective", "distance", "message", "far_view", "wanted"],
   "classes": [
-    { "name": "player", "inputs": { "GiveAmmo": "int", "SelectWeapon": "int", "ToggleFarView": "none" } },
+    { "name": "player", "inputs": { "GiveAmmo": "int", "SelectWeapon": "int", "ToggleFarView": "none",
+                                    "SetWanted": "int" },
+      "outputs": { "OnWanted0": "none", "OnWanted1": "none", "OnWanted2": "none", "OnWanted3": "none" } },
     { "name": "npc_spawner",
       "keys": { "weapon": { "type": "enum:weapon", "default": "none" },
                 "ammo": { "type": "int", "default": 120 } } },

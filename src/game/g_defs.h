@@ -34,7 +34,7 @@
 /* ------------------------------------------------------------------------- */
 
 /* Character types (e_actor.type): the player's, with the constants below, then one
- * per object of the pool `pedestrian` of the project, with its profile. */
+ * per object of the pools `pedestrian` and `police` of the project, with its profile. */
 enum {
     G_ACTOR_PLAYER = 0,      /* the protagonist, story characters (prefab
                                 `player`) */
@@ -77,7 +77,7 @@ enum {
 /* Cars                                                                      */
 /* ------------------------------------------------------------------------- */
 
-/* Vehicle types (e_vehicle.type): one per object of the pool `car` of the project.
+/* Vehicle types (e_vehicle.type): one per object of the pools `car` and `police_car`.
  * Their size, handling and what they do to who they run over are in its profile
  * (assets/profiles/, .vehicle.json). */
 enum {
@@ -85,8 +85,8 @@ enum {
 };
 
 /* The pools, in the order of the enums of classes.json. */
-enum { G_POOL_PLAYER = 0, G_POOL_PEDESTRIAN = 1, G_ACTOR_POOLS = 2 };
-enum { G_POOL_CAR = 0, G_VEHICLE_POOLS = 1 };
+enum { G_POOL_PLAYER = 0, G_POOL_PEDESTRIAN = 1, G_POOL_POLICE = 2, G_ACTOR_POOLS = 3 };
+enum { G_POOL_CAR = 0, G_POOL_POLICE_CAR = 1, G_VEHICLE_POOLS = 2 };
 
 /* A character on foot whose centre is within this distance of the car's
  * outline (any side), its feet within G_VEH_ENTER_DY of the car's floor, can

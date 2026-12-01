@@ -57,7 +57,12 @@ static const e_actor_type g_actor_types[] = {
 #else
     G_PLAYER_TYPE,   /* the pedestrians look like the player */
 #endif
+    DATA_POOL_POLICE(G_PEDESTRIAN_TYPE)
 };
+
+#define G_PEDESTRIAN_COUNT                                                   \
+    (DATA_POOL_PEDESTRIAN_COUNT > 0 ? DATA_POOL_PEDESTRIAN_COUNT : 1)
+#define G_ACTOR_POLICE (G_ACTOR_PEDESTRIAN + G_PEDESTRIAN_COUNT)
 
 static const uint8_t g_player_types[] = { G_ACTOR_PLAYER };
 
@@ -70,10 +75,22 @@ static const uint8_t g_walker_types[] = {
 #endif
 };
 
+#define G_POLICE_PICK(i) G_ACTOR_POLICE + (i),
+static const uint8_t g_police_types[] = {
+#if DATA_POOL_POLICE_COUNT > 0
+    DATA_POOL_POLICE_PICKS(G_POLICE_PICK)
+#else
+    G_ACTOR_PLAYER   /* never drawn */
+#endif
+};
+
 static const e_type_pool g_actor_pools[G_ACTOR_POOLS] = {
     [G_POOL_PLAYER] = { g_player_types, 1, G_ACTOR_PLAYER, 1 },
     [G_POOL_PEDESTRIAN] = { g_walker_types, E_ARRAY_COUNT(g_walker_types), G_ACTOR_PEDESTRIAN,
-                            E_ARRAY_COUNT(g_actor_types) - G_ACTOR_PEDESTRIAN },
+                            G_PEDESTRIAN_COUNT },
+    [G_POOL_POLICE] = { g_police_types,
+                        DATA_POOL_POLICE_COUNT > 0 ? E_ARRAY_COUNT(g_police_types) : 0,
+                        G_ACTOR_POLICE, DATA_POOL_POLICE_COUNT },
 };
 
 const e_actors_config g_actors_config = {
@@ -119,14 +136,29 @@ const e_actors_config g_actors_config = {
         .cam_dist = G_VEH_CAM_DIST, .cam_height = G_VEH_CAM_HEIGHT,          \
     },
 
-static const e_vehicle_type g_vehicle_types[] = { DATA_POOL_CAR(G_CAR_TYPE) };
+static const e_vehicle_type g_vehicle_types[] = {
+    DATA_POOL_CAR(G_CAR_TYPE) DATA_POOL_POLICE_CAR(G_CAR_TYPE)
+};
 
 #define G_CAR_PICK(i) G_VEHICLE_CAR + (i),
 static const uint8_t g_traffic_types[] = { DATA_POOL_CAR_PICKS(G_CAR_PICK) };
 
+#define G_VEHICLE_POLICE (G_VEHICLE_CAR + DATA_POOL_CAR_COUNT)
+#define G_POLICE_CAR_PICK(i) G_VEHICLE_POLICE + (i),
+static const uint8_t g_police_cars[] = {
+#if DATA_POOL_POLICE_CAR_COUNT > 0
+    DATA_POOL_POLICE_CAR_PICKS(G_POLICE_CAR_PICK)
+#else
+    G_VEHICLE_CAR   /* never drawn */
+#endif
+};
+
 static const e_type_pool g_vehicle_pools[G_VEHICLE_POOLS] = {
     [G_POOL_CAR] = { g_traffic_types, E_ARRAY_COUNT(g_traffic_types), G_VEHICLE_CAR,
-                     E_ARRAY_COUNT(g_vehicle_types) },
+                     DATA_POOL_CAR_COUNT },
+    [G_POOL_POLICE_CAR] = { g_police_cars,
+                            DATA_POOL_POLICE_CAR_COUNT > 0 ? E_ARRAY_COUNT(g_police_cars) : 0,
+                            G_VEHICLE_POLICE, DATA_POOL_POLICE_CAR_COUNT },
 };
 
 const e_vehicles_config g_vehicles_config = {

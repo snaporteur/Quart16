@@ -300,3 +300,16 @@ E_TEST(a_taken_item_is_not_drawn)
     steps(e, 2);
     E_CHECK_EQ_INT(drawn(e), before - 1);
 }
+
+/* The wanted level is told to the entities. */
+E_TEST(gamestates_read_and_set_the_wanted_level)
+{
+    e_engine *e = game();
+    e_logic_send(e, 0, DATA_IN_SET_WANTED, 2, 0);
+    steps(e, 3);
+    E_CHECK_EQ_INT(g_police_wanted(), 2);
+    E_CHECK_EQ_INT(*e_logic_value(e, DATA_ENT_FEATURES_LEVEL), 2);
+    e_actor_kill(e, g_player_index(), -1);
+    steps(e, 3);
+    E_CHECK_EQ_INT(*e_logic_value(e, DATA_ENT_FEATURES_LEVEL), 0);
+}

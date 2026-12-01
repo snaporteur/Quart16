@@ -190,6 +190,10 @@ as the player's.
   walker, out of view, between `spawn_min_dist` and `spawn_max_dist` from the camera, in the
   active chunks. It keeps `free_actors` and `free_vehicles` slots free and never removes the
   player, persistent actors or vehicles.
+- **Reinforcements:** `e_ai_spawn_walker` and `e_ai_spawn_driver` bring an actor of a type as the
+  spawner would, out of view, keeping the free slots (a hidden walker makes room); `e_ai_pick_type`
+  draws its type from a pool. The demo's police (`g_police.h`) is crimes, a level, these and the order
+  to attack: the engine knows no police.
 - **Alerts:** `e_ai_alert(e, x, z, radius)` makes walkers flee; the module raises one itself
   around a death and around an actor a vehicle hurt.
 - **Thinking budget:** `thinks_per_frame` decisions in turn over all slots, plus up to

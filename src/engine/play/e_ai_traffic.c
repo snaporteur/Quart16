@@ -917,7 +917,8 @@ static void e_traffic_count(e_engine *e, e_ai_census *c)
 }
 
 /* A vehicle on a random lane point out of view, with a new driver. */
-static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
+static int e_traffic_bring(e_engine *e, const e_view *view, int vehicle_type, int actor_type,
+                           uint8_t flags)
 {
     struct e_ai *ai = e_ai__module(e);
     const e_traffic_config *cfg = ai->traffic->cfg;
@@ -927,7 +928,7 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
     const uint32_t nz = (uint32_t)(w->active_z1 - w->active_z0);
     int t;
     if (e_road_lane_count(d) <= 0 || nx == 0 || nz == 0) {
-        return;
+        return -1;
     }
     for (t = 0; t < ai->cfg->spawn_tries; t++) {
         /* A lane of the active chunks: the rest of the map is out of reach. */
@@ -959,16 +960,21 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
             !e_ai__place_free(e, x, z, E_FX(4), E_FX(12))) {
             continue;
         }
-        vi = e_vehicle_spawn(e, e_ai__pick(e, 1, cfg->vehicle_types, cfg->nvehicle_types), x, z,
-                             heading, 0);
-        if (vi < 0) {
-            return;
+        if (vehicle_type < 0) {
+            vehicle_type = e_ai__pick(e, 1, cfg->vehicle_types, cfg->nvehicle_types);
         }
-        ci = e_actor_spawn(e, e_ai__pick(e, 0, cfg->driver_types, cfg->ndriver_types), x, z,
-                           heading, E_CTRL_AI, 0);
+        vi = e_vehicle_spawn(e, vehicle_type, x, z, heading,
+                             (flags & E_ACTOR_PERSISTENT) ? E_VEHICLE_PERSISTENT : 0);
+        if (vi < 0) {
+            return -1;
+        }
+        if (actor_type < 0) {
+            actor_type = e_ai__pick(e, 0, cfg->driver_types, cfg->ndriver_types);
+        }
+        ci = e_actor_spawn(e, actor_type, x, z, heading, E_CTRL_AI, flags);
         if (ci < 0) {
             e_vehicle_remove(e, vi);
-            return;
+            return -1;
         }
         if (e_vehicle_try_enter(e, ci) != vi) {
             const e_actor *a = e_actor_get(e, ci);
@@ -977,7 +983,7 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
             }
             e_actor_remove(e, ci);
             e_vehicle_remove(e, vi);
-            return;
+            return -1;
         }
         v = e_vehicle_get(e, vi);
         v->brain.lane = (uint16_t)lane;
@@ -987,8 +993,9 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
         v->brain.arg = 0;
         v->brain.hold = E_LANE_NONE;
         ai->traffic->spawned = 1;
-        return;
+        return ci;
     }
+    return -1;
 }
 
 static int e_traffic_spawn(e_engine *e, const e_view *view, const e_ai_census *c)
@@ -999,7 +1006,7 @@ static int e_traffic_spawn(e_engine *e, const e_view *view, const e_ai_census *c
         c->free_actors <= ai->cfg->free_actors) {
         return 0;
     }
-    e_traffic_spawn_vehicle(e, view);
+    (void)e_traffic_bring(e, view, -1, -1, 0);
     return 1;
 }
 
@@ -1053,8 +1060,8 @@ static void e_traffic_reset(e_engine *e)
 /* ------------------------------------------------------------------------- */
 
 static const e_traffic_ops e_traffic_module_ops = {
-    e_traffic_reset, e_traffic_despawn, e_traffic_count, e_traffic_spawn, e_traffic_clear,
-    e_traffic_think, e_traffic_alert
+    e_traffic_reset, e_traffic_despawn, e_traffic_count, e_traffic_spawn, e_traffic_bring,
+    e_traffic_clear, e_traffic_think, e_traffic_alert
 };
 
 /* 1 when the n >= 1 listed types are all below ntypes. */

@@ -2,12 +2,14 @@
   "format": "tinyengine.scene", "version": 5,
   "size": [16, 16],
   "environment": { "fog": { "enabled": false }, "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
+  "start": { "gamestates": ["wanted"] },
   "terrain": { "materials": ["concrete"] },
   "spawns": {
     "start": { "pos": [8, 24], "yaw": 0 },
     "elsewhere": { "pos": [28, 28], "yaw": 0 }
   },
   "entities": [
+    { "id": "level", "class": "math_counter" },
     { "id": "killed", "class": "math_counter" },
     { "id": "thug", "class": "npc_spawner", "pos": [24, 0, 8], "yaw": 180,
       "keys": { "type": "pedestrian", "auto": false, "weapon": "pistol", "ammo": 90 },

@@ -70,7 +70,7 @@ src/engine/     e_engine.h (public API), e_assets.h (data contract), core/, rend
                 logic/ (entities, gamestates; knows no gameplay module),
                 ui/ (panels, on logic/),
                 play/ (actors, vehicles, AI, cameras, cutscenes; entry e_play.h)
-src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene
+src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene, g_police
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
 assets/         Sources, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,

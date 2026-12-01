@@ -37,6 +37,8 @@ recompiles changed assets.
 | Tune pedestrian walking | `G_AI_PED_*`, `G_AI_CROSS_TIME`, `G_AI_DODGE_TIME`, `G_AI_FREEZE_ODDS` in `g_defs.h` | rebuild |
 | Draw where cars drive, or pedestrians walk | the editor's Traffic and Walk tools; `<scene>.scene.traffic.bin`, `.walk.pgm` ([formats §4.1, §4.3](formats.md#43-traffic)) | rebuild |
 | Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
+| Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json` | rebuild, `test_police` |
+| Read or set the wanted level in data | `!player`: input `SetWanted` (0 to 3), outputs `OnWanted0` to `OnWanted3`; ui value `wanted` | rebuild |
 | Put something to take in a scene (weapon, health, anything) | an `item_pickup` entity on an object: keys `weapon`, `ammo`, `health`, `radius`, `respawn`, output `OnTaken`; how it is taken: `pickup_update` (`play/e_play_classes.c`); what it gives: `g_weapon_on_event`, `g_logic_on_event` | rebuild, `test_features` |
 | Give the player its first weapons | `item_pickup` entities under its spawn (it starts with none) | rebuild |
 | Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
@@ -181,6 +183,7 @@ the end of `e_config.h`).
 | `g_weapon.*` | pistol and rifle | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_select`, `g_weapon_draw` |
 | `g_hud.*` | the values of the panels, debug information | `g_hud_update`, `g_hud_draw` |
 | `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update` |
+| `g_police.*` | the crimes, the wanted level, the officers | `g_police_crime`, `g_police_update`, `g_police_set_wanted` |
 | `g_logic.*` | the game's entity classes, the objective | `g_logic_update`, `g_logic_arrived`, `g_logic_use`, `g_logic_objective` |
 
 ## 4. Host tools (`workflow/`)
@@ -297,6 +300,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_vehicle`, `test_vehicle_city` | car physics, collisions, entering and leaving |
 | `test_ai` | pedestrians, threats, orders, drivers, spawner on the city |
 | `test_features` | on the map `features`: attacks, items |
+| `test_police` | crimes, levels, officers on the city |
 | `test_bends` | the traffic on roads of any angle |
 | `test_weapon` | weapons: fire rate, auto-aim, walls, impacts |
 | `test_death`, `test_death_city` | deaths, crushing, alerts, respawn; a long run in the city |

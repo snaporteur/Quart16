@@ -369,6 +369,23 @@ void e_ai_clear(e_engine *e);
  */
 void e_ai_update(e_engine *e, e_fx dt);
 
+/*
+ * Brings an actor the way the spawner does: out of the view, on a walkable cell of the
+ * ring around the camera. It tries spawn_tries places. `flags` as in e_actor_spawn. The
+ * free slots of the configuration stay free: a hidden walker of the spawner makes room.
+ * Returns its index, or -1: no place, nobody to make room, the AI off. From the frame's code, not from the play listener.
+ */
+int e_ai_spawn_walker(e_engine *e, int type, uint8_t flags);
+
+/* The same for a vehicle on a lane, with a driver; `flags` (E_ACTOR_PERSISTENT or 0)
+ * are the driver's, and E_VEHICLE_PERSISTENT goes with E_ACTOR_PERSISTENT. Returns the
+ * driver's index, or -1. Needs the traffic. */
+int e_ai_spawn_driver(e_engine *e, int vehicle_type, int actor_type, uint8_t flags);
+
+/* A type drawn from a pool of actors (of vehicles with `vehicles`), as the spawner draws
+ * its own; -1 from an empty one, or without the AI. */
+int e_ai_pick_type(e_engine *e, int vehicles, const e_type_pool *pool);
+
 /* One decision of a walker on foot now: writes a->intent and a->brain. */
 void e_ai_think(e_engine *e, e_actor *a);
 

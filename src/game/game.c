@@ -212,6 +212,7 @@ static void g_on_event(e_engine *e, const e_play_event *ev, void *user)
     (void)user;
     g_weapon_on_event(e, ev);
     g_logic_on_event(e, ev);
+    g_police_on_event(e, ev);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -251,6 +252,7 @@ void g_init(e_engine *e)
     E_ASSERT(player >= 0);
     g_set_player(player);   /* orbit offset 0, camera snapped behind */
     g_weapons_reset();
+    g_police_reset();
     g_hud_reset();
 
     g_camera_follow(e, &none, 0);
@@ -294,6 +296,7 @@ void g_update(e_engine *e, const e_input *input, e_fx dt)
 
         /* 3. Brains, characters, weapons, cars: everything moves. */
         e_play_update(e, dt, g_s.debug ? g_player_index() : -1, &g_hooks);
+        g_police_update(e, dt);
     }
 
     /* 4. The entities and the gamestates, now that nothing moves. */

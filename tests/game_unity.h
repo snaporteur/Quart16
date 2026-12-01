@@ -21,6 +21,7 @@
 #include "../src/game/g_hud.c"
 #include "../src/game/g_cutscene.c"
 #include "../src/game/g_logic.c"
+#include "../src/game/g_police.c"
 
 /* The car of the tests: the profile of tests/assets. */
 #define G_VEH_HALF_W DATA_VEHICLE_PROFILE_SEDAN_HALF_W

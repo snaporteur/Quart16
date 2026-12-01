@@ -19,7 +19,9 @@
     ],
     "pistol": "pistol",
     "rifle": "rifle",
-    "impact": "impact"
+    "impact": "impact",
+    "police": [{ "object": "officer", "profile": "walker" }],
+    "police_car": [{ "object": "car_police", "profile": "sport" }]
   },
   "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 },
   "font": {

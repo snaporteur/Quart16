@@ -21,6 +21,7 @@
  *   g_cutscene.c/.h   cutscenes: the game's side of e_cutscene_*, the
  *                     reactions to their events
  *   g_logic.c/.h      the game's entity classes, the objective (e_logic.h)
+ *   g_police.c/.h     crimes, the wanted level, the officers
  * Every g_*.c may include game.h, which includes the module headers.
  *
  * File-local (static) names: the unit tests build game.c and every g_*.c as one
@@ -49,7 +50,8 @@
  *      has moved, G_INTENT_NEXT_WEAPON switches weapons (g_weapon_next), and
  *      the player's USE goes to the entity it stands in (a door, a button)
  *      instead of entering a car;
- *      once they all moved, g_weapon_update: cooldowns and shots.
+ *      once they all moved, g_weapon_update: cooldowns and shots. Then
+ *      g_police_update: the wanted level, the officers that come and go.
  *   4. The entities and the gamestates: g_logic_update. The flow of the game (title,
  *      intro, missions) is theirs, not this code's.
  *   5. A scene asked for (next_scene): g_scene_switch, g_logic_arrived.
@@ -116,6 +118,7 @@
 #include "g_hud.h"
 #include "g_cutscene.h"
 #include "g_logic.h"
+#include "g_police.h"
 
 /* "Use" (enter / leave a car, take a door): a button free in play mode. */
 #define G_BTN_USE         E_BTN_Y
