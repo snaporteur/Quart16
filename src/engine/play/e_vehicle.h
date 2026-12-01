@@ -233,6 +233,9 @@ typedef struct e_vehicles_config {
     uint8_t capacity;             /* vehicles at once, 1 .. E_MAX_VEHICLES;
                                      each costs sizeof(e_vehicle) of persistent
                                      heap */
+    uint8_t npools;
+    const e_type_pool *pools;     /* as e_actors_config.pools, for the key `type`
+                                     of vehicle_spawner */
 } e_vehicles_config;
 
 /*

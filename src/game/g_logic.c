@@ -5,9 +5,9 @@
 #include "e_play_classes.h"
 #include "data.h"
 
-E_STATIC_ASSERT((int)DATA_ACTOR_TYPE_PLAYER == (int)G_ACTOR_PLAYER &&
-                    (int)DATA_ACTOR_TYPE_PEDESTRIAN == (int)G_ACTOR_PEDESTRIAN &&
-                    (int)DATA_VEHICLE_TYPE_CAR == (int)G_VEHICLE_CAR,
+E_STATIC_ASSERT((int)DATA_ACTOR_TYPE_PLAYER == (int)G_POOL_PLAYER &&
+                    (int)DATA_ACTOR_TYPE_PEDESTRIAN == (int)G_POOL_PEDESTRIAN &&
+                    (int)DATA_VEHICLE_TYPE_CAR == (int)G_POOL_CAR,
                 classes_json_enums_match_g_defs);
 
 static struct {

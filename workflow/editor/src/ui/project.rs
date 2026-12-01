@@ -6,8 +6,10 @@ use std::sync::Arc;
 use imgui::{StyleVar, TabBar, TabItem, Ui};
 use tinyengine_compiler::font;
 use tinyengine_formats::file::Ordered;
-use tinyengine_formats::logic::Classes;
-use tinyengine_formats::project::{Budget, FontDef, ProjectFile};
+use tinyengine_formats::profile::ProfileKind;
+use tinyengine_formats::project::{
+    Budget, FontDef, MAX_POOL, MAX_WEIGHT, PoolItem, ProjectFile, RoleObjects,
+};
 use tinyengine_formats::tree::FONTS;
 
 use super::dialogs::{Dialog, button};
@@ -18,9 +20,6 @@ use crate::doc::content::Content;
 use crate::doc::files;
 use crate::doc::project::{Asset, AssetKind};
 
-/// The role every game gives to an object.
-const PLAYER: &str = "player";
-
 #[derive(Default)]
 pub struct SettingsState {
     /// The file being changed, and the content it comes from.
@@ -29,17 +28,14 @@ pub struct SettingsState {
     pub size: String,
 }
 
-/// The roles the C code gives to objects, and whether one is required.
-fn roles(c: &Classes) -> Vec<(String, bool)> {
-    let mut all = c.objects.clone();
-    if all.iter().all(|r| r.0 != PLAYER) {
-        all.insert(0, (PLAYER.into(), true));
-    }
-    all
-}
-
 /// A list to choose from. `none` is the label of the choice of nothing, when there is one.
-fn combo(ui: &Ui, id: &str, value: &str, list: &[String], none: Option<&str>) -> Option<String> {
+pub(super) fn combo(
+    ui: &Ui,
+    id: &str,
+    value: &str,
+    list: &[String],
+    none: Option<&str>,
+) -> Option<String> {
     let mut chosen = None;
     let shown = if value.is_empty() { none.unwrap_or_default() } else { value };
     if let Some(_c) = ui.begin_combo(id, shown) {
@@ -57,6 +53,16 @@ fn combo(ui: &Ui, id: &str, value: &str, list: &[String], none: Option<&str>) ->
     #[cfg(test)]
     super::tests::record_item(ui, id);
     chosen
+}
+
+/// Gives a role its objects, or none.
+fn set_role(f: &mut ProjectFile, role: &str, given: Option<RoleObjects>) {
+    match (f.objects.position(role), given) {
+        (Some(k), Some(g)) => f.objects.0[k].1 = g,
+        (Some(k), None) => drop(f.objects.0.remove(k)),
+        (None, Some(g)) => f.objects.0.push((role.into(), g)),
+        (None, None) => {}
+    }
 }
 
 /// A box that puts a name in a list or takes it out of it.
@@ -183,19 +189,107 @@ impl Editor {
     fn objects_section(&mut self, ui: &Ui, f: &mut ProjectFile) {
         let Some(p) = &self.project else { return };
         let objects = p.names(AssetKind::Object);
+        let (roles, rest): (Vec<_>, Vec<_>) =
+            p.classes.roles().into_iter().partition(|r| r.pool.is_none());
         ui.text_disabled("What the game's code draws. A role is declared in classes.json");
-        for (role, required) in roles(&p.classes) {
-            label(ui, &role);
-            let now = f.objects.get(&role).cloned().unwrap_or_default();
-            let none = (!required).then_some("(none)");
-            if let Some(v) = combo(ui, &format!("##{role}"), &now, &objects, none) {
-                match f.objects.position(&role) {
-                    Some(k) if v.is_empty() => drop(f.objects.0.remove(k)),
-                    Some(k) => f.objects.0[k].1 = v,
-                    None if v.is_empty() => {}
-                    None => f.objects.0.push((role, v)),
-                }
+        for role in roles {
+            label(ui, &role.name);
+            let given = f.objects.get(&role.name);
+            let now = given.and_then(RoleObjects::object).unwrap_or_default().to_string();
+            let none = (!role.required).then_some("(none)");
+            if let Some(v) = combo(ui, &format!("##{}", role.name), &now, &objects, none) {
+                set_role(f, &role.name, (!v.is_empty()).then_some(RoleObjects::One(v)));
             }
+        }
+        for role in rest {
+            if let Some(kind) = role.pool {
+                ui.separator();
+                self.pool_section(ui, f, &role.name, kind, &objects);
+            }
+        }
+    }
+
+    /// The objects a role draws from, with what each one weighs.
+    fn pool_section(
+        &mut self,
+        ui: &Ui,
+        f: &mut ProjectFile,
+        role: &str,
+        kind: ProfileKind,
+        objects: &[String],
+    ) {
+        let Some(p) = &self.project else { return };
+        let profile_kind = AssetKind::Profile(kind);
+        let profiles = p.names(profile_kind);
+        let _id = ui.push_id(role);
+        let before = f.objects.get(role).map(|r| r.items().to_vec()).unwrap_or_default();
+        let mut items = before.clone();
+        let sum: u32 = items.iter().map(|i| i.weight).sum();
+        ui.text(format!("Pool: {role}"));
+        ui.text_disabled("Drawn from at random: an object, its profile, how often it comes");
+        let (mut gone, mut open) = (None, None);
+        for (k, i) in items.iter_mut().enumerate() {
+            let _id = ui.push_id_usize(k);
+            // An object is in a pool once.
+            let free = |o: &&String| **o == i.object || before.iter().all(|b| b.object != **o);
+            let list: Vec<String> = objects.iter().filter(free).cloned().collect();
+            ui.set_next_item_width(180.0);
+            if let Some(v) = combo(ui, &format!("##{role} object {k}"), &i.object, &list, None) {
+                i.object = v;
+            }
+            ui.same_line();
+            ui.set_next_item_width(140.0);
+            let id = format!("##{role} profile {k}");
+            if let Some(v) = combo(ui, &id, &i.profile, &profiles, None) {
+                i.profile = v;
+            }
+            ui.same_line();
+            ui.set_next_item_width(120.0);
+            let mut weight = i.weight as i32;
+            if ui.slider("##weight", 1, MAX_WEIGHT as i32, &mut weight) {
+                i.weight = weight.clamp(1, MAX_WEIGHT as i32) as u32;
+            }
+            ui.same_line();
+            ui.text(format!("{:3.0} %", f64::from(i.weight) * 100.0 / f64::from(sum.max(1))));
+            ui.same_line();
+            if ui.small_button("Edit profile") {
+                open = Some(i.profile.clone());
+            }
+            #[cfg(test)]
+            super::tests::record_item(ui, &format!("{role} edit {k}"));
+            ui.same_line();
+            if ui.small_button("Remove") {
+                gone = Some(k);
+            }
+            #[cfg(test)]
+            super::tests::record_item(ui, &format!("{role} remove {k}"));
+        }
+        if let Some(k) = gone {
+            items.remove(k);
+        }
+        let free = objects.iter().find(|o| items.iter().all(|i| i.object != **o));
+        let add = free.zip(profiles.first()).filter(|_| items.len() < MAX_POOL);
+        {
+            let _d = ui.begin_disabled(add.is_none());
+            if ui.small_button("Add object")
+                && let Some((object, profile)) = add
+            {
+                // Most objects of a pool behave like the one before.
+                let profile = items.last().map_or(profile, |i| &i.profile).clone();
+                items.push(PoolItem { object: object.clone(), profile, weight: 1 });
+            }
+            #[cfg(test)]
+            super::tests::record_item(ui, &format!("{role} add"));
+        }
+        ui.same_line();
+        if ui.small_button("New profile...") {
+            self.dialog = Some(Dialog::New(profile_kind, String::new()));
+        }
+        if items != before {
+            set_role(f, role, (!items.is_empty()).then_some(RoleObjects::Pool(items)));
+        }
+        if let Some(name) = open {
+            self.open_asset(&Asset { kind: profile_kind, name });
         }
     }
 
@@ -344,13 +438,29 @@ impl Editor {
         missing("Start scene", AssetKind::Scene, &f.start);
         f.scenes.iter().flatten().for_each(|s| missing("Scenes", AssetKind::Scene, s));
         f.gamestates.iter().for_each(|g| missing("Gamestates", AssetKind::Gamestate, g));
-        f.objects.0.iter().for_each(|o| missing(&o.0, AssetKind::Object, &o.1));
-        let roles = roles(&p.classes);
-        for (role, _) in roles.iter().filter(|r| r.1 && f.objects.get(&r.0).is_none()) {
-            out.push(format!("{role} needs an object"));
+        let roles = p.classes.roles();
+        for (role, given) in &f.objects.0 {
+            let Some(r) = roles.iter().find(|r| r.name == *role) else {
+                out.push(format!("{role:?} is not a role of classes.json"));
+                continue;
+            };
+            let mut missing = |kind: AssetKind, name: &str| {
+                if p.names(kind).iter().all(|n| n != name) {
+                    out.push(format!("{role}: there is no {} {name:?}", kind.singular()));
+                }
+            };
+            given.object().iter().for_each(|o| missing(AssetKind::Object, o));
+            for i in given.items() {
+                missing(AssetKind::Object, &i.object);
+                r.pool.iter().for_each(|k| missing(AssetKind::Profile(*k), &i.profile));
+            }
+            if given.object().is_some() == r.pool.is_some() {
+                let what = if r.pool.is_some() { "a pool" } else { "not a pool" };
+                out.push(format!("{role} is {what}"));
+            }
         }
-        for (role, _) in f.objects.0.iter().filter(|o| roles.iter().all(|r| r.0 != o.0)) {
-            out.push(format!("{role:?} is not a role of classes.json"));
+        for r in roles.iter().filter(|r| r.required && f.objects.get(&r.name).is_none()) {
+            out.push(format!("{} needs an object", r.name));
         }
         for t in &p.classes.texts {
             if f.texts.as_ref().and_then(|l| l.get(t)).is_none() {

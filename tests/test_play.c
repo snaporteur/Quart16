@@ -9,6 +9,7 @@
 #include "e_test.h"
 #include "e_engine.h"
 #include "e_play.h"
+#include "e_play_internal.h"
 #include "e_ai_internal.h"
 
 #include "city/data.c"
@@ -76,8 +77,9 @@ static const e_vehicle_type my_vehicle_types[MY_NVEHICLES] = {
 };
 
 static const e_actors_config my_actors = { my_actor_types, MY_NACTORS, MY_ACTORS,
-                                           MY_INTENT_WAVE };
-static const e_vehicles_config my_vehicles = { my_vehicle_types, MY_NVEHICLES, MY_VEHICLES };
+                                           MY_INTENT_WAVE, 0, NULL };
+static const e_vehicles_config my_vehicles = { my_vehicle_types, MY_NVEHICLES, MY_VEHICLES, 0,
+                                              NULL };
 
 static const uint8_t my_walkers[] = { MY_STROLLER, MY_HERO };
 static const uint8_t my_traffic_types[] = { MY_BUGGY, MY_TRUCK };
@@ -173,24 +175,32 @@ static const e_play_hooks my_hooks = { my_acted, my_done, &my };
 /* Everything init must refuse, then the real thing. */
 static void my_start_all(e_engine *e)
 {
-    static const e_actors_config no_types = { NULL, 1, 4, 0 };
-    static const e_actors_config too_many = { my_actor_types, MY_NACTORS, E_MAX_ACTORS + 1, 0 };
+    static const e_actors_config no_types = { NULL, 1, 4, 0, 0, NULL };
+    static const e_actors_config too_many = { my_actor_types, MY_NACTORS, E_MAX_ACTORS + 1, 0, 0,
+                                              NULL };
+    static const uint8_t no_such_type[] = { MY_HERO, MY_NACTORS };
+    static const e_type_pool bad_picks = { no_such_type, 2, MY_HERO, 1 };
+    static const e_type_pool bad_range = { NULL, 0, 1, MY_NACTORS };
+    static const e_actors_config bad_pool = { my_actor_types, MY_NACTORS, MY_ACTORS, 0, 1,
+                                              &bad_picks };
+    static const e_vehicles_config bad_cars = { my_vehicle_types, MY_NVEHICLES, MY_VEHICLES, 1,
+                                                &bad_range };
     static const e_vehicle_type long_type =
         MY_VEHICLE(E_FX(1), E_FX(4), E_FX(1), 10, 1);          /* half_l > 3 probes */
     static const e_vehicle_type fast_type =
         MY_VEHICLE(E_FX(1), E_FX(2), E_FX_FRAC(9, 10), 41, 1);  /* would tunnel */
-    static const e_vehicles_config too_long = { &long_type, 1, 4 };
-    static const e_vehicles_config too_fast = { &fast_type, 1, 4 };
+    static const e_vehicles_config too_long = { &long_type, 1, 4, 0, NULL };
+    static const e_vehicles_config too_fast = { &fast_type, 1, 4, 0, NULL };
     static const uint8_t unknown_type[] = { MY_NACTORS };
     static e_ai_config bad_ai;
     static e_traffic_config bad_traffic;
 
     my.refused = !e_vehicles_init(e, &my_vehicles) && !e_ai_init(e, &my_ai) &&
                  !e_ai_traffic_init(e, &my_traffic) && !e_actors_init(e, NULL) &&
-                 !e_actors_init(e, &no_types) && !e_actors_init(e, &too_many);
+                 !e_actors_init(e, &no_types) && !e_actors_init(e, &bad_pool) && !e_actors_init(e, &too_many);
     my.accepted = e_actors_init(e, &my_actors);
     my.refused &= !e_actors_init(e, &my_actors) && !e_vehicles_init(e, &too_long) &&
-                  !e_vehicles_init(e, &too_fast) && !e_ai_traffic_init(e, &my_traffic);
+                  !e_vehicles_init(e, &too_fast) && !e_vehicles_init(e, &bad_cars) && !e_ai_traffic_init(e, &my_traffic);
     if (my.start >= START_WALKERS) {
         bad_ai = my_ai;
         bad_ai.walker_types = unknown_type;
@@ -621,6 +631,41 @@ E_TEST(the_cameras_work_on_their_own)
     e_fly_cam_update(&fly, &fc, &in, E_FX_ONE);
     E_CHECK_EQ_INT(fly.yaw, E_ANGLE_QUARTER);
     E_CHECK_EQ_INT(fly.pitch, e_camera_clamp_pitch(E_ANGLE_QUARTER));
+}
+
+/* ------------------------------------------------------------------------- */
+/* Pools of types                                                            */
+/* ------------------------------------------------------------------------- */
+
+/* A pool is drawn from by weight, and a spawner may name one of its types. */
+E_TEST(pools_are_drawn_from_by_weight)
+{
+    static const uint8_t picks[] = { MY_BUGGY, MY_BUGGY, MY_BUGGY, MY_TRUCK };
+    static const e_type_pool pools[] = { { picks, 4, MY_BUGGY, 2 }, { NULL, 0, MY_BUGGY, 0 } };
+    e_engine *e = start(START_ALL);
+    int i, n[2] = { 0, 0 }, trucks = 0;
+    E_REQUIRE(e != NULL);
+    e_ai_clear(e);
+    E_REQUIRE(e_vehicle_count(e) == 0);
+    for (i = 0; i < 4000; i++) {
+        int t = e_play__pool_type(e, 1, pools, 2, 0, 0);
+        E_REQUIRE(t == MY_BUGGY || t == MY_TRUCK);
+        n[t == MY_TRUCK]++;
+    }
+    E_CHECK(n[1] > 850 && n[1] < 1150);             /* 1 in 4 */
+
+    /* With a buggy there, a buggy is drawn again once: 1 - 9/16 are trucks. */
+    E_REQUIRE(e_vehicle_spawn(e, MY_BUGGY, E_FX(30), E_FX(30), 0, 0) >= 0);
+    for (i = 0; i < 4000; i++) trucks += e_play__pool_type(e, 1, pools, 2, 0, 0) == MY_TRUCK;
+    E_CHECK(trucks > 1600 && trucks < 1900);
+
+    /* Chosen; out of the pool; an empty pool; no such pool; no pools. */
+    E_CHECK_EQ_INT(e_play__pool_type(e, 1, pools, 2, 0, 1), MY_BUGGY);
+    E_CHECK_EQ_INT(e_play__pool_type(e, 1, pools, 2, 0, 2), MY_TRUCK);
+    E_CHECK_EQ_INT(e_play__pool_type(e, 1, pools, 2, 0, 3), -1);
+    E_CHECK_EQ_INT(e_play__pool_type(e, 1, pools, 2, 1, 0), -1);
+    E_CHECK_EQ_INT(e_play__pool_type(e, 1, pools, 2, 2, 0), -1);
+    E_CHECK_EQ_INT(e_play__pool_type(e, 1, NULL, 0, MY_TRUCK, 0), MY_TRUCK);
 }
 
 /* ------------------------------------------------------------------------- */

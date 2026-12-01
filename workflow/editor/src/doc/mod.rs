@@ -43,6 +43,7 @@ pub enum Kind {
     Object,
     Gamestate,
     Material,
+    Profile,
     Texture,
 }
 
@@ -57,6 +58,8 @@ impl Kind {
             (".object.json", Kind::Object, ".object"),
             (".gamestate.json", Kind::Gamestate, ".gamestate"),
             (".material.json", Kind::Material, ".material"),
+            (".vehicle.json", Kind::Profile, ".vehicle"),
+            (".actor.json", Kind::Profile, ".actor"),
             (".png", Kind::Texture, ".png"),
         ] {
             if let Some(name) = file.strip_suffix(suffix).filter(|n| !n.is_empty()) {
@@ -209,6 +212,8 @@ pub mod tests {
         assert_eq!(of("car.object.json"), Some((Kind::Object, "car.object".into())));
         assert_eq!(of("a.gamestate.json"), Some((Kind::Gamestate, "a.gamestate".into())));
         assert_eq!(of("road.material.json"), Some((Kind::Material, "road.material".into())));
+        assert_eq!(of("sedan.vehicle.json"), Some((Kind::Profile, "sedan.vehicle".into())));
+        assert_eq!(of("walker.actor.json"), Some((Kind::Profile, "walker.actor".into())));
         assert_eq!(of("road.png"), Some((Kind::Texture, "road.png".into())));
         assert_eq!(of("project.json"), Some((Kind::Project, "Project Settings".into())));
         assert_eq!(of("classes.json"), None);

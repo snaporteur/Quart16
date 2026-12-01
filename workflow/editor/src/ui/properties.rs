@@ -33,6 +33,8 @@ pub struct Names {
     pub(super) gamestates: Vec<(String, Gamestate)>,
     pub(super) texts: Vec<String>,
     objects: Vec<String>,
+    /// The objects of the pools, by role.
+    pools: BTreeMap<String, Vec<String>>,
     cutscenes: Vec<String>,
     events: Vec<String>,
     /// The spawns and the loadgroups of each scene.
@@ -80,6 +82,10 @@ impl Names {
             .unwrap_or_default();
         if let Ok(m) = Merged::load(&p.path) {
             n.texts = m.texts.into_keys().collect();
+            for (role, given) in &m.objects.0 {
+                let list = given.items().iter().map(|i| i.object.clone()).collect();
+                n.pools.insert(role.clone(), list);
+            }
         }
         let objects = p.assets.iter().filter(|a| a.kind == AssetKind::Object);
         n.objects = objects.map(|a| a.name.clone()).collect();
@@ -287,6 +293,8 @@ impl Names {
             "cutscene" => self.cutscenes.clone(),
             "event" => self.events.clone(),
             "object" => self.objects.clone(),
+            // Of the pool the key `type` next to it names, which is given as the scene.
+            "pool_object" => self.pools.get(scene).cloned().unwrap_or_default(),
             "entity" => {
                 self.targets.iter().chain(&self.far).map(|t| t.0.clone()).collect::<Vec<_>>()
             }
@@ -732,7 +740,13 @@ impl Editor {
                 label(ui, name);
                 // A spawn is one of the scene the same entity names, else of its own.
                 let scene = f.i.keys.get("scene").and_then(Value::as_str).unwrap_or(&names.scene);
-                let scene = if key.ty == "spawn" { scene } else { &names.scene }.to_string();
+                let role = f.i.keys.get("type").and_then(Value::as_str).unwrap_or_default();
+                let scene = match key.ty.as_str() {
+                    "spawn" => scene,
+                    "pool_object" => role,
+                    _ => &names.scene,
+                };
+                let scene = scene.to_string();
                 let mut v =
                     f.i.keys.get(name).or(key.default.as_ref()).cloned().unwrap_or(Value::Null);
                 if typed(ui, name, &key.ty, &mut v, &names, &scene) || key.default.is_none() {

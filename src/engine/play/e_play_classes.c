@@ -110,15 +110,23 @@ static void spawn(e_engine *e, int ent)
     int index = -1;
     if (t->cls == E_CLASS_NPC_SPAWNER) {
         uint8_t ctrl = e_logic_key(e, ent, E_KEY_NPC_AI) ? E_CTRL_AI : E_CTRL_NONE;
+        const e_actors_config *cfg = e_engine_play(e)->actors->cfg;
+        int type;
         if (!count_free(e, 0)) evict_actor(e);
-        index = e_actor_spawn(e, (int)e_logic_key(e, ent, E_KEY_NPC_TYPE), t->pos[0], t->pos[2],
-                              t->yaw, ctrl, E_ACTOR_PERSISTENT);
+        if (!count_free(e, 0)) return;   /* nothing is drawn in vain */
+        type = e_play__pool_type(e, 0, cfg->pools, cfg->npools, (int)e_logic_key(e, ent, E_KEY_NPC_TYPE),
+                       (int)e_logic_key(e, ent, E_KEY_NPC_OBJECT));
+        index = e_actor_spawn(e, type, t->pos[0], t->pos[2], t->yaw, ctrl, E_ACTOR_PERSISTENT);
     } else {
         const e_vehicles *m = e_engine_play(e)->vehicles;
+        int type;
         if (m == NULL) return;
         if (!count_free(e, 1)) evict_vehicle(e, m->ops);
-        index = m->ops->spawn(e, (int)e_logic_key(e, ent, E_KEY_VEHICLE_TYPE), t->pos[0],
-                              t->pos[2], t->yaw, E_VEHICLE_PERSISTENT);
+        if (!count_free(e, 1)) return;
+        type = e_play__pool_type(e, 1, m->cfg->pools, m->cfg->npools,
+                       (int)e_logic_key(e, ent, E_KEY_VEHICLE_TYPE),
+                       (int)e_logic_key(e, ent, E_KEY_VEHICLE_OBJECT));
+        index = m->ops->spawn(e, type, t->pos[0], t->pos[2], t->yaw, E_VEHICLE_PERSISTENT);
     }
     if (index < 0) return;   /* full: again next frame */
     *value = index + 1;

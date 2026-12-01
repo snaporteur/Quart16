@@ -11,7 +11,7 @@
 //! [`project::ProjectFile`], [`material::Material`], [`object::Object`], [`cutscene::Cutscene`], [`logic::Gamestate`])
 //! and writes them back with [`mod@write`]; the compiler uses [`Sources`].
 //!
-//! One file per format: [`project`], [`material`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
+//! One file per format: [`project`], [`profile`], [`material`], [`scene`] (with the [`terrain`] grids stored as [`pgm`]
 //! images and its [`traffic`]), [`object`] (with its [`volume`]s and [`character`]) and [`cutscene`]; [`mod@file`]
 //! holds the rules they share.
 
@@ -30,6 +30,7 @@ pub mod logic;
 pub mod material;
 pub mod object;
 pub mod pgm;
+pub mod profile;
 pub mod project;
 pub mod scene;
 pub mod terrain;
@@ -48,6 +49,7 @@ use self::errors::Errors;
 use self::logic::{Classes, Gamestate};
 use self::material::Material;
 use self::object::{OBJECT_SUFFIX, Object};
+use self::profile::Profile;
 use self::project::{PROJECT_FILE, Project};
 use self::scene::{SCENE_SUFFIX, Scene, Spawn};
 
@@ -166,6 +168,8 @@ pub struct Sources {
     pub project: Project,
     /// Every material file, by name.
     pub materials: BTreeMap<String, Material>,
+    /// Every profile file: the vehicles by name, then the actors.
+    pub profiles: Vec<(String, Profile)>,
     /// The scenes to compile (the project's `scenes` list, else every file of `scenes/`), in
     /// alphabetical order: the scene index order.
     pub scenes: Vec<SceneSource>,
@@ -205,6 +209,7 @@ impl Sources {
         let loaded = errors.take(load_scenes(assets_dir, &project));
         let compiled = loaded.as_ref().map(|s| &s.0[..]).unwrap_or_default();
         let materials = errors.take(material::load_all(assets_dir));
+        let profiles = errors.take(profile::load_all(assets_dir));
         let objects = errors.take(load_objects(assets_dir, compiled));
         let cutscenes = match &loaded {
             Some((scenes, _)) => errors.take(cutscene::load_all(assets_dir, scenes)),
@@ -220,7 +225,8 @@ impl Sources {
         else {
             bail!("the project cannot be read");
         };
-        let (Some(classes), Some(gamestates), Some(materials)) = (classes, gamestates, materials)
+        let (Some(classes), Some(gamestates), Some(materials), Some(profiles)) =
+            (classes, gamestates, materials, profiles)
         else {
             bail!("the project cannot be read");
         };
@@ -239,6 +245,7 @@ impl Sources {
             assets_dir: assets_dir.to_path_buf(),
             project,
             materials,
+            profiles,
             scenes,
             start,
             at,

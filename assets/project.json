@@ -1,12 +1,25 @@
 {
   "format": "tinyengine.project",
-  "version": 3,
+  "version": 4,
   "scenes": ["city"],
   "start": "city",
   "gamestates": [],
   "objects": {
-    "player": "player", "pedestrian": "pedestrian", "corpse": "corpse", "car": "car",
-    "pistol": "pistol", "rifle": "rifle", "impact": "impact"
+    "player": "player",
+    "pedestrian": [
+      { "object": "pedestrian", "profile": "walker", "weight": 2 },
+      { "object": "pedestrian_green", "profile": "walker", "weight": 2 },
+      { "object": "jogger", "profile": "jogger" }
+    ],
+    "corpse": "corpse",
+    "car": [
+      { "object": "car", "profile": "sedan", "weight": 2 },
+      { "object": "car_red", "profile": "sport" },
+      { "object": "car_green", "profile": "sedan", "weight": 2 }
+    ],
+    "pistol": "pistol",
+    "rifle": "rifle",
+    "impact": "impact"
   },
   "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 },
   "font": {

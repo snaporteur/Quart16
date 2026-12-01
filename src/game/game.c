@@ -8,6 +8,7 @@
  * allocation. The controls and the frame order are listed in game.h.
  */
 #include "game.h"
+#include "data.h"
 
 #include <string.h>
 
@@ -223,8 +224,14 @@ void g_init(e_engine *e)
     int ok, player;
 
     g_engine = e;
-    ok = e_actors_init(e, &g_actors_config) && e_vehicles_init(e, &g_vehicles_config) &&
-         e_ai_init(e, &g_ai_config) && e_ai_traffic_init(e, &g_traffic_config);
+    ok = e_actors_init(e, &g_actors_config);
+#if DATA_POOL_CAR_COUNT > 0
+    ok = ok && e_vehicles_init(e, &g_vehicles_config);
+#endif
+    ok = ok && e_ai_init(e, &g_ai_config);
+#if DATA_POOL_CAR_COUNT > 0
+    ok = ok && e_ai_traffic_init(e, &g_traffic_config);
+#endif
     E_ASSERT(ok);
     (void)ok;
     e_play_set_listener(e, g_on_event, NULL);

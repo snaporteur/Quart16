@@ -19,14 +19,18 @@ recompiles changed assets.
 | Change the fog (start, end, colour, off) | `environment.fog` in `assets/scenes/city.scene.json` | rebuild |
 | Change the sky colour | `environment.sky` in the scene file | rebuild |
 | Change the sun or the ambient light of a scene | `environment.sun` of the scene (Map properties) | rebuild |
-| Change which object is the player, the car, a weapon… | `objects` in `assets/project.json` (Project Settings > Objects); a new role: `objects` in `classes.json`, then `DATA_OBJECT_<ROLE>` in `g_defs.c` | rebuild. Sizes and driving stay in `g_defs.h` |
+| Change which object is the player, a weapon, a corpse… | `objects` in `assets/project.json` (Project Settings > Objects); a new role: `objects` in `classes.json`, then `DATA_OBJECT_<ROLE>` in `g_defs.c` | rebuild |
+| Add a car or a pedestrian, change how often one comes | the pools `car` and `pedestrian` of `objects` in `assets/project.json` (Project Settings > Objects) | rebuild |
+| Add a pool | `objects` of `classes.json` (`vehicles` or `actors`), its value in the enum, then its types and its `e_type_pool` in `g_defs.c`, `G_POOL_*` in `g_defs.h`, the assert of `g_logic.c` | rebuild |
+| Change how types are drawn | `e_ai__pick` (`engine/play/e_ai_internal.h`), `e_play__pool_type` (`e_play_internal.h`) | rebuild, `test_play` |
+| Add a field to the profiles | the table in `workflow/formats/src/profile.rs`, then `G_CAR_TYPE` or `G_PEDESTRIAN_TYPE` in `g_defs.c`; every profile file | rebuild |
 | Start a gamestate | `gamestates` in `project.json` (global) or `start.gamestates` of a scene | rebuild |
 | Move the player spawn point | `spawns.start` in `assets/scenes/city.scene.json` (`yaw` in degrees counter-clockwise, 0 = north); `start` in `assets/project.json` names the scene and the spawn | rebuild |
-| Change walk, run and jump speeds, character size, health | `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h` | rebuild |
+| Change walk, run and jump speeds, character size, health | the player: `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h`; the pedestrians: `assets/profiles/*.actor.json` | rebuild |
 | Change the follow camera | `G_CAM_*` (on foot), `G_VEH_CAM_*` (driving) in `game/g_defs.h`; elevations, lag rates, clearance in `g_camera_config` (`game/g_defs.c`); a scene's distance: `camera` in its file | rebuild, `test_game` |
 | Change the camera on a dead player | `G_CAM_DEAD_FOCUS` in `g_defs.h` | rebuild |
-| Tune car handling and size | `G_VEH_*` in `g_defs.h` (limits: `e_vehicle.h`) | rebuild, `test_vehicle` |
-| Tune when a car hurts or kills | `G_VEH_CRUSH_SPEED`, `G_VEH_CRUSH_KILL_SPEED`, `G_VEH_CRUSH_DAMAGE` in `g_defs.h`; logic in `e_veh__crush` (`engine/play/e_vehicle.c`) | rebuild, `test_death` |
+| Tune car handling and size | `assets/profiles/*.vehicle.json` ([formats §3.2](formats.md#32-profile-files)); entering, leaving and the camera: `G_VEH_*` in `g_defs.h`. The tests use `tests/assets/profiles/` | rebuild |
+| Tune when a car hurts or kills | `crush_*` of its profile; logic in `e_veh__crush` (`engine/play/e_vehicle.c`) | rebuild, `test_death` |
 | Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_defs.h` | rebuild, `test_ai` |
 | Change the pool sizes | `G_MAX_CHARACTERS`, `G_MAX_VEHICLES` in `g_defs.h` | check `E_MAX_DYNAMIC` and the 1.5 KB assert in `game.c`, and the `numworks-size` target |
 | Tune corpses, flight and alerts | `G_AI_CORPSE_*`, `G_AI_*_ALARM_RADIUS`, `G_AI_ALERT_FLEE_TIME`, `G_AI_FLEE_*` in `g_defs.h`; `G_WPN_ALARM_RADIUS` in `g_weapon.h` for shots | rebuild |

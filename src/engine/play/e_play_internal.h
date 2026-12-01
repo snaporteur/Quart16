@@ -28,6 +28,8 @@ typedef struct e_ai_ops {
     void (*update)(e_engine *e, e_fx dt);
     int  (*order)(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, unsigned flags);
     int  (*order_state)(e_engine *e, int actor);
+    /* One of the n >= 1 entries of a list of actor (vehicle) types. */
+    int  (*pick)(e_engine *e, int vehicles, const uint8_t *list, int n);
 } e_ai_ops;
 
 /* The actor module (persistent arena). */
@@ -68,6 +70,23 @@ e_play *e_engine_play(e_engine *e);
  * Unused indices are -1. */
 void e_play__emit(e_engine *e, int kind, int actor, int other, int vehicle, int32_t value);
 
+/* 1 when the pools of a configuration only name types it has. */
+static E_INLINE int e_play__pools_ok(const e_type_pool *pools, int npools, int ntypes)
+{
+    int i, k;
+    if (pools == NULL) return npools == 0;
+    for (i = 0; i < npools; i++) {
+        if (pools[i].first + pools[i].count > ntypes ||
+            (pools[i].npicks > 0 && pools[i].picks == NULL)) {
+            return 0;
+        }
+        for (k = 0; k < pools[i].npicks; k++) {
+            if (pools[i].picks[k] >= ntypes) return 0;
+        }
+    }
+    return 1;
+}
+
 /* The number of actor and vehicle slots, 0 without the module. */
 static E_INLINE int e_play__nactors(const e_play *p)
 {
@@ -89,6 +108,21 @@ static E_INLINE const e_vehicle_type *e_play__vehicle_type(const e_vehicles *m,
                                                            const e_vehicle *v)
 {
     return &m->cfg->types[v->type];
+}
+
+/* The type to spawn: `key` is a pool of the configuration, or without pools the
+ * type itself, and `object` 1 + a place in the pool, or 0 to draw. -1 for none. */
+static E_INLINE int e_play__pool_type(e_engine *e, int vehicles, const e_type_pool *pools,
+                                      int npools, int key, int object)
+{
+    const e_play *p = e_engine_play(e);
+    if (pools == NULL) return key;
+    if (key < 0 || key >= npools) return -1;
+    pools += key;
+    if (object > 0) return object <= pools->count ? pools->first + object - 1 : -1;
+    if (pools->npicks == 0) return -1;
+    return p->ai_ops != NULL ? p->ai_ops->pick(e, vehicles, pools->picks, pools->npicks)
+                             : pools->picks[0];
 }
 
 #endif /* E_PLAY_INTERNAL_H */

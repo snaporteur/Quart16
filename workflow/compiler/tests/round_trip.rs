@@ -11,6 +11,7 @@ use tinyengine_compiler::source::cutscene::{CUTSCENE_SUFFIX, Cutscene};
 use tinyengine_compiler::source::logic::{GAMESTATE_SUFFIX, Gamestate};
 use tinyengine_compiler::source::material::{MATERIAL_SUFFIX, Material};
 use tinyengine_compiler::source::object::{OBJECT_SUFFIX, Object};
+use tinyengine_compiler::source::profile::{Profile, ProfileKind};
 use tinyengine_compiler::source::project::ProjectFile;
 use tinyengine_compiler::source::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
 use tinyengine_compiler::source::terrain::TerrainGrids;
@@ -86,7 +87,7 @@ fn rewritten_files_compile_to_the_same_c() {
     copy(&assets, tmp.path());
     let mut list = Vec::new();
     files(tmp.path(), &mut list);
-    let mut kinds = [0; 7];
+    let mut kinds = [0; 8];
     for p in &list {
         let name = p.file_name().unwrap().to_str().unwrap();
         let ends = |s: &str| name.ends_with(s);
@@ -111,6 +112,9 @@ fn rewritten_files_compile_to_the_same_c() {
         } else if ends(MATERIAL_SUFFIX) {
             rewrite(p, Material::read);
             6
+        } else if ProfileKind::ALL.iter().any(|k| ends(k.suffix())) {
+            rewrite(p, Profile::read);
+            7
         } else {
             // classes.json is not written by any tool; the rest is not JSON.
             assert!(name == "classes.json" || !ends(".json"), "{name} is not covered");

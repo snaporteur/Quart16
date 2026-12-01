@@ -88,18 +88,26 @@ Common rules:
 | `DATA_CLASS_*`, `DATA_IN_*`, `DATA_OUT_*`, `DATA_KEY_<CLASS>_<KEY>`, `DATA_<ENUM>_*`, `DATA_STATE_*` | `classes.json` |
 | `DATA_ENT_<SCENE>_<ID>`, `DATA_GROUP_<SCENE>_<NAME>` | entities with a state, loadgroups |
 | `DATA_GAMESTATE_*`, `DATA_GS_STATE_<G>_<STATE>`, `DATA_VAR_<G>_*`, `DATA_FLAG_*`, `DATA_RESULT_<G>_*` | gamestates |
-| `DATA_OBJECT_<ROLE>` | the prefab of each role of `classes.json`, `E_NO_PREFAB` without object |
+| `DATA_OBJECT_<ROLE>` | the prefab of each role of `classes.json` that takes one object, `E_NO_PREFAB` without |
+| `DATA_POOL_<ROLE>(X)`, `_PICKS(X)`, `_COUNT` | the pools: `X(OBJECT, prefab, PROFILE)` per object, `X(index)` as many times as it weighs, the number of objects |
+| `DATA_VEHICLE_PROFILE_<NAME>_<FIELD>`, `DATA_ACTOR_PROFILE_<NAME>_<FIELD>` | the profiles (§3.2) |
 | `DATA_INTRO_CUTSCENE` | `start.cutscene` of the start scene, when set |
 
 ## 3. Project file
 
 ```json
 {
-  "format": "tinyengine.project", "version": 3,
+  "format": "tinyengine.project", "version": 4,
   "start": "city",
   "scenes": ["city"],
   "gamestates": [],
-  "objects": { "player": "player", "pedestrian": "pedestrian", "car": "car" },
+  "objects": {
+    "player": "player",
+    "car": [
+      { "object": "car", "profile": "sedan", "weight": 2 },
+      { "object": "car_red", "profile": "sport" }
+    ]
+  },
   "budget": { "flash_kb": 512, "max_tris_per_object": 256, "max_verts_per_object": 512 },
   "font":  { "image": "default", "glyph": [6, 9], "chars": " !?ABC…abc…éèàç…" },
   "texts": { "hud_health": "Vie", "weapon_pistol": "Pistolet" }
@@ -108,8 +116,13 @@ Common rules:
 
 - `start`: the scene the game starts in. Where in it, its intro and its light belong to the scene
   (§4).
-- `objects`: the object of each **role** of `classes.json` (§9.3), by name. `player` is always
-  required.
+- `objects`: what each **role** of `classes.json` (§9.3) is given: the name of one object, or for a
+  role that is a **pool** a list (at most 32, possibly empty) of objects the game draws from.
+  `player` is always required. Of each object of a pool:
+  - `object`: its name, once in the pool;
+  - `profile`: how it behaves (§3.2), by name;
+  - `weight` (1 to 16, default 1; at most 255 in all): how often it is drawn. A type that is already
+    in the world is drawn again, once, so the rare ones come a little more often than they weigh.
 - `gamestates` (optional): the **global** gamestates, started with the game whatever its start
   scene, side by side (§10). With those of the start scene (§4), at most 4.
 - `scenes`: the list of scenes to compile (default: every file of `scenes/`); the start scene
@@ -142,6 +155,24 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
   and materials share one palette of 256 colours.
 - The names of materials have no meaning: where cars and pedestrians go is in files of the scene
   (§4.1, §4.3).
+
+### 3.2 Profile files
+
+`<name>.vehicle.json` and `<name>.actor.json`, in any folder (`profiles/` by default): how the objects
+of a pool behave. Every field is required; the table of fields is in `workflow/formats/src/profile.rs`,
+and their meaning in `e_vehicle.h` and `e_actor.h` (metres, m/s, m/s²).
+
+- Vehicle (`"format": "tinyengine.vehicle"`): `half_w`, `half_l`, `height`, `probe_half`,
+  `max_speed`, `max_reverse`, `accel`, `brake`, `rev_accel`, `roll`, `drag`, `steer_rate`, `turn_radius`
+  (metres), `yaw_rate_max` (degrees/s), `bounce`, `crush_speed`, `crush_kill_speed`, `crush_damage`.
+  The limits are those of `e_vehicles_init`: `half_w` ≤ `half_l` ≤ 3 × `probe_half`, `probe_half` in
+  1/16 m to `half_w`, at most 40 m/s.
+- Actor (`"tinyengine.actor"`): `half_w`, `height`, `head`, `corpse_length`, `walk_speed`,
+  `run_factor`, `accel`, `jump_speed`, `turn_rate` (degrees/s), `max_health` (1 to 255), and an
+  optional `corpse`, an object instead of the game's.
+
+Every profile compiles to `DATA_*_PROFILE_*` constants, whether a pool uses it or not: they cost no
+flash until the game uses them.
 
 ## 4. Scene file
 
@@ -661,8 +692,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `trigger_once` | | | `OnTrigger`, `OnStartTouch` |
 | `func_button` | `once` | `Press` | `OnPressed` (USE in its zone) |
 | `prop_dynamic` | `hidden`, `solid` | `Show`, `Hide`, `EnableCollision`, `DisableCollision` | |
-| `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived` |
-| `vehicle_spawner` | `type`, `auto` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
+| `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm`, `object` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived` |
+| `vehicle_spawner` | `type`, `auto`, `object` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
 | `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
 | `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
@@ -673,7 +704,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 { "format": "tinyengine.classes", "version": 1,
   "enums": { "actor_type": ["player", "pedestrian"], "vehicle_type": ["car"] },
   "state_data": { "objective": "text", "marker": "entity" },
-  "objects": { "player": "required", "car": "optional" },
+  "objects": { "player": "required", "corpse": "optional", "car": "vehicles" },
   "texts": ["hud_health"],
   "classes": [
     { "name": "game_text", "value": true,
@@ -682,14 +713,16 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 ```
 
 - Types: `none`, `int`, `fixed` (seconds, metres), `bool`, `text`, `scene`, `spawn` (of the scene the
-  key `scene` names, else its own), `entity`, `group`, `cutscene`, `event`, `object`, `enum:<name>`.
+  key `scene` names, else its own), `entity`, `group`, `cutscene`, `event`, `object`, `enum:<name>`,
+  `pool_object` (an object of the pool the key `type` names; empty: one is drawn).
   An input type ending with `?` may have no parameter (0). A key without `default` is required.
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
 - A class with an engine class's name adds to it. The enums name the game's C types, in order
-  (the demo asserts that they match).
+  (the demo asserts that they match). Those of `actor_type` and `vehicle_type` are pools, or the player.
 
-`objects` lists the roles the game's code gives to objects of the project (§3), `required` or
-`optional`; a vehicle whose role has no object cannot be placed. `texts` lists the texts the code
+`objects` lists the roles the game's code gives to objects of the project (§3): `required` or
+`optional` for one object, `vehicles` or `actors` for a pool with profiles of that kind, which may be
+empty; a vehicle whose pool is empty cannot be placed. `texts` lists the texts the code
 names: the project must have them.
 
 ### 9.4 Loadgroups

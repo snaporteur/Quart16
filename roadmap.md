@@ -24,16 +24,15 @@ Known limits of the editor:
 
 - Renames are not followed everywhere: a cutscene in other scenes, an animation in cutscenes, names
   in another main gamestate, and nothing in C. A loadgroup cannot be renamed.
-- The collision size and the driving of a car are constants of `src/game/g_defs.h`: another object for
-  the role `car` changes its look only (types in JSON, below).
 - The materials are to be simplified (the owner, 2026-11-30).
 - Painting the faces of blocks takes a click per face. The far mesh of an object is not edited.
 
 ## Types in JSON
 
-Actor and vehicle types (`e_actor_type`, `e_vehicle_type`) are `const` structs written in C
-(`src/game/g_defs.c`). Define them in asset files instead, compiled to the same tables, with
-the vehicle limits checked by the compiler.
+The cars and the pedestrians have profiles ([formats §3.2](docs/formats.md#32-profile-files)). Still in C
+(`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations; and the
+weapons (`g_weapon.c`). Not done: pools per scene or zone, pools of weapons, buses and trucks (the
+traffic is tuned for the size of the car).
 
 ## Measurements on the calculators
 

@@ -1185,16 +1185,32 @@ fn the_project_gives_objects_to_the_roles() {
     let roles = |f: fn(&mut Value)| sample_edited("project.json", f);
     let h = |c: &Compiled| emit_c::emit_data_h(&c.game).unwrap();
     let c = roles(|p| {
-        p["objects"] = json!({ "player": "player", "car": "block_low" });
+        p["objects"] = json!({ "player": "player", "car": [
+            { "object": "block_low", "profile": "sedan", "weight": 2 },
+            { "object": "car", "profile": "sedan" }] });
     });
     let c = c.unwrap();
     assert!(h(&c).contains("#define DATA_OBJECT_PLAYER 11\n"));
-    assert!(h(&c).contains("#define DATA_OBJECT_CAR 1\n"));
+    assert!(!h(&c).contains("DATA_OBJECT_CAR"));
+    let pool =
+        "#define DATA_POOL_CAR(X)  \\\n    X(BLOCK_LOW, 1, SEDAN) \\\n    X(CAR, 5, SEDAN)\n";
+    assert!(h(&c).contains(pool), "{}", h(&c));
+    let picks = "#define DATA_POOL_CAR_PICKS(X)  \\\n    X(0) X(0) \\\n    X(1)\n";
+    assert!(h(&c).contains(picks), "{}", h(&c));
+    assert!(h(&c).contains("#define DATA_POOL_CAR_COUNT 2\n"));
+    assert!(h(&c).contains("#define DATA_POOL_PEDESTRIAN_COUNT 0\n"));
+    assert!(h(&c).contains("#define DATA_VEHICLE_PROFILE_SEDAN_MAX_SPEED 917504\n"));
+    assert!(h(&c).contains("#define DATA_ACTOR_PROFILE_WALKER_CORPSE 65535\n"));
     assert!(h(&c).contains("#define DATA_OBJECT_PISTOL 0xFFFFu\n"));
     for (bad, what) in [
         (roles(|p| p["objects"]["player"] = json!("nobody")), "not an object"),
         (roles(|p| p["objects"]["boat"] = json!("car")), "not a role"),
         (roles(|p| p["objects"] = json!({})), "\"player\" has no object"),
+        (roles(|p| p["objects"]["car"] = json!("car")), "takes a list"),
+        (roles(|p| p["objects"]["pistol"] = json!([])), "takes one object"),
+        (roles(|p| p["objects"]["car"][0]["object"] = json!("boat")), "not an object"),
+        (roles(|p| p["objects"]["car"][0]["profile"] = json!("walker")), "walker.vehicle.json"),
+        (roles(|p| p["objects"]["car"][0]["weight"] = json!(0)), "weight 0"),
         (roles(|p| p["texts"] = json!({ "a": "b" })), "is missing"),
     ] {
         let e = error(bad);
@@ -1209,6 +1225,29 @@ fn the_project_gives_objects_to_the_roles() {
     });
     let e = error(compile_with(&tmp, &small()));
     assert!(e.contains("has the role \"car\""), "{e}");
+}
+
+#[test]
+fn a_spawner_may_choose_an_object_of_its_pool() {
+    let spawner = |class: &str, ty: &str, object: &str| {
+        let (class, ty, object) = (class.to_string(), ty.to_string(), object.to_string());
+        sample_edited("scenes/test.scene.json", move |s| {
+            s["entities"].as_array_mut().unwrap().push(json!({
+                "id": "v", "class": class, "pos": [31, 0, 24],
+                "keys": { "type": ty, "object": object } }));
+        })
+    };
+    let keys = |c: Compiled| c.game.logic.keys;
+    let (any, car) =
+        (spawner("vehicle_spawner", "car", ""), spawner("vehicle_spawner", "car", "car"));
+    let (any, car) = (keys(any.unwrap()), keys(car.unwrap()));
+    let differ: Vec<_> = any.iter().zip(&car).filter(|k| k.0 != k.1).collect();
+    assert_eq!(differ, [(&0, &1)]);
+    let e = error(spawner("vehicle_spawner", "car", "pistol"));
+    assert!(e.contains("not an object of the pool"), "{e}");
+    let e = error(spawner("npc_spawner", "player", "player"));
+    assert!(e.contains("is not a pool"), "{e}");
+    spawner("npc_spawner", "pedestrian", "pedestrian").unwrap();
 }
 
 #[test]

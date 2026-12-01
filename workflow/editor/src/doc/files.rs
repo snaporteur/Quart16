@@ -10,6 +10,7 @@ use tinyengine_formats::file::check_name;
 use tinyengine_formats::logic::Gamestate;
 use tinyengine_formats::material::{Material, NO_MATERIAL};
 use tinyengine_formats::object::{OBJECT_SUFFIX, Object};
+use tinyengine_formats::profile::{Profile, ProfileKind};
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GroupFile, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
@@ -72,7 +73,12 @@ fn each_file(
     for (_, path) in p.files(AssetKind::Material) {
         file!(path, Material::read, refs::material_file);
     }
-    file!(p.path.clone(), ProjectFile::read, refs::project);
+    for kind in ProfileKind::ALL {
+        for (_, path) in p.files(AssetKind::Profile(kind)) {
+            file!(path, Profile::read, refs::profile);
+        }
+    }
+    file!(p.path.clone(), ProjectFile::read, |c, f| refs::project(c, &p.classes, f));
     if save {
         for (path, text) in texts {
             write::save_bytes(&path, text.as_bytes())?;
@@ -307,6 +313,7 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
             write::save(&path, &file)
         }
         AssetKind::Material => write::save(&path, &Material::flat(NEW_COLOR)),
+        AssetKind::Profile(kind) => write::save(&path, &Profile::new(kind)),
         AssetKind::Texture | AssetKind::Cutscene | AssetKind::Text => {
             bail!("a {} is not created from nothing", asset.kind.singular())
         }
@@ -377,7 +384,9 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
     let path = dir.join("project.json");
     write::save(&path, &file)?;
     let mut p = Project::open(&path)?;
-    for name in ["scenes", "objects", "materials", "textures", "gamestates", "cutscenes"] {
+    for name in
+        ["scenes", "objects", "materials", "textures", "gamestates", "cutscenes", "profiles"]
+    {
         create_folder(&p, &p.dir.clone(), name)?;
         p.rescan()?;
     }
@@ -561,6 +570,9 @@ mod tests {
             (AssetKind::Text, "obj_goal", "obj_goalx"),
             (AssetKind::Material, "concrete", "concretex"),
             (AssetKind::Material, "lamp_light", "lamp_lightx"),
+            (AssetKind::Profile(ProfileKind::Vehicle), "sedan", "sedanx"),
+            (AssetKind::Profile(ProfileKind::Actor), "walker", "walkerx"),
+            (AssetKind::Object, "car", "carx"),
         ] {
             let (_t, dir) = assets();
             let p = Project::open(&dir.join("project.json")).unwrap();
@@ -619,6 +631,8 @@ mod tests {
             (AssetKind::Object, "fresh"),
             (AssetKind::Gamestate, "fresh"),
             (AssetKind::Material, "fresh"),
+            (AssetKind::Profile(ProfileKind::Vehicle), "fresh"),
+            (AssetKind::Profile(ProfileKind::Actor), "fresh"),
         ] {
             create(&p, &asset(kind, name), "grass").unwrap();
             assert!(create(&p, &asset(kind, name), "grass").is_err());

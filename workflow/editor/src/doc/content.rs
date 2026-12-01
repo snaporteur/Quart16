@@ -11,6 +11,7 @@ use tinyengine_formats::cutscene::{CUTSCENE_SUFFIX, Cutscene};
 use tinyengine_formats::file::scan;
 use tinyengine_formats::material::Material;
 use tinyengine_formats::object::{OBJECT_SUFFIX, Object};
+use tinyengine_formats::profile::Profile;
 use tinyengine_formats::project::ProjectFile;
 use tinyengine_formats::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
 use tinyengine_formats::terrain::TerrainGrids;
@@ -115,6 +116,7 @@ pub enum Content {
     Object(Object),
     Gamestate(Gamestates),
     Material(Material),
+    Profile(Profile),
     Texture(Image),
 }
 
@@ -164,6 +166,7 @@ impl Content {
             Kind::Object => Self::Object(Object::read(path)?),
             Kind::Gamestate => Self::Gamestate(Gamestates::load(path)?),
             Kind::Material => Self::Material(Material::read(path)?),
+            Kind::Profile => Self::Profile(Profile::read(path)?),
             Kind::Texture => Self::Texture(Image::load(path)?),
             Kind::Scene => {
                 let file = SceneFile::read(path)?;
@@ -201,6 +204,7 @@ impl Content {
             (Self::Project(a), Self::Project(b)) => save_json(path, a, Some(b)),
             (Self::Object(a), Self::Object(b)) => save_json(path, a, Some(b)),
             (Self::Material(a), Self::Material(b)) => save_json(path, a, Some(b)),
+            (Self::Profile(a), Self::Profile(b)) => save_json(path, a, Some(b)),
             (Self::Gamestate(a), Self::Gamestate(b)) => {
                 for (name, g) in &a.files {
                     let old = b.get(name);

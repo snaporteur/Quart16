@@ -87,8 +87,12 @@ pub struct IrGame {
     /// Terrain materials of every scene (for `data.h` names; cells store the material).
     pub grounds: Vec<IrGround>,
     pub player_prefab: u16,
-    /// The prefab of each role of `classes.json` (`DATA_OBJECT_<ROLE>`).
+    /// The prefab of each role of `classes.json` that takes one (`DATA_OBJECT_<ROLE>`).
     pub roles: Vec<(String, Option<u16>)>,
+    /// The pools, one per other role (`DATA_POOL_<ROLE>`).
+    pub pools: Vec<IrPool>,
+    /// `DATA_<KIND>_PROFILE_<NAME>_<FIELD>`.
+    pub profiles: Vec<IrProfile>,
     /// The project's font, if it names one.
     pub font: Option<IrFont>,
     /// `(name, text)` in alphabetical order (`DATA_TEXT_<NAME>`).
@@ -105,6 +109,35 @@ pub struct IrGame {
     pub scenes: Vec<IrScene>,
     /// Index of the start scene (`g_game_data`).
     pub start: usize,
+}
+
+/// `E_NO_PREFAB`.
+pub const NO_PREFAB: u16 = 0xFFFF;
+
+/// The objects a role draws from.
+#[derive(Debug, Clone)]
+pub struct IrPool {
+    pub name: String,
+    pub items: Vec<IrPoolItem>,
+}
+
+/// An object of a pool.
+#[derive(Debug, Clone)]
+pub struct IrPoolItem {
+    pub object: String,
+    pub prefab: u16,
+    pub profile: String,
+    /// Times it is listed in the pool's picks.
+    pub weight: u32,
+}
+
+/// The numbers of a profile, for the code of the game.
+#[derive(Debug, Clone)]
+pub struct IrProfile {
+    /// `VEHICLE` or `ACTOR`.
+    pub kind: &'static str,
+    pub name: String,
+    pub values: Vec<(String, i32)>,
 }
 
 impl IrGame {

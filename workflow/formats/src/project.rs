@@ -16,7 +16,83 @@ pub const PROJECT_FORMAT: &str = "tinyengine.project";
 pub const PROJECT_FILE: &str = "project.json";
 
 /// Version of the project format.
-pub const PROJECT_VERSION: u32 = 3;
+pub const PROJECT_VERSION: u32 = 4;
+
+/// Most objects of one pool.
+pub const MAX_POOL: usize = 32;
+
+/// Most an object of a pool can weigh: it is listed that many times.
+pub const MAX_WEIGHT: u32 = 16;
+
+/// Most the objects of a pool can weigh together (the lists of types are counted in a
+/// `uint8_t`).
+pub const MAX_POOL_WEIGHT: u32 = 255;
+
+/// What a role is given: one object, or a pool the game draws from.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum RoleObjects {
+    One(String),
+    Pool(Vec<PoolItem>),
+}
+
+/// An object of a pool.
+#[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+pub struct PoolItem {
+    pub object: String,
+    /// How it behaves: the name of a profile of the pool's kind.
+    pub profile: String,
+    /// How often it is drawn, against the others.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub weight: u32,
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
+impl RoleObjects {
+    /// The only object, unless it is a pool.
+    pub fn object(&self) -> Option<&str> {
+        match self {
+            Self::One(o) => Some(o),
+            Self::Pool(_) => None,
+        }
+    }
+
+    /// The objects of the pool; none of a single object.
+    pub fn items(&self) -> &[PoolItem] {
+        match self {
+            Self::One(_) => &[],
+            Self::Pool(l) => l,
+        }
+    }
+
+    fn check(&self) -> Result<()> {
+        let items = self.items();
+        if items.len() > MAX_POOL {
+            bail!("{} objects, more than {MAX_POOL}", items.len());
+        }
+        for (k, i) in items.iter().enumerate() {
+            if !(1..=MAX_WEIGHT).contains(&i.weight) {
+                bail!("{:?}: weight {} is not in 1..={MAX_WEIGHT}", i.object, i.weight);
+            }
+            if items[..k].iter().any(|o| o.object == i.object) {
+                bail!("{:?} is there twice", i.object);
+            }
+        }
+        let sum: u32 = items.iter().map(|i| i.weight).sum();
+        if sum > MAX_POOL_WEIGHT {
+            bail!("the weights add up to {sum}, more than {MAX_POOL_WEIGHT}");
+        }
+        Ok(())
+    }
+}
 
 /// A checked project.
 #[derive(Debug, Clone, Deserialize)]
@@ -31,9 +107,9 @@ pub struct Project {
     /// The global gamestates: started with the game, side by side, whatever its start scene.
     #[serde(default)]
     pub gamestates: Vec<String>,
-    /// The object of each role of `classes.json`.
+    /// The object, or the pool, of each role of `classes.json`.
     #[serde(default)]
-    pub objects: Ordered<String>,
+    pub objects: Ordered<RoleObjects>,
     #[serde(default)]
     pub budget: Budget,
     /// The bitmap font of the text the game draws; needed by `texts`.
@@ -56,7 +132,7 @@ pub struct ProjectFile {
     pub gamestates: Vec<String>,
     /// In the order of the file.
     #[serde(default, skip_serializing_if = "Ordered::is_empty")]
-    pub objects: Ordered<String>,
+    pub objects: Ordered<RoleObjects>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub budget: Option<Budget>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -141,6 +217,9 @@ impl Project {
     fn validate(&self) -> Result<()> {
         check_version(&self.format, self.version, PROJECT_FORMAT, PROJECT_VERSION)?;
         check_name(&self.start).context("start")?;
+        for (role, o) in &self.objects.0 {
+            o.check().with_context(|| format!("project objects: {role}"))?;
+        }
         for name in self.texts.keys() {
             check_name(name).with_context(|| format!("text {name:?}"))?;
         }
@@ -148,5 +227,36 @@ impl Project {
             bail!("`texts` needs a `font`");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pools_are_checked() {
+        let check = |objects: &str| {
+            let text = format!(
+                r#"{{"format":"tinyengine.project","version":4,"start":"a","objects":{objects}}}"#
+            );
+            let f: ProjectFile = serde_json::from_str(&text)?;
+            f.check()
+        };
+        let p = check(r#"{"player":"p","car":[{"object":"c","profile":"s","weight":3}]}"#).unwrap();
+        assert_eq!(p.objects.get("player").unwrap().object(), Some("p"));
+        assert_eq!(p.objects.get("car").unwrap().items()[0].weight, 3);
+        assert!(check(r#"{"car":[]}"#).is_ok(), "a pool may be empty");
+        let c = r#"{"object":"c","profile":"s"}"#;
+        for (bad, why) in [
+            (r#"{"car":[{"object":"c","profile":"s","weight":0}]}"#.to_string(), "weight 0"),
+            (r#"{"car":[{"object":"c","profile":"s","weight":17}]}"#.to_string(), "weight 17"),
+            (format!(r#"{{"car":[{c},{c}]}}"#), "twice"),
+            (r#"{"car":[{"object":"c"}]}"#.to_string(), "RoleObjects"),
+            (format!(r#"{{"car":[{}]}}"#, vec![c; 33].join(",")), "more than 32"),
+        ] {
+            let e = format!("{:#}", check(&bad).unwrap_err());
+            assert!(e.contains(why), "{e}");
+        }
     }
 }

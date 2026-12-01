@@ -8,6 +8,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
 use super::file::{Ordered, check_header, check_name, read_json};
+use super::profile::ProfileKind;
 use super::tree::find;
 
 /// The classes of the engine, in the order of `E_CLASS_*` (the file `e_assets.h` refers to).
@@ -80,6 +81,19 @@ struct GameFile {
     classes: Vec<Class>,
 }
 
+/// The role every game gives to an object.
+pub const PLAYER_ROLE: &str = "player";
+
+/// What the C code wants objects of the project for.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ObjectRole {
+    pub name: String,
+    /// It must have an object.
+    pub required: bool,
+    /// It takes a pool of objects, with profiles of this kind, instead of one.
+    pub pool: Option<ProfileKind>,
+}
+
 /// Every class, with the numbers of the inputs and outputs.
 #[derive(Debug, Clone, Default)]
 pub struct Classes {
@@ -92,8 +106,8 @@ pub struct Classes {
     pub enums: Ordered<Vec<String>>,
     /// The keys of the `data` of states and machines, with their types.
     pub state_data: Ordered<String>,
-    /// The roles the C code gives to objects of the project, and whether one is required.
-    pub objects: Vec<(String, bool)>,
+    /// The roles the C code gives to objects of the project, in the order of the file.
+    pub objects: Vec<ObjectRole>,
     /// The texts the C code names: the project must have them.
     pub texts: Vec<String>,
 }
@@ -137,10 +151,18 @@ impl Classes {
         c.state_data = game.state_data;
         for (role, need) in game.objects.0 {
             check_name(&role).context("objects")?;
-            match need.as_str() {
-                "required" | "optional" => c.objects.push((role, need == "required")),
-                _ => bail!("objects: {role:?} must be \"required\" or \"optional\""),
+            let pool = match need.as_str() {
+                "required" | "optional" => None,
+                "vehicles" => Some(ProfileKind::Vehicle),
+                "actors" => Some(ProfileKind::Actor),
+                _ => bail!(
+                    "objects: {role:?} must be \"required\", \"optional\", \"vehicles\" or \"actors\""
+                ),
+            };
+            if pool.is_some() && role == PLAYER_ROLE {
+                bail!("objects: {role:?} cannot be a pool");
             }
+            c.objects.push(ObjectRole { name: role, required: need == "required", pool });
         }
         c.texts = game.texts;
         for mut class in game.classes {
@@ -176,6 +198,16 @@ impl Classes {
             bail!("more than 255 classes, inputs or outputs");
         }
         Ok(c)
+    }
+
+    /// The roles, with the player's even when the file does not list it.
+    pub fn roles(&self) -> Vec<ObjectRole> {
+        let mut all = self.objects.clone();
+        if all.iter().all(|r| r.name != PLAYER_ROLE) {
+            let player = ObjectRole { name: PLAYER_ROLE.into(), required: true, pool: None };
+            all.insert(0, player);
+        }
+        all
     }
 
     pub fn find(&self, name: &str) -> Result<(u8, &Class)> {

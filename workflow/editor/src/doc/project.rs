@@ -10,6 +10,7 @@ use tinyengine_formats::file::scan;
 use tinyengine_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
 use tinyengine_formats::material::{MATERIAL_SUFFIX, Material};
 use tinyengine_formats::object::OBJECT_SUFFIX;
+use tinyengine_formats::profile::ProfileKind;
 use tinyengine_formats::project::{PROJECT_FILE, Project as Merged};
 use tinyengine_formats::scene::SCENE_SUFFIX;
 use tinyengine_formats::tree::{self, FOLDER_FILE, FONTS, FolderFile, TEXTURE_SUFFIX, scan_all};
@@ -25,18 +26,22 @@ pub enum AssetKind {
     Texture,
     Gamestate,
     Cutscene,
+    /// How the vehicles, or the actors, of a pool behave.
+    Profile(ProfileKind),
     /// A text of the project file, shown by the Project Settings only.
     Text,
 }
 
 impl AssetKind {
-    pub const ALL: [AssetKind; 6] = [
+    pub const ALL: [AssetKind; 8] = [
         AssetKind::Scene,
         AssetKind::Object,
         AssetKind::Material,
         AssetKind::Texture,
         AssetKind::Gamestate,
         AssetKind::Cutscene,
+        AssetKind::Profile(ProfileKind::Vehicle),
+        AssetKind::Profile(ProfileKind::Actor),
     ];
 
     pub fn singular(self) -> &'static str {
@@ -47,6 +52,8 @@ impl AssetKind {
             AssetKind::Texture => "texture",
             AssetKind::Gamestate => "gamestate",
             AssetKind::Cutscene => "cutscene",
+            AssetKind::Profile(ProfileKind::Vehicle) => "vehicle profile",
+            AssetKind::Profile(ProfileKind::Actor) => "actor profile",
             AssetKind::Text => "text",
         }
     }
@@ -60,6 +67,7 @@ impl AssetKind {
             AssetKind::Gamestate => Some(("gamestates", GAMESTATE_SUFFIX)),
             AssetKind::Cutscene => Some(("cutscenes", CUTSCENE_SUFFIX)),
             AssetKind::Material => Some(("materials", MATERIAL_SUFFIX)),
+            AssetKind::Profile(k) => Some(("profiles", k.suffix())),
             AssetKind::Text => None,
         }
     }

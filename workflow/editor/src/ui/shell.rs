@@ -465,6 +465,9 @@ impl Editor {
         if kind == Kind::Material {
             return self.material_editor(ui, id, area);
         }
+        if kind == Kind::Profile {
+            return self.profile_editor(ui, id, area);
+        }
         if kind == Kind::Project {
             return self.project_editor(ui, id, area, input, out);
         }

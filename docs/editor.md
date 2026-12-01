@@ -358,13 +358,14 @@ left; what the compiler would refuse of the file shows at the top.
 | Section | Content |
 |---|---|
 | Game | start scene, the scenes of the game, the global gamestates |
-| Objects | the object of each role of `classes.json` |
+| Objects | the object of each role of `classes.json`; for a pool, its objects with their profile and their weight, and the share of each |
 | Texts | add, change, rename (followed in the files, not in C), delete with its uses listed |
 | Font | image (import, preview), glyph size, characters |
 | Budgets | flash, triangles, vertices, next to the sizes of the last check |
 | Classes | read-only: a class needs C code |
 
-Materials are files (§2). Spawn, intro and light of the start are the scene's
+Materials and profiles are files (§2), each edited in a tab of its own; a profile says at once what
+the compiler would refuse. Spawn, intro and light of the start are the scene's
 (§4.1).
 
 ## 9. Architecture

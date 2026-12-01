@@ -33,12 +33,12 @@
 /* Characters                                                                */
 /* ------------------------------------------------------------------------- */
 
-/* Character types (e_actor.type). They differ by their prefab only. */
+/* Character types (e_actor.type): the player's, with the constants below, then one
+ * per object of the pool `pedestrian` of the project, with its profile. */
 enum {
     G_ACTOR_PLAYER = 0,      /* the protagonist, story characters (prefab
                                 `player`) */
-    G_ACTOR_PEDESTRIAN = 1,  /* the AI's walkers and drivers (`pedestrian`) */
-    G_ACTOR_TYPE_COUNT = 2
+    G_ACTOR_PEDESTRIAN = 1   /* the first of the AI's walkers and drivers */
 };
 
 /* Box: 0.5 m square footprint, 1.8 m tall (the player prefab's size). */
@@ -77,39 +77,16 @@ enum {
 /* Cars                                                                      */
 /* ------------------------------------------------------------------------- */
 
-/* Vehicle types (e_vehicle.type). */
+/* Vehicle types (e_vehicle.type): one per object of the pool `car` of the project.
+ * Their size, handling and what they do to who they run over are in its profile
+ * (assets/profiles/, .vehicle.json). */
 enum {
-    G_VEHICLE_CAR = 0,       /* the `car` prefab */
-    G_VEHICLE_TYPE_COUNT = 1
+    G_VEHICLE_CAR = 0        /* the first of them */
 };
 
-/* Size: the `car` prefab, about 1.8 x 1.4 x 4.2 m. */
-#define G_VEH_HALF_W       E_FX_FRAC(9, 10)     /* 1.8 m wide */
-#define G_VEH_HALF_L       E_FX_FRAC(21, 10)    /* 4.2 m long */
-#define G_VEH_HEIGHT       E_FX_FRAC(7, 5)      /* 1.4 m tall */
-#define G_VEH_PROBE_HALF   E_FX_FRAC(4, 5)      /* half-width of the probes on
-                                                   its axis */
-
-/*
- * Handling (the physics is described in e_vehicle.h). Measured on the host
- * (tests/test_vehicle.c): 0 -> 14 m/s in ~2.5 s, 14 -> 0 m/s in ~1.1 s and
- * ~8 m of braking. A 5 m turn radius up to ~7.9 m/s, then a radius that grows
- * with the speed (8.9 m at the top speed, about one road crossing); full lock
- * in 0.2 s.
- */
-#define G_VEH_MAX_SPEED    E_FX(14)             /* m/s forward (50 km/h) */
-#define G_VEH_MAX_REVERSE  E_FX(4)              /* m/s backward */
-#define G_VEH_ACCEL        E_FX(7)              /* m/s^2, throttle */
-#define G_VEH_BRAKE        E_FX(12)             /* m/s^2, brake */
-#define G_VEH_REV_ACCEL    E_FX(5)              /* m/s^2, reverse */
-#define G_VEH_ROLL         E_FX_FRAC(5, 2)      /* m/s^2, coasting */
-#define G_VEH_DRAG         E_FX_FRAC(1, 50)     /* 1/m: drag = 0.02 v^2 */
-#define G_VEH_STEER_RATE   E_FX(5)              /* steer units per second */
-#define G_VEH_TURN_RADIUS  5                    /* metres, at low speed */
-/* Yaw rate per m/s, in angle units per second: 65536 / (2 pi R). */
-#define G_VEH_YAW_PER_MPS  (10430 / G_VEH_TURN_RADIUS)
-#define G_VEH_YAW_RATE_MAX 0x4000               /* angle units/s: 90 deg/s */
-#define G_VEH_BOUNCE       E_FX_FRAC(1, 4)      /* car against car */
+/* The pools, in the order of the enums of classes.json. */
+enum { G_POOL_PLAYER = 0, G_POOL_PEDESTRIAN = 1, G_ACTOR_POOLS = 2 };
+enum { G_POOL_CAR = 0, G_VEHICLE_POOLS = 1 };
 
 /* A character on foot whose centre is within this distance of the car's
  * outline (any side), its feet within G_VEH_ENTER_DY of the car's floor, can
@@ -120,12 +97,6 @@ enum {
  * (the driver's door). */
 #define G_VEH_EXIT_GAP     E_FX_FRAC(1, 5)
 #define G_VEH_DOOR_OFS     E_FX_FRAC(2, 5)
-
-/* Running over (e_vehicle.h): the speed of impact that hurts and that kills,
- * and the damage between them (51 at 3 m/s, 85 at 5 m/s). */
-#define G_VEH_CRUSH_SPEED      E_FX(3)          /* m/s of impact: hurts */
-#define G_VEH_CRUSH_KILL_SPEED E_FX(6)          /* m/s of impact: kills */
-#define G_VEH_CRUSH_DAMAGE     17               /* health per m/s of impact */
 
 /* The follow camera while driving: 10 m behind a focus 3 m up (on foot: 4.5 m
  * and 1.6 m). At the 15 degree elevation the camera sits ~5.6 m above the road:

@@ -367,7 +367,7 @@ impl Editor {
                     let material = plain.or(list.first()).map(|m| m.0.clone());
                     let material = match kind {
                         // Not drawn with another one.
-                        AssetKind::Material => Some(String::new()),
+                        AssetKind::Material | AssetKind::Profile(_) => Some(String::new()),
                         _ => material,
                     };
                     let Some(material) = material else {

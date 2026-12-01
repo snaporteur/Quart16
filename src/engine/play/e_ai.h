@@ -153,6 +153,10 @@
  * thinks_per_frame decisions per frame, plus at most urgent_per_frame urgent
  * ones (the reflex, new walkers). Random numbers come from a xorshift32 of the
  * module, seeded with the config's seed (or e_ai_seed).
+ *
+ * The lists of types below are drawn from at random: a type listed several times
+ * comes more often. A type that is already in the world is drawn again, once, so
+ * the same one is seen twice less often.
  */
 #ifndef E_AI_H
 #define E_AI_H

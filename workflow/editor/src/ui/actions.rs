@@ -133,6 +133,7 @@ impl Editor {
         self.active = None;
         self.settings_ui = Default::default();
         self.material_draft = None;
+        self.profile_draft = None;
         self.docs.open(&p.path, false)?;
         self.settings.add_recent(&p.path);
         self.project = Some(p);
@@ -470,6 +471,7 @@ impl Editor {
         self.cines.remove(&id);
         self.anims.remove(&id);
         self.material_draft.take_if(|x| x.0 == id);
+        self.profile_draft.take_if(|x| x.0 == id);
         self.shapes_of.remove(&id);
         if self.active == Some(id) {
             self.active = None;

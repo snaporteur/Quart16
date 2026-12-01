@@ -83,6 +83,8 @@ creature. One function moves all of them from an intent.
   (`half_w`, `height`, eye heights, corpse length), the movement (`walk_speed`, `run_factor`,
   `accel`, `jump_speed`, `turn_rate`), the animations by name with their speed thresholds, and
   `max_health`.
+- **Pools of types** (`e_type_pool`, optional, for actors and vehicles): types that stand for one
+  kind, with the list to draw from. The spawner entities name a pool, and may choose an object of it.
 - **Pool:** `e_actor_spawn` and `e_actor_remove`; slots are addressed by index. The player
   cannot be removed.
 - **Controllers** (`ctrl`): `E_CTRL_NONE`, `E_CTRL_PLAYER`, `E_CTRL_AI`, `E_CTRL_SCRIPT`, and
@@ -157,6 +159,9 @@ as the player's.
 - **Walkers** (`e_ai_init`, actors with `E_CTRL_AI` on foot): stroll on the walkable cells, keep
   right, pause, choose a place of the neighbourhood and go there. Before a crossing they wait until
   no car comes. A per-frame reflex stops them before they step off the pavement.
+- **Variety:** the spawner draws from the lists of types of the configuration, a type listed several
+  times coming more often; one that is already in the world is drawn again, once. A list of one
+  type draws no random number.
 - **Threats** (`e_ai_threat.c`): a vehicle that is about to run them over (they step aside, or
   freeze, 1 in `freeze_odds`), one that somebody else than the AI drives on the pavement, an alert,
   being thrown out of a car. A parked car, the traffic on the road and the player on foot
@@ -272,12 +277,12 @@ E_STATIC_ASSERT(MY_ACTORS + MY_VEHICLES <= E_MAX_DYNAMIC, everything_can_be_draw
 
 static const e_actor_type actor_types[MY_ACTOR_TYPES] = {
     [MY_HERO] = MY_PERSON(DATA_PREFAB_PLAYER),
-    [MY_WALKER] = MY_PERSON(DATA_OBJECT_PEDESTRIAN),
+    [MY_WALKER] = MY_PERSON(DATA_PREFAB_PEDESTRIAN),
 };
 
 static const e_vehicle_type vehicle_types[MY_VEHICLE_TYPES] = {
     [MY_CAR] = {
-        .prefab = DATA_OBJECT_CAR,
+        .prefab = DATA_PREFAB_CAR,
         .half_w = E_FX_FRAC(9, 10), .half_l = E_FX_FRAC(21, 10),
         .height = E_FX_FRAC(7, 5), .probe_half = E_FX_FRAC(4, 5),
         .max_speed = E_FX(14), .max_reverse = E_FX(4), .accel = E_FX(7),

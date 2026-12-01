@@ -8,10 +8,7 @@ use anyhow::{Result, bail};
 use super::literals::macro_name;
 use super::scene::scene_symbol;
 use super::{ASSETS_INCLUDE, HEADER};
-use crate::ir::{CELL_SIZE_M, CHUNK_CELLS, HEIGHT_STEP_M, IrGame};
-
-/// `E_NO_PREFAB`.
-const NO_PREFAB: u16 = 0xFFFF;
+use crate::ir::{CELL_SIZE_M, CHUNK_CELLS, HEIGHT_STEP_M, IrGame, NO_PREFAB};
 
 /// Emits `data.h`. Fails when two names map to the same macro.
 pub fn emit_data_h(g: &IrGame) -> Result<String> {
@@ -66,6 +63,43 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
             None => format!("0x{NO_PREFAB:X}u"),
         };
         define(&mut o, format!("DATA_OBJECT_{}", macro_name(role)), v)?;
+    }
+    let _ = writeln!(
+        o,
+        "\n/* The pools of classes.json. DATA_POOL_<ROLE>(X) is X(OBJECT, prefab, PROFILE) for each \
+         of\n * its objects; DATA_POOL_<ROLE>_PICKS(X) is X(index of the object), as many times \
+         as it weighs. */"
+    );
+    for p in &g.pools {
+        let name = macro_name(&p.name);
+        define(&mut o, format!("DATA_POOL_{name}_COUNT"), p.items.len().to_string())?;
+        let rows: String = p
+            .items
+            .iter()
+            .map(|i| {
+                let (object, profile) = (macro_name(&i.object), macro_name(&i.profile));
+                format!(" \\\n    X({object}, {}, {profile})", i.prefab)
+            })
+            .collect();
+        define(&mut o, format!("DATA_POOL_{name}(X)"), rows)?;
+        let picks: String = p
+            .items
+            .iter()
+            .enumerate()
+            .map(|(k, i)| format!(" \\\n   {}", format!(" X({k})").repeat(i.weight as usize)))
+            .collect();
+        define(&mut o, format!("DATA_POOL_{name}_PICKS(X)"), picks)?;
+    }
+    let _ = writeln!(
+        o,
+        "\n/* The profiles: e_fx, but the turns (angle units per second, per metre for \
+         TURN_RADIUS),\n * the integers and the prefab CORPSE. */"
+    );
+    for p in &g.profiles {
+        for (field, v) in &p.values {
+            let (name, field) = (macro_name(&p.name), macro_name(field));
+            define(&mut o, format!("DATA_{}_PROFILE_{name}_{field}", p.kind), v.to_string())?;
+        }
     }
     let _ = writeln!(o, "\n/* Animations of the limbed characters (e_draw_prefab_anim). */");
     for p in &g.prefabs {

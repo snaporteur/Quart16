@@ -10,8 +10,8 @@ use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
 use crate::ir::{
-    IrAction, IrCond, IrCutscene, IrEnt, IrGroup, IrLogic, IrMachine, IrOutput, IrRule, IrScene,
-    IrState, LOGIC_NONE, degrees_to_angle, to_fx,
+    IrAction, IrCond, IrCutscene, IrEnt, IrGroup, IrLogic, IrMachine, IrOutput, IrPool, IrRule,
+    IrScene, IrState, LOGIC_NONE, degrees_to_angle, to_fx,
 };
 use crate::source::errors::Errors;
 use crate::source::logic::{Class, Classes, Cond, Gamestate, Rule};
@@ -53,8 +53,8 @@ pub struct Inputs<'a> {
     pub classes: &'a Classes,
     pub gamestates: &'a [(String, Gamestate)],
     pub roots: &'a [String],
-    /// The prefab of each role of `classes.json`.
-    pub roles: &'a [(String, Option<u16>)],
+    /// The pools of the project.
+    pub pools: &'a [IrPool],
     pub texts: &'a [(String, String)],
     pub prefabs: &'a HashMap<String, u16>,
     pub cutscenes: &'a [IrCutscene],
@@ -295,6 +295,25 @@ impl<'a> Pass<'a> {
                 let n = text()?;
                 i32::from(*self.inp.prefabs.get(n).with_context(|| format!("no object {n:?}"))?)
             }
+            // 1 + its place in the pool of the key `type`; 0 to draw one.
+            "pool_object" => match text()? {
+                "" => 0,
+                name => {
+                    let role = others.and_then(|m| m.get("type")).and_then(Value::as_str);
+                    let pool = self.inp.pools.iter().find(|p| Some(p.name.as_str()) == role);
+                    let pool = pool.with_context(|| {
+                        format!(
+                            "{:?} is not a pool: it has no object to choose",
+                            role.unwrap_or("")
+                        )
+                    })?;
+                    let i = pool.items.iter().position(|i| i.object == name);
+                    let i = i.with_context(|| {
+                        format!("{name:?} is not an object of the pool {:?}", pool.name)
+                    })?;
+                    i as i32 + 1
+                }
+            },
             "group" => i32::from(self.group(text()?)?),
             "entity" => {
                 let found = self.find(text()?, scene)?;
@@ -320,8 +339,8 @@ impl<'a> Pass<'a> {
                 let values = self.inp.classes.enums.get(name).with_context(|| {
                     format!("the enum {name:?} is not in classes.json (\"enums\")")
                 })?;
-                let role = self.inp.roles.iter().find(|r| r.0 == text().unwrap_or_default());
-                if name == VEHICLE_TYPES && role.is_some_and(|r| r.1.is_none()) {
+                let pool = self.inp.pools.iter().find(|p| p.name == text().unwrap_or_default());
+                if name == VEHICLE_TYPES && pool.is_some_and(|p| p.items.is_empty()) {
                     bail!("no object of the project has the role {v}");
                 }
                 index(&mut values.iter().map(String::as_str), text()?)?

@@ -221,6 +221,19 @@ typedef struct e_actor {
 /* Module                                                                    */
 /* ------------------------------------------------------------------------- */
 
+/*
+ * Types that stand for one kind (cars, pedestrians), to draw from: a const struct
+ * of the game's, for the actors and for the vehicles (e_vehicles_config). The
+ * spawner entities name a pool; the AI's lists of types may be its picks.
+ */
+typedef struct e_type_pool {
+    const uint8_t *picks;       /* types, each as many times as it weighs; read
+                                   in place */
+    uint8_t  npicks;            /* 0: nothing can be drawn */
+    uint8_t  first;             /* its types are first .. first + count - 1 */
+    uint8_t  count;
+} e_type_pool;
+
 /* What e_actors_init needs: a const struct of the game's. */
 typedef struct e_actors_config {
     const e_actor_type *types;  /* read in place: static storage */
@@ -228,6 +241,10 @@ typedef struct e_actors_config {
     uint8_t  capacity;          /* actors at once, 1 .. E_MAX_ACTORS; each
                                    costs sizeof(e_actor) of persistent heap */
     uint16_t oneshot;           /* the E_INTENT_GAME bits that act once */
+    uint8_t  npools;
+    const e_type_pool *pools;   /* in the order of the values of the key `type`
+                                   of npc_spawner, read in place; NULL: they are
+                                   the types themselves */
 } e_actors_config;
 
 /*
@@ -236,7 +253,8 @@ typedef struct e_actors_config {
  * other gameplay modules need it first. `cfg` and its type table must stay
  * valid as long as the engine runs. Returns 0, changing nothing, on a NULL or
  * invalid configuration (no type, a capacity of 0 or above E_MAX_ACTORS, a type
- * with half_w, height or anim_wrap <= 0 or max_health 0), when the module
+ * with half_w, height or anim_wrap <= 0 or max_health 0, a pool with a type
+ * that does not exist), when the module
  * already runs, after e_init, or when the heap is full. Without the module the
  * functions below find no actor.
  */

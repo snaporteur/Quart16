@@ -11,6 +11,7 @@ use crate::doc::content::Content;
 use crate::doc::files::{self, Item};
 use crate::doc::map;
 use crate::doc::project::{Asset, AssetKind, Folder};
+use tinyengine_formats::profile::ProfileKind;
 
 /// Size of an asset in the browser: its picture, then its name.
 const CARD: [f32; 2] = [92.0, 84.0];
@@ -245,7 +246,8 @@ impl Editor {
         }
         ui.separator();
         use AssetKind as K;
-        for kind in [K::Scene, K::Object, K::Gamestate, K::Material] {
+        let profiles = ProfileKind::ALL.map(K::Profile);
+        for kind in [K::Scene, K::Object, K::Gamestate, K::Material].into_iter().chain(profiles) {
             if ui.menu_item(capital(kind.singular())) {
                 self.dialog = Some(Dialog::New(kind, String::new()));
             }
@@ -461,6 +463,8 @@ impl Editor {
             AssetKind::Object => "object",
             AssetKind::Gamestate => "states",
             AssetKind::Cutscene => "cutscene",
+            AssetKind::Profile(ProfileKind::Vehicle) => "vehicle",
+            AssetKind::Profile(ProfileKind::Actor) => "actor",
             _ => "",
         };
         let w = ui.calc_text_size(icon)[0];

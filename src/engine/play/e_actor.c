@@ -27,7 +27,8 @@ int e_actors_init(e_engine *e, const e_actors_config *cfg)
     int i;
 
     if (cfg == NULL || p->actors != NULL || e_mem_is_sealed() || cfg->types == NULL ||
-        cfg->ntypes == 0 || cfg->capacity == 0 || cfg->capacity > E_MAX_ACTORS) {
+        cfg->ntypes == 0 || cfg->capacity == 0 || cfg->capacity > E_MAX_ACTORS ||
+        !e_play__pools_ok(cfg->pools, cfg->npools, cfg->ntypes)) {
         return 0;
     }
     for (i = 0; i < cfg->ntypes; i++) {

@@ -156,7 +156,7 @@ static void e_ai_spawn_walker(e_engine *e, const e_view *view)
             continue;
         }
         heading = (e_angle)(e_ai__rand_below(ai, 4) * E_ANGLE_QUARTER);
-        i = e_actor_spawn(e, e_ai__pick(ai, cfg->walker_types, cfg->nwalker_types), x, z,
+        i = e_actor_spawn(e, e_ai__pick(e, 0, cfg->walker_types, cfg->nwalker_types), x, z,
                           heading, E_CTRL_AI, 0);
         if (i >= 0) {
             e_actor_get(e, i)->brain.arg = E_AI_URGENT;
@@ -475,8 +475,13 @@ static void e_ai_react(e_engine *e, const e_play_event *ev)
     e_ai_alert(e, a->body.x, a->body.z, radius);
 }
 
+static int e_ai_pick_type(e_engine *e, int vehicles, const uint8_t *list, int n)
+{
+    return e_ai__pick(e, vehicles, list, n);
+}
+
 static const e_ai_ops e_ai_module_ops = { e_ai_react, e_ai_reset, e_ai_update, e_ai_order,
-                                            e_ai_order_state };
+                                            e_ai_order_state, e_ai_pick_type };
 
 int e_ai_init(e_engine *e, const e_ai_config *cfg)
 {

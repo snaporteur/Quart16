@@ -6,7 +6,8 @@ use tinyengine_formats::cutscene::Cutscene;
 use tinyengine_formats::logic::{Classes, Gamestate, Rule};
 use tinyengine_formats::material::{Material, NO_MATERIAL};
 use tinyengine_formats::object::Object;
-use tinyengine_formats::project::ProjectFile;
+use tinyengine_formats::profile::Profile;
+use tinyengine_formats::project::{ProjectFile, RoleObjects};
 use tinyengine_formats::scene::{Instance, SceneFile};
 
 use super::project::AssetKind as K;
@@ -34,6 +35,8 @@ fn typed(ty: &str, v: &mut Value, f: Visit) {
     match (ty.trim_end_matches('?'), v) {
         ("scene", v) => value(K::Scene, v, f),
         ("object", v) => value(K::Object, v, f),
+        // Empty: none is chosen.
+        ("pool_object", v) if v.as_str() != Some("") => value(K::Object, v, f),
         ("text", v) => value(K::Text, v, f),
         ("cutscene", v) => value(K::Cutscene, v, f),
         ("entity" | "group", Value::String(s)) => before(K::Scene, s, '/', f),
@@ -137,12 +140,29 @@ pub fn cutscene(c: &mut Cutscene, f: Visit) {
     }
 }
 
-pub fn project(p: &mut ProjectFile, f: Visit) {
+pub fn project(p: &mut ProjectFile, classes: &Classes, f: Visit) {
     f(K::Scene, &mut p.start);
     p.scenes.iter_mut().flatten().for_each(|s| f(K::Scene, s));
     p.gamestates.iter_mut().for_each(|g| f(K::Gamestate, g));
-    for (_, o) in &mut p.objects.0 {
-        f(K::Object, o);
+    for (role, given) in &mut p.objects.0 {
+        match given {
+            RoleObjects::One(o) => f(K::Object, o),
+            RoleObjects::Pool(items) => {
+                let kind = classes.objects.iter().find(|r| r.name == *role).and_then(|r| r.pool);
+                for i in items {
+                    f(K::Object, &mut i.object);
+                    if let Some(kind) = kind {
+                        f(K::Profile(kind), &mut i.profile);
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn profile(p: &mut Profile, f: Visit) {
+    if let Some(c) = &mut p.corpse {
+        f(K::Object, c);
     }
 }
 

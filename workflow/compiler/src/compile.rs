@@ -15,16 +15,19 @@ use anyhow::{Context, Result, bail};
 
 use crate::cutscene;
 use crate::font;
-use crate::ir::{IrCutscene, IrFont, IrGame, IrLut, IrMap, IrScene};
+use crate::ir::{
+    IrCutscene, IrFont, IrGame, IrLut, IrMap, IrPool, IrPoolItem, IrProfile, IrScene, NO_PREFAB,
+};
 use crate::library::{Library, Materials};
 use crate::light::Lighting;
 use crate::logic;
 use crate::palette;
 use crate::prefab::{Prefabs, Resources};
 use crate::source::errors::Errors;
-use crate::source::logic::Classes;
+use crate::source::logic::{ObjectRole, PLAYER_ROLE};
 use crate::source::material::Material;
-use crate::source::project::Project;
+use crate::source::profile::{Profile, ProfileKind};
+use crate::source::project::{Project, RoleObjects};
 use crate::source::scene::Scene;
 use crate::source::volume::Role;
 use crate::source::{Options, SceneSource, Sources};
@@ -60,6 +63,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         assets_dir,
         project,
         materials: defs,
+        profiles,
         scenes,
         start,
         at,
@@ -85,7 +89,11 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let fog_end_m = scenes[start].environment.fog.range().1;
     let prefabs = Prefabs::build(objects, fog_end_m, &mut res)?;
     let prefab_index = prefabs.index();
-    let roles = roles(&project, &classes, &prefab_index)?;
+    let all_roles = classes.roles();
+    let roles = roles(&project, &all_roles, &prefab_index)?;
+    let pools = pools(&project, &all_roles, &profiles, &prefab_index)?;
+    let profiles = profile_values(&profiles, &prefab_index)?;
+    warn_animations(&pools, &prefabs, &mut res.library);
     let player_prefab = roles
         .iter()
         .find(|r| r.0 == PLAYER_ROLE)
@@ -131,7 +139,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         classes: &classes,
         gamestates: &gamestates,
         roots: &roots,
-        roles: &roles,
+        pools: &pools,
         texts: &texts,
         prefabs: &prefab_index,
         cutscenes: &cutscenes,
@@ -161,6 +169,8 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         grounds: grounds.all,
         player_prefab,
         roles,
+        pools,
+        profiles,
         font,
         texts,
         cutscenes,
@@ -173,38 +183,122 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     Ok(Compiled { game, project, scenes, warnings: lib.warnings, pvs })
 }
 
-/// The role every game must give to an object.
-const PLAYER_ROLE: &str = "player";
-
-/// The prefab of each role of `classes.json` (none when the project gives it no object), in the
-/// order of that file.
+/// The prefab of each role of `classes.json` that takes one object (none when the project gives it
+/// no object), in the order of that file.
 fn roles(
     project: &Project,
-    classes: &Classes,
+    roles: &[ObjectRole],
     prefabs: &HashMap<String, u16>,
 ) -> Result<Vec<(String, Option<u16>)>> {
-    let known = |role: &str| role == PLAYER_ROLE || classes.objects.iter().any(|o| o.0 == role);
-    for (role, object) in &project.objects.0 {
-        if !known(role) {
-            bail!("project objects: {role:?} is not a role of classes.json (\"objects\")");
+    for (name, given) in &project.objects.0 {
+        let Some(role) = roles.iter().find(|r| r.name == *name) else {
+            bail!("project objects: {name:?} is not a role of classes.json (\"objects\")");
+        };
+        match (given, role.pool) {
+            (RoleObjects::One(_), Some(_)) => {
+                bail!("project objects: {name:?} is a pool: it takes a list of objects")
+            }
+            (RoleObjects::Pool(_), None) => {
+                bail!("project objects: {name:?} is not a pool: it takes one object")
+            }
+            _ => {}
         }
-        if !prefabs.contains_key(object) {
-            bail!("project objects: {role} {object:?} is not an object");
+        let objects = given.items().iter().map(|i| i.object.as_str()).chain(given.object());
+        for object in objects {
+            if !prefabs.contains_key(object) {
+                bail!("project objects: {name} {object:?} is not an object");
+            }
         }
-    }
-    let mut all = classes.objects.clone();
-    if all.iter().all(|r| r.0 != PLAYER_ROLE) {
-        all.insert(0, (PLAYER_ROLE.into(), true));
     }
     let mut out = Vec::new();
-    for (role, required) in all {
-        let prefab = project.objects.get(&role).map(|o| prefabs[o]);
-        if required && prefab.is_none() {
-            bail!("project objects: {role:?} has no object, and the game's code needs one");
+    for role in roles.iter().filter(|r| r.pool.is_none()) {
+        let given = project.objects.get(&role.name).and_then(RoleObjects::object);
+        let prefab = given.map(|o| prefabs[o]);
+        if role.required && prefab.is_none() {
+            bail!("project objects: {:?} has no object, and the game's code needs one", role.name);
         }
-        out.push((role, prefab));
+        out.push((role.name.clone(), prefab));
     }
     Ok(out)
+}
+
+/// The pools of the project, in the order of `classes.json`; an empty one for a role without
+/// objects.
+fn pools(
+    project: &Project,
+    roles: &[ObjectRole],
+    profiles: &[(String, Profile)],
+    prefabs: &HashMap<String, u16>,
+) -> Result<Vec<IrPool>> {
+    let mut out = Vec::new();
+    for role in roles {
+        let Some(kind) = role.pool else { continue };
+        let mut items = Vec::new();
+        for i in project.objects.get(&role.name).map_or(&[][..], RoleObjects::items) {
+            if !profiles.iter().any(|p| p.1.kind == kind && p.0 == i.profile) {
+                bail!(
+                    "project objects: {} {:?}: there is no file {}{}",
+                    role.name,
+                    i.object,
+                    i.profile,
+                    kind.suffix()
+                );
+            }
+            items.push(IrPoolItem {
+                object: i.object.clone(),
+                prefab: prefabs[&i.object],
+                profile: i.profile.clone(),
+                weight: i.weight,
+            });
+        }
+        out.push(IrPool { name: role.name.clone(), items });
+    }
+    Ok(out)
+}
+
+/// The numbers of the profiles, for the code of the game.
+fn profile_values(
+    profiles: &[(String, Profile)],
+    prefabs: &HashMap<String, u16>,
+) -> Result<Vec<IrProfile>> {
+    let mut out = Vec::new();
+    for (name, p) in profiles {
+        let mut values: Vec<(String, i32)> = Vec::new();
+        for (f, &v) in p.kind.fields().iter().zip(&p.values) {
+            values.push((f.name.into(), f.compiled(v)));
+        }
+        if p.kind == ProfileKind::Actor {
+            let corpse = match &p.corpse {
+                Some(o) => *prefabs.get(o).with_context(|| {
+                    format!("profile {name:?}: the corpse {o:?} is not an object")
+                })?,
+                None => NO_PREFAB,
+            };
+            values.push(("corpse".into(), corpse.into()));
+        }
+        out.push(IrProfile { kind: p.kind.macro_name(), name: name.clone(), values });
+    }
+    Ok(out)
+}
+
+/// The characters of one pool are animated by the same code: says which lack an animation.
+fn warn_animations(pools: &[IrPool], prefabs: &Prefabs, lib: &mut Library) {
+    let anims = |i: &IrPoolItem| {
+        let c = prefabs.list[usize::from(i.prefab)].character.as_ref();
+        c.map(|c| c.anims.iter().map(|a| a.name.as_str()).collect::<Vec<_>>())
+    };
+    for pool in pools {
+        let Some(first) = pool.items.iter().find_map(anims) else { continue };
+        for i in &pool.items {
+            let Some(own) = anims(i) else { continue };
+            for a in first.iter().filter(|a| !own.contains(a)) {
+                lib.warnings.push(format!(
+                    "pool {:?}: {:?} has no animation {a:?}, unlike the first character",
+                    pool.name, i.object
+                ));
+            }
+        }
+    }
 }
 
 /// The index in `cutscenes` of the one the game starts with, which must play in the start scene.

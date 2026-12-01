@@ -13,6 +13,7 @@ mod material;
 mod object;
 mod object_forms;
 mod object_panel;
+mod profile;
 mod project;
 mod properties;
 mod shell;
@@ -173,6 +174,7 @@ pub struct Editor {
     dock: Dock,
     settings_ui: project::SettingsState,
     material_draft: Option<material::Draft>,
+    profile_draft: Option<profile::Draft>,
     dialog: Option<Dialog>,
     /// The form in the window "Properties", and the one in the window Edit Properties opens,
     /// which is empty without a selection.
@@ -249,6 +251,7 @@ impl Editor {
             dock: Dock::default(),
             settings_ui: project::SettingsState::default(),
             material_draft: None,
+            profile_draft: None,
             dialog: None,
             inspector: None,
             popup: None,
@@ -727,6 +730,8 @@ mod tests {
     #[test]
     fn the_browser_opens_what_is_double_clicked() {
         let mut d = Driver::new(&["project.json"]);
+        // Every row of the tree is on screen.
+        d.ctx.io_mut().display_size = [1440.0, 1400.0];
         d.settle();
         d.press("folder textures");
         d.settle();
@@ -2530,6 +2535,64 @@ mod tests {
         assert!(d.mark("settings problem").is_none());
         assert!(d.editor.save_all());
         tinyengine_compiler::compile::compile(&d.dir).unwrap();
+    }
+
+    #[test]
+    fn pools_are_edited_undone_and_compiled() {
+        use tinyengine_formats::profile::ProfileKind;
+        let mut d = Driver::new(&["project.json"]);
+        d.editor.open_settings();
+        d.settle();
+        d.press("Objects");
+        let cars = |d: &Driver| {
+            let f = d.editor.settings_file().unwrap();
+            f.objects.get("car").map(|r| r.items().to_vec()).unwrap_or_default()
+        };
+        assert!(!d.active().history.dirty());
+        d.press("car add");
+        assert_eq!(cars(&d).len(), 2);
+        assert_eq!((cars(&d)[1].profile.as_str(), cars(&d)[1].weight), ("sedan", 1));
+        assert!(d.mark("settings problem").is_none());
+        assert!(d.editor.save_all());
+        tinyengine_compiler::compile::compile(&d.dir).unwrap();
+        d.press("car remove 0");
+        d.press("car remove 0");
+        assert!(cars(&d).is_empty(), "a pool may be empty");
+        assert!(d.mark("settings problem").is_none());
+        d.shortcut('z', false);
+        assert_eq!(cars(&d).len(), 1);
+        // A profile that is gone is said at once.
+        d.editor.edit_settings(|f| {
+            for r in f.objects.0.iter_mut().filter(|r| r.0 == "car") {
+                if let tinyengine_formats::project::RoleObjects::Pool(l) = &mut r.1 {
+                    l[0].profile = "gone".into();
+                }
+            }
+        });
+        d.settle();
+        assert!(d.mark("settings problem").is_some());
+        d.shortcut('z', false);
+
+        // A profile is edited in a tab of its own.
+        let kind = AssetKind::Profile(ProfileKind::Vehicle);
+        d.press("car edit 0");
+        assert_eq!(d.active().title, "sedan.vehicle");
+        assert!(!d.active().history.can_undo(), "looking changes nothing");
+        d.editor.dialog = Some(Dialog::New(kind, "truck".into()));
+        d.settle();
+        d.press("Create");
+        d.settle();
+        assert_eq!(d.active().title, "truck.vehicle");
+        let at = d.find_button("field max_speed");
+        d.drag(MouseButton::Left, at, Vec2::ZERO);
+        d.key(Key::End);
+        d.text("9");
+        d.key(Key::Enter);
+        d.settle();
+        let Content::Profile(p) = &*d.active().history.now else { panic!("a profile") };
+        assert!((p.get("max_speed") - 14.0009).abs() < 1e-9, "{}", p.get("max_speed"));
+        d.shortcut('z', false);
+        assert!(!d.active().history.dirty());
     }
 
     #[test]

@@ -872,7 +872,8 @@ int e_vehicles_init(e_engine *e, const e_vehicles_config *cfg)
 
     if (cfg == NULL || p->actors == NULL || p->vehicles != NULL || e_mem_is_sealed() ||
         cfg->types == NULL || cfg->ntypes == 0 || cfg->capacity == 0 ||
-        cfg->capacity > E_MAX_VEHICLES) {
+        cfg->capacity > E_MAX_VEHICLES ||
+        !e_play__pools_ok(cfg->pools, cfg->npools, cfg->ntypes)) {
         return 0;
     }
     for (i = 0; i < cfg->ntypes; i++) {

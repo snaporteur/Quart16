@@ -158,11 +158,35 @@ static E_INLINE uint32_t e_ai__rand_below(struct e_ai *ai, uint32_t n)
     return (uint32_t)(((uint64_t)e_ai__rand(ai) * n) >> 32);
 }
 
-/* One of the n >= 1 entries of a type list; draws a random number only when
- * there is a choice. */
-static E_INLINE int e_ai__pick(struct e_ai *ai, const uint8_t *list, int n)
+/* 1 when an actor (a vehicle) of this type is there. */
+static E_INLINE int e_ai__type_there(const e_play *p, int vehicles, int type)
 {
-    return list[n > 1 ? (int)e_ai__rand_below(ai, (uint32_t)n) : 0];
+    int i, n = vehicles ? e_play__nvehicles(p) : e_play__nactors(p);
+    for (i = 0; i < n; i++) {
+        if (vehicles ? (p->vehicles->items[i].flags & E_VEHICLE_ACTIVE) &&
+                           p->vehicles->items[i].type == type
+                     : (p->actors->items[i].flags & E_ACTOR_ACTIVE) &&
+                           p->actors->items[i].type == type) {
+            return 1;
+        }
+    }
+    return 0;
+}
+
+/* One of the n >= 1 entries of a list of actor (vehicle) types. One that is
+ * already there is drawn again, once. Draws a random number only when there is a
+ * choice. */
+static E_INLINE int e_ai__pick(e_engine *e, int vehicles, const uint8_t *list, int n)
+{
+    struct e_ai *ai = e_ai__module(e);
+    int type = list[0];
+    if (n > 1) {
+        type = list[e_ai__rand_below(ai, (uint32_t)n)];
+        if (e_ai__type_there(e_engine_play(e), vehicles, type)) {
+            type = list[e_ai__rand_below(ai, (uint32_t)n)];
+        }
+    }
+    return type;
 }
 
 /* Squared horizontal distance, in m^2 (e_fx). */

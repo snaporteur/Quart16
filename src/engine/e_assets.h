@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 16u
+#define E_ASSETS_VERSION 17u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -812,8 +812,8 @@ enum { E_KEY_TRIGGER_WAIT = 0 };
 enum { E_KEY_BUTTON_ONCE = 0 };
 enum { E_KEY_PROP_HIDDEN = 0, E_KEY_PROP_SOLID };
 enum { E_KEY_NPC_TYPE = 0, E_KEY_NPC_AUTO, E_KEY_NPC_AI, E_KEY_NPC_RUN,
-       E_KEY_NPC_CALM };
-enum { E_KEY_VEHICLE_TYPE = 0, E_KEY_VEHICLE_AUTO };
+       E_KEY_NPC_CALM, E_KEY_NPC_OBJECT };
+enum { E_KEY_VEHICLE_TYPE = 0, E_KEY_VEHICLE_AUTO, E_KEY_VEHICLE_OBJECT };
 enum { E_KEY_HURT_DAMAGE = 0, E_KEY_HURT_INTERVAL };
 
 /* e_ent.flags */

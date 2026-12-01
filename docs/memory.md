@@ -122,8 +122,8 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 308 582 B (`.text` 105 280, `.rodata` 197 382, icon and name) |
-| Casio `TinyEngine.g3a` | 391 260 B |
+| NumWorks `tinyengine.bin` | 370 862 B (`.text` 106 416, `.rodata` 258 526, icon and name) |
+| Casio `TinyEngine.g3a` | 453 684 B |
 
 The Casio links every engine object without removing unused sections, so modules a game does not
 use still take flash there ([build.md](build.md#compiling-efficiently)).

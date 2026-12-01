@@ -9,7 +9,7 @@
     "marker": "entity"
   },
   "objects": {
-    "player": "required", "pedestrian": "optional", "corpse": "optional", "car": "optional",
+    "player": "required", "pedestrian": "actors", "corpse": "optional", "car": "vehicles",
     "pistol": "optional", "rifle": "optional", "impact": "optional"
   },
   "texts": ["debug_fps", "hud_health", "weapon_none", "weapon_pistol", "weapon_rifle"],

@@ -927,12 +927,12 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
             !e_ai__place_free(e, x, z, E_FX(4), E_FX(12))) {
             continue;
         }
-        vi = e_vehicle_spawn(e, e_ai__pick(ai, cfg->vehicle_types, cfg->nvehicle_types), x, z,
+        vi = e_vehicle_spawn(e, e_ai__pick(e, 1, cfg->vehicle_types, cfg->nvehicle_types), x, z,
                              heading, 0);
         if (vi < 0) {
             return;
         }
-        ci = e_actor_spawn(e, e_ai__pick(ai, cfg->driver_types, cfg->ndriver_types), x, z,
+        ci = e_actor_spawn(e, e_ai__pick(e, 0, cfg->driver_types, cfg->ndriver_types), x, z,
                            heading, E_CTRL_AI, 0);
         if (ci < 0) {
             e_vehicle_remove(e, vi);

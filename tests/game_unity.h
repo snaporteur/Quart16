@@ -22,6 +22,14 @@
 #include "../src/game/g_cutscene.c"
 #include "../src/game/g_logic.c"
 
+/* The car of the tests: the profile of tests/assets. */
+#define G_VEH_HALF_W DATA_VEHICLE_PROFILE_SEDAN_HALF_W
+#define G_VEH_HALF_L DATA_VEHICLE_PROFILE_SEDAN_HALF_L
+#define G_VEH_MAX_SPEED DATA_VEHICLE_PROFILE_SEDAN_MAX_SPEED
+#define G_VEH_MAX_REVERSE DATA_VEHICLE_PROFILE_SEDAN_MAX_REVERSE
+#define G_VEH_CRUSH_SPEED DATA_VEHICLE_PROFILE_SEDAN_CRUSH_SPEED
+#define G_VEH_CRUSH_DAMAGE DATA_VEHICLE_PROFILE_SEDAN_CRUSH_DAMAGE
+
 /* What a character carries, from the pointer (the game's g_weapon_arms takes
  * its slot). */
 static E_INLINE g_arms *arms_of(const e_actor *a)

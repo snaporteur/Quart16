@@ -5,78 +5,142 @@
 #include "g_defs.h"
 #include "data.h"
 
-/* The objects are the ones the project gives to the roles of classes.json. The
- * pedestrians look like the player without one of their own. */
-#define G_PEDESTRIAN_PREFAB                                                  \
-    (DATA_OBJECT_PEDESTRIAN != E_NO_PREFAB ? DATA_OBJECT_PEDESTRIAN : DATA_OBJECT_PLAYER)
-
 /* ------------------------------------------------------------------------- */
 /* Characters                                                                */
 /* ------------------------------------------------------------------------- */
 
-/* Both types: the same body and moves, another prefab. */
-#define G_CHARACTER_TYPE(prefab_id)                                          \
-    {                                                                        \
-        .prefab = (prefab_id), .corpse_prefab = DATA_OBJECT_CORPSE,          \
-        .half_w = G_CHAR_HALF_W, .height = G_CHAR_HEIGHT,                    \
-        .head = G_CHAR_HEAD, .dead_head = G_CAM_DEAD_FOCUS,                  \
-        .corpse_length = G_CHAR_CORPSE_LENGTH,                               \
-        .walk_speed = G_WALK_SPEED, .run_factor = G_RUN_FACTOR,              \
-        .accel = G_ACCEL, .jump_speed = G_JUMP_SPEED,                        \
-        .turn_rate = G_TURN_RATE,                                            \
+/* What every character shares. */
+#define G_CHARACTER_COMMON                                                   \
+        .dead_head = G_CAM_DEAD_FOCUS,                                       \
         .anim_idle = "idle", .anim_walk = "walk", .anim_run = "run",         \
         .anim_walk_speed = G_CHAR_ANIM_WALK,                                 \
-        .anim_run_speed = G_CHAR_ANIM_RUN, .anim_wrap = G_CHAR_ANIM_WRAP,    \
-        .max_health = G_CHAR_MAX_HEALTH                                      \
+        .anim_run_speed = G_CHAR_ANIM_RUN, .anim_wrap = G_CHAR_ANIM_WRAP
+
+/* With the constants of g_defs.h. */
+#define G_PLAYER_TYPE                                                        \
+    {                                                                        \
+        G_CHARACTER_COMMON,                                                  \
+        .prefab = DATA_OBJECT_PLAYER, .corpse_prefab = DATA_OBJECT_CORPSE,   \
+        .half_w = G_CHAR_HALF_W, .height = G_CHAR_HEIGHT,                    \
+        .head = G_CHAR_HEAD, .corpse_length = G_CHAR_CORPSE_LENGTH,          \
+        .walk_speed = G_WALK_SPEED, .run_factor = G_RUN_FACTOR,              \
+        .accel = G_ACCEL, .jump_speed = G_JUMP_SPEED,                        \
+        .turn_rate = G_TURN_RATE, .max_health = G_CHAR_MAX_HEALTH            \
     }
 
-static const e_actor_type g_actor_types[G_ACTOR_TYPE_COUNT] = {
-    [G_ACTOR_PLAYER] = G_CHARACTER_TYPE(DATA_OBJECT_PLAYER),
-    [G_ACTOR_PEDESTRIAN] = G_CHARACTER_TYPE(G_PEDESTRIAN_PREFAB),
+/* An object of the pool `pedestrian`, with its profile. */
+#define G_ACTOR_(PROFILE, field) DATA_ACTOR_PROFILE_##PROFILE##_##field
+#define G_PEDESTRIAN_TYPE(OBJECT, prefab_id, PROFILE)                        \
+    {                                                                        \
+        G_CHARACTER_COMMON,                                                  \
+        .prefab = (prefab_id),                                               \
+        .corpse_prefab = G_ACTOR_(PROFILE, CORPSE) != E_NO_PREFAB            \
+                             ? G_ACTOR_(PROFILE, CORPSE)                     \
+                             : DATA_OBJECT_CORPSE,                           \
+        .half_w = G_ACTOR_(PROFILE, HALF_W),                                 \
+        .height = G_ACTOR_(PROFILE, HEIGHT),                                 \
+        .head = G_ACTOR_(PROFILE, HEAD),                                     \
+        .corpse_length = G_ACTOR_(PROFILE, CORPSE_LENGTH),                   \
+        .walk_speed = G_ACTOR_(PROFILE, WALK_SPEED),                         \
+        .run_factor = G_ACTOR_(PROFILE, RUN_FACTOR),                         \
+        .accel = G_ACTOR_(PROFILE, ACCEL),                                   \
+        .jump_speed = G_ACTOR_(PROFILE, JUMP_SPEED),                         \
+        .turn_rate = G_ACTOR_(PROFILE, TURN_RATE),                           \
+        .max_health = G_ACTOR_(PROFILE, MAX_HEALTH)                          \
+    },
+
+static const e_actor_type g_actor_types[] = {
+    G_PLAYER_TYPE,
+#if DATA_POOL_PEDESTRIAN_COUNT > 0
+    DATA_POOL_PEDESTRIAN(G_PEDESTRIAN_TYPE)
+#else
+    G_PLAYER_TYPE,   /* the pedestrians look like the player */
+#endif
+};
+
+static const uint8_t g_player_types[] = { G_ACTOR_PLAYER };
+
+#define G_PEDESTRIAN_PICK(i) G_ACTOR_PEDESTRIAN + (i),
+static const uint8_t g_walker_types[] = {
+#if DATA_POOL_PEDESTRIAN_COUNT > 0
+    DATA_POOL_PEDESTRIAN_PICKS(G_PEDESTRIAN_PICK)
+#else
+    G_ACTOR_PEDESTRIAN
+#endif
+};
+
+static const e_type_pool g_actor_pools[G_ACTOR_POOLS] = {
+    [G_POOL_PLAYER] = { g_player_types, 1, G_ACTOR_PLAYER, 1 },
+    [G_POOL_PEDESTRIAN] = { g_walker_types, E_ARRAY_COUNT(g_walker_types), G_ACTOR_PEDESTRIAN,
+                            E_ARRAY_COUNT(g_actor_types) - G_ACTOR_PEDESTRIAN },
 };
 
 const e_actors_config g_actors_config = {
     .types = g_actor_types,
-    .ntypes = G_ACTOR_TYPE_COUNT,
+    .ntypes = E_ARRAY_COUNT(g_actor_types),
     .capacity = G_MAX_CHARACTERS,
     .oneshot = G_INTENT_NEXT_WEAPON,
+    .pools = g_actor_pools,
+    .npools = G_ACTOR_POOLS,
 };
 
 /* ------------------------------------------------------------------------- */
 /* Cars                                                                      */
 /* ------------------------------------------------------------------------- */
 
-static const e_vehicle_type g_vehicle_types[G_VEHICLE_TYPE_COUNT] = {
-    [G_VEHICLE_CAR] = {
-        .prefab = DATA_OBJECT_CAR,
-        .half_w = G_VEH_HALF_W, .half_l = G_VEH_HALF_L, .height = G_VEH_HEIGHT,
-        .probe_half = G_VEH_PROBE_HALF,
-        .max_speed = G_VEH_MAX_SPEED, .max_reverse = G_VEH_MAX_REVERSE,
-        .accel = G_VEH_ACCEL, .brake = G_VEH_BRAKE, .rev_accel = G_VEH_REV_ACCEL,
-        .roll = G_VEH_ROLL, .drag = G_VEH_DRAG,
-        .steer_rate = G_VEH_STEER_RATE, .yaw_per_mps = G_VEH_YAW_PER_MPS,
-        .yaw_rate_max = G_VEH_YAW_RATE_MAX, .bounce = G_VEH_BOUNCE,
-        .enter_dist = G_VEH_ENTER_DIST, .enter_dy = G_VEH_ENTER_DY,
-        .exit_gap = G_VEH_EXIT_GAP, .door_ahead = G_VEH_DOOR_OFS,
-        .crush_speed = G_VEH_CRUSH_SPEED,
-        .crush_kill_speed = G_VEH_CRUSH_KILL_SPEED,
-        .crush_damage = G_VEH_CRUSH_DAMAGE,
-        .cam_dist = G_VEH_CAM_DIST, .cam_height = G_VEH_CAM_HEIGHT,
+#if DATA_POOL_CAR_COUNT > 0
+
+/* An object of the pool `car`, with its profile. */
+#define G_VEHICLE_(PROFILE, field) DATA_VEHICLE_PROFILE_##PROFILE##_##field
+#define G_CAR_TYPE(OBJECT, prefab_id, PROFILE)                               \
+    {                                                                        \
+        .prefab = (prefab_id),                                               \
+        .half_w = G_VEHICLE_(PROFILE, HALF_W),                               \
+        .half_l = G_VEHICLE_(PROFILE, HALF_L),                               \
+        .height = G_VEHICLE_(PROFILE, HEIGHT),                               \
+        .probe_half = G_VEHICLE_(PROFILE, PROBE_HALF),                       \
+        .max_speed = G_VEHICLE_(PROFILE, MAX_SPEED),                         \
+        .max_reverse = G_VEHICLE_(PROFILE, MAX_REVERSE),                     \
+        .accel = G_VEHICLE_(PROFILE, ACCEL),                                 \
+        .brake = G_VEHICLE_(PROFILE, BRAKE),                                 \
+        .rev_accel = G_VEHICLE_(PROFILE, REV_ACCEL),                         \
+        .roll = G_VEHICLE_(PROFILE, ROLL),                                   \
+        .drag = G_VEHICLE_(PROFILE, DRAG),                                   \
+        .steer_rate = G_VEHICLE_(PROFILE, STEER_RATE),                       \
+        .yaw_per_mps = G_VEHICLE_(PROFILE, TURN_RADIUS),                     \
+        .yaw_rate_max = G_VEHICLE_(PROFILE, YAW_RATE_MAX),                   \
+        .bounce = G_VEHICLE_(PROFILE, BOUNCE),                               \
+        .enter_dist = G_VEH_ENTER_DIST, .enter_dy = G_VEH_ENTER_DY,          \
+        .exit_gap = G_VEH_EXIT_GAP, .door_ahead = G_VEH_DOOR_OFS,            \
+        .crush_speed = G_VEHICLE_(PROFILE, CRUSH_SPEED),                     \
+        .crush_kill_speed = G_VEHICLE_(PROFILE, CRUSH_KILL_SPEED),           \
+        .crush_damage = G_VEHICLE_(PROFILE, CRUSH_DAMAGE),                   \
+        .cam_dist = G_VEH_CAM_DIST, .cam_height = G_VEH_CAM_HEIGHT,          \
     },
+
+static const e_vehicle_type g_vehicle_types[] = { DATA_POOL_CAR(G_CAR_TYPE) };
+
+#define G_CAR_PICK(i) G_VEHICLE_CAR + (i),
+static const uint8_t g_traffic_types[] = { DATA_POOL_CAR_PICKS(G_CAR_PICK) };
+
+static const e_type_pool g_vehicle_pools[G_VEHICLE_POOLS] = {
+    [G_POOL_CAR] = { g_traffic_types, E_ARRAY_COUNT(g_traffic_types), G_VEHICLE_CAR,
+                     E_ARRAY_COUNT(g_vehicle_types) },
 };
 
 const e_vehicles_config g_vehicles_config = {
     .types = g_vehicle_types,
-    .ntypes = G_VEHICLE_TYPE_COUNT,
+    .ntypes = E_ARRAY_COUNT(g_vehicle_types),
     .capacity = G_MAX_VEHICLES,
+    .pools = g_vehicle_pools,
+    .npools = G_VEHICLE_POOLS,
 };
+
+#endif /* DATA_POOL_CAR_COUNT > 0: without, game.c does not start the vehicles */
 
 /* ------------------------------------------------------------------------- */
 /* AI and traffic                                                            */
 /* ------------------------------------------------------------------------- */
-
-static const uint8_t g_walker_types[] = { G_ACTOR_PEDESTRIAN };
-static const uint8_t g_traffic_types[] = { G_VEHICLE_CAR };
 
 const e_ai_config g_ai_config = {
     .walker_types = g_walker_types,
@@ -110,13 +174,13 @@ const e_ai_config g_ai_config = {
     .seed = G_AI_SEED,
 };
 
+#if DATA_POOL_CAR_COUNT > 0
 const e_traffic_config g_traffic_config = {
     .vehicle_types = g_traffic_types,
     .nvehicle_types = E_ARRAY_COUNT(g_traffic_types),
     .driver_types = g_walker_types,   /* pedestrians drive */
     .ndriver_types = E_ARRAY_COUNT(g_walker_types),
-    /* No traffic without a car. */
-    .vehicles = DATA_OBJECT_CAR != E_NO_PREFAB ? G_AI_CARS : 0,
+    .vehicles = G_AI_CARS,
     .free_vehicles = G_AI_FREE_VEHICLES,
     .cruise_speed = G_AI_CAR_CRUISE,
     .turn_speed = G_AI_CAR_TURN_SPEED,
@@ -128,6 +192,7 @@ const e_traffic_config g_traffic_config = {
     .walker_gap = G_AI_CAR_PED_GAP,
     .lane_search = G_AI_CAR_LANE_SEARCH,
 };
+#endif
 
 /* ------------------------------------------------------------------------- */
 /* Cameras                                                                   */

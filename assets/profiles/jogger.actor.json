@@ -1,0 +1,14 @@
+{
+  "format": "tinyengine.actor",
+  "version": 1,
+  "half_w": 0.25,
+  "height": 1.8,
+  "head": 1.6,
+  "corpse_length": 1.8,
+  "walk_speed": 4,
+  "run_factor": 2.1,
+  "accel": 24,
+  "jump_speed": 4.5,
+  "turn_rate": 180,
+  "max_health": 80
+}

@@ -24,20 +24,19 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 4, project 3; materials in files; assets version 16), entities with
+  compiler and its source formats (version 1, scenes 4, project 4; materials and profiles in files; pools of objects; assets version 17), entities with
   messages, loadgroups and gamestates, the demo game on the engine's
   modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-11-30:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 250
-  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 105 340,
-  `.rodata` 197 382, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 48.4 fps on
-  the scripted run (48.2 before the AI work, same machine and assets; mostly the intro, it exercises
-  little AI); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 391 260 B; engine
+- **Verified 2026-12-01:** 29/29 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 256
+  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 106 416,
+  `.rodata` 258 526, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 48.3 fps on
+  the scripted run (mostly the intro, it exercises little AI); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 453 684 B; engine
   heap of the demo on the host: persistent 52 168 B, frame peak 73 216 B.
 - **Not verified:** the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
-  Linux, and most of M7 to M9 and the Traffic and Walk tools by hand; the cost of the AI and of a second sun (`relight`) on a
+  Linux, and most of M7 to M9, the Traffic and Walk tools, the pools and the profiles by hand; the cost of the AI and of a second sun (`relight`) on a
   calculator; cars on bridges.
 - **Next:** [roadmap.md](roadmap.md).
 
@@ -58,7 +57,7 @@ header opens with a comment describing its module.
   `cmake --build --preset numworks-size` after adding any static.
 - Game content lives in flash as `static const` data and is read in place. The flash budget
   is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `assets/project.json`); the
-  city takes ~180 KB.
+  demo takes ~250 KB.
 
 ## Layout
 
@@ -70,7 +69,7 @@ src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
 assets/         Sources, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
-                materials/, textures/, fonts/
+                materials/, profiles/, textures/, fonts/
 workflow/       Host tools, one Cargo workspace: compiler/, formats/ (source files), test_assets_gen/,
                 editor/ (never part of the game build)
 cmake/          Build modules and toolchain files
@@ -95,7 +94,8 @@ docs/           Documentation; docs/bench/ Casio reports
 - **Axes:** right-handed, Y up, X east, Z south (scene array column = X, row = Z). Faces are
   CCW.
 - **One `project.json` per game**; the sun, the default spawn, the intro and the gamestates of the
-  start belong to the scene. C code takes its objects from roles (`DATA_OBJECT_<ROLE>`), not names.
+  start belong to the scene. C code takes its objects from roles (`DATA_OBJECT_<ROLE>`), not names; a
+  role that is a pool (`DATA_POOL_<ROLE>`) has several, each with a profile (`assets/profiles/`).
 - **Where the AI goes** is in files of the scene, never in material names:
   `<scene>.scene.traffic.bin` (nodes and roads) and `.walk.pgm` (pavements, crossings).
 - **World** ([docs/world.md](docs/world.md)): 2 m cells, 0.25 m heights, 16×16-cell chunks,

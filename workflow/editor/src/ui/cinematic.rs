@@ -137,7 +137,8 @@ impl Editor {
         let merged = Merged::load(&p.path).ok();
         let font = merged.as_ref().and_then(|m| m.font.as_ref());
         let font = font.and_then(|f| font::load(&p.dir.join("fonts"), f).ok());
-        let player = merged.and_then(|m| m.objects.get("player").cloned()).unwrap_or_default();
+        let player = merged.and_then(|m| Some(m.objects.get("player")?.object()?.to_string()));
+        let player = player.unwrap_or_default();
         let cast = Arc::new(Cast { objects, player, font });
         self.cast_of = Some((stamp, cast.clone()));
         cast
