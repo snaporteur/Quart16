@@ -72,6 +72,10 @@
       "outputs": { "OnShow": "none", "OnHide": "none", "OnCancel": "none" } },
     { "name": "ui_button",
       "inputs": { "Press": "none" },
-      "outputs": { "OnPressed": "none", "OnFocus": "none" } }
+      "outputs": { "OnPressed": "none", "OnFocus": "none" } },
+    { "name": "item_pickup", "value": true, "object": true,
+      "keys": { "radius": { "type": "fixed", "default": 1 },
+                "respawn": { "type": "fixed", "default": 0 } },
+      "outputs": { "OnTaken": "none" } }
   ]
 }

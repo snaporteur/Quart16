@@ -1023,6 +1023,12 @@ fn wrong_entities_are_refused() {
         (json!({ "id": "r" }), "it needs a `class`"),
         (json!({ "id": "r", "class": "player" }), "always there"),
         (json!({ "id": "r", "class": "func_button" }), "needs a `zone`"),
+        (json!({ "id": "r", "class": "item_pickup", "pos": [8, 0, 8] }), "needs an `object`"),
+        (
+            json!({ "id": "r", "class": "item_pickup", "object": "pistol", "pos": [8, 0, 8],
+                    "keys": { "weapon": "bazooka" } }),
+            "does not exist",
+        ),
         (json!({ "id": "r", "class": "prop_dynamic" }), "needs an `object`"),
         (json!({ "id": "r", "class": "npc_spawner" }), "needs the key \"type\""),
         (

@@ -404,6 +404,7 @@ E_TEST(hud_shows_the_player_and_the_debug_values)
     e_vec3 p;
     e_engine *e = e_init(&g_game_data);
     int i;
+    arm_player();
     E_REQUIRE(e != NULL);
     e_ai_set_enabled(e, 0);
 

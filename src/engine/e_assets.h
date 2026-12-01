@@ -792,7 +792,8 @@ enum {
     E_CLASS_GAME_EVENTS = 15,      /* play */
     E_CLASS_UI_PANEL = 16,         /* ui */
     E_CLASS_UI_BUTTON = 17,        /* ui */
-    E_CLASS_GAME = 18              /* first class of the game */
+    E_CLASS_ITEM_PICKUP = 18,      /* play */
+    E_CLASS_GAME = 19              /* first class of the game */
 };
 
 /* Inputs of the engine's classes; the game's follow (DATA_IN_<NAME>). */
@@ -817,7 +818,7 @@ enum {
     E_OUT_ON_END_TOUCH, E_OUT_ON_PRESSED, E_OUT_ON_SPAWN, E_OUT_ON_ARRIVED,
     E_OUT_ON_TARGET_DEAD, E_OUT_ON_ENTERED,
     E_OUT_ON_ACTOR_DIED, E_OUT_ON_PLAYER_KILL, E_OUT_ON_VEHICLE_HIT,
-    E_OUT_ON_SHOW, E_OUT_ON_HIDE, E_OUT_ON_CANCEL, E_OUT_ON_FOCUS,
+    E_OUT_ON_SHOW, E_OUT_ON_HIDE, E_OUT_ON_CANCEL, E_OUT_ON_FOCUS, E_OUT_ON_TAKEN,
     E_OUT_GAME
 };
 
@@ -833,6 +834,7 @@ enum { E_KEY_NPC_TYPE = 0, E_KEY_NPC_AUTO, E_KEY_NPC_AI, E_KEY_NPC_RUN,
        E_KEY_NPC_CALM, E_KEY_NPC_OBJECT };
 enum { E_KEY_VEHICLE_TYPE = 0, E_KEY_VEHICLE_AUTO, E_KEY_VEHICLE_OBJECT };
 enum { E_KEY_HURT_DAMAGE = 0, E_KEY_HURT_INTERVAL };
+enum { E_KEY_PICKUP_RADIUS = 0, E_KEY_PICKUP_RESPAWN };
 
 /* e_ent.flags */
 #define E_ENT_START_DISABLED 0x01u

@@ -8,6 +8,11 @@
  *                    then OnArrived (GoTo and FleeFrom), OnTargetDead (Attack)
  *   vehicle_spawner  keeps one vehicle of a type: OnSpawn, OnEntered
  *   trigger_hurt     hurts the player while inside (the interval comes first)
+ *   item_pickup      taken by the player, on foot, that comes within `radius` of it:
+ *                    OnTaken, E_PLAY_PICKUP_TAKEN (what it gives is the game's); it
+ *                    disappears, and comes back after `respawn` seconds (0: never).
+ *                    Its distance is looked at every frame, so one that lies where
+ *                    the player starts, respawns or arrives is taken
  *   game_events      OnActorDied, OnPlayerKill, OnVehicleHit of the whole scene
  *
  * Needs the actors, and the vehicles for vehicle_spawner. A spawner whose pool

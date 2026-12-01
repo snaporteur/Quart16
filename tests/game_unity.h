@@ -30,6 +30,17 @@
 #define G_VEH_CRUSH_SPEED DATA_VEHICLE_PROFILE_SEDAN_CRUSH_SPEED
 #define G_VEH_CRUSH_DAMAGE DATA_VEHICLE_PROFILE_SEDAN_CRUSH_DAMAGE
 
+/* The weapons the tests give the player: it starts with none. */
+#define G_WPN_START_PISTOL_AMMO 60
+#define G_WPN_START_RIFLE_AMMO  150
+
+static E_INLINE void arm_player(void)
+{
+    g_weapon_give(g_player_index(), G_WPN_PISTOL, G_WPN_START_PISTOL_AMMO);
+    g_weapon_give(g_player_index(), G_WPN_RIFLE, G_WPN_START_RIFLE_AMMO);
+    g_weapon_arms(g_player_index())->weapon = G_WPN_NONE;   /* hands until SELECT */
+}
+
 /* What a character carries, from the pointer (the game's g_weapon_arms takes
  * its slot). */
 static E_INLINE g_arms *arms_of(const e_actor *a)

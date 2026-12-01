@@ -128,6 +128,9 @@ void g_weapon_on_event(e_engine *e, const e_play_event *ev)
     } else if (ev->kind == E_PLAY_ENTITY_SPAWNED) {
         g_weapon_give(ev->actor, (int)e_logic_key(e, ev->value, DATA_KEY_NPC_SPAWNER_WEAPON),
                       (int)e_logic_key(e, ev->value, DATA_KEY_NPC_SPAWNER_AMMO));
+    } else if (ev->kind == E_PLAY_PICKUP_TAKEN) {
+        g_weapon_give(ev->actor, (int)e_logic_key(e, ev->value, DATA_KEY_ITEM_PICKUP_WEAPON),
+                      (int)e_logic_key(e, ev->value, DATA_KEY_ITEM_PICKUP_AMMO));
     }
 }
 

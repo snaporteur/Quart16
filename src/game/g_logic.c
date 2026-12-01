@@ -167,6 +167,13 @@ void g_logic_init(e_engine *e)
     (void)e_logic_init(e, &g_lg_config);
 }
 
+void g_logic_on_event(e_engine *e, const e_play_event *ev)
+{
+    if (ev->kind == E_PLAY_PICKUP_TAKEN) {
+        e_logic_send(e, 0, E_IN_HEAL, e_logic_key(e, ev->value, DATA_KEY_ITEM_PICKUP_HEALTH), 0);
+    }
+}
+
 void g_logic_start(e_engine *e)
 {
     e_logic_start(e);

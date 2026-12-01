@@ -51,7 +51,6 @@ The current build has never run on a calculator. To do:
 - **Object attachments** ([formats §5.4](docs/formats.md#54-attachments)): named points on an
   object (weapon in hand, driver's seat, car door), compiled and queried by the game.
 - **Police and wanted level.**
-- **Pickups.**
 - **Night mode.**
 - **Cutting geometry past the fog end**: a scene with a short fog could draw less than the
   26 m draw distance.

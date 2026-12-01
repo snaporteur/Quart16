@@ -14,6 +14,22 @@
       "outputs": [ { "on": "OnTargetDead", "target": "killed", "input": "Add", "param": 1 } ] },
     { "id": "victim", "class": "npc_spawner", "pos": [24, 0, 24], "yaw": 0,
       "keys": { "type": "pedestrian", "auto": false } },
-    { "id": "wall", "object": "block_low", "pos": [16, 0.25, 8], "class": "prop_dynamic" }
+    { "id": "wall", "object": "block_low", "pos": [16, 0.25, 8], "class": "prop_dynamic" },
+
+    { "id": "taken", "class": "math_counter" },
+    { "id": "item_pistol", "class": "item_pickup", "object": "pistol", "pos": [8, 0.35, 24],
+      "keys": { "weapon": "pistol", "ammo": 24 },
+      "outputs": [ { "on": "OnTaken", "target": "taken", "input": "Add", "param": 1 } ] },
+    { "id": "item_rifle", "class": "item_pickup", "object": "rifle", "pos": [8, 0.35, 20],
+      "keys": { "weapon": "rifle", "ammo": 40, "respawn": 2 },
+      "outputs": [ { "on": "OnTaken", "target": "taken", "input": "Add", "param": 10 } ] },
+    { "id": "item_health", "class": "item_pickup", "object": "impact", "pos": [4, 0.5, 24],
+      "keys": { "health": 40 },
+      "outputs": [ { "on": "OnTaken", "target": "taken", "input": "Add", "param": 100 } ] },
+    { "id": "item_plain", "class": "item_pickup", "object": "impact", "pos": [4, 0.5, 28], "reset": true,
+      "keys": { "radius": 2 },
+      "outputs": [ { "on": "OnTaken", "target": "taken", "input": "Add", "param": 1000 } ] },
+    { "id": "item_high", "class": "item_pickup", "object": "impact", "pos": [4, 3, 20] },
+    { "id": "item_off", "class": "item_pickup", "object": "impact", "pos": [28, 0.5, 4], "disabled": true }
   ]
 }

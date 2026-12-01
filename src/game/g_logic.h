@@ -8,6 +8,8 @@
  * point_changescene (the same, when it is told to; OnArrive once there),
  * trigger_teleport (to an entity), point_cutscene, cutscene_event, game_text,
  * and the player's GiveAmmo and SelectWeapon (0: hands, 1: pistol, 2: rifle).
+ * The game's keys: `weapon` and `ammo` of npc_spawner and item_pickup (g_weapon.c),
+ * `health` of item_pickup.
  * State data: `objective` (a text) and `marker` (an entity: its distance shows).
  */
 #ifndef G_LOGIC_H
@@ -18,6 +20,10 @@
 /* g_init: allocates (before the player is spawned), then starts (last). */
 void g_logic_init(e_engine *e);
 void g_logic_start(e_engine *e);
+
+/* What happened to the characters (game.c's event listener): the health an item_pickup
+ * gives. */
+void g_logic_on_event(e_engine *e, const e_play_event *ev);
 
 /* After e_play_update: the messages, then what they asked of the game (a
  * teleport, a cutscene; a scene change is left in g_state.next_scene). */

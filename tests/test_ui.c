@@ -373,6 +373,7 @@ E_TEST(gamestates_go_from_the_title_to_the_city)
 E_TEST(select_weapon_only_takes_what_is_held)
 {
     e_engine *e = e_init(&g_game_data);
+    arm_player();
     E_REQUIRE(e != NULL);
     e_logic_send(e, 0, DATA_IN_SELECT_WEAPON, G_WPN_RIFLE, 0);
     frame(e, 0, 0);

@@ -699,6 +699,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `vehicle_spawner` | `type`, `auto`, `object` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
 | `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
 | `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |
+| `item_pickup` (an object) | `radius` (1 m), `respawn` (seconds, 0: never); the demo's: `weapon`, `ammo`, `health` | | `OnTaken` |
 | `ui_panel`, `ui_button` (§11 only) | | `Show`, `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
 
@@ -723,7 +724,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
   An input type ending with `?` may have no parameter (0). A key without `default` is required.
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
 - A class with an engine class's name adds to it; the keys it adds are `DATA_KEY_<CLASS>_<KEY>` too
-  (the demo gives `npc_spawner` the keys `weapon` and `ammo`, what its character attacks with). The enums name the game's C types, in order
+  (the demo gives `npc_spawner` the keys `weapon` and `ammo`, what its character attacks with, and
+  `item_pickup` those two and `health`, what it gives). The enums name the game's C types, in order
   (the demo asserts that they match). Those of `actor_type` and `vehicle_type` are pools, or the player.
 
 `objects` lists the roles the game's code gives to objects of the project (§3): `required` or

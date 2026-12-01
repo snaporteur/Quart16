@@ -70,10 +70,6 @@ enum {
 #define G_WPN_MAX_IMPACTS   4
 #define G_WPN_IMPACT_TIME   E_FX_FRAC(1, 8)
 
-/* What the protagonist carries at g_init (game.c). */
-#define G_WPN_START_PISTOL_AMMO 60
-#define G_WPN_START_RIFLE_AMMO  150
-
 /* What an attacker of the AI does with a weapon, against the player's: its damage is
  * divided, the time between its shots multiplied (the product fits fire_cd). */
 #define G_WPN_NPC_DAMAGE 3
@@ -107,8 +103,8 @@ g_arms *g_weapon_arms(int actor);
 void g_weapons_reset(void);
 
 /* Keeps the arms with the characters (game.c's event listener): empty hands in
- * a slot that gets a new character, the weapon of the npc_spawner that brought it, a
- * ready weapon after a revival. */
+ * a slot that gets a new character, the weapon of the npc_spawner that brought it or of
+ * the item_pickup it took, a ready weapon after a revival. */
 void g_weapon_on_event(e_engine *e, const e_play_event *ev);
 
 /* How far character `actor` reaches with the weapon in its hand, 0 without one or

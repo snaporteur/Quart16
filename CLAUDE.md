@@ -114,8 +114,8 @@ docs/           Documentation; docs/bench/ Casio reports
   (CTest `logic_knows_no_gameplay`).
 - **User interface** ([docs/ui.md](docs/ui.md)): a panel is a menu or an overlay; panels and buttons are
   entities (`ui/title`, `ui/title/play`). **The flow of the game goes in gamestates, not in C** (the
-  owner, 2026-12-01): C keeps what is critical and offers inputs, outputs and `ui_values`. Respawn and
-  the starting weapons are still C.
+  owner, 2026-12-01): C keeps what is critical and offers inputs, outputs and `ui_values`. Respawn is still C. The player
+  starts without weapons: `item_pickup` entities under its spawn give them.
 - **Controls** (desktop keys): arrows, A [Z] run, B [X] jump, X [A] fire, Y [S] use,
   SELECT [Backspace] weapon menu, L/R [Q/W] orbit, START [Enter] debug camera. In menus: arrows, A press, B cancel.
 - `e_assets.h` is the contract with `workflow/compiler`: change both together and bump

@@ -70,6 +70,7 @@ Set it in `g_init` before the first spawn to see every spawn.
 | `E_PLAY_VEHICLE_SPAWNED`, `_REMOVING` | vehicle slots | |
 | `E_PLAY_VEHICLE_ENTERED`, `_LEFT` | an actor gets in or out (also thrown out or dying) | |
 | `E_PLAY_ENTITY_SPAWNED` | a spawner entity brought an actor or a vehicle | the entity (its keys tell the game what to give it) |
+| `E_PLAY_PICKUP_TAKEN` | the player walked over an `item_pickup` | the entity (likewise) |
 | `E_PLAY_VEHICLE_HIT` | a vehicle hits an actor hard enough to hurt it | driver; impact speed, m/s |
 
 The listener may read everything and change the game's own data. It **must not spawn or remove**

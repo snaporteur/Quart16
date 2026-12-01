@@ -37,6 +37,8 @@ recompiles changed assets.
 | Tune pedestrian walking | `G_AI_PED_*`, `G_AI_CROSS_TIME`, `G_AI_DODGE_TIME`, `G_AI_FREEZE_ODDS` in `g_defs.h` | rebuild |
 | Draw where cars drive, or pedestrians walk | the editor's Traffic and Walk tools; `<scene>.scene.traffic.bin`, `.walk.pgm` ([formats §4.1, §4.3](formats.md#43-traffic)) | rebuild |
 | Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
+| Put something to take in a scene (weapon, health, anything) | an `item_pickup` entity on an object: keys `weapon`, `ammo`, `health`, `radius`, `respawn`, output `OnTaken`; how it is taken: `pickup_update` (`play/e_play_classes.c`); what it gives: `g_weapon_on_event`, `g_logic_on_event` | rebuild, `test_features` |
+| Give the player its first weapons | `item_pickup` entities under its spawn (it starts with none) | rebuild |
 | Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
 | Tune driving | `G_AI_CAR_*` in `g_defs.h`; constants of `e_ai_traffic.c` | rebuild, `test_ai` |
 | Tune weapons (damage, fire rate, range, auto-aim cone, ammunition) | `g_wpn_defs` in `game/g_weapon.c` (damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
@@ -294,7 +296,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |
 | `test_vehicle`, `test_vehicle_city` | car physics, collisions, entering and leaving |
 | `test_ai` | pedestrians, threats, orders, drivers, spawner on the city |
-| `test_features` | on the map `features`: attacks |
+| `test_features` | on the map `features`: attacks, items |
 | `test_bends` | the traffic on roads of any angle |
 | `test_weapon` | weapons: fire rate, auto-aim, walls, impacts |
 | `test_death`, `test_death_city` | deaths, crushing, alerts, respawn; a long run in the city |

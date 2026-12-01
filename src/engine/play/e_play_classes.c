@@ -373,13 +373,44 @@ static int set_event(e_engine *e, int ent, int event, int32_t arg)
     return 0;
 }
 
+/* How far above or below the feet an item may lie. */
+#define PICKUP_HEIGHT E_FX_FRAC(3, 2)
+/* An item that was taken is neither seen nor touched. */
+#define PICKUP_TAKEN (E_ENTS_SPENT | E_ENTS_HIDDEN | E_ENTS_NOT_SOLID)
+
+static void pickup_update(e_engine *e, int ent, e_fx dt)
+{
+    const e_ent *t = &e_logic_get_data(e)->ents[ent];
+    const e_actor *p = e_actor_player(e);
+    const e_fx r = e_logic_key(e, ent, E_KEY_PICKUP_RADIUS);
+    int32_t *value = e_logic_value(e, ent);
+    int64_t dx, dz;
+    if (e_logic_state(e, ent) & E_ENTS_SPENT) {
+        if (e_logic_key(e, ent, E_KEY_PICKUP_RESPAWN) > 0 && (*value -= dt) <= 0) {
+            e_logic_set_state(e, ent, PICKUP_TAKEN, 0);
+        }
+        return;
+    }
+    if (!e_logic_live(e, ent) || !e_actor_alive(p) || (p->flags & E_ACTOR_IN_VEHICLE)) return;
+    dx = (int64_t)p->body.x - t->pos[0];
+    dz = (int64_t)p->body.z - t->pos[2];
+    if (dx * dx + dz * dz > (int64_t)r * r || t->pos[1] - p->body.y > PICKUP_HEIGHT ||
+        p->body.y - t->pos[1] > PICKUP_HEIGHT) {
+        return;
+    }
+    *value = e_logic_key(e, ent, E_KEY_PICKUP_RESPAWN);
+    e_logic_set_state(e, ent, 0, PICKUP_TAKEN);
+    e_play__emit(e, E_PLAY_PICKUP_TAKEN, e_actors_player(e), -1, -1, ent);
+    e_logic_fire(e, ent, E_OUT_ON_TAKEN, 0, PLAYER_ENT);
+}
+
 static void set_update(e_engine *e, e_fx dt)
 {
     const e_logic_data *d = e_logic_get_data(e);
     int s;
-    (void)dt;
     for (s = 0; s < d->nslots; s++) {
         int ent = d->slots[s];
+        if (d->ents[ent].cls == E_CLASS_ITEM_PICKUP) pickup_update(e, ent, dt);
         if (d->ents[ent].cls == E_CLASS_NPC_SPAWNER && e_play_spawned(e, ent) >= 0) {
             npc_arrived(e, ent);
         }

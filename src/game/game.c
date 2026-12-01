@@ -211,6 +211,7 @@ static void g_on_event(e_engine *e, const e_play_event *ev, void *user)
 {
     (void)user;
     g_weapon_on_event(e, ev);
+    g_logic_on_event(e, ev);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -251,9 +252,6 @@ void g_init(e_engine *e)
     g_set_player(player);   /* orbit offset 0, camera snapped behind */
     g_weapons_reset();
     g_hud_reset();
-    g_weapon_give(player, G_WPN_PISTOL, G_WPN_START_PISTOL_AMMO);
-    g_weapon_give(player, G_WPN_RIFLE, G_WPN_START_RIFLE_AMMO);
-    g_weapon_arms(player)->weapon = G_WPN_NONE;   /* hands until SELECT */
 
     g_camera_follow(e, &none, 0);
     g_logic_start(e);
