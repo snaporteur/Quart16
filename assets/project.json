@@ -15,7 +15,9 @@
     "car": [
       { "object": "car", "profile": "sedan", "weight": 2 },
       { "object": "car_red", "profile": "sport" },
-      { "object": "car_green", "profile": "sedan", "weight": 2 }
+      { "object": "car_green", "profile": "sedan", "weight": 2 },
+      { "object": "truck", "profile": "truck" },
+      { "object": "bus", "profile": "bus" }
     ],
     "pistol": "pistol",
     "rifle": "rifle",

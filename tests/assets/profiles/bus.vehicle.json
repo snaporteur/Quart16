@@ -1,0 +1,22 @@
+{
+  "format": "tinyengine.vehicle",
+  "version": 1,
+  "half_w": 1.25,
+  "half_l": 5.5,
+  "height": 3.0,
+  "probe_half": 1.2,
+  "max_speed": 10,
+  "accel": 3,
+  "brake": 7,
+  "turn_radius": 10,
+  "crush_speed": 2,
+  "crush_kill_speed": 5,
+  "crush_damage": 34,
+  "max_reverse": 3,
+  "rev_accel": 3,
+  "roll": 2,
+  "drag": 0.02,
+  "steer_rate": 3,
+  "yaw_rate_max": 60,
+  "bounce": 0.15
+}

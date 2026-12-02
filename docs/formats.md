@@ -168,7 +168,7 @@ and their meaning in `e_vehicle.h` and `e_actor.h` (metres, m/s, m/s²).
 - Vehicle (`"format": "tinyengine.vehicle"`): `half_w`, `half_l`, `height`, `probe_half`,
   `max_speed`, `max_reverse`, `accel`, `brake`, `rev_accel`, `roll`, `drag`, `steer_rate`, `turn_radius`
   (metres), `yaw_rate_max` (degrees/s), `bounce`, `crush_speed`, `crush_kill_speed`, `crush_damage`.
-  The limits are those of `e_vehicles_init`: `half_w` ≤ `half_l` ≤ 3 × `probe_half`, `probe_half` in
+  The limits are those of `e_vehicles_init`: `half_w` ≤ `half_l` ≤ 5 × `probe_half`, `probe_half` in
   1/16 m to `half_w`, at most 40 m/s.
 - Actor (`"tinyengine.actor"`): `half_w`, `height`, `head`, `corpse_length`, `walk_speed`,
   `run_factor`, `accel`, `jump_speed`, `turn_rate` (degrees/s), `max_health` (1 to 255), and an

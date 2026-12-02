@@ -186,7 +186,7 @@ static void my_start_all(e_engine *e)
     static const e_vehicles_config bad_cars = { my_vehicle_types, MY_NVEHICLES, MY_VEHICLES, 1,
                                                 &bad_range };
     static const e_vehicle_type long_type =
-        MY_VEHICLE(E_FX(1), E_FX(4), E_FX(1), 10, 1);          /* half_l > 3 probes */
+        MY_VEHICLE(E_FX(1), E_FX(6), E_FX(1), 10, 1);          /* half_l > 5 probes */
     static const e_vehicle_type fast_type =
         MY_VEHICLE(E_FX(1), E_FX(2), E_FX_FRAC(9, 10), 41, 1);  /* would tunnel */
     static const e_vehicles_config too_long = { &long_type, 1, 4, 0, NULL };

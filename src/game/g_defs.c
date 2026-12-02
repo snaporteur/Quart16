@@ -133,7 +133,10 @@ const e_actors_config g_actors_config = {
         .crush_speed = G_VEHICLE_(PROFILE, CRUSH_SPEED),                     \
         .crush_kill_speed = G_VEHICLE_(PROFILE, CRUSH_KILL_SPEED),           \
         .crush_damage = G_VEHICLE_(PROFILE, CRUSH_DAMAGE),                   \
-        .cam_dist = G_VEH_CAM_DIST, .cam_height = G_VEH_CAM_HEIGHT,          \
+        .cam_dist = G_VEH_CAM_DIST + 2 * (G_VEHICLE_(PROFILE, HALF_L) -       \
+                                          G_VEH_CAM_HALF_L),                 \
+        .cam_height = G_VEH_CAM_HEIGHT + G_VEHICLE_(PROFILE, HEIGHT) -       \
+                      G_VEH_CAM_CAR_HEIGHT,                                  \
     },
 
 static const e_vehicle_type g_vehicle_types[] = {

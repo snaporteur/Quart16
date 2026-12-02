@@ -30,6 +30,16 @@ e_actor *e_ai_driver_of(e_engine *e, const e_vehicle *v)
 /* Driver brain                                                              */
 /* ------------------------------------------------------------------------- */
 
+/* The heuristics below were tuned for a car 4.2 m long; a longer vehicle adds what it
+ * has more. */
+#define E_TRAFFIC_CAR_HALF_L E_FX_FRAC(21, 10)
+
+/* How much longer than the car vehicle type t is, metres (0 for a shorter one). */
+static E_INLINE e_fx e_traffic_more(const e_vehicle_type *t)
+{
+    return e_fxmax(2 * (t->half_l - E_TRAFFIC_CAR_HALF_L), 0);
+}
+
 /* Distance to a junction at which a driver asks for its turn. */
 #define E_TRAFFIC_ASK E_FX(18)
 
@@ -378,7 +388,8 @@ static e_fx e_traffic_turns(e_engine *e, e_vehicle *v, const e_traffic_path *pat
     const e_road_node *n = e_road_node_at(e_engine_world(e)->data, path->a.to);
     e_drive_brain *br = &v->brain;
     if ((n->flags & (E_ROAD_NODE_JUNCTION | E_ROAD_NODE_NO_TURNS)) != E_ROAD_NODE_JUNCTION ||
-        br->hold == path->a.to || left > E_TRAFFIC_ASK) {
+        br->hold == path->a.to ||
+        left > E_TRAFFIC_ASK + e_traffic_more(e_vehicle_type_of(e, v))) {
         return limit;
     }
     if (e_traffic_may_enter(e, v, path) || br->wait >= E_AI_TURN_THINKS ||
@@ -752,7 +763,7 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
      * nearest lane again at the next decision. */
     if (br->mode == E_AI_DRIVE_LANE && br->along > 0 && br->along < path.a.length &&
         e_fxabs(e_fxmul(v->body.x - path.a.x0, path.a.dz) -
-                e_fxmul(v->body.z - path.a.z0, path.a.dx)) > E_FX(6)) {
+                e_fxmul(v->body.z - path.a.z0, path.a.dx)) > E_FX(6) + e_traffic_more(t)) {
         br->mode = E_AI_DRIVE_LOST;
     }
 
@@ -787,7 +798,7 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
         const int sharp = turn == E_ROAD_UTURN || bend > E_ANGLE_DEG(100) ||
                           bend < -E_ANGLE_DEG(100);
         e_fx slow = sharp ? cfg->uturn_speed : cfg->turn_speed;
-        if (sharp && left < E_FX(8)) {
+        if (sharp && left < E_FX(8) + e_traffic_more(t)) {
             look = e_fxmul(look, E_FX_FRAC(1, 2));
         }
         want = e_fxmin(want, slow + e_fxmul(left, E_FX_FRAC(3, 5)));
@@ -801,11 +812,12 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
     view.oncoming = 0;
     e_traffic_look(e, v, &path, s, shift, &view);
     if (br->flags & E_AI_DRIVE_PASS) {
-        if (view.parked > s + E_FX(10) || br->mode != E_AI_DRIVE_LANE) {
+        if (view.parked > s + E_FX(10) + e_traffic_more(t) || br->mode != E_AI_DRIVE_LANE) {
             br->flags = (uint8_t)(br->flags & ~E_AI_DRIVE_PASS);
         }
-    } else if (view.parked < s + E_FX(14) && view.limit < E_FX(2) &&
-               br->mode == E_AI_DRIVE_LANE && left > view.parked - s + E_FX(6) &&
+    } else if (view.parked < s + E_FX(14) + e_traffic_more(t) && view.limit < E_FX(2) &&
+               br->mode == E_AI_DRIVE_LANE &&
+               left > view.parked - s + E_FX(6) + e_traffic_more(t) &&
                e_road_lane_at(d, br->lane)->reverse != E_ROAD_NO_LANE && !view.oncoming) {
         if (++br->wait >= E_AI_PASS_THINKS) {
             br->wait = 0;
@@ -894,7 +906,8 @@ static void e_traffic_despawn(e_engine *e, const e_view *view)
             hidden_runs[i] = 0;
             continue;
         }
-        hidden = e_ai__hidden(ai, view, v->body.x, v->body.y, v->body.z, E_FX(3));
+        hidden = e_ai__hidden(ai, view, v->body.x, v->body.y, v->body.z,
+                              E_FX(3) + e_traffic_more(e_vehicle_type_of(e, v)));
         if (e_ai__hidden_too_long(&hidden_runs[i], hidden, ai->cfg->hidden_limit) ||
             e_ai__too_far(ai, e_engine_world(e), view, v->body.x, v->body.z)) {
             e_vehicle_remove(e, i);
@@ -962,6 +975,15 @@ static int e_traffic_bring(e_engine *e, const e_view *view, int vehicle_type, in
         }
         if (vehicle_type < 0) {
             vehicle_type = e_ai__pick(e, 1, cfg->vehicle_types, cfg->nvehicle_types);
+        }
+        {
+            /* A long one needs more room, and more of the lane. */
+            const e_fx more = e_traffic_more(&e_engine_play(e)->vehicles->cfg->types[vehicle_type]);
+            if (more > 0 && (along < E_FX(3) + more / 2 || along > len - E_FX(3) - more / 2 ||
+                             !e_ai__spawn_place(ai, w, view, x, z, E_FX(3) + more) ||
+                             !e_ai__place_free(e, x, z, E_FX(4) + more, E_FX(12) + 2 * more))) {
+                continue;
+            }
         }
         vi = e_vehicle_spawn(e, vehicle_type, x, z, heading,
                              (flags & E_ACTOR_PERSISTENT) ? E_VEHICLE_PERSISTENT : 0);

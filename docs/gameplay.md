@@ -137,7 +137,7 @@ A vehicle (`e_vehicle`) is driven by the intent of its driver.
   speeds and accelerations, steering (`yaw_per_mps` = 65536 / (2π R) for a turn radius R, up to
   `yaw_rate_max`), bounce, entry and exit distances, crush speeds and damage, and the follow
   camera's distance and height.
-- **Limits checked by `e_vehicles_init`:** `half_w` ≤ `half_l` ≤ 3 × `probe_half`,
+- **Limits checked by `e_vehicles_init`:** `half_w` ≤ `half_l` ≤ 5 × `probe_half`,
   1/16 m < `probe_half` ≤ `half_w`, and neither top speed above 40 m/s (a step is at most
   0.1 s, in at most 8 sub-steps of 0.5 m).
 - **Physics:** an arcade bicycle model without sideways slip: speed from the throttle, brake,
@@ -145,7 +145,7 @@ A vehicle (`e_vehicle`) is driven by the intent of its driver.
 - **World collisions:** 7 square probes in the vehicle's frame (3 along the axis, 4 at the
   corners) against `e_world_floor_under`; a blocked axis is bisected and stops. It climbs and
   descends steps up to 0.5 m and falls otherwise; it never pitches or rolls.
-- **Other vehicles:** three circles each; the moving one is pushed out and bounces.
+- **Other vehicles:** three circles each (five for a long one); the moving one is pushed out and bounces.
 - **Actors:** pushed aside; hit by the front (or the back when reversing) they take damage from
   `crush_speed` and die from `crush_kill_speed`, with the driver as attacker.
 - **Getting in and out:** `e_vehicle_try_enter` takes the nearest vehicle within `enter_dist`,
@@ -204,8 +204,10 @@ Other controls: `e_ai_set_enabled` stops it (tests, scripted scenes), `e_ai_clea
 it owns, `e_ai_think` and `e_ai_drive` make one decision on demand.
 
 Several driving heuristics (look-ahead distances for obstacles, braking factors, the distance
-at which a driver counts as lost) are constants of `e_ai_traffic.c` tuned for a car like the
-demo's ([roadmap.md](../roadmap.md#known-issues)).
+at which a driver counts as lost) are constants of `e_ai_traffic.c` tuned for a car 4.2 m long;
+a longer vehicle (a truck, a bus) adds to the distances what it has more (`e_traffic_more`), and
+needs more room to spawn. The follow camera of the demo stands back and rises by the size of the
+vehicle.
 
 ## Cameras
 

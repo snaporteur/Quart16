@@ -29,6 +29,7 @@ recompiles changed assets.
 | Change walk, run and jump speeds, character size, health | the player: `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h`; the pedestrians: `assets/profiles/*.actor.json` | rebuild |
 | Change the follow camera | `G_CAM_*` (on foot), `G_VEH_CAM_*` (driving) in `game/g_defs.h`; elevations, lag rates, clearance in `g_camera_config` (`game/g_defs.c`); a scene's distance: `camera` in its file | rebuild, `test_game` |
 | Change the camera on a dead player | `G_CAM_DEAD_FOCUS` in `g_defs.h` | rebuild |
+| Add a truck, a bus, any long vehicle | an object and a `.vehicle.json` profile (`half_l` ≤ 5 × `probe_half`), in the pool `car` of `project.json` (`truck` and `bus` are the examples); what grows with the length: `e_traffic_more` (`play/e_ai_traffic.c`), the probes and circles of `play/e_vehicle.c`, `G_VEH_CAM_*` (`g_defs.h`) | rebuild, `test_long_vehicles` |
 | Tune car handling and size | `assets/profiles/*.vehicle.json` ([formats §3.2](formats.md#32-profile-files)); entering, leaving and the camera: `G_VEH_*` in `g_defs.h`. The tests use `tests/assets/profiles/` | rebuild |
 | Tune when a car hurts or kills | `crush_*` of its profile; logic in `e_veh__crush` (`engine/play/e_vehicle.c`) | rebuild, `test_death` |
 | Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_defs.h` | rebuild, `test_ai` |
@@ -302,6 +303,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_ai` | pedestrians, threats, orders, drivers, spawner on the city |
 | `test_features` | on the map `features`: attacks, items, doors, the wanted level in a gamestate |
 | `test_police` | crimes, levels, officers on the city |
+| `test_long_vehicles` | trucks and buses in the traffic and at the wheel, with a game of its own |
 | `test_bends` | the traffic on roads of any angle |
 | `test_weapon` | weapons: fire rate, auto-aim, walls, impacts |
 | `test_death`, `test_death_city` | deaths, crushing, alerts, respawn; a long run in the city |

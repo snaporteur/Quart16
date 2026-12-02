@@ -30,8 +30,7 @@ Known limits of the editor:
 
 The cars and the pedestrians have profiles ([formats §3.2](docs/formats.md#32-profile-files)). Still in C
 (`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations; and the
-weapons (`g_weapon.c`). Not done: pools per scene or zone, pools of weapons, buses and trucks (the
-traffic is tuned for the size of the car).
+weapons (`g_weapon.c`). Not done: pools per scene or zone, pools of weapons.
 
 ## Measurements on the calculators
 
@@ -79,10 +78,10 @@ Open design questions:
 | NumWorks RAM | 5 380 B free of 149 080 |
 | Draw distance | at most 26.18 m with the 3×3 chunk window, 52.4 m in the far view (5×5) ([guide](docs/guide.md#draw-distance)) |
 | Visibility sets | little gain on the demo city: 3.76 chunks drawn on average instead of 4.00 on random cameras (`test_city`) |
-| Vehicle types | `half_l` ≤ 3 × `probe_half`; at most 40 m/s |
+| Vehicle types | `half_l` ≤ 5 × `probe_half` (a bus of 11 m with probes of 1.2 m); at most 40 m/s |
 | Sharp junctions | between roads under about 70°, cars cut the corner by up to 1.6 m (`test_bends`) |
 | Cars and obstacles | drivers wait for the player or another actor that stands in the road, without end |
-| Driving | several heuristics of the traffic (braking, distances of sight and of the lost lane) are constants of `e_ai_traffic.c` tuned for the demo car |
+| Driving | the heuristics of the traffic are tuned for the demo car, and grow with the length of a longer vehicle; a bus swings wide at the junctions (2.2 m beside the roads of `bends`, `test_long_vehicles`), and a vehicle turns around its centre |
 | Demo pools | 12 characters leave room for only 6 pedestrians once 4 AI cars exist |
 | Demo traffic | AI cars respawn often (`G_AI_HIDDEN_LIMIT`, `G_AI_DESPAWN_DIST`) |
 | Demo content | the city has no door; only the test maps have one |

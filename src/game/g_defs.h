@@ -104,6 +104,10 @@ enum { G_POOL_CAR = 0, G_POOL_POLICE_CAR = 1, G_VEHICLE_POOLS = 2 };
  * ahead of it before the 26 m draw distance. */
 #define G_VEH_CAM_DIST     E_FX(10)
 #define G_VEH_CAM_HEIGHT   E_FX(3)
+/* ... for a car 4.2 m long and 1.4 m high: a longer one moves the camera back by what
+ * it has more, a higher one raises it as much. */
+#define G_VEH_CAM_HALF_L     E_FX_FRAC(21, 10)
+#define G_VEH_CAM_CAR_HEIGHT E_FX_FRAC(7, 5)
 
 /* ------------------------------------------------------------------------- */
 /* AI                                                                        */
