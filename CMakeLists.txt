@@ -156,7 +156,7 @@ add_subdirectory(workflow)
 # The datasets are declared here, apart from the directories that compile them
 # (see e_add_assets).
 # The game: E_GAME_PROJECT, else the first projects/<game>/project.json, else the
-# tests' project (a fresh clone has no game: projects/ is not in the repository).
+# tests' project (projects/ holds only TinyCity, the example, until games are added).
 set(E_GAME_PROJECT "" CACHE STRING
     "Asset project file of the game (relative paths: from the repository root); empty: the first of projects/")
 if(E_GAME_PROJECT)

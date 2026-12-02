@@ -1,0 +1,54 @@
+{
+  "format": "tinyengine.classes", "version": 1,
+  "enums": {
+    "actor_type": ["player", "pedestrian", "police"],
+    "vehicle_type": ["car", "police_car"]
+  },
+  "state_data": {
+    "objective": "text",
+    "marker": "entity"
+  },
+  "objects": {
+    "player": "required", "pedestrian": "actors", "corpse": "optional", "car": "vehicles",
+    "weapon": "weapons", "impact": "optional",
+    "police": "actors", "police_car": "vehicles",
+    "police_weapon": "optional", "police_heavy_weapon": "optional"
+  },
+  "texts": ["debug_fps"],
+  "ui_values": ["health", "weapon", "ammo", "weapon_name", "objective", "distance", "message", "far_view", "wanted",
+                "weapon_name_1", "weapon_name_2", "weapon_name_3", "weapon_name_4",
+                "weapon_name_5", "weapon_name_6", "weapon_name_7", "weapon_name_8",
+                "weapon_ammo_1", "weapon_ammo_2", "weapon_ammo_3", "weapon_ammo_4",
+                "weapon_ammo_5", "weapon_ammo_6", "weapon_ammo_7", "weapon_ammo_8", "save"],
+  "classes": [
+    { "name": "player", "inputs": { "GiveAmmo": "int", "SelectWeapon": "int", "ToggleFarView": "none",
+                                    "SetWanted": "int", "SaveGame": "none", "LoadGame": "none" },
+      "outputs": { "OnWanted0": "none", "OnWanted1": "none", "OnWanted2": "none", "OnWanted3": "none",
+                   "OnGameSaved": "none", "OnSaveFailed": "none", "OnGameLoaded": "none",
+                   "OnLoadFailed": "none" } },
+    { "name": "npc_spawner",
+      "keys": { "weapon": { "type": "pool:weapon", "default": "" },
+                "ammo": { "type": "int", "default": 120 } } },
+    { "name": "item_pickup",
+      "keys": { "weapon": { "type": "pool:weapon", "default": "" },
+                "ammo": { "type": "int", "default": 30 },
+                "health": { "type": "int", "default": 0 } } },
+    { "name": "trigger_changescene", "zone": true,
+      "keys": { "scene": { "type": "scene" }, "spawn": { "type": "spawn" },
+                "use": { "type": "bool", "default": true } } },
+    { "name": "point_changescene",
+      "keys": { "scene": { "type": "scene" }, "spawn": { "type": "spawn" } },
+      "inputs": { "Change": "none" }, "outputs": { "OnArrive": "none" } },
+    { "name": "trigger_teleport", "zone": true,
+      "keys": { "target": { "type": "entity" } } },
+    { "name": "info_target" },
+    { "name": "point_cutscene",
+      "keys": { "cutscene": { "type": "cutscene" } },
+      "inputs": { "Play": "none" }, "outputs": { "OnEnd": "none" } },
+    { "name": "cutscene_event",
+      "keys": { "event": { "type": "event" } }, "outputs": { "OnEvent": "none" } },
+    { "name": "game_text", "value": true,
+      "keys": { "text": { "type": "text" }, "seconds": { "type": "fixed", "default": 4 } },
+      "inputs": { "Show": "none", "Hide": "none" } }
+  ]
+}

@@ -56,6 +56,7 @@ recompiles changed assets.
 
 | I want to… | Edit | Then |
 |---|---|---|
+| Make a lift | the owner's plan: a cutscene plays the ride (the lift as a cutscene actor), then a `trigger_teleport` or a scene change places the player at the arrival; there are no moving floors ([roadmap](../roadmap.md#not-planned-for-now)) | rebuild |
 | Write or change a cutscene | `projects/TinyCity/cutscenes/<name>.cutscene.json` ([formats](formats.md#6-cutscene-file); `intro` and `talk` are the examples); start it with a `point_cutscene` entity | rebuild |
 | React to a cutscene event, chain cutscenes | `cutscene_event` and `point_cutscene` entities in the scene file ([formats §9](formats.md#9-entities-classes-and-loadgroups)); in C, `g_cut_on_event`, `g_cut_on_end` | rebuild, `test_cutscene` |
 | Change the title, the intro, what follows | `projects/TinyCity/gamestates/main.gamestate.json`, `story.gamestate.json`, the points of `projects/TinyCity/scenes/title.scene.json` ([ui](ui.md#the-demo)) | rebuild; `test_ui` (frozen copy: `intro_story`) |

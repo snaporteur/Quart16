@@ -27,7 +27,7 @@ audio.
 ## 2. Layout
 
 ```
-projects/<game>/                one game (its own git repository; see projects/README.md)
+projects/<game>/                one game (see projects/README.md)
   project.json                  global settings and the start values
   scenes/<name>.scene.json      one world: terrain materials, environment, placed objects
   scenes/<name>.scene.ground.pgm   terrain: material of each cell (binary PGM image)

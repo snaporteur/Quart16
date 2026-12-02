@@ -4,8 +4,8 @@ Each folder here is one game made with tinyengine: its `project.json` and every 
 content (scenes, objects, materials, profiles, cutscenes, gamestates, menus, textures, font), in
 the formats of [docs/formats.md](../docs/formats.md).
 
-The engine's repository does not track these folders (see `.gitignore`): each game is its own git
-repository, cloned or created here.
+**TinyCity** is the example game shipped with the engine: this repository tracks it. Any other
+folder is ignored (see `.gitignore`): each game is its own git repository, cloned or created here.
 
 - **Make a game:** in the editor, **File > New project** in an empty folder of `projects/`:
 

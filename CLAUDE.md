@@ -54,8 +54,8 @@ header opens with a comment describing its module.
   never run: [devices](docs/devices.md#saving-on-the-calculators-never-run)), saving and the new weapon
   menu by hand in the desktop window; the police, the items, the doors, the trucks and buses on a calculator and
   by hand in the desktop window (only the tests and the emulator's scripted run, which has none of
-  them on screen); the current build on either calculator (earlier builds ran correctly on the
-  owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
+  them on screen); measurements of the current build on either calculator (testers run the current builds
+  regularly on their calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
   Linux, and most of M7 to M9, the Traffic and Walk tools, the pools, the profiles and the panels by hand; the cost of a `dim` background on the Casio; the cost of the AI and of a second sun (`relight`) on a
   calculator; cars on bridges; the far view on either calculator; the 2 Rust tests that play the game
@@ -91,7 +91,8 @@ src/engine/     e_engine.h (public API), e_assets.h (data contract), core/, rend
 src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene, g_police
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
-projects/       The games, one folder and one git repository each, ignored by this repository
+projects/       The games, one folder each: TinyCity, the example, is tracked here; other games
+                are git repositories of their own, ignored by this repository
                 (`projects/TinyCity/`: the base game). In a game, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
                 materials/, profiles/, ui/, textures/, fonts/
 workflow/       Host tools, one Cargo workspace: compiler/, formats/ (source files), test_assets_gen/,
@@ -108,8 +109,9 @@ docs/           Documentation; docs/bench/ Casio reports
 - **AI is for the engine** (the owner, 2026-12-02): the engine, its tools and docs are written
   mostly by AI; the assets of games (models, textures, maps, stories, texts) are made by people.
   Do not author a game's content unless the owner asks for it.
-- **Games live in `projects/`** (the owner, 2026-12-02): one folder and one git repository per
-  game, ignored by this repository. The build takes `E_GAME_PROJECT`, else the first
+- **Games live in `projects/`** (the owner, 2026-12-02): one folder per game. TinyCity is the
+  example shipped with the engine and tracked here; any other game is its own git repository,
+  ignored by this repository. The build takes `E_GAME_PROJECT`, else the first
   `projects/<game>/project.json`, else `tests/assets/project.json`.
 - **Generic features belong in the engine** (the owner, 2026-11-28): what another game would
   reuse goes in `src/engine/` behind an `e_` API, driven by data or `const` structs where

@@ -1,0 +1,32 @@
+{
+  "format": "tinyengine.project",
+  "version": 4,
+  "name": "TinyCity",
+  "scenes": ["city", "title"],
+  "start": "title",
+  "gamestates": [],
+  "objects": {
+    "player": "player",
+    "pedestrian": [{ "object": "pedestrian", "profile": "walker" }],
+    "corpse": "corpse",
+    "car": [{ "object": "car", "profile": "sedan" }],
+    "weapon": [{ "object": "pistol", "profile": "pistol" }],
+    "impact": "impact",
+    "police": [{ "object": "officer", "profile": "walker" }],
+    "police_car": [{ "object": "car_police", "profile": "sport" }],
+    "police_weapon": "pistol",
+    "police_heavy_weapon": "pistol"
+  },
+  "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 },
+  "font": {
+    "image": "default",
+    "glyph": [6, 9],
+    "chars": " !\"#$%&'()*+,-./0123456789:;<=>?@ABCDEFGHIJKLMNOPQRSTUVWXYZ[\\]^_`abcdefghijklmnopqrstuvwxyz{|}~ «»°·×–—‘’“”…€àâäæçéèêëîïôöœùûüÿÀÂÄÆÇÉÈÊËÎÏÔÖŒÙÛÜŸ"
+  },
+  "texts": {
+    "debug_fps": "FPS",
+    "hud_health": "Vie",
+    "weapon_none": "Mains nues",
+    "weapon_pistol": "Pistolet"
+  }
+}

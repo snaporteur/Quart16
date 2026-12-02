@@ -7,13 +7,14 @@ Anything marked "to settle" has not been decided.
 
 Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)). Ahead:
 
-- **Lifts and moving floors**: the doors move only in the picture; their volumes block while they
-  are shut and never move, so nothing can stand on a moving object.
-- **Triggers touched by others than the player**: one zone query per tracked actor and frame.
 - **Content in the city**: it has no entity yet; the demo of the module is the small test project.
-- **Saving, what is left**: the calculators' storage has never run
-  ([devices](docs/devices.md#saving-on-the-calculators-never-run)); one save only, no slots; the
-  cars, the people and the police are not saved; a game data change refuses the old saves.
+- **Saving, what is left**: the calculators' storage has never been checked on purpose
+  ([devices](docs/devices.md#saving-on-the-calculators-never-run)); a game data change refuses
+  the old saves.
+
+**Lifts** will be made with the cutscene system (the owner, 2026-12-02): a cutscene plays the
+ride, then the player is placed at the arrival (a teleport or a scene change). The engine gets no
+moving floors for them. No lift has been made yet.
 
 ## Editor
 
@@ -31,12 +32,13 @@ Known limits of the editor:
 
 The cars, the pedestrians and the weapons have profiles ([formats §3.2](docs/formats.md#32-profile-files)).
 Still in C (`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations;
-the police levels (`g_police.c`, their weapons are roles). Not done: pools per scene or zone; the
+the police levels (`g_police.c`, their weapons are roles). Not done: the
 weapon menu has a slot per weapon (8), it does not grow with the pool.
 
 ## Measurements on the calculators
 
-The current build has never run on a calculator. To do:
+Testers run the current builds regularly on their calculators (the owner, 2026-12-02), but no
+measurement of the current build is recorded. To do:
 
 - run the [hardware checklist](docs/devices.md#hardware-checklist) on both calculators;
 - TinyBench on the Casio at both clocks and add the report to
@@ -49,9 +51,6 @@ The current build has never run on a calculator. To do:
 
 ## Features
 
-- **Object attachments** ([formats §5.4](docs/formats.md#54-attachments)): named points on an
-  object (weapon in hand, driver's seat, car door), compiled and queried by the game.
-- **Night mode.**
 - **Cutting geometry past the fog end**: a scene with a short fog could draw less than the
   26 m draw distance.
 
@@ -61,6 +60,18 @@ Open design questions:
 - sprites of their own for the scenes with another sun than the start one (they keep its light);
 - pedestrians on bridges: a walkable cell has one level. Roads have heights, but cars on a bridge
   have never been tried.
+
+## Not planned for now
+
+The owner set these aside (2026-12-02); they come back only on the owner's request:
+
+- moving floors and platforms (lifts are cutscenes, see [Logic](#logic));
+- triggers touched by others than the player;
+- several save slots, and saving the cars, the people and the police;
+- object attachments ([formats §5.4](docs/formats.md#54-attachments): weapon in hand, driver's
+  seat, car door);
+- night mode;
+- pools per scene or zone.
 
 ## Known issues
 
@@ -92,7 +103,7 @@ Open design questions:
 
 ## Not verified
 
-- No calculator test of the current build.
+- No measurement of the current build on a calculator (testers run it regularly).
 - The VS Code files have not been tried in the editor.
 - The desktop window has not been tried by hand on the current build (only its screenshot
   option: frame 60 is pixel-identical to the previous build's).

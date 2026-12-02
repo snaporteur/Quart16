@@ -8,9 +8,11 @@ workflow/target/
 *.g3a
 *.nwa
 # The games: each folder of projects/ is a game with its own git repository
-# (made with the editor's File > New project); the engine's repository has none.
+# (made with the editor's File > New project). The engine's repository ships
+# only TinyCity, the example game.
 /projects/*
 !/projects/README.md
+!/projects/TinyCity/
 # Personal CMake presets; the shared ones are CMakePresets.json.
 CMakeUserPresets.json
 # Written by the asset compiler: the build generates it in <build>/generated/.

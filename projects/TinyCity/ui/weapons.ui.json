@@ -1,0 +1,57 @@
+{
+  "format": "tinyengine.ui",
+  "version": 1,
+  "type": "menu",
+  "background": "dim",
+  "open": "SELECT",
+  "outputs": [{ "on": "OnCancel", "target": "!self", "input": "Hide" }],
+  "widgets": [
+    { "type": "rect", "pos": [70, 8], "size": [180, 212], "color": "#101828" },
+    { "type": "text", "pos": [160, 13], "text": "Armes", "align": "center", "text_color": "#f0c040" },
+    { "type": "button", "id": "hands", "pos": [80, 26], "size": [140, 16], "text": "{text:weapon_none}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 0 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_1", "pos": [80, 43], "size": [140, 16], "text": "{@weapon_name_1} {weapon_ammo_1}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_1", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 1 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_2", "pos": [80, 60], "size": [140, 16], "text": "{@weapon_name_2} {weapon_ammo_2}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_2", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 2 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_3", "pos": [80, 77], "size": [140, 16], "text": "{@weapon_name_3} {weapon_ammo_3}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_3", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 3 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_4", "pos": [80, 94], "size": [140, 16], "text": "{@weapon_name_4} {weapon_ammo_4}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_4", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 4 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_5", "pos": [80, 111], "size": [140, 16], "text": "{@weapon_name_5} {weapon_ammo_5}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_5", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 5 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_6", "pos": [80, 128], "size": [140, 16], "text": "{@weapon_name_6} {weapon_ammo_6}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_6", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 6 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_7", "pos": [80, 145], "size": [140, 16], "text": "{@weapon_name_7} {weapon_ammo_7}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_7", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 7 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "slot_8", "pos": [80, 162], "size": [140, 16], "text": "{@weapon_name_8} {weapon_ammo_8}", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "weapon_ammo_8", "op": ">", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SelectWeapon", "param": 8 },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "button", "id": "far_view", "pos": [80, 179], "size": [140, 16], "text": "Vue lointaine", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "visible": { "value": "far_view", "op": ">=", "to": 0 }, "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "ToggleFarView" }
+    ] },
+    { "type": "button", "id": "save", "pos": [80, 196], "size": [140, 16], "text": "Sauver", "color": "#303850", "focus_color": "#f0c040", "focus_text_color": "#101828", "outputs": [
+      { "on": "OnPressed", "target": "!player", "input": "SaveGame" },
+      { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" }
+    ] },
+    { "type": "text", "pos": [236, 183], "text": "26 m", "align": "center", "text_color": "#8090a8", "visible": { "value": "far_view", "to": 0 } },
+    { "type": "text", "pos": [236, 183], "text": "52 m", "align": "center", "text_color": "#f0c040", "visible": { "value": "far_view", "to": 1 } }
+  ]
+}
