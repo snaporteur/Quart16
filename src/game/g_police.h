@@ -1,7 +1,8 @@
 /*
  * g_police.h - the police: crimes, the wanted level, the officers that come.
  *
- * Crimes add heat (g_police_crimes); the heat gives the level (g_police_levels), which
+ * Crimes add heat (g_police_crimes), which cools by G_POLICE_COOL a second down to the
+ * heat of the current level; the heat gives the level (g_police_levels), which
  * says how many officers pursue the player, how many of them may come in a car, and
  * their weapon. They are brought out of view by the engine (e_ai_spawn_walker,
  * e_ai_spawn_driver), from the pools `police` and `police_car`, and told to attack the
@@ -26,10 +27,11 @@
 
 #define G_POLICE_MAX_LEVEL   3
 #define G_POLICE_PERIOD      E_FX_HALF   /* s between two rounds of orders */
-#define G_POLICE_SIGHT       E_FX(26)    /* m: how far an officer sees the player */
-#define G_POLICE_SEARCH_TIME E_FX(10)
-#define G_POLICE_LOSE_TIME   E_FX(20)
-#define G_POLICE_DROP_DIST   E_FX(45)    /* m: an officer farther gives up */
+#define G_POLICE_SIGHT       E_FX(20)    /* m: how far an officer sees the player */
+#define G_POLICE_SEARCH_TIME E_FX(6)
+#define G_POLICE_LOSE_TIME   E_FX(12)
+#define G_POLICE_DROP_DIST   E_FX(35)    /* m: an officer farther gives up */
+#define G_POLICE_COOL        3           /* heat lost a second, down to the level's */
 
 /* e_actor.flags of an officer that pursues the player. */
 #define G_POLICE_ON_DUTY 0x20u
@@ -55,6 +57,9 @@ void g_police_on_event(e_engine *e, const e_play_event *ev);
 
 /* Once per frame, after e_play_update: the level, the orders, who comes and goes. */
 void g_police_update(e_engine *e, e_fx dt);
+
+/* The heat, 0 .. 300 (tests and tuning). */
+int  g_police_heat(void);
 
 /* The wanted level, 0 .. G_POLICE_MAX_LEVEL; sets it (clamped). */
 int  g_police_wanted(void);

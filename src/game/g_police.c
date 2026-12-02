@@ -9,11 +9,12 @@
 
 /* Heat of each crime. */
 static const uint8_t g_police_crimes[G_CRIME_COUNT] = {
-    [G_CRIME_SHOT] = 3,          [G_CRIME_HURT] = 10,         [G_CRIME_KILL] = 40,
-    [G_CRIME_HURT_OFFICER] = 25, [G_CRIME_KILL_OFFICER] = 60, [G_CRIME_STEAL] = 30,
+    [G_CRIME_SHOT] = 1,          [G_CRIME_HURT] = 5,          [G_CRIME_KILL] = 25,
+    [G_CRIME_HURT_OFFICER] = 30, [G_CRIME_KILL_OFFICER] = 60, [G_CRIME_STEAL] = 10,
 };
 
-/* What a level brings. */
+/* What a level brings. The heat cools by G_POLICE_COOL a second down to the heat of
+ * the level, so a crime now and then never brings a star. */
 typedef struct g_police_level {
     uint16_t heat;      /* from this heat on */
     uint8_t  officers;  /* at once, drivers included */
@@ -24,9 +25,9 @@ typedef struct g_police_level {
 
 static const g_police_level g_police_levels[G_POLICE_MAX_LEVEL + 1] = {
     { 0, 0, 0, G_WPN_NONE, 0 },
-    { 30, 1, 0, G_WPN_PISTOL, 120 },
-    { 90, 2, 1, G_WPN_PISTOL, 120 },
-    { 200, 3, 1, G_WPN_RIFLE, 250 },
+    { 60, 1, 0, G_WPN_PISTOL, 120 },
+    { 150, 2, 1, G_WPN_PISTOL, 120 },
+    { 250, 2, 1, G_WPN_RIFLE, 250 },
 };
 
 #define G_POL_MAX_HEAT 300
@@ -40,6 +41,7 @@ static struct {
     e_fx    unseen;     /* s since an officer saw the player, or its last crime */
     e_fx    lose;       /* s since the last fall of the level, or since it was seen */
     e_fx    period;     /* s until the next round of orders */
+    e_fx    cool;       /* s since the heat last cooled */
     int16_t heat;
     uint8_t level, told;/* the level; what OnWanted last said */
     uint8_t cursor;     /* the actor slot whose sight is next */
@@ -50,6 +52,11 @@ void g_police_reset(void)
 {
     memset(&g_pol, 0, sizeof(g_pol));
     g_pol.thrown = -1;
+}
+
+int g_police_heat(void)
+{
+    return g_pol.heat;
 }
 
 int g_police_wanted(void)
@@ -223,6 +230,13 @@ void g_police_update(e_engine *e, e_fx dt)
     const e_actor *p = g_player();
     g_pol.thrown = -1;
     if (dt <= 0) return;
+    g_pol.cool += dt;
+    while (g_pol.cool >= E_FX_ONE) {
+        const int floor = g_police_levels[g_pol.level].heat;
+        g_pol.cool -= E_FX_ONE;
+        g_pol.heat = (int16_t)(g_pol.heat - G_POLICE_COOL > floor ? g_pol.heat - G_POLICE_COOL
+                                                                  : floor);
+    }
     if (g_pol.level > 0) {
         g_pol.unseen = e_fxmin(g_pol.unseen + dt, E_FX(1000));
         g_pol.lose += dt;
