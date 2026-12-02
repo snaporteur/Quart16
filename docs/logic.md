@@ -24,13 +24,13 @@ share the flags declared by the project's ones and the results they ended with.
 | `engine/logic/` | entities, messages, loadgroups, gamestates; `logic_*`, `math_counter`, `trigger_*`, `func_button`, `prop_dynamic` | the world and the data |
 | `engine/play/e_play_classes.*` | `player`, `npc_spawner`, `vehicle_spawner`, `trigger_hurt`, `game_events`, `item_pickup`, `func_door`, `func_door_rotating` | the actors and vehicles |
 | `engine/ui/` | `ui_panel`, `ui_button`: the panels ([ui](ui.md)) | the logic and the 2D layer |
-| the game (`game/g_logic.c`) | its own classes (`assets/classes.json`), what a scene change or a cutscene means | everything |
+| the game (`game/g_logic.c`) | its own classes (`projects/TinyCity/classes.json`), what a scene change or a cutscene means | everything |
 
 The test `logic_knows_no_gameplay` checks the first line. A game registers the sets it wants
 in `e_logic_config.sets`; a set that is not registered, or a game that never calls `e_logic_init`,
 does not link the code. Without the module every entity is there, loadgroups included.
 
-**To add a class to the game:** declare it in `assets/classes.json`, then answer to its inputs and
+**To add a class to the game:** declare it in `projects/TinyCity/classes.json`, then answer to its inputs and
 events (`E_ENT_EV_*`) in an `e_class_set`, like `g_lg_input` and `g_lg_event`. The numbers are
 `DATA_CLASS_*`, `DATA_IN_*`, `DATA_OUT_*` and `DATA_KEY_<CLASS>_<KEY>`. A class of the game with the
 name of an engine's class adds to it (the demo gives the player `GiveAmmo` and `ToggleFarView`).

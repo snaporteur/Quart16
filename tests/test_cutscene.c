@@ -1,7 +1,7 @@
 /*
  * test_cutscene.c - cutscenes (docs/formats.md) on
  * the small test map: the engine's player (e_cutscene_*), driven both by the
- * compiled cutscene `talk` (assets/cutscenes/talk.cutscene.json) and by
+ * compiled cutscene `talk` (tests/assets/cutscenes/talk.cutscene.json) and by
  * cutscenes written here in C, and the game's side of it (g_cutscene.c).
  */
 #include "e_test.h"

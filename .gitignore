@@ -7,6 +7,10 @@ workflow/target/
 # The add-ins and apps (the Casio build writes its .g3a at the root).
 *.g3a
 *.nwa
+# The games: each folder of projects/ is a game with its own git repository
+# (made with the editor's File > New project); the engine's repository has none.
+/projects/*
+!/projects/README.md
 # Personal CMake presets; the shared ones are CMakePresets.json.
 CMakeUserPresets.json
 # Written by the asset compiler: the build generates it in <build>/generated/.

@@ -76,14 +76,14 @@ is in gint since February 2025, after the 2.11.0 release. With an older gint, pi
 From the repository root:
 
 ```bash
-cmake --preset casio && cmake --build --preset casio                 # TinyEngine.g3a
+cmake --preset casio && cmake --build --preset casio                 # <name>.g3a
 cmake --preset casio-bench && cmake --build --preset casio-bench     # TinyBench.g3a
 ```
 
 or with the fxSDK helper:
 
 ```bash
-fxsdk build-cg                                            # build-cg/, TinyEngine.g3a
+fxsdk build-cg                                            # build-cg/, <name>.g3a
 fxsdk build-cg -c -B build-bench -DTINYENGINE_BENCH=ON    # configure TinyBench
 cmake --build build-bench -j                              # build it
 ```
@@ -124,7 +124,7 @@ been measured.
 ## Install on the calculator
 
 1. Plug the calculator in with a USB cable and pick **USB Flash** (F1) on its screen.
-2. Copy `TinyEngine.g3a` to the root of the drive that appears, then eject it.
+2. Copy `<name>.g3a` to the root of the drive that appears, then eject it.
 3. The add-in shows up in the main menu (MENU) as **TinyEngine**.
 
 ## Use

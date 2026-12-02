@@ -46,7 +46,8 @@
 #   E_TARGET             desktop, numworks or casio: defines E_TARGET_*. The
 #                        default follows the toolchain (else desktop). numworks
 #                        without a cross toolchain is the host build.
-#   E_GAME_PROJECT       asset project of the game (default assets/project.json);
+#   E_GAME_PROJECT       asset project of the game (default: the first
+#                        projects/<game>/project.json, else tests/assets/project.json);
 #                        its "name" names the programs built (<name> below)
 #   E_GAME_START         where it starts instead (scene, scene:spawn, scene@x,z,yaw)
 #   E_GAME_SCENES        its scenes instead of the project's, separated by commas
@@ -154,11 +155,27 @@ add_subdirectory(workflow)
 
 # The datasets are declared here, apart from the directories that compile them
 # (see e_add_assets).
-set(E_GAME_PROJECT "assets/project.json" CACHE STRING
-    "Asset project file of the game (relative paths: from the repository root)")
+# The game: E_GAME_PROJECT, else the first projects/<game>/project.json, else the
+# tests' project (a fresh clone has no game: projects/ is not in the repository).
+set(E_GAME_PROJECT "" CACHE STRING
+    "Asset project file of the game (relative paths: from the repository root); empty: the first of projects/")
+if(E_GAME_PROJECT)
+    set(game_project_path "${E_GAME_PROJECT}")
+else()
+    file(GLOB game_projects RELATIVE "${PROJECT_SOURCE_DIR}" CONFIGURE_DEPENDS
+        "${PROJECT_SOURCE_DIR}/projects/*/project.json")
+    list(SORT game_projects)
+    if(game_projects)
+        list(GET game_projects 0 game_project_path)
+    else()
+        set(game_project_path "tests/assets/project.json")
+        message(WARNING "no game in projects/: building the tests' project "
+                        "(make one with the editor, or set E_GAME_PROJECT)")
+    endif()
+endif()
 set(E_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
 
-get_filename_component(game_project "${E_GAME_PROJECT}" ABSOLUTE
+get_filename_component(game_project "${game_project_path}" ABSOLUTE
     BASE_DIR "${PROJECT_SOURCE_DIR}")
 # The game's name, from the "name" of its project file: the name of every
 # program built (desktop executable, .nwa/.bin/.elf, .g3a) and of the app on
@@ -169,7 +186,7 @@ if(game_name_error)
     set(E_GAME_NAME tinyengine)
 endif()
 if(NOT E_GAME_NAME MATCHES "^[A-Za-z0-9_-]+$" OR E_GAME_NAME MATCHES "^.................")
-    message(FATAL_ERROR "the name of ${E_GAME_PROJECT} must be 1 to 16 letters, digits, "
+    message(FATAL_ERROR "the name of ${game_project_path} must be 1 to 16 letters, digits, "
                         "'_' or '-' (got '${E_GAME_NAME}')")
 endif()
 set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${game_project}")
@@ -184,7 +201,7 @@ set(E_GAME_SCENES "" CACHE STRING
 e_add_assets(${E_GAME_DATASET} "${game_project}" START "${E_GAME_START}"
     SCENES "${E_GAME_SCENES}")
 if(E_BUILD_TESTS)
-    # A frozen copy of the demo's assets: editing assets/ breaks no test.
+    # A frozen copy of the demo's assets: editing a game in projects/ breaks no test.
     e_add_assets(city tests/assets/project.json)
     e_add_assets(small tests/assets/project.json START test SCENES test,test_room)
     e_add_assets(bends tests/assets/project.json START bends SCENES bends)

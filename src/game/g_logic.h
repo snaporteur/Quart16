@@ -1,6 +1,6 @@
 /*
  * g_logic.h - the demo game's side of the entities and gamestates (e_logic.h):
- * the classes of assets/classes.json, what the player touches and uses, the
+ * the classes of projects/<game>/classes.json, what the player touches and uses, the
  * objective and the messages on screen. With data that has no entity nothing
  * here does anything.
  *

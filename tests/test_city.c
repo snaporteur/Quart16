@@ -537,7 +537,7 @@ E_TEST(camera_never_climbs_onto_a_roof)
     E_CHECK_EQ_INT(in_wall, 0);
 }
 
-/* The intro (assets/cutscenes/intro.cutscene.json), as the gamestates start it: it
+/* The intro (tests/assets/cutscenes/intro.cutscene.json), as the gamestates start it: it
  * plays within the frame budgets and leaves the game as it starts without it. */
 E_TEST(the_intro_fits_the_budgets)
 {

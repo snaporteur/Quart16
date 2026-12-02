@@ -8,7 +8,7 @@ M5 (the objects: modelling, collisions), M6 (blocks drawn in maps, zones), M7 (g
 M8 (cinematics and animations) and M9 (project settings, folders, every error, Run game).
 
 ```bash
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- projects/TinyCity/project.json
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- <project> <files> --screenshot out.png
 ```
 
@@ -460,7 +460,7 @@ terrain is displaced.
 
 The compiler's tests and the C tests depend on the exact content of their assets (object names and
 count, volume counts, the layout of the test map), and `workflow/test_assets_gen` owns the demo's
-terrain grids and textures. They use a frozen copy, `tests/assets/`, so `assets/` is free to edit.
+terrain grids and textures. They use a frozen copy, `tests/assets/`, so the games of `projects/` are free to edit.
 No C file changed for it. A change of the formats, or of what the game's C code expects of the
 assets, must be made in both folders.
 

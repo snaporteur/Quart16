@@ -2,6 +2,7 @@
 name = "tinyengine-test-assets-gen"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "Recreates the textures and terrain grids of the demo and test assets from code"
 
 [dependencies]

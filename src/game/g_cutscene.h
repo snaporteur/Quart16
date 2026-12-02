@@ -3,7 +3,7 @@
  * engine's cutscene player (e_cutscene_* in e_engine.h, docs/formats.md
  * sections 6 and 8.4).
  *
- * To add a cutscene: write assets/cutscenes/<name>.cutscene.json, regenerate,
+ * To add a cutscene: write projects/<game>/cutscenes/<name>.cutscene.json, regenerate,
  * and send Play to a point_cutscene. To react to its events or
  * to its end, use the entities (point_cutscene, cutscene_event) and the gamestates.
  *

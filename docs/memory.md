@@ -9,11 +9,11 @@ All figures below were measured on the demo game on 2026-11-29 unless said other
 
 | Limit | Value | Enforced by |
 |---|---|---|
-| NumWorks external app, `.data + .bss` | 149 080 B (0x240129A8–0x24037000, read from a calculator on Epsilon 22.2.8); the stack is the OS's | the `numworks` build links `tinyengine.bin` against that range and fails past it |
+| NumWorks external app, `.data + .bss` | 149 080 B (0x240129A8–0x24037000, read from a calculator on Epsilon 22.2.8); the stack is the OS's | the `numworks` build links `<name>.bin` against that range and fails past it |
 | Engine heap, NumWorks and desktop | 143 360 B (140 KB) | `E_HEAP_SIZE` |
 | Engine heap, Casio | 204 800 B (200 KB) | `E_HEAP_SIZE` |
 | Engine core RAM (`src/`, game, heap) | at most 200 KB; platform buffers (VRAM, raylib) not counted | design rule |
-| Game data in flash | 5 120 KiB for the demo (`budget.flash_kb` in `assets/project.json`; the compiler's default is 512) | the asset compiler |
+| Game data in flash | 5 120 KiB for the demo (`budget.flash_kb` in `projects/TinyCity/project.json`; the compiler's default is 512) | the asset compiler |
 
 The desktop uses the NumWorks heap size on purpose, so that an overflow shows up there first.
 

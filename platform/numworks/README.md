@@ -34,8 +34,8 @@ From the repository root:
 
 ```bash
 cmake --preset numworks
-cmake --build --preset numworks           # build/numworks/tinyengine.nwa and tinyengine.bin
-cmake --build --preset numworks-size      # builds tinyengine.elf and prints its sections
+cmake --build --preset numworks           # build/numworks/<name>.nwa and <name>.bin
+cmake --build --preset numworks-size      # builds <name>.elf and prints its sections
 ```
 
 nwlink's linker script provides `_start`, which copies `.data` and zeroes `.bss` before
@@ -61,7 +61,7 @@ Either:
 
 - plug the calculator in over USB and run `cmake --build --preset numworks-install`
   (`nwlink install-nwa`; this **replaces the external apps already installed**), or
-- upload `build/numworks/tinyengine.nwa` from Chrome at <https://my.numworks.com/apps>.
+- upload `build/numworks/<name>.nwa` from Chrome at <https://my.numworks.com/apps>.
 
 The app shows up on the home screen as **TinyEngine**.
 

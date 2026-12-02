@@ -10,7 +10,7 @@ gint's VRAM, and `present` has nothing to copy.
 | Front-end | `main_casio.c`, `platform/casio/` | `main_numworks.c` |
 | SDK | fxSDK + gint | nwlink (EADK), through `npx` |
 | Build | `cmake --preset casio && cmake --build --preset casio` | `cmake --preset numworks && cmake --build --preset numworks` |
-| Output | `TinyEngine.g3a` at the repository root | `build/numworks/tinyengine.nwa` |
+| Output | `<name>.g3a` at the repository root | `build/numworks/<name>.nwa` |
 | Install | copy the `.g3a` to the calculator (USB Flash) | `cmake --build --preset numworks-install`, or my.numworks.com/apps |
 | Screen | 396×224; image at (38, 1), overlay in the side margins | 320×240; image at y = 18, overlay in the status bar |
 | Present | drawn into the VRAM, one `dupdate()` per frame | each band pushed as one rectangle (`eadk_display_push_rect`) |

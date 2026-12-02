@@ -1,7 +1,7 @@
 /*
  * test_logic.c - the logic module (e_logic.h): the core on data written here, without
  * any actor or vehicle, then the demo's entities and gamestates on the small
- * test map (assets/gamestates: two missions in a row, with a failure).
+ * test map (tests/assets/gamestates: two missions in a row, with a failure).
  */
 #include "e_test.h"
 #include "e_engine.h"

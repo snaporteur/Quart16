@@ -16,21 +16,22 @@ recompiles changed assets.
 
 | I want to… | Edit | Then |
 |---|---|---|
-| Change the fog (start, end, colour, off) | `environment.fog` in `assets/scenes/city.scene.json` | rebuild |
+| Change the fog (start, end, colour, off) | `environment.fog` in `projects/TinyCity/scenes/city.scene.json` | rebuild |
 | Change the sky colour | `environment.sky` in the scene file | rebuild |
 | Change the sun or the ambient light of a scene | `environment.sun` of the scene (Map properties) | rebuild |
-| Change which object is the player, a weapon, a corpse… | `objects` in `assets/project.json` (Project Settings > Objects); a new role: `objects` in `classes.json`, then `DATA_OBJECT_<ROLE>` in `g_defs.c` | rebuild |
-| Add a car or a pedestrian, change how often one comes | the pools `car` and `pedestrian` of `objects` in `assets/project.json` (Project Settings > Objects) | rebuild |
+| Rename the game, its programs and its calculator app | `name` in `projects/TinyCity/project.json`; read by `CMakeLists.txt` (`E_GAME_NAME`) | reconfigure, rebuild |
+| Change which object is the player, a weapon, a corpse… | `objects` in `projects/TinyCity/project.json` (Project Settings > Objects); a new role: `objects` in `classes.json`, then `DATA_OBJECT_<ROLE>` in `g_defs.c` | rebuild |
+| Add a car or a pedestrian, change how often one comes | the pools `car` and `pedestrian` of `objects` in `projects/TinyCity/project.json` (Project Settings > Objects) | rebuild |
 | Add a pool | `objects` of `classes.json` (`vehicles` or `actors`), its value in the enum, then its types and its `e_type_pool` in `g_defs.c`, `G_POOL_*` in `g_defs.h`, the assert of `g_logic.c` | rebuild |
 | Change how types are drawn | `e_ai__pick` (`engine/play/e_ai_internal.h`), `e_play__pool_type` (`e_play_internal.h`) | rebuild, `test_play` |
 | Add a field to the profiles | the table in `workflow/formats/src/profile.rs`, then `G_CAR_TYPE` or `G_PEDESTRIAN_TYPE` in `g_defs.c`, `G_WPN_DEF` in `g_weapon.c`; every profile file | rebuild |
 | Start a gamestate | `gamestates` in `project.json` (global) or `start.gamestates` of a scene | rebuild |
-| Move the player spawn point | `spawns.start` in `assets/scenes/city.scene.json` (`yaw` in degrees counter-clockwise, 0 = north); `start` in `assets/project.json` names the scene and the spawn | rebuild |
-| Change walk, run and jump speeds, character size, health | the player: `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h`; the pedestrians: `assets/profiles/*.actor.json` | rebuild |
+| Move the player spawn point | `spawns.start` in `projects/TinyCity/scenes/city.scene.json` (`yaw` in degrees counter-clockwise, 0 = north); `start` in `projects/TinyCity/project.json` names the scene and the spawn | rebuild |
+| Change walk, run and jump speeds, character size, health | the player: `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h`; the pedestrians: `projects/TinyCity/profiles/*.actor.json` | rebuild |
 | Change the follow camera | `G_CAM_*` (on foot), `G_VEH_CAM_*` (driving) in `game/g_defs.h`; elevations, lag rates, clearance in `g_camera_config` (`game/g_defs.c`); a scene's distance: `camera` in its file | rebuild, `test_game` |
 | Change the camera on a dead player | `G_CAM_DEAD_FOCUS` in `g_defs.h` | rebuild |
-| Add a truck, a bus, any long vehicle | an object and a `.vehicle.json` profile (`half_l` ≤ 5 × `probe_half`), in the pool `car` of `project.json` (`truck` and `bus` are the examples); what grows with the length: `e_traffic_more` (`play/e_ai_traffic.c`), the probes and circles of `play/e_vehicle.c`, `G_VEH_CAM_*` (`g_defs.h`) | rebuild, `test_long_vehicles` |
-| Tune car handling and size | `assets/profiles/*.vehicle.json` ([formats §3.2](formats.md#32-profile-files)); entering, leaving and the camera: `G_VEH_*` in `g_defs.h`. The tests use `tests/assets/profiles/` | rebuild |
+| Add a truck, a bus, any long vehicle | an object and a `.vehicle.json` profile (`half_l` ≤ 5 × `probe_half`), in the pool `car` of `project.json` (`truck` and `bus` of `tests/assets/` are the examples); what grows with the length: `e_traffic_more` (`play/e_ai_traffic.c`), the probes and circles of `play/e_vehicle.c`, `G_VEH_CAM_*` (`g_defs.h`) | rebuild, `test_long_vehicles` |
+| Tune car handling and size | `projects/TinyCity/profiles/*.vehicle.json` ([formats §3.2](formats.md#32-profile-files)); entering, leaving and the camera: `G_VEH_*` in `g_defs.h`. The tests use `tests/assets/profiles/` | rebuild |
 | Tune when a car hurts or kills | `crush_*` of its profile; logic in `e_veh__crush` (`engine/play/e_vehicle.c`) | rebuild, `test_death` |
 | Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_defs.h` | rebuild, `test_ai` |
 | Change the pool sizes | `G_MAX_CHARACTERS`, `G_MAX_VEHICLES` in `g_defs.h` | check `E_MAX_DYNAMIC` and the 1.5 KB assert in `game.c`, and the `numworks-size` target |
@@ -40,12 +41,12 @@ recompiles changed assets.
 | Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
 | Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json`; their weapons: the roles `police_weapon` (levels 1 and 2) and `police_heavy_weapon` (level 3), objects of the pool `weapon` | rebuild, `test_police` |
 | Read or set the wanted level in data | `!player`: input `SetWanted` (0 to 3), outputs `OnWanted0` to `OnWanted3`; ui value `wanted` | rebuild |
-| Make a door, a gate that slides or turns | `func_door`, `func_door_rotating` on an object with solid volumes and a zone (`sliding_door` is the example); motion and blocking: `door_update`, `door_held`, `doors_place` (`play/e_play_classes.c`); drawing: `r_cull_chunk_instances` (`render/e_render_cull.c`); reach for the PVS: `reach` (`compiler/map/instances.rs`) | rebuild, `test_features` |
+| Make a door, a gate that slides or turns | `func_door`, `func_door_rotating` on an object with solid volumes and a zone (`sliding_door` of `tests/assets/` is the example); motion and blocking: `door_update`, `door_held`, `doors_place` (`play/e_play_classes.c`); drawing: `r_cull_chunk_instances` (`render/e_render_cull.c`); reach for the PVS: `reach` (`compiler/map/instances.rs`) | rebuild, `test_features` |
 | Put something to take in a scene (weapon, health, anything) | an `item_pickup` entity on an object: keys `weapon`, `ammo`, `health`, `radius`, `respawn`, output `OnTaken`; how it is taken: `pickup_update` (`play/e_play_classes.c`); what it gives: `g_weapon_on_event`, `g_logic_on_event` | rebuild, `test_features` |
 | Give the player its first weapons | `item_pickup` entities under its spawn (it starts with none) | rebuild |
 | Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
 | Tune driving | `G_AI_CAR_*` in `g_defs.h`; constants of `e_ai_traffic.c` | rebuild, `test_ai` |
-| Tune weapons (damage, fire rate, range, auto-aim cone, ammunition, name, impact) | `assets/profiles/*.weapon.json` (Project Settings > Objects, pool `weapon`, Edit profile; [formats §3.2](formats.md#32-profile-files)); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
+| Tune weapons (damage, fire rate, range, auto-aim cone, ammunition, name, impact) | `projects/TinyCity/profiles/*.weapon.json` (Project Settings > Objects, pool `weapon`, Edit profile; [formats §3.2](formats.md#32-profile-files)); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
 | Add a weapon | an object (drawn in hand, grip at its origin) and a `.weapon.json` profile with a `text`, in the pool `weapon` of `project.json` (at most `G_MAX_WEAPONS`, 8); no C: the weapon menu lists the pool (`weapon_name_<k>`, `weapon_ammo_<k>`), pickups and spawners name it in their key `weapon` | rebuild |
 | Change the auto-aim candidates, impacts and the weapon in hand | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_*`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
 | Change the respawn delay | `G_PLAYER_RESPAWN_TIME` in `game.h`; `g_spawn` in `game.c` | rebuild, `test_death` |
@@ -55,45 +56,45 @@ recompiles changed assets.
 
 | I want to… | Edit | Then |
 |---|---|---|
-| Write or change a cutscene | `assets/cutscenes/<name>.cutscene.json` ([formats](formats.md#6-cutscene-file); `intro` and `talk` are the examples); start it with a `point_cutscene` entity | rebuild |
+| Write or change a cutscene | `projects/TinyCity/cutscenes/<name>.cutscene.json` ([formats](formats.md#6-cutscene-file); `intro` and `talk` are the examples); start it with a `point_cutscene` entity | rebuild |
 | React to a cutscene event, chain cutscenes | `cutscene_event` and `point_cutscene` entities in the scene file ([formats §9](formats.md#9-entities-classes-and-loadgroups)); in C, `g_cut_on_event`, `g_cut_on_end` | rebuild, `test_cutscene` |
-| Change the title, the intro, what follows | `assets/gamestates/main.gamestate.json`, `story.gamestate.json`, the points of `assets/scenes/title.scene.json` ([ui](ui.md#the-demo)) | rebuild; `test_ui` (frozen copy: `intro_story`) |
+| Change the title, the intro, what follows | `projects/TinyCity/gamestates/main.gamestate.json`, `story.gamestate.json`, the points of `projects/TinyCity/scenes/title.scene.json` ([ui](ui.md#the-demo)) | rebuild; `test_ui` (frozen copy: `intro_story`) |
 | Change what the game does during a cutscene | `g_cutscene_play`, `g_cutscene_update` in `g_cutscene.c` | rebuild, `test_cutscene` |
 | Change the cutscene buttons or the subtitle look | `E_CUTSCENE_BTN_*` in `engine/e_engine.h`; `E_SUBTITLE_*` in `engine/core/e_config.h` (box width also in `SUBTITLE_W`, `compiler/cutscene.rs`); drawing in `e_cut_draw_line` (`engine/play/e_cutscene.c`) | rebuild |
 | Write a cutscene in C | the `e_cutscene` structs (`engine/e_assets.h`), `e_cutscene_play_data` and the loop documented above `e_cutscene_play` in `e_engine.h` | rebuild |
-| Change or add a text | `texts` in `assets/project.json` ([formats](formats.md#7-text-and-subtitles)); in C, `e_text(data, DATA_TEXT_<NAME>)`; on an object, the instance prop `"text:<name>"` | rebuild (a character missing from the font stops the compiler) |
-| Change the font, or add a character | `assets/fonts/default.png` (6×9 cells, white on black, 16 per row) and `font.chars` in `project.json`, in the same order | rebuild; `test_text`, the compiler's `the_font_and_the_texts_are_compiled_and_checked` |
-| Change the HUD, the title or the weapon menu; add a menu | `assets/ui/*.ui.json`, in the editor ([ui](ui.md)) | rebuild |
-| Show a number of the game in a panel | `ui_values` in `classes.json` (both `assets/` and `tests/assets/`), then `g_hud_values` in `game/g_hud.c` | rebuild |
+| Change or add a text | `texts` in `projects/TinyCity/project.json` ([formats](formats.md#7-text-and-subtitles)); in C, `e_text(data, DATA_TEXT_<NAME>)`; on an object, the instance prop `"text:<name>"` | rebuild (a character missing from the font stops the compiler) |
+| Change the font, or add a character | `projects/TinyCity/fonts/default.png` (6×9 cells, white on black, 16 per row) and `font.chars` in `project.json`, in the same order | rebuild; `test_text`, the compiler's `the_font_and_the_texts_are_compiled_and_checked` |
+| Change the HUD, the title or the weapon menu; add a menu | `projects/TinyCity/ui/*.ui.json`, in the editor ([ui](ui.md)) | rebuild |
+| Show a number of the game in a panel | `ui_values` in `classes.json` (both `projects/TinyCity/` and `tests/assets/`), then `g_hud_values` in `game/g_hud.c` | rebuild |
 | Change the debug information | `g_hud_debug` in `game/g_hud.c` | rebuild, `test_text` |
 | Change how menus behave or are drawn | `ui/e_ui.c`; their buttons `E_UI_BTN_*` in `e_ui.h` | rebuild, `test_ui` |
 | Change scene or play a cutscene from a gamestate | `point_changescene`, `point_cutscene` entities | rebuild, `test_ui` |
 | Draw text or a box on screen | `e_draw_text`, `e_draw_rect`, `e_text_width` (`e_engine.h`), every frame from `g_update` | rebuild |
 | Change the controls | `G_BTN_*` in `game.h`; `g_intent_from_input` in `game.c`; the desktop keys in `main.c`, NumWorks keys in `main_numworks.c`, Casio keys in `main_casio.c`; the controls comment of `game.h` | rebuild |
-| Edit the city layout | placed objects, spawns and terrain materials in `assets/scenes/city.scene.json`; the grids `city.scene.{ground,heights,flags}.pgm`, by hand ([formats §4.1](formats.md#41-terrain)) or through the [generator](../workflow/test_assets_gen/README.md) | rebuild. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps |
+| Edit the city layout | placed objects, spawns and terrain materials in `projects/TinyCity/scenes/city.scene.json`; the grids `city.scene.{ground,heights,flags}.pgm`, by hand ([formats §4.1](formats.md#41-terrain)) or through the [generator](../workflow/test_assets_gen/README.md) | rebuild. Roads must stay straight, ≤ 8 cells wide, with rectangular junctions; `test_lamps_city` checks the street lamps |
 | Make a slope, a hill or a ramp | the corner heights in `<scene>.scene.heights.pgm` (twice the scene size, a 2×2 block `nw ne / sw se` per cell) | rebuild; at most 256 sloped cells per chunk |
-| Add a 3D model (object) | `assets/objects/<name>.object.json` ([formats §5](formats.md#5-object-file)); its materials in `assets/materials/` ([formats §3.1](formats.md#31-material-file)). A thin model whose box looks wrong from afar needs an authored `far_mesh` | rebuild; use `DATA_PREFAB_<NAME>` (alphabetical: never hard-code indices) |
+| Add a 3D model (object) | `projects/TinyCity/objects/<name>.object.json` ([formats §5](formats.md#5-object-file)); its materials in `projects/TinyCity/materials/` ([formats §3.1](formats.md#31-material-file)). A thin model whose box looks wrong from afar needs an authored `far_mesh` | rebuild; use `DATA_PREFAB_<NAME>` (alphabetical: never hard-code indices) |
 | Give an object walls, a floor, a bridge deck or an invisible collision | `volumes` in the object file (`solid` drawn and blocking, `collision` blocking only, `detail` drawn only; [formats §5.1](formats.md#51-volumes)) | rebuild |
-| Save and load a game; add the game's state to a save | inputs `SaveGame`, `LoadGame` of the player, outputs `OnGameSaved`, `OnSaveFailed`, `OnGameLoaded`, `OnLoadFailed`, ui value `save` (`assets/classes.json`, `game/g_save.c`); the blob: `core/e_save.h`; the logic's part `logic/e_logic_save.c`, the panels' `e_ui_save_part` (`ui/e_ui.c`), the game's `g_sv_part` ([logic](logic.md#saving)) | rebuild, `test_save` |
+| Save and load a game; add the game's state to a save | inputs `SaveGame`, `LoadGame` of the player, outputs `OnGameSaved`, `OnSaveFailed`, `OnGameLoaded`, `OnLoadFailed`, ui value `save` (`projects/TinyCity/classes.json`, `game/g_save.c`); the blob: `core/e_save.h`; the logic's part `logic/e_logic_save.c`, the panels' `e_ui_save_part` (`ui/e_ui.c`), the game's `g_sv_part` ([logic](logic.md#saving)) | rebuild, `test_save` |
 | Change where a save is stored | the hooks `e_platform_save_write` / `_read`: `main.c` (`--save`), `main_numworks.c` with `platform/numworks/nw_storage.h` (device `storage/nw_storage.c`, host `sim/storage_sim.c`, emulator `emu/guest.c`), `platform/casio/casio_platform.c` | rebuild |
-| React to the player on foot, driving, or driving one car; show where to go | keys `activator` and `vehicle` of `trigger_multiple` and `trigger_once`; the filter: `logic_lets_in` (`logic/e_logic.c`), told by `e_play_set_activator` (`play/e_play_classes.c`); the marker: a `prop_dynamic` on `assets/objects/marker.object.json` ([logic](logic.md#showing-where-to-go)) | rebuild, `test_features` |
+| React to the player on foot, driving, or driving one car; show where to go | keys `activator` and `vehicle` of `trigger_multiple` and `trigger_once`; the filter: `logic_lets_in` (`logic/e_logic.c`), told by `e_play_set_activator` (`play/e_play_classes.c`); the marker: a `prop_dynamic` on `projects/TinyCity/objects/marker.object.json` ([logic](logic.md#showing-where-to-go)) | rebuild, `test_features` |
 | Add a zone and react to it in C | a `zone` volume with a `tag`, `props` on the instance; `e_world_zones_at` (`DATA_TAG_*`), `e_world_prop` (`DATA_PROP_*`), `e_world_instance` | rebuild |
-| Add an interior or another scene, and a door | a new `assets/scenes/<name>.scene.json` (and grids, a `camera` distance for small rooms), in `scenes` of `project.json`; a door is an entity of class `trigger_changescene` on an object with a zone (`door_room` in `test.scene.json`). The switch: `g_scene_switch` in `game.c` | rebuild; `test_scenes` |
+| Add an interior or another scene, and a door | a new `projects/TinyCity/scenes/<name>.scene.json` (and grids, a `camera` distance for small rooms), in `scenes` of `project.json`; a door is an entity of class `trigger_changescene` on an object with a zone (`door_room` in `tests/assets/scenes/test.scene.json`). The switch: `g_scene_switch` in `game.c` | rebuild; `test_scenes` |
 | Make objects react to each other, add a trigger, a button, a timer, a spawner | `class`, `outputs` in the scene's `entities` ([formats §9](formats.md#9-entities-classes-and-loadgroups), [logic](logic.md)) | rebuild |
-| Make content come and go | a loadgroup, `assets/scenes/<scene>.<name>.group.json` | rebuild, `test_logic` |
-| Write a mission, a story, any sequence | `assets/gamestates/<name>.gamestate.json` ([formats §10](formats.md#10-gamestates); `story`, `mission_01`), started by `gamestates` of the project | rebuild, `test_logic` |
-| Add an entity class to the game | `assets/classes.json`, then `g_lg_input`, `g_lg_event` in `game/g_logic.c` | rebuild |
+| Make content come and go | a loadgroup, `projects/TinyCity/scenes/<scene>.<name>.group.json` | rebuild, `test_logic` |
+| Write a mission, a story, any sequence | `projects/TinyCity/gamestates/<name>.gamestate.json` ([formats §10](formats.md#10-gamestates); `story`, and `mission_01` in `tests/assets/`), started by `gamestates` of the project | rebuild, `test_logic` |
+| Add an entity class to the game | `projects/TinyCity/classes.json`, then `g_lg_input`, `g_lg_event` in `game/g_logic.c` | rebuild |
 | Add an entity class to the engine | `compiler/classes.json`, the `E_CLASS_*`, `E_IN_*`, `E_OUT_*`, `E_KEY_*` of `e_assets.h`, then `logic/e_logic.c` or `play/e_play_classes.c` | rebuild, `test_logic` |
 | Show something of the current gamestate | `state_data` in `classes.json`; `e_logic_state_data`; the demo: `g_logic_objective`, `g_hud_values` | rebuild |
 | Change the limits of the logic | `E_MAX_ENTS`… in `e_config.h` and the same in `compiler/logic.rs` (asserted) | rebuild, `test_logic` |
 | Tilt an object | placed: `pitch`, `roll` on the instance; moving: `e_draw_prefab_rot` | rebuild; `test_rendering` (`tilted_objects`) |
 | Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player` and `pedestrian` are the examples); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
 | Give an object distant sprites, change its levels of detail | `impostor`, `lod`, `far_mesh` in the object file ([formats §5.3](formats.md#53-lod)) | rebuild; `test_limbs` |
-| Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z); a weapon's impact: `impact` of its profile | rebuild |
-| Add or change a material | `assets/materials/<name>.material.json`: `color` or `texture` ([formats §3.1](formats.md#31-material-file)) | rebuild |
+| Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `impact`, `streetlamp` in `projects/TinyCity/objects/` (origin where the game places them, front towards −Z); a weapon's impact: `impact` of its profile | rebuild |
+| Add or change a material | `projects/TinyCity/materials/<name>.material.json`: `color` or `texture` ([formats §3.1](formats.md#31-material-file)) | rebuild |
 | Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` in its `.material.json` | rebuild |
 | Add a ground type | a material file, then its name in `terrain.materials` of the scene | rebuild; the macro is `DATA_GROUND_<NAME>` |
-| Change the textures | `assets/textures/*.png` by hand, or `workflow/test_assets_gen/src/textures.rs` then the generator | rebuild |
+| Change the textures | `projects/TinyCity/textures/*.png` by hand, or `workflow/test_assets_gen/src/textures.rs` then the generator | rebuild |
 
 ### The engine
 
@@ -124,10 +125,10 @@ To change the distance itself (`D`, in metres):
 |---|---|
 | `E_DRAW_DISTANCE` in `engine/core/e_config.h` | the far plane; `E_FOG_START` (12 m) must stay below it |
 | `DRAW_DISTANCE_M` in `workflow/formats/src/lib.rs` | the same value (PVS and file checks; the default fog end and `lod` use it) |
-| `scenes/*.scene.json`, `objects/*.object.json`, in `assets/` and `tests/assets/` | `environment.fog.end` and the third `lod` value ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects it) |
+| `scenes/*.scene.json`, `objects/*.object.json`, in `projects/TinyCity/` and `tests/assets/` | `environment.fog.end` and the third `lod` value ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects it) |
 | `workflow/formats/src/object.rs` | `default_lod` is `[16, 24, D]`: below 24 m, lower the first two for objects without `lod` |
 | `G_AI_SPAWN_MIN_DIST` in `g_defs.h` | 18 m; must stay below `G_AI_SPAWN_MAX_DIST` (`D` − 2 m) |
-| `assets/profiles/*.weapon.json` | `range` (rifle 26 m, pistol 20 m): keep them ≤ `D` |
+| `projects/TinyCity/profiles/*.weapon.json` | `range` (pistol 20 m; the tests' rifle 26 m): keep them ≤ `D` |
 | Tests that write 26 | `tests/test_weapon.c` (range check, test prefab LODs), `tests/test_rendering.c` (`fog_range_comes_from_the_game_data`), `workflow/compiler/tests/sample_assets.rs` (fog and lamp distances) |
 
 **Upper limit:** `D` ≤ 32 m × 9/11 ≈ **26.18 m** with the 3×3 chunk window (static assert at
@@ -138,7 +139,7 @@ the end of `e_config.h`).
 | To | Use |
 |---|---|
 | Leave it out, compile it, start with it | the CMake option `E_FAR_VIEW` = `OFF`, `ON` (default, off at start), `START` |
-| Switch it in the game | SELECT menu, "Vue lointaine" (`assets/ui/weapons.ui.json`): input `ToggleFarView` of the player (`g_logic.c`), ui value `far_view` (`g_hud.c`; -1: not compiled) |
+| Switch it in the game | SELECT menu, "Vue lointaine" (`projects/TinyCity/ui/weapons.ui.json`): input `ToggleFarView` of the player (`g_logic.c`), ui value `far_view` (`g_hud.c`; -1: not compiled) |
 | Switch it in C | `e_set_far_view`, `e_far_view` (`e_engine.h`) |
 | Change its distance | `E_FAR_SCALE`, `E_FAR_CHUNKS_SIDE` in `core/e_config.h` and `FAR_DISTANCE_M`, `FAR_CHUNKS_SIDE` in `compiler/ir.rs` |
 

@@ -79,7 +79,7 @@ enum {
 
 /* Vehicle types (e_vehicle.type): one per object of the pools `car` and `police_car`.
  * Their size, handling and what they do to who they run over are in its profile
- * (assets/profiles/, .vehicle.json). */
+ * (projects/<game>/profiles/, .vehicle.json). */
 enum {
     G_VEHICLE_CAR = 0        /* the first of them */
 };

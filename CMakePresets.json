@@ -34,7 +34,7 @@
       "name": "numworks",
       "inherits": "base",
       "displayName": "NumWorks N0120",
-      "description": "The external app: tinyengine.nwa, checked against the calculator's RAM",
+      "description": "The external app: <name>.nwa, checked against the calculator's RAM",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/numworks.cmake",
         "E_TARGET": "numworks"
@@ -58,7 +58,7 @@
       "name": "casio",
       "inherits": "base",
       "displayName": "Casio Graph 90+E",
-      "description": "TinyEngine.g3a (fxSDK in the PATH or in ~/.local/bin)",
+      "description": "<name>.g3a (fxSDK in the PATH or in ~/.local/bin)",
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/casio.cmake",
         "E_TARGET": "casio",

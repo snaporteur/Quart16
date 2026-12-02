@@ -1,110 +1,149 @@
 # tinyengine
 
-An ultra-light 3D game engine in C99 for graphing calculators, with a demo game: a small open
-city with a third-person camera, pedestrians, traffic and drivable cars.
+**A tiny 3D open-world engine for graphing calculators, written in C99.**
 
-The engine draws 320×222 frames without a framebuffer, in fixed point only, from game data
-that stays in flash, and keeps its RAM in one static heap (140 KB on the NumWorks, 200 KB on
-the Casio).
+tinyengine draws a third-person 3D world on a Casio Graph 90+E or a NumWorks N0120: streets,
+buildings, pedestrians, traffic and cars you can drive. It does all of this in fixed point (the
+Casio has no FPU), in less than 200 KB of RAM, with every asset read straight from flash.
 
-## What it does
+Games live in `projects/`, each in its own git repository, and are made with the editor. Without
+one, the build plays the engine's test project: a small city with a player on foot, cars to steal,
+pedestrians, a pistol to pick up and a wanted level.
 
-- **Rendering:** six horizontal bands with a 16-bit depth buffer, flat, perspective-textured
-  and horizontal-plane fills, distance fog, per-chunk visibility sets, levels of detail down
-  to sprite impostors, limbed characters, a 2D layer for text.
-- **World:** a grid of 2 m cells with sloped terrain, objects that add their own collisions
-  (walls, bridges, ceilings), zones with properties, interiors as separate scenes, a road
-  graph.
-- **Gameplay modules,** optional and driven by `const` structs of the game: actors, vehicles,
-  walking and driving AI with its spawner, follow and free cameras, cutscenes with subtitles.
-- **Assets:** JSON, PGM and PNG source files compiled by a Rust program into C arrays, as part
-  of the build.
+> **Made with AI.** Most of the engine, its tools and its documentation were written by an AI
+> (Anthropic's Claude), directed and reviewed by the project's owner. The owner supports the use
+> of AI **for the engine only**, not for the assets of the games made with it: models, textures,
+> maps, stories and texts should be made by people.
+
+---
+
+## Highlights
+
+|  |  |
+|---|---|
+| **Built for tiny hardware** | 320×222 frames drawn in horizontal bands (no framebuffer), fixed point only, no `malloc`, a single static heap: 140 KB on the NumWorks, 200 KB on the Casio |
+| **Open world** | a grid of 2 m cells with slopes, buildings with their own collisions, bridges and ceilings, 16×16-cell chunks streamed around the camera, interiors as separate scenes |
+| **Rendering** | perspective-correct textures, fog, levels of detail down to sprite impostors, limbed characters, per-chunk visibility, text and menus |
+| **Gameplay** | actors and vehicles, walking and driving AI on road and pavement files, the police, weapons, pickups, doors, cameras, cutscenes with subtitles, saving |
+| **Game logic in data** | entities with inputs and outputs, loadgroups and gamestates (state machines in JSON) drive the flow of a game; C keeps what is critical |
+| **Editor** | a Hammer-like editor (Rust, Dear ImGui) for maps, objects, materials, cutscenes, animations, gamestates and menus, with a one-click "Run game" |
+| **One build** | CMake builds the asset compiler, compiles the assets into C arrays, then the engine and the game, for every target |
 
 ## Targets
 
-| Target | CPU | Engine heap | Front-end |
+| Target | CPU | Engine heap | Output |
 |---|---|---|---|
-| Casio Graph 90+E / fx-CG50 | SH4A, about 117 MHz by default, no FPU | 200 KB | `main_casio.c` (fxSDK, gint) |
-| NumWorks N0120 | Cortex-M7, 550 MHz at most | 140 KB | `main_numworks.c` (EADK, nwlink) |
-| Desktop | any | 140 KB, like the NumWorks | `main.c` (raylib), for development and tests |
+| **NumWorks N0120** | Cortex-M7, up to 550 MHz | 140 KB | `<name>.nwa` |
+| **Casio Graph 90+E / fx-CG50** | SH4A, ~117 MHz, no FPU | 200 KB | `<name>.g3a` |
+| **Desktop** (macOS, Linux, Windows) | any | 140 KB, like the NumWorks | `<name>` (raylib), for development and tests |
 
-The NumWorks build also runs on this repository's own N0120 emulator (QEMU) and as a host
-program with UBSan.
+The NumWorks build also runs in this repository's own N0120 emulator (QEMU) and as a host program
+under UBSan. `<name>` is the `name` of the game's project file (`tinyengine` for the test project).
 
-## Quick start (desktop)
+## Quick start
 
-You need CMake 3.20 or later, Ninja, a C compiler, the Rust toolchain (the asset compiler is
-built with `cargo`, which downloads its crates the first time) and raylib. On macOS:
-`brew install cmake ninja raylib`, and Rust from <https://rustup.rs>.
+You need **CMake** 3.20+, **Ninja**, a C compiler, **Rust** (the asset compiler and the editor) and
+**raylib**. On macOS:
+
+```bash
+brew install cmake ninja raylib
+```
+
+and Rust from <https://rustup.rs>. Then build, test and play:
 
 ```bash
 cmake --preset desktop
-cmake --build --preset desktop     # asset compiler, assets, engine, game, tests
+cmake --build --preset desktop
 ctest --preset desktop
-./build/desktop/tinyengine
+./build/desktop/tinyengine          # or build/desktop/<name> with a game in projects/
 ```
 
-| Action | Calculator button | Desktop key (US layout) |
+### Controls
+
+| Action | Calculator | Keyboard (US layout) |
 |---|---|---|
 | Walk, turn / drive, steer | arrows | arrows |
 | Run | A | Z |
 | Jump | B | X |
 | Fire (hold) | X | A |
-| Enter or leave a car, take a door | Y | S |
+| Enter or leave a car, use | Y | S |
 | Weapon menu | SELECT | Backspace |
-| Menu: move, press, cancel | arrows, A, B | arrows, Z, X |
 | Orbit the camera | L / R | Q / W |
+| Menus: move, press, cancel | arrows, A, B | arrows, Z, X |
 | Debug free camera | START | Enter |
-| Cutscene: go on / skip | A / SELECT | Z / Backspace |
 | Quit | | Escape |
 
-The calculator keys are listed in [platform/casio/README.md](platform/casio/README.md) and
-[platform/numworks/README.md](platform/numworks/README.md).
+The physical keys of each calculator are listed in [platform/casio/README.md](platform/casio/README.md)
+and [platform/numworks/README.md](platform/numworks/README.md).
 
-## Calculators
+## On a calculator
 
 ```bash
-cmake --preset numworks && cmake --build --preset numworks       # tinyengine.nwa and .bin
-cmake --preset numworks-emu && cmake --build --preset numworks-emu-run   # N0120 emulator
-cmake --preset casio && cmake --build --preset casio             # TinyEngine.g3a
+cmake --preset numworks && cmake --build --preset numworks               # build/numworks/<name>.nwa
+cmake --preset numworks-emu && cmake --build --preset numworks-emu-run   # the N0120 emulator
+cmake --preset casio && cmake --build --preset casio                     # <name>.g3a
 ```
 
-Every preset, its requirements and its outputs are in [docs/build.md](docs/build.md).
+The NumWorks app needs `arm-none-eabi-gcc` and Node.js; the Casio add-in needs the
+[fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk). Every preset, its requirements and its
+outputs are in [docs/build.md](docs/build.md).
+
+## Make your own game
+
+1. **Create it** in the editor with **File > New project**, in an empty folder of `projects/`
+   (for example `projects/MyGame`). Make it a git repository of its own: the engine's repository
+   ignores `projects/` ([projects/README.md](projects/README.md)).
+
+   ```bash
+   cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor
+   ```
+
+2. **Build its world in the editor:** maps, objects and their meshes, materials and textures,
+   cutscenes, gamestates and menus, all JSON, PGM and PNG files described in
+   [docs/formats.md](docs/formats.md). Its `name`, in `project.json`, names the programs and the
+   calculator app.
+3. **Build it:** the build takes the first game of `projects/`, or the one you give:
+   `cmake --preset desktop -DE_GAME_PROJECT=projects/MyGame/project.json`.
+4. **Change its rules** in `src/game/` (C): the player, weapons, the police, the HUD.
+   [docs/guide.md](docs/guide.md) says where to change what.
 
 ## Repository layout
 
 ```
-src/engine/     The engine: e_engine.h (public API), e_assets.h (data format),
-                core/ render/ world/ play/
-src/game/       The demo game (g_*): its types and tuning, controls, weapons, HUD, doors
-assets/         Source assets: projects, scenes, objects, cutscenes, textures, font
-main*.c         One front-end per platform
-platform/       Platform code, the NumWorks emulator and host build, platform READMEs
-workflow/       Host tools (a Cargo workspace): compiler/, test_assets_gen/
-cmake/          Build modules and toolchain files
-tests/          Host unit tests and benchmarks
-docs/           Documentation
+src/engine/   the engine: public API (e_engine.h), data contract (e_assets.h),
+              core/ render/ world/ logic/ ui/ play/
+src/game/     the game's rules in C: tuning, controls, weapons, HUD, police
+projects/     the games, one git repository each, not tracked here
+main*.c       one front-end per platform
+platform/     platform code, the NumWorks emulator and host build
+workflow/     host tools in Rust: asset compiler, source formats, editor
+cmake/        build modules and toolchains
+tests/        host unit tests and benchmarks, with their own frozen assets
+docs/         documentation
 ```
-
-Generated files (`data.c`, `data.h`) are written inside the build directory and are never
-committed.
 
 ## Documentation
 
-| Document | Content |
+| Read | For |
 |---|---|
-| [docs/architecture.md](docs/architecture.md) | Layers, the frame from input to pixels, the engine/game boundary, building another game |
-| [docs/rendering.md](docs/rendering.md) | The rendering pipeline, its data, limits and performance rules |
-| [docs/world.md](docs/world.md) | Grid, chunks, terrain, volumes, collisions, raycast, zones, roads |
-| [docs/gameplay.md](docs/gameplay.md) | Actors, vehicles, AI, cameras, cutscenes, a minimal game, the demo game |
-| [docs/logic.md](docs/logic.md) | Entities, loadgroups, gamestates |
-| [docs/memory.md](docs/memory.md) | Heap, arenas, pools, static RAM, flash, budgets and how to check them |
-| [docs/build.md](docs/build.md) | Requirements, every build command, assets, VS Code, compiling efficiently |
-| [docs/formats.md](docs/formats.md) | The source formats: project, scene, object, cutscene, text |
-| [docs/guide.md](docs/guide.md) | Where to change what |
-| [docs/devices.md](docs/devices.md) | Calculators: setup, hardware checklist, measured figures |
-| [docs/bench/README.md](docs/bench/README.md) | Saved Casio benchmark reports |
-| [workflow/test_assets_gen/README.md](workflow/test_assets_gen/README.md) | The generator of the demo's textures and terrain grids |
-| [roadmap.md](roadmap.md) | What is ahead, open limits and known issues |
+| [docs/guide.md](docs/guide.md) | where to change what, by goal |
+| [docs/architecture.md](docs/architecture.md) | layers, the frame, the engine/game boundary |
+| [docs/rendering.md](docs/rendering.md), [docs/world.md](docs/world.md), [docs/gameplay.md](docs/gameplay.md) | how each part works and its limits |
+| [docs/logic.md](docs/logic.md), [docs/ui.md](docs/ui.md) | entities, loadgroups, gamestates; menus and the HUD |
+| [docs/formats.md](docs/formats.md) | every source format |
+| [docs/editor.md](docs/editor.md) | the editor |
+| [docs/build.md](docs/build.md) | every build command |
+| [docs/memory.md](docs/memory.md), [docs/devices.md](docs/devices.md) | RAM and flash budgets; the calculators and their measurements |
+| [roadmap.md](roadmap.md) | what is ahead, known issues |
 
-[CLAUDE.md](CLAUDE.md) holds the conventions and the working rules of the project.
+## Status
+
+The engine, the editor and the base game are complete enough to build a small open-world game.
+There is no audio, by design. Saving has never run on a real calculator, and the current build has
+not been measured on one yet: see [roadmap.md](roadmap.md).
+
+## License
+
+tinyengine is free software under the [GNU General Public License v3.0](LICENSE): you may use,
+study, share and modify it, and anything you distribute that is built on it must be under the same
+license, with its source.

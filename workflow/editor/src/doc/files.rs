@@ -412,6 +412,15 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
     if let Some(t) = &mut file.texts {
         t.0.retain(|t| needed(&t.0) || HUD.contains(&format!("{{text:{}}}", t.0)));
     }
+    // The game is named after its folder (projects/<name>), when that is a valid name.
+    file.name = dir
+        .file_name()
+        .and_then(|n| n.to_str())
+        .filter(|n| {
+            (1..=16).contains(&n.len())
+                && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+        })
+        .map(str::to_owned);
     file.start = "main".into();
     file.scenes = None;
     file.gamestates.clear();

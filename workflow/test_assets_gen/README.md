@@ -6,7 +6,7 @@ after editing a map or a texture here, and commit its output.
 
 ## What it generates
 
-| Files in `assets/` | Source |
+| Files in `tests/assets/` | Source |
 |---|---|
 | `textures/road.png`, `textures/sidewalk.png` | `src/textures.rs` |
 | `scenes/bends.scene.*` (grids and traffic) | `src/maps/bends.rs` |
@@ -36,7 +36,7 @@ cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- t
 tool. That is allowed: either keep the hand edit and stop generating that file, or carry the
 change into the code.
 
-The tests use `tests/assets/`, which must match the code. `assets/` started as a copy of it and
+The tests use `tests/assets/`, which must match the code. A game of `projects/` (`projects/TinyCity/` started as a copy of it)
 may be edited freely: running the generator on it would overwrite that work.
 
 The traffic and the walk grid of `city` and `test` are derived from their `road` and `sidewalk` cells

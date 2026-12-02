@@ -1,5 +1,5 @@
 # Prints the sections of the NumWorks app that matter (target numworks_size):
-#     cmake -DSIZE=<arm-none-eabi-size> -DELF=<tinyengine.elf> -P numworks_size.cmake
+#     cmake -DSIZE=<arm-none-eabi-size> -DELF=<name>.elf -P numworks_size.cmake
 
 execute_process(COMMAND "${SIZE}" -A "${ELF}"
     OUTPUT_VARIABLE report RESULT_VARIABLE result)

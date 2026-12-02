@@ -36,10 +36,10 @@ The screen is 320×222 RGB565 on every target, with a view depth limit of 26 m.
                      |  reads in place
  data          data.c / data.h   generated into the build directory
                      ^
- host tools    workflow/compiler      assets/ -> data.c / data.h
-               workflow/formats       reading and writing the files of assets/
-               workflow/test_assets_gen   code -> textures and terrain grids in assets/
-               workflow/editor        the editor of assets/ (in progress)
+ host tools    workflow/compiler      projects/<game>/ -> data.c / data.h
+               workflow/formats       reading and writing the files of a project
+               workflow/test_assets_gen   code -> textures and terrain grids in tests/assets/
+               workflow/editor        the editor of a game's project
 ```
 
 ### Front-ends (`main*.c`, `platform/`)
@@ -88,7 +88,7 @@ frame. See [gameplay.md](gameplay.md#the-demo-game).
 
 ### Host tools (`workflow/`)
 
-A Cargo workspace. `compiler/` turns a project of `assets/` into `data.c` and `data.h`; the
+A Cargo workspace. `compiler/` turns a game's project (`projects/<game>/`) into `data.c` and `data.h`; the
 build runs it. `formats/` holds the source file types, which it shares with the editor.
 `test_assets_gen/` writes the textures and terrain grids of the demo and test
 assets and is run by hand. `editor/` is the future editor ([editor.md](editor.md)). None of them

@@ -27,7 +27,7 @@ audio.
 ## 2. Layout
 
 ```
-assets/
+projects/<game>/                one game (its own git repository; see projects/README.md)
   project.json                  global settings and the start values
   scenes/<name>.scene.json      one world: terrain materials, environment, placed objects
   scenes/<name>.scene.ground.pgm   terrain: material of each cell (binary PGM image)
@@ -101,6 +101,7 @@ Common rules:
 ```json
 {
   "format": "tinyengine.project", "version": 4,
+  "name": "TinyCity",
   "start": "city",
   "scenes": ["city"],
   "gamestates": [],
@@ -117,6 +118,9 @@ Common rules:
 }
 ```
 
+- `name` (optional, default `tinyengine`): the game's name, 1 to 16 letters, digits, `_` or `-`. The
+  build names every program after it (`build/desktop/<name>`, `<name>.nwa`, `<name>.g3a`), and it is
+  the app's name on the calculators.
 - `start`: the scene the game starts in. Where in it, its gamestates and its light belong to the scene
   (§4).
 - `objects`: what each **role** of `classes.json` (§9.3) is given: the name of one object, or for a

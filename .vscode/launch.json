@@ -8,7 +8,7 @@
       "type": "cppdbg",
       "request": "launch",
       "MIMode": "lldb",
-      "program": "${workspaceFolder}/build/desktop-debug/tinyengine",
+      "program": "${workspaceFolder}/build/desktop-debug/TinyCity",
       "args": [],
       "cwd": "${workspaceFolder}",
       "preLaunchTask": "Build: desktop (debug)"

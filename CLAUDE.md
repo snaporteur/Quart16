@@ -26,7 +26,7 @@ header opens with a comment describing its module.
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
   compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects, the weapons one of them; assets version 21), entities with
-  messages, loadgroups and gamestates, the user interface (panels: menus and overlays, `src/engine/ui`), the demo game (its title, intro and flow are gamestates) on the engine's
+  messages, loadgroups and gamestates, the user interface (panels: menus and overlays, `src/engine/ui`), the base game TinyCity (its title, intro and flow are gamestates; `projects/TinyCity/` keeps one car, one pedestrian, the pistol and the police, the other examples are in `tests/assets/`) on the engine's
   modules, the AI (traffic and walk files, threats, paths, routes, orders, attacks), items to take
   (`item_pickup`), doors (`func_door`, `func_door_rotating`), the demo's police and wanted level
   (`g_police`), trucks and buses (vehicles up to 5 probes long), triggers for the player on foot,
@@ -73,7 +73,7 @@ header opens with a comment describing its module.
   the `.bin` against that range, so an overflow fails the build. About 5 KB are free: check
   `cmake --build --preset numworks-size` after adding any static.
 - Game content lives in flash as `static const` data and is read in place. The flash budget
-  is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `assets/project.json`); the
+  is **5 MB** (the owner's limit, `budget.flash_kb` 5120 in `projects/TinyCity/project.json`); the
   demo takes ~250 KB.
 
 ## Layout
@@ -86,7 +86,8 @@ src/engine/     e_engine.h (public API), e_assets.h (data contract), core/, rend
 src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene, g_police
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
-assets/         Sources, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
+projects/       The games, one folder and one git repository each, ignored by this repository
+                (`projects/TinyCity/`: the base game). In a game, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
                 materials/, profiles/, ui/, textures/, fonts/
 workflow/       Host tools, one Cargo workspace: compiler/, formats/ (source files), test_assets_gen/,
                 editor/ (never part of the game build)
@@ -99,6 +100,12 @@ docs/           Documentation; docs/bench/ Casio reports
 
 ## Conventions you must know
 
+- **AI is for the engine** (the owner, 2026-12-02): the engine, its tools and docs are written
+  mostly by AI; the assets of games (models, textures, maps, stories, texts) are made by people.
+  Do not author a game's content unless the owner asks for it.
+- **Games live in `projects/`** (the owner, 2026-12-02): one folder and one git repository per
+  game, ignored by this repository. The build takes `E_GAME_PROJECT`, else the first
+  `projects/<game>/project.json`, else `tests/assets/project.json`.
 - **Generic features belong in the engine** (the owner, 2026-11-28): what another game would
   reuse goes in `src/engine/` behind an `e_` API, driven by data or `const` structs where
   possible; `src/game/` holds this demo game's policy (weapons stay in the game). Moving
@@ -113,7 +120,7 @@ docs/           Documentation; docs/bench/ Casio reports
   CCW.
 - **One `project.json` per game**; the sun, the default spawn and the gamestates of the
   start belong to the scene. C code takes its objects from roles (`DATA_OBJECT_<ROLE>`), not names; a
-  role that is a pool (`DATA_POOL_<ROLE>`) has several, each with a profile (`assets/profiles/`).
+  role that is a pool (`DATA_POOL_<ROLE>`) has several, each with a profile (`profiles/` of the game).
 - **Where the AI goes** is in files of the scene, never in material names:
   `<scene>.scene.traffic.bin` (nodes and roads) and `.walk.pgm` (pavements, crossings).
 - **World** ([docs/world.md](docs/world.md)): 2 m cells, 0.25 m heights, 16×16-cell chunks,
@@ -184,7 +191,7 @@ Update this section and [docs/build.md](docs/build.md) when the build changes.
 
 ```bash
 cmake --preset desktop && cmake --build --preset desktop && ctest --preset desktop
-./build/desktop/tinyengine                      # [--frames 60 --screenshot out.png] [--save PATH]
+./build/desktop/TinyCity                        # [--frames 60 --screenshot out.png] [--save PATH]
 cmake --preset strict && cmake --build --preset strict && ctest --preset strict
 cmake --preset numworks-host && cmake --build --preset numworks-host && ctest --preset numworks-host
 cmake --build build/desktop --target bench_city bench_city_prof bench_raster
@@ -193,14 +200,14 @@ cmake --build --preset asset-report             # data budgets
 cargo test --manifest-path workflow/Cargo.toml --workspace
 cargo clippy --manifest-path workflow/Cargo.toml --workspace --all-targets -- -D warnings
 cargo fmt --manifest-path workflow/Cargo.toml --all --check
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- assets/project.json
+cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- projects/TinyCity/project.json
 cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check tests/assets
-cmake --preset numworks && cmake --build --preset numworks      # tinyengine.nwa + .bin
+cmake --preset numworks && cmake --build --preset numworks      # <name>.nwa + .bin (the project's "name")
 cmake --build --preset numworks-size                            # RAM = .data + .bss
 cmake --build --preset numworks-install                         # owner only: USB install
 cmake --preset numworks-emu && cmake --build --preset numworks-emu-shots   # also -run
 cmake --build --preset numworks-host-shots                      # also -run
-cmake --preset casio && cmake --build --preset casio            # TinyEngine.g3a (casio-bench)
+cmake --preset casio && cmake --build --preset casio            # <name>.g3a (casio-bench)
 ```
 
 - The Casio presets need the fxSDK (installed on the dev Mac in `~/.local`).

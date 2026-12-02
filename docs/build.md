@@ -37,10 +37,10 @@ cmake --list-presets=build               # build presets, including the extra ta
 | `desktop` | engine, game, raylib app, tests, benchmarks; `-O2`, warnings are errors | `tinyengine`, `test_*`, `bench_city`, `bench_raster` |
 | `desktop-debug` | the same with `-g` and the engine assertions (`E_DEBUG`) | same |
 | `strict` | `desktop` plus `-Wconversion -Wsign-conversion` on device code | same |
-| `numworks` | the external app, cross compiled, linked against the calculator's RAM | `tinyengine.nwa`, `tinyengine.bin` |
+| `numworks` | the external app, cross compiled, linked against the calculator's RAM | `<name>.nwa`, `<name>.bin` |
 | `numworks-emu` | the app and the N0120 emulator | also `tinyengine_emu.elf`, `nwemu`, `nwplugin.so` |
 | `numworks-host` | `main_numworks.c`, the engine, the game and the tests on this computer, with UBSan and the NumWorks limits | `tinyengine_sim`, `test_*` |
-| `casio` | the add-in | `TinyEngine.g3a` at the repository root |
+| `casio` | the add-in | `<name>.g3a` at the repository root |
 | `casio-bench` | the benchmark add-in | `TinyBench.g3a` at the repository root |
 
 | Extra build preset | Does |
@@ -58,8 +58,8 @@ Ninja.
 
 ```bash
 cmake --preset desktop && cmake --build --preset desktop
-./build/desktop/tinyengine
-./build/desktop/tinyengine --frames 60 --screenshot out.png
+./build/desktop/TinyCity
+./build/desktop/TinyCity --frames 60 --screenshot out.png
 ```
 
 `--frames N` quits after N frames with a fixed 1/60 s step, so the run is deterministic.
@@ -120,7 +120,7 @@ The Casio benchmark TinyBench is a preset of its own, run on the calculator
 ## NumWorks
 
 ```bash
-cmake --preset numworks && cmake --build --preset numworks     # tinyengine.nwa and .bin
+cmake --preset numworks && cmake --build --preset numworks     # <name>.nwa and .bin
 cmake --build --preset numworks-size                           # RAM and flash sections
 cmake --build --preset numworks-install                        # on a calculator, over USB
 ```
@@ -168,7 +168,7 @@ cmake --preset numworks-emu -UE_SIM_FRAMES -UE_SIM_INPUT     # back to the defau
 ## Casio
 
 ```bash
-cmake --preset casio && cmake --build --preset casio                 # TinyEngine.g3a
+cmake --preset casio && cmake --build --preset casio                 # <name>.g3a
 cmake --preset casio-bench && cmake --build --preset casio-bench     # TinyBench.g3a
 ```
 
@@ -176,7 +176,7 @@ The presets find `fxsdk` in the `PATH` or in `~/.local/bin`. The fxSDK helper wo
 the repository root:
 
 ```bash
-fxsdk build-cg                                        # build-cg/, TinyEngine.g3a
+fxsdk build-cg                                        # build-cg/, <name>.g3a
 fxsdk build-cg -c -B build-bench -DTINYENGINE_BENCH=ON      # configure TinyBench
 cmake --build build-bench -j                                # build it
 ```
@@ -206,13 +206,13 @@ The output is `data.c` and `data.h` in `build/<preset>/generated/`:
 
 | Directory | Project | Used by |
 |---|---|---|
-| `generated/game/` | `E_GAME_PROJECT` (default `assets/project.json`) | the game |
+| `generated/game/` | `E_GAME_PROJECT` (default: the first `projects/<game>/project.json`, else `tests/assets/project.json`) | the game |
 | `generated/city/` | `tests/assets/project.json` | tests and benchmarks |
 | `generated/small/` | `tests/assets/project.json` from its scene `test` | tests |
 | `generated/bends/` | the same from `bends`, roads of any angle | tests |
 
 The tests and the benchmarks use `tests/assets/`, a frozen copy of the demo's assets: editing
-`assets/` breaks none of them. A change of the formats or of the classes the game's code uses
+a game in `projects/` breaks none of them. A change of the formats or of the classes the game's code uses
 must be made in both.
 
 **Another game's project:** `cmake --preset desktop -DE_GAME_PROJECT=path/to/project.json`
@@ -223,7 +223,7 @@ must be made in both.
 
 ```bash
 cargo run --manifest-path workflow/Cargo.toml -- assets -o build/compiled --report
-cargo run --manifest-path workflow/Cargo.toml -- assets --start test --scenes test,test_room -o build/compiled-small
+cargo run --manifest-path workflow/Cargo.toml -- tests/assets --start test --scenes test,test_room -o build/compiled-small
 ```
 
 | Option | Meaning |
@@ -243,7 +243,7 @@ build: [workflow/test_assets_gen](../workflow/test_assets_gen/README.md).
 | Variable | Default | Meaning |
 |---|---|---|
 | `E_TARGET` | from the toolchain, else `desktop` | `desktop`, `numworks` or `casio`; `numworks` without a cross toolchain is the host build |
-| `E_GAME_PROJECT` | `assets/project.json` | asset project of the game |
+| `E_GAME_PROJECT` | empty: the first `projects/<game>/project.json` in alphabetical order, else `tests/assets/project.json` | asset project of the game; its `name` names every program built (`<name>` on this page): the desktop executable, `<name>.nwa`/`.bin`/`.elf`, `<name>.g3a`, and the app on the calculators |
 | `E_GAME_START`, `E_GAME_SCENES` | empty | the compiler's `--start` and `--scenes` |
 | `E_FAR_VIEW` | ON | the 52 m view: `OFF` not compiled, `ON` off at start, `START` on at start |
 | `E_WERROR` | OFF (ON in the desktop presets) | warnings are errors |

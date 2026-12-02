@@ -2,6 +2,7 @@
 name = "tinyengine-formats"
 version = "0.1.0"
 edition = "2024"
+license = "GPL-3.0-only"
 description = "The source files of a tinyengine project: reading, checking and writing them"
 
 [dependencies]

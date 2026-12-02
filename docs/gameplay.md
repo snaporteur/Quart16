@@ -232,7 +232,7 @@ turn, pitch). For debugging or a photo mode.
 
 The engine plays one cutscene at a time: a clock, a camera track, up to 12 actors on their own
 tracks, events and subtitles ([formats.md](formats.md#6-cutscene-file)). Cutscenes are compiled
-from `assets/cutscenes/` or written as `e_cutscene` structs in C.
+from the `cutscenes/` of the game or written as `e_cutscene` structs in C.
 
 | Call | Role |
 |---|---|
@@ -457,7 +457,7 @@ void g_update(e_engine *e, const e_input *in, e_fx dt)
 |---|---|
 | `game.c`, `game.h` | `g_init` / `g_update` and their frame order, the buttons, respawn, doors, scene switching, which camera follows what |
 | `g_defs.c`, `g_defs.h` | the character and car types, pool sizes (12 characters, 8 cars), AI, traffic and camera settings, the intent bits `G_INTENT_FIRE` and `G_INTENT_NEXT_WEAPON` |
-| `g_weapon.c`, `g_weapon.h` | the pool `weapon` of the data (pistol and rifle): ammunition per actor slot, hitscan with auto-aim, impact markers, the weapon in hand, the alert around a shot |
+| `g_weapon.c`, `g_weapon.h` | the pool `weapon` of the data (the pistol; the tests add a rifle): ammunition per actor slot, hitscan with auto-aim, impact markers, the weapon in hand, the alert around a shot |
 | `g_hud.c`, `g_hud.h` | the values of the panels ([ui](ui.md)); frame rate and camera position in the debug camera |
 | `g_cutscene.c`, `g_cutscene.h` | the world frozen during a cutscene |
 | `g_logic.c`, `g_logic.h` | the game's entity classes, the objective and the messages |

@@ -76,7 +76,7 @@
  *   Y            [S]          use: get into the car within reach, or take the
  *                             door
  *   X            [A]          fire the weapon in hand (hold)
- *   SELECT       [Backspace]  the weapon menu (assets/ui/weapons.ui.json); without a
+ *   SELECT       [Backspace]  the weapon menu (projects/<game>/ui/weapons.ui.json); without a
  *                             panel that SELECT opens: next weapon
  *   L / R        [Q / W]      orbit the camera left / right around the player
  *   START        [Enter]      toggle the debug free camera

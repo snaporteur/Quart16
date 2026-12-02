@@ -682,7 +682,7 @@ typedef struct e_font {
 /*
  * A cutscene: a camera track, actors moved along their own tracks, events for
  * the game and subtitles, over one clock in seconds. The compiler makes them
- * from assets/cutscenes/ (docs/formats.md section 6); they can also be written
+ * from projects/<game>/cutscenes/ (docs/formats.md section 6); they can also be written
  * by hand in C and played with e_cutscene_play_data (e_engine.h). Every list
  * is sorted by t, and no t is past the duration.
  */

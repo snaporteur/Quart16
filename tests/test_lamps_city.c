@@ -4,7 +4,7 @@
  * is unlit, and the corpse, the weapons and the impact marker render next to
  * a lamp.
  *
- * The lamps are instances of assets/scenes/city.scene.json; this test checks
+ * The lamps are instances of tests/assets/scenes/city.scene.json; this test checks
  * the placement rules on the compiled data the engine reads.
  *
  * Set E_TEST_PPM_DIR to a directory to save the props frame as a PPM image

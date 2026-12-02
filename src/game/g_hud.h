@@ -4,7 +4,7 @@
  *
  *   - The panels (e_ui.h): this module gives them their values (classes.json,
  *     "ui_values") and draws them. What the HUD looks like is in
- *     assets/ui/hud.ui.json.
+ *     projects/<game>/ui/hud.ui.json.
  *       health       of the player
  *       weapon       in hand: its number in the pool `weapon`, 0 bare hands;
  *                    -1 in a car
