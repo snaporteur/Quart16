@@ -92,7 +92,21 @@ fn instance(
             inst.object
         );
     }
-    Ok((cz * cw + cx, IrInstance { prefab, x, y, z, yaw, pitch, roll, entity: inst.entity }))
+    let reach = reach(inst, &ctx.prefab_spheres[usize::from(prefab)]);
+    let reach = (reach * 256.0).ceil().min(f64::from(u16::MAX)) as u16;
+    let entity = inst.entity;
+    Ok((cz * cw + cx, IrInstance { prefab, x, y, z, yaw, pitch, roll, entity, reach }))
+}
+
+/// How far a door may take the points of its object: the length of its slide, or across the
+/// circle it turns in.
+fn reach(inst: &Instance, s: &Sphere) -> f64 {
+    let key = |k: &str| inst.keys.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+    match inst.class.as_deref() {
+        Some("func_door") => key("x").hypot(key("y")).hypot(key("z")),
+        Some("func_door_rotating") => 2.0 * (s.center[0].hypot(s.center[2]) + s.radius),
+        _ => 0.0,
+    }
 }
 
 /// Bounding box of the cells (the whole chunk footprint, from the lowest to the highest cell
@@ -111,8 +125,9 @@ pub(super) fn chunk_bounds(chunk: &mut IrChunk, spheres: &[Sphere]) {
         let c =
             [f64::from(i.x) / 256.0 + rx, f64::from(i.y) / 256.0 + ry, f64::from(i.z) / 256.0 + rz];
         for k in 0..3 {
-            lo[k] = lo[k].min(c[k] - s.radius);
-            hi[k] = hi[k].max(c[k] + s.radius);
+            let r = s.radius + f64::from(i.reach) / 256.0;
+            lo[k] = lo[k].min(c[k] - r);
+            hi[k] = hi[k].max(c[k] + r);
         }
     }
     let q = |v: f64| (v * 256.0).clamp(f64::from(i16::MIN), f64::from(i16::MAX));

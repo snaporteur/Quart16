@@ -193,7 +193,8 @@ fn instances_go_to_their_chunk_in_local_coordinates() {
             yaw: 0x4000,
             pitch: 0,
             roll: 0,
-            entity: 0
+            entity: 0,
+            reach: 0
         }
     );
     assert_eq!(
@@ -206,7 +207,8 @@ fn instances_go_to_their_chunk_in_local_coordinates() {
             yaw: 0,
             pitch: 0,
             roll: 0,
-            entity: 0
+            entity: 0,
+            reach: 0
         }
     );
     assert_eq!(c0[1].yaw, 0x8000);
@@ -315,6 +317,7 @@ fn rotated_sphere_centres_follow_the_yaw() {
             pitch: 0,
             roll: 0,
             entity: 0,
+            reach: 0,
         }],
         ..Default::default()
     };

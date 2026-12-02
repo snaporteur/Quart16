@@ -1,0 +1,10 @@
+{
+  "format": "tinyengine.object", "version": 1,
+  "lod": [14, 20, 26],
+  "volumes": [
+    { "role": "solid", "base": [[0, -0.1], [2, -0.1], [2, 0.1], [0, 0.1]],
+      "bottom": 0, "top": 2.25, "material": "lamp_pole" },
+    { "role": "zone", "tag": "door", "base": [[-0.5, -1.5], [2.5, -1.5], [2.5, 1.5], [-0.5, 1.5]],
+      "bottom": 0, "top": 2.2 }
+  ]
+}

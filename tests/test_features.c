@@ -1,6 +1,6 @@
 /*
  * test_features.c - what the entities of a scene can do besides moving around, on the
- * map `features` (tests/assets): actors that attack, items to take.
+ * map `features` (tests/assets): actors that attack, items to take, doors.
  */
 #include "e_test.h"
 #include "e_engine.h"
@@ -9,6 +9,7 @@
 #include "game_unity.h"
 
 #include <string.h>
+#include <time.h>
 
 #define FPS 30
 #define THUG   DATA_ENT_FEATURES_THUG
@@ -312,4 +313,169 @@ E_TEST(gamestates_read_and_set_the_wanted_level)
     e_actor_kill(e, g_player_index(), -1);
     steps(e, 3);
     E_CHECK_EQ_INT(*e_logic_value(e, DATA_ENT_FEATURES_LEVEL), 0);
+}
+
+/* ------------------------------------------------------------------------- */
+/* Doors                                                                     */
+/* ------------------------------------------------------------------------- */
+
+#define SLIDE DATA_ENT_FEATURES_SLIDE
+#define SWING DATA_ENT_FEATURES_SWING
+#define GATE  DATA_ENT_FEATURES_GATE
+
+static int32_t counter(e_engine *e, int ent)
+{
+    return *e_logic_value(e, ent);
+}
+
+/* A ray across the leaf of the sliding door, shut (x 14..16, z 20). */
+static int slide_blocks(e_engine *e)
+{
+    return e_world_raycast(e_engine_world(e), e_v3(E_FX(15), E_FX(1), E_FX(19)),
+                           e_v3(E_FX(15), E_FX(1), E_FX(21)), NULL);
+}
+
+E_TEST(a_door_opens_and_closes_and_says_so)
+{
+    e_engine *e = game();
+    const e_ent_move *m;
+    E_CHECK(slide_blocks(e));
+    E_CHECK(e_world_move_of(e_engine_world(e), SLIDE + 1) == NULL);
+    e_logic_send(e, SLIDE, E_IN_OPEN, 0, 0);
+    steps(e, 2);
+    E_CHECK(!slide_blocks(e));          /* not solid while it moves */
+    steps(e, FPS);                      /* 2 m at 2 m/s */
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_OPENED), 1);
+    m = e_world_move_of(e_engine_world(e), SLIDE + 1);
+    E_REQUIRE(m != NULL);
+    E_CHECK(e_fxabs(m->d.x - E_FX(2)) < E_FX_FRAC(1, 64));   /* yaw 0: x is east */
+    E_CHECK_EQ_INT(m->d.z, 0);
+    steps(e, 3 * FPS);                  /* no wait: it stays open */
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_CLOSED), 0);
+    e_logic_send(e, SLIDE, E_IN_TOGGLE, 0, 0);   /* the door's own toggle */
+    steps(e, FPS + 4);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_CLOSED), 1);
+    E_CHECK(slide_blocks(e));
+    E_CHECK(e_logic_live(e, SLIDE));    /* Toggle did not disable it */
+    E_CHECK(e_world_move_of(e_engine_world(e), SLIDE + 1) == NULL);
+}
+
+E_TEST(a_door_waits_for_who_stands_in_it)
+{
+    e_engine *e = game();
+    int i, k;
+    e_logic_send(e, SLIDE, E_IN_OPEN, 0, 0);
+    steps(e, FPS + 4);
+    /* Somebody in the doorway: it does not shut on them. */
+    i = e_actor_spawn(e, G_ACTOR_PEDESTRIAN, E_FX(15), E_FX(20), 0, E_CTRL_SCRIPT, 0);
+    E_REQUIRE(i >= 0);
+    e_logic_send(e, SLIDE, E_IN_CLOSE, 0, 0);
+    steps(e, 3 * FPS);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_CLOSED), 0);
+    E_CHECK(!slide_blocks(e));
+    /* It walks out north; the door shuts behind it. */
+    e_actor_get(e, i)->intent.move = E_FX_ONE;
+    for (k = 0; k < 3 * FPS && counter(e, DATA_ENT_FEATURES_CLOSED) == 0; k++) step(e, 0, 0);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_CLOSED), 1);
+    E_CHECK(e_actor_get(e, i)->body.z < E_FX(20));
+    /* A car in the way holds it too. */
+    e_actor_remove(e, i);
+    e_logic_send(e, SLIDE, E_IN_OPEN, 0, 0);
+    steps(e, FPS + 4);
+    E_REQUIRE(e_vehicle_spawn(e, G_VEHICLE_CAR, E_FX(15), E_FX(20), E_ANGLE_QUARTER, 0) >= 0);
+    e_logic_send(e, SLIDE, E_IN_CLOSE, 0, 0);
+    steps(e, 2 * FPS);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_CLOSED), 1);
+}
+
+E_TEST(a_turning_door_is_used_and_shuts_after_its_wait)
+{
+    e_engine *e = game();
+    const e_ent_move *m;
+    int k;
+    /* USE in its zone: the player stands south of the leaf (x 20..22, z 28), in its zone. */
+    g_place(e, E_FX(21), E_FX(29), 0);
+    steps(e, 1);
+    step(e, 0, G_BTN_USE);
+    for (k = 0; k < 2 * FPS && counter(e, DATA_ENT_FEATURES_OPENED) == 0; k++) step(e, 0, 0);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_OPENED), 10);
+    E_CHECK(k >= FPS - 2 && k <= FPS + 2);     /* 90 degrees at 90 per second */
+    m = e_world_move_of(e_engine_world(e), SWING + 1);
+    E_REQUIRE(m != NULL);
+    E_CHECK_EQ_INT((int16_t)m->yaw, -E_ANGLE_QUARTER);
+    /* The player stands clear of the leaf: it shuts after 1 s and 1 s of motion. */
+    g_place(e, E_FX(26), E_FX(30), 0);
+    steps(e, 2 * FPS + 6);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_CLOSED), 10);
+    /* Disabled: deaf. */
+    e_logic_send(e, SWING, E_IN_DISABLE, 0, 0);
+    e_logic_send(e, SWING, E_IN_OPEN, 0, 0);
+    steps(e, 2 * FPS);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_OPENED), 10);
+}
+
+/* One that starts open is open, not solid, and drawn where it is open; `use: false`. */
+E_TEST(a_door_starts_open)
+{
+    e_engine *e = game();
+    const e_ent_move *m = e_world_move_of(e_engine_world(e), GATE + 1);
+    E_REQUIRE(m != NULL);
+    E_CHECK_EQ_INT(m->d.y, E_FX(3));
+    E_CHECK(!e_world_raycast(e_engine_world(e), e_v3(E_FX(13), E_FX(1), E_FX(29)),
+                             e_v3(E_FX(13), E_FX(1), E_FX(31)), NULL));
+    g_place(e, E_FX(13), E_FX(31), 0);
+    steps(e, 1);
+    step(e, 0, G_BTN_USE);
+    steps(e, 3 * FPS);
+    E_CHECK(e_world_move_of(e_engine_world(e), GATE + 1) != NULL);
+}
+
+/* A door costs no dynamic object, and is drawn where it is. */
+E_TEST(an_open_door_is_drawn_open)
+{
+    e_engine *e = game();
+    unsigned shut, open;
+    e_camera *cam = e_engine_camera(e);
+    g_get_state()->debug = 1;           /* the camera stays where it is put */
+    cam->pos = e_v3(E_FX(15), E_FX(2), E_FX(26));
+    e_camera_look_at(cam, e_v3(E_FX(15), E_FX(1), E_FX(20)));
+    steps(e, 1);
+    e_render(e, present_band, NULL);
+    shut = e_get_stats(e)->instances_drawn;
+    e_logic_send(e, SLIDE, E_IN_OPEN, 0, 0);
+    steps(e, 2 * FPS);
+    cam->pos = e_v3(E_FX(15), E_FX(2), E_FX(26));
+    e_camera_look_at(cam, e_v3(E_FX(15), E_FX(1), E_FX(20)));
+    e_render(e, present_band, NULL);
+    open = e_get_stats(e)->instances_drawn;
+    E_CHECK_EQ_INT(open, shut);
+    printf("  door heap: %u B for %u doors at most in a scene\n",
+           (unsigned)(sizeof(e_ent_move) * 3), 3u);
+}
+
+/* Host time of a frame of the game with the three doors moving, against none. */
+E_TEST(what_doors_cost_on_the_host)
+{
+    e_engine *e = game();
+    clock_t t0;
+    double still, moving;
+    int k;
+    g_place(e, E_FX(28), E_FX(28), 0);
+    steps(e, 2);
+    t0 = clock();
+    for (k = 0; k < 2000; k++) { e_logic_update(e, E_FX_FRAC(1, FPS), NULL); }
+    still = (double)(clock() - t0) / CLOCKS_PER_SEC / 2000;
+    t0 = clock();
+    for (k = 0; k < 2000; k++) {
+        if (k % 40 == 0) {
+            e_logic_send(e, SLIDE, E_IN_TOGGLE, 0, 0);
+            e_logic_send(e, SWING, E_IN_TOGGLE, 0, 0);
+            e_logic_send(e, GATE, E_IN_TOGGLE, 0, 0);
+        }
+        e_logic_update(e, E_FX_FRAC(1, FPS), NULL);
+    }
+    moving = (double)(clock() - t0) / CLOCKS_PER_SEC / 2000;
+    printf("  host: e_logic_update %.2f us, %.2f us with 3 doors moving\n", still * 1e6,
+           moving * 1e6);
+    E_CHECK(moving < 0.001);
 }

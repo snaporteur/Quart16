@@ -39,6 +39,7 @@ recompiles changed assets.
 | Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
 | Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json` | rebuild, `test_police` |
 | Read or set the wanted level in data | `!player`: input `SetWanted` (0 to 3), outputs `OnWanted0` to `OnWanted3`; ui value `wanted` | rebuild |
+| Make a door, a gate that slides or turns | `func_door`, `func_door_rotating` on an object with solid volumes and a zone (`sliding_door` is the example); motion and blocking: `door_update`, `door_held`, `doors_place` (`play/e_play_classes.c`); drawing: `r_cull_chunk_instances` (`render/e_render_cull.c`); reach for the PVS: `reach` (`compiler/map/instances.rs`) | rebuild, `test_features` |
 | Put something to take in a scene (weapon, health, anything) | an `item_pickup` entity on an object: keys `weapon`, `ammo`, `health`, `radius`, `respawn`, output `OnTaken`; how it is taken: `pickup_update` (`play/e_play_classes.c`); what it gives: `g_weapon_on_event`, `g_logic_on_event` | rebuild, `test_features` |
 | Give the player its first weapons | `item_pickup` entities under its spawn (it starts with none) | rebuild |
 | Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
@@ -299,7 +300,7 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |
 | `test_vehicle`, `test_vehicle_city` | car physics, collisions, entering and leaving |
 | `test_ai` | pedestrians, threats, orders, drivers, spawner on the city |
-| `test_features` | on the map `features`: attacks, items |
+| `test_features` | on the map `features`: attacks, items, doors, the wanted level in a gamestate |
 | `test_police` | crimes, levels, officers on the city |
 | `test_bends` | the traffic on roads of any angle |
 | `test_weapon` | weapons: fire rate, auto-aim, walls, impacts |

@@ -76,6 +76,24 @@
     { "name": "item_pickup", "value": true, "object": true,
       "keys": { "radius": { "type": "fixed", "default": 1 },
                 "respawn": { "type": "fixed", "default": 0 } },
-      "outputs": { "OnTaken": "none" } }
+      "outputs": { "OnTaken": "none" } },
+    { "name": "func_door", "value": true, "object": true,
+      "keys": { "x": { "type": "fixed", "default": 0 },
+                "y": { "type": "fixed", "default": 0 },
+                "z": { "type": "fixed", "default": 0 },
+                "speed": { "type": "fixed", "default": 2 },
+                "wait": { "type": "fixed", "default": 0 },
+                "open": { "type": "bool", "default": false },
+                "use": { "type": "bool", "default": true } },
+      "inputs": { "Open": "none", "Close": "none" },
+      "outputs": { "OnOpened": "none", "OnClosed": "none" } },
+    { "name": "func_door_rotating", "value": true, "object": true,
+      "keys": { "angle": { "type": "int", "default": 90 },
+                "speed": { "type": "fixed", "default": 120 },
+                "wait": { "type": "fixed", "default": 0 },
+                "open": { "type": "bool", "default": false },
+                "use": { "type": "bool", "default": true } },
+      "inputs": { "Open": "none", "Close": "none" },
+      "outputs": { "OnOpened": "none", "OnClosed": "none" } }
   ]
 }

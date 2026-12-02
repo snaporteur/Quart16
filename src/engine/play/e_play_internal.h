@@ -62,6 +62,7 @@ typedef struct e_play {
     void *user;                 /* of the listener */
     void (*logic_react)(e_engine *e, const e_play_event *ev); /* set by
                                    e_play_classes (e_play_classes.h) */
+    e_ent_move *moves;          /* the poses of the doors, NULL without any */
 } e_play;
 
 /* The hub of an engine (e_engine.c). */

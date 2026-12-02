@@ -22,7 +22,7 @@ share the flags declared by the project's ones and the results they ended with.
 | Part | Holds | Knows |
 |---|---|---|
 | `engine/logic/` | entities, messages, loadgroups, gamestates; `logic_*`, `math_counter`, `trigger_*`, `func_button`, `prop_dynamic` | the world and the data |
-| `engine/play/e_play_classes.*` | `player`, `npc_spawner`, `vehicle_spawner`, `trigger_hurt`, `game_events`, `item_pickup` | the actors and vehicles |
+| `engine/play/e_play_classes.*` | `player`, `npc_spawner`, `vehicle_spawner`, `trigger_hurt`, `game_events`, `item_pickup`, `func_door`, `func_door_rotating` | the actors and vehicles |
 | `engine/ui/` | `ui_panel`, `ui_button`: the panels ([ui](ui.md)) | the logic and the 2D layer |
 | the game (`game/g_logic.c`) | its own classes (`assets/classes.json`), what a scene change or a cutscene means | everything |
 
@@ -92,5 +92,14 @@ for one test per instance or volume; `e_instance` and `e_volume` did not grow. W
 
 `E_MAX_ENTS` 512, `E_MAX_ENT_VALUES` 128, `E_MAX_ONCE` 1 024, `E_MAX_GROUPS` 64, `E_MAX_GS_VARS` 64,
 `E_MAX_GS_FLAGS` 64, `E_MAX_GS_RESULTS` 256, 4 stacks of 4 gamestates (`core/e_config.h`, checked by
-the compiler). Scenery is not counted. An object cannot move by itself: a moving one is drawn
-by the game (`E_MAX_DYNAMIC`).
+the compiler). Scenery is not counted.
+
+## Doors
+
+A `func_door` slides, a `func_door_rotating` turns around its object's origin. It stays an
+instance of the scene, drawn displaced (`e_world.moves`, 16 B of engine heap per door of the scene
+that has the most): it takes none of the `E_MAX_DYNAMIC` places, and only the instances of an entity
+look in that table. Its volumes never move: they block while it is shut, and not while it opens, is
+open or shuts. While somebody, a car included, stands in them it stops shutting, so it never crushes
+nor shuts anybody in. The compiler grows the chunk boxes and the PVS targets by how far the door
+reaches. USE in the zone of its object opens or shuts it (`use`).

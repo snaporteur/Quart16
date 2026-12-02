@@ -73,6 +73,13 @@ typedef struct e_world_active {
     int16_t        cx, cz;   /* chunk coordinates */
 } e_world_active;
 
+/* An instance drawn away from its place (a door that is not shut). 16 bytes. */
+typedef struct e_ent_move {
+    e_vec3   d;         /* metres, world axes */
+    e_angle  yaw;       /* added to its yaw */
+    uint16_t entity;    /* 1 + its entity */
+} e_ent_move;
+
 typedef struct e_world {
     const e_game_data *data;
     int32_t chunks_w, chunks_h;   /* map size in chunks */
@@ -84,6 +91,10 @@ typedef struct e_world {
     /* State of the entities (E_ENTS_* bits, e_logic.h), NULL: all are there.
      * It hides instances and volumes; e_set_scene keeps it. */
     const uint8_t *ents;
+    /* The instances of entities that are drawn elsewhere, for the renderer only: the
+     * volumes never move (e_play_classes.h, func_door). NULL: none. */
+    const e_ent_move *moves;
+    uint32_t nmoves;
 
     uint8_t far_view;             /* 1: the far view is on (e_set_far_view, which
                                      alone changes it); e_set_scene keeps it */
@@ -158,6 +169,21 @@ static E_INLINE unsigned e_world_ent_has(const e_world *w, uint16_t entity, unsi
 {
     return entity != 0 && w->ents != NULL ? w->ents[entity - 1] & bits : 0u;
 }
+
+/* Where an entity's instance is drawn, NULL: at its place. */
+static E_INLINE const e_ent_move *e_world_move_of(const e_world *w, uint16_t entity)
+{
+    uint32_t k;
+    for (k = 0; entity != 0 && k < w->nmoves; k++) {
+        if (w->moves[k].entity == entity) return &w->moves[k];
+    }
+    return NULL;
+}
+
+/* 1 when a box (a square of side 2 * half_w, feet at y) is in a blocking volume of
+ * entity `ent`, whether it blocks for now or not. Reads every volume of the scene. */
+int e_world_ent_holds(const e_world *w, int ent, e_fx x, e_fx z, e_fx half_w, e_fx y,
+                      e_fx height);
 
 /* Height of plane p of volume v at (x, z), in metres. */
 e_fx e_vplane_eval(const e_volume *v, const e_vplane *p, e_fx x, e_fx z);

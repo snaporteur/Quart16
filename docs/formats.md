@@ -700,6 +700,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
 | `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |
 | `item_pickup` (an object) | `radius` (1 m), `respawn` (seconds, 0: never); the demo's: `weapon`, `ammo`, `health` | | `OnTaken` |
+| `func_door` (an object) | `x`, `y`, `z` (metres in the object's axes), `speed` (m/s), `wait` (s, 0: stays open), `open`, `use` | `Open`, `Close`, `Toggle` (opens or closes it, not its listening) | `OnOpened`, `OnClosed` |
+| `func_door_rotating` (an object) | `angle` (degrees around its origin, counter-clockwise), `speed` (degrees/s), `wait`, `open`, `use` | the same | the same |
 | `ui_panel`, `ui_button` (§11 only) | | `Show`, `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
 

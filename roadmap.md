@@ -7,8 +7,8 @@ Anything marked "to settle" has not been decided.
 
 Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)). Ahead:
 
-- **Moving objects** (an animated `func_door`, a lift): an object of the scene cannot move, and
-  the 28 places of `E_MAX_DYNAMIC` are taken by the demo.
+- **Lifts and moving floors**: the doors move only in the picture; their volumes block while they
+  are shut and never move, so nothing can stand on a moving object.
 - **Triggers touched by others than the player**: one zone query per tracked actor and frame.
 - **Content in the city**: it has no entity yet; the demo of the module is the small test project.
 - **Saving**: the state is one block without pointers but to flash; no platform code stores it.

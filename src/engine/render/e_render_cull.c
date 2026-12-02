@@ -154,13 +154,21 @@ static void r_cull_chunk_instances(e_render_frame *f, const e_chunk *ch, e_fx ox
     uint32_t k;
     for (k = 0; k < ch->ninstances; k++) {
         const e_instance *in = &ch->instances[k];
+        e_vec3 pos;
         if (e_world_ent_has(f->w, in->entity, E_ENTS_ABSENT | E_ENTS_KILLED | E_ENTS_HIDDEN)) {
             continue;
         }
-        r_cull_instance(f, in->prefab,
-                        e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y),
-                             oz + E_VTX_TO_FX(in->z)),
-                        in->yaw, in->pitch, in->roll, -1, 0, 1, zmin);
+        pos = e_v3(ox + E_VTX_TO_FX(in->x), E_VTX_TO_FX(in->y), oz + E_VTX_TO_FX(in->z));
+        if (f->w->nmoves != 0 && in->entity != 0) {
+            const e_ent_move *m = e_world_move_of(f->w, in->entity);
+            if (m != NULL) {
+                /* It may stand in another chunk. */
+                r_cull_instance(f, in->prefab, e_vec3_add(pos, m->d),
+                                (e_angle)(in->yaw + m->yaw), in->pitch, in->roll, -1, 0, 0, 0);
+                continue;
+            }
+        }
+        r_cull_instance(f, in->prefab, pos, in->yaw, in->pitch, in->roll, -1, 0, 1, zmin);
     }
 }
 
