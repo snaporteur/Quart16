@@ -55,7 +55,7 @@ use std::fmt::Write as _;
 
 use crate::ir::IrGame;
 
-pub use self::header::emit_data_h;
+pub use self::header::{data_hash, emit_data_h, emit_data_h_with};
 pub use self::layout::TARGET_PTR_SIZE;
 pub use self::sizes::{Sizes, mesh_bytes, roads_bytes, sizes};
 

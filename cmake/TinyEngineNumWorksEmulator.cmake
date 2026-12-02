@@ -92,7 +92,8 @@ function(e_add_numworks_emulator)
     set_target_properties(numworks_emu_guest PROPERTIES OUTPUT_NAME tinyengine_emu
         SUFFIX ".elf" RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
         EXCLUDE_FROM_ALL ON LINK_DEPENDS "${emu}/guest.ld")
-    target_include_directories(numworks_emu_guest PRIVATE "${emu}")
+    target_include_directories(numworks_emu_guest PRIVATE "${emu}"
+        "${PROJECT_SOURCE_DIR}/platform/numworks")
     target_link_options(numworks_emu_guest PRIVATE -nostartfiles -Wl,--gc-sections
         "-Wl,--defsym=NW_RAM_LENGTH=${E_NUMWORKS_RAM_LENGTH}" -T "${emu}/guest.ld")
     e_setup_device_target(numworks_emu_guest)

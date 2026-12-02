@@ -168,6 +168,41 @@ void e_ui_reset(e_engine *e)
     }
 }
 
+static uint32_t ui_save_size(e_engine *e)
+{
+    (void)e;
+    return 4;
+}
+
+static void ui_save_write(e_engine *e, uint8_t *out)
+{
+    const e_ui *u = ui_get(e);
+    uint32_t overlays = u != NULL ? u->overlays : 0;
+    memcpy(out, &overlays, 4);
+}
+
+static int ui_save_read(e_engine *e, const uint8_t *in, uint32_t len, int apply)
+{
+    e_ui *u = ui_get(e);
+    uint32_t overlays;
+    int i;
+    if (len != 4) return 0;
+    memcpy(&overlays, in, 4);
+    if (u == NULL) return 1;
+    for (i = 0; i < 32; i++) {
+        if (((overlays >> i) & 1u) && (i >= u->d->npanels || u->d->panels[i].menu)) return 0;
+    }
+    if (apply) {
+        u->overlays = overlays;
+        u->nmenus = 0;
+    }
+    return 1;
+}
+
+const e_save_part e_ui_save_part = {
+    E_SAVE_TAG('U', 'I', 'P', 'N'), ui_save_size, ui_save_write, ui_save_read
+};
+
 /* ------------------------------------------------------------------------- */
 /* Buttons                                                                   */
 /* ------------------------------------------------------------------------- */

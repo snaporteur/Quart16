@@ -133,7 +133,7 @@ function(e_add_numworks_app)
     add_library(numworks_frontend OBJECT "${PROJECT_SOURCE_DIR}/main_numworks.c"
         ${common_sources})
     target_include_directories(numworks_frontend PRIVATE
-        "${PROJECT_SOURCE_DIR}/platform/common")
+        "${PROJECT_SOURCE_DIR}/platform/common" "${PROJECT_SOURCE_DIR}/platform/numworks")
     target_link_libraries(numworks_frontend PUBLIC tinyengine_game tinyengine_core)
     add_dependencies(numworks_frontend tinyengine_assets_${E_GAME_DATASET})
     e_setup_device_target(numworks_frontend)
@@ -151,6 +151,10 @@ function(e_add_numworks_app)
     # carries no ARM EABI version: the linker takes the output's from its first
     # input, so the icon is linked after the compiled objects, as a library.
     e_add_calculator_program(numworks_nwa numworks_frontend)
+    # The calculator's storage: on the device only (the emulator has none).
+    target_sources(numworks_nwa PRIVATE
+        "${PROJECT_SOURCE_DIR}/platform/numworks/storage/nw_storage.c")
+    target_include_directories(numworks_nwa PRIVATE "${PROJECT_SOURCE_DIR}/platform/numworks")
     set_target_properties(numworks_nwa PROPERTIES OUTPUT_NAME tinyengine SUFFIX ".nwa"
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}" LINK_DEPENDS "${icon_object}")
     target_link_libraries(numworks_nwa PRIVATE "${icon_object}")

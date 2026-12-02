@@ -74,6 +74,8 @@ recompiles changed assets.
 | Make a slope, a hill or a ramp | the corner heights in `<scene>.scene.heights.pgm` (twice the scene size, a 2×2 block `nw ne / sw se` per cell) | rebuild; at most 256 sloped cells per chunk |
 | Add a 3D model (object) | `assets/objects/<name>.object.json` ([formats §5](formats.md#5-object-file)); its materials in `assets/materials/` ([formats §3.1](formats.md#31-material-file)). A thin model whose box looks wrong from afar needs an authored `far_mesh` | rebuild; use `DATA_PREFAB_<NAME>` (alphabetical: never hard-code indices) |
 | Give an object walls, a floor, a bridge deck or an invisible collision | `volumes` in the object file (`solid` drawn and blocking, `collision` blocking only, `detail` drawn only; [formats §5.1](formats.md#51-volumes)) | rebuild |
+| Save and load a game; add the game's state to a save | inputs `SaveGame`, `LoadGame` of the player, outputs `OnGameSaved`, `OnSaveFailed`, `OnGameLoaded`, `OnLoadFailed`, ui value `save` (`assets/classes.json`, `game/g_save.c`); the blob: `core/e_save.h`; the logic's part `logic/e_logic_save.c`, the panels' `e_ui_save_part` (`ui/e_ui.c`), the game's `g_sv_part` ([logic](logic.md#saving)) | rebuild, `test_save` |
+| Change where a save is stored | the hooks `e_platform_save_write` / `_read`: `main.c` (`--save`), `main_numworks.c` with `platform/numworks/nw_storage.h` (device `storage/nw_storage.c`, host `sim/storage_sim.c`, emulator `emu/guest.c`), `platform/casio/casio_platform.c` | rebuild |
 | React to the player on foot, driving, or driving one car; show where to go | keys `activator` and `vehicle` of `trigger_multiple` and `trigger_once`; the filter: `logic_lets_in` (`logic/e_logic.c`), told by `e_play_set_activator` (`play/e_play_classes.c`); the marker: a `prop_dynamic` on `assets/objects/marker.object.json` ([logic](logic.md#showing-where-to-go)) | rebuild, `test_features` |
 | Add a zone and react to it in C | a `zone` volume with a `tag`, `props` on the instance; `e_world_zones_at` (`DATA_TAG_*`), `e_world_prop` (`DATA_PROP_*`), `e_world_instance` | rebuild |
 | Add an interior or another scene, and a door | a new `assets/scenes/<name>.scene.json` (and grids, a `camera` distance for small rooms), in `scenes` of `project.json`; a door is an entity of class `trigger_changescene` on an object with a zone (`door_room` in `test.scene.json`). The switch: `g_scene_switch` in `game.c` | rebuild; `test_scenes` |
@@ -150,7 +152,8 @@ the end of `e_config.h`).
 | `core/e_config.h` | **every limit and budget** | |
 | `core/e_math.h`, `e_math.c` | vectors, matrices, sine, `e_atan2`, `e_recip`, `e_fxsqrt`; the look-up tables | |
 | `core/e_memory.*` | heap, arenas, pools, statistics | `e_mem_persistent`, `e_mem_frame`, `E_ARENA_NEW`, `e_mem_get_stats` |
-| `core/e_hooks.c` | weak default platform hooks | `e_platform_time_us`, `e_assert_fail` |
+| `core/e_hooks.c` | weak default platform hooks | `e_platform_time_us`, `e_assert_fail`, `e_platform_save_write`, `e_platform_save_read` |
+| `core/e_save.h`, `e_save.c` | the blob of a saved game: header, parts, CRC | `e_save_write`, `e_save_check`, `e_save_load`, `e_save_size` |
 | `world/e_world.h`, `e_world.c` | cells, slopes, instances, props, active chunks | `e_world_cell_at`, `e_world_slope_at`, `e_slope_eval`, `e_world_instance`, `e_world_prop`, `e_world_update_active` |
 | `world/e_world_volume.c` | volumes and zones | `e_world_zones_at`, `e_vplane_eval` |
 | `world/e_world_move.c` | heights and box movement | `e_world_move_box`, `e_world_height_at`, `e_world_floor_under`, `e_world_floor_at` |
@@ -171,7 +174,8 @@ the end of `e_config.h`).
 | `play/e_ai.h`, `e_ai.c`, `e_ai_walk.c`, `e_ai_threat.c`, `e_ai_path.c`, `e_ai_traffic.c` | spawner, alerts and orders, walkers, threats, paths, drivers | `e_ai_init`, `e_ai_traffic_init`, `e_ai_update`, `e_ai_think`, `e_ai_drive`, `e_ai_alert`, `e_ai_order` |
 | `play/e_game_camera.*` | follow and free cameras | `e_follow_cam_update`, `e_fly_cam_update` |
 | `play/e_cutscene.*` | cutscene player (public API in `e_engine.h`) | `e_cut_step`, `e_cut_camera_apply`, `e_cut_draw` |
-| `logic/e_logic.h`, `e_logic.c` | entities, messages, loadgroups, zones | `e_logic_init`, `e_logic_start`, `e_logic_update`, `e_logic_use`, `e_logic_fire`, `e_logic_send` |
+| `logic/e_logic.h`, `e_logic.c` | entities, messages, loadgroups, zones | `e_logic_init`, `e_logic_start`, `e_logic_update`, `e_logic_use`, `e_logic_fire`, `e_logic_send`, `e_logic_set_activator` |
+| `logic/e_logic_save.c` | the logic's part of a saved game | `e_logic_save_part` |
 | `logic/e_gamestate.c` | state machines | `gs_do`, `gs_rules`, `e_logic_state_data` |
 | `ui/e_ui.*` | panels: menus, overlays, focus, drawing ([ui](ui.md)) | `e_ui_classes`, `e_ui_update`, `e_ui_draw`, `e_ui_set`, `e_ui_show` |
 | `play/e_play_classes.*` | the player's, spawners' and triggers' classes | `e_play_classes`, `e_play_spawned` |
@@ -188,6 +192,7 @@ the end of `e_config.h`).
 | `g_hud.*` | the values of the panels, debug information | `g_hud_update`, `g_hud_draw` |
 | `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update` |
 | `g_police.*` | the crimes, the wanted level, the officers | `g_police_crime`, `g_police_update`, `g_police_set_wanted` |
+| `g_save.*` | saving and loading: the game's part (the player), the inputs | `g_save_ask`, `g_save_update`, `g_save_exists`, `g_save_config` |
 | `g_logic.*` | the game's entity classes, the objective | `g_logic_update`, `g_logic_arrived`, `g_logic_use`, `g_logic_objective` |
 
 ## 4. Host tools (`workflow/`)
@@ -297,7 +302,8 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_scenes` | scene table, `e_set_scene`, both doors |
 | `test_cutscene` | the cutscene player and the game's side |
 | `test_logic` | the logic module alone, then the demo's entities, loadgroups and gamestates |
-| `test_ui` | menus, focus, overlays, drawing; title, intro and city by gamestates alone |
+| `test_ui` | menus, focus, overlays, drawing; title, intro and city by gamestates alone; "Continuer" |
+| `test_save` | the blob, a damaged or foreign save, a game loaded where it was saved (small map) |
 | `test_text` | 2D layer against a reference painted from the font, HUD |
 | `test_limbs` | characters, impostors, animations |
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |

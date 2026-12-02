@@ -10,8 +10,18 @@ use super::scene::scene_symbol;
 use super::{ASSETS_INCLUDE, HEADER};
 use crate::ir::{CELL_SIZE_M, CHUNK_CELLS, HEIGHT_STEP_M, IrGame, NO_PREFAB};
 
+/// FNV-1a (32 bits) of a `data.c`: what changes when any of the game's data does.
+pub fn data_hash(data_c: &str) -> u32 {
+    data_c.bytes().fold(0x811C_9DC5u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193))
+}
+
 /// Emits `data.h`. Fails when two names map to the same macro.
 pub fn emit_data_h(g: &IrGame) -> Result<String> {
+    emit_data_h_with(g, data_hash(&super::emit_data_c(g)))
+}
+
+/// [`emit_data_h`] for the `data.c` whose [`data_hash`] is `hash`.
+pub fn emit_data_h_with(g: &IrGame, hash: u32) -> Result<String> {
     let mut o = String::new();
     let st = g.start();
     o.push_str(HEADER);
@@ -31,6 +41,12 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
         o,
         "/* Start scene size in cells ({} m and {} m per cell and height step; scene {}x{}). */",
         CELL_SIZE_M, HEIGHT_STEP_M, st.map.src_width, st.map.src_height
+    );
+    let _ = writeln!(
+        o,
+        "/* FNV-1a of data.c: a saved game (e_save.h) of other data is refused. */\n\
+         #define DATA_HASH 0x{:08X}u\n",
+        hash
     );
     let _ = writeln!(o, "#define DATA_MAP_CELLS_W {}", usize::from(st.map.cw) * CHUNK_CELLS);
     let _ = writeln!(o, "#define DATA_MAP_CELLS_H {}\n", usize::from(st.map.ch) * CHUNK_CELLS);

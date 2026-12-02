@@ -64,7 +64,8 @@ cmake --preset desktop && cmake --build --preset desktop
 
 `--frames N` quits after N frames with a fixed 1/60 s step, so the run is deterministic.
 `--screenshot PATH` saves the 320×222 engine frame after the last one (60 frames without
-`--frames`). Both still open a window. Keys are in the [README](../README.md#quick-start-desktop).
+`--frames`). Both still open a window. `--save PATH` is where the saved game goes (default
+`tinyengine.sav` next to the executable). Keys are in the [README](../README.md#quick-start-desktop).
 
 ## Tests
 
@@ -151,7 +152,9 @@ ctest --preset numworks-host
 ```
 
 Without a display, the scripted runs fall back to a headless mode (`EADK_SIM_HEADLESS=1` asks
-for it), where text is drawn as boxes.
+for it), where text is drawn as boxes. The host build keeps the saved game in a file
+(`EADK_SIM_SAVE`, default `tinyengine_sim.sav` in the current directory); the emulator has no
+storage.
 
 The script of both scripted runs is set by cache variables (`E_SIM_FRAMES`, `E_SIM_INPUT`,
 `E_SIM_SHOT_AT`, and `E_SIM_DT_MS` for the host build):

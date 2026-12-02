@@ -2738,7 +2738,8 @@ mod tests {
         d.shortcut('v', false);
         assert_eq!(ui_panel(&d).buttons().last().unwrap().id.as_deref(), Some("button_002"));
         d.key(Key::Delete);
-        assert_eq!(ui_panel(&d).buttons().count(), 2);
+        // The title's own buttons ("play", "continue") and the one drawn.
+        assert_eq!(ui_panel(&d).buttons().count(), first.buttons().count() + 1);
         d.shortcut('s', false);
         assert!(!d.active().history.dirty());
         tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();

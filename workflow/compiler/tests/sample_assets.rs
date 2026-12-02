@@ -1420,7 +1420,8 @@ fn panels_are_entities() {
     let ent = |n: &str| g.logic.ents.iter().position(|e| e.name == n).unwrap();
     let (title, play) = (ent("ui_title"), ent("ui_title_play"));
     assert_eq!(play, title + 1);
-    assert_eq!((g.logic.ents[title].scene, g.logic.ui_ents), (0xFF, 3));
+    // The title, its buttons "play" and "continue", and the HUD.
+    assert_eq!((g.logic.ents[title].scene, g.logic.ui_ents), (0xFF, 4));
     let panel = g.ui.panels.iter().find(|p| p.name == "title").unwrap();
     assert_eq!(usize::from(panel.ent), title);
     let button = panel.widgets.iter().find(|w| w.kind == 4).unwrap();

@@ -24,6 +24,7 @@
 #include "e_engine.h"
 #include "data.h"
 #include "frontend.h"
+#include "nw_storage.h"
 
 #include <eadk.h>
 
@@ -60,6 +61,20 @@ uint32_t e_platform_time_us(void)
     /* Wraps at 2^32 us like the hook requires: (a * b) mod 2^32 is what the
      * unsigned differences need. */
     return (uint32_t)eadk_timing_millis() * 1000u;
+}
+
+/* ------------------------------------------------------------------------- */
+/* Saved game: one record of the calculator's storage (nw_storage.h)         */
+/* ------------------------------------------------------------------------- */
+
+int e_platform_save_write(const void *bytes, uint32_t len)
+{
+    return nw_storage_write(NW_SAVE_RECORD, bytes, len);
+}
+
+int32_t e_platform_save_read(void *buf, uint32_t max)
+{
+    return nw_storage_read(NW_SAVE_RECORD, buf, max);
 }
 
 /* ------------------------------------------------------------------------- */

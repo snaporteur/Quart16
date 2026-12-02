@@ -59,6 +59,10 @@ static int g_lg_input(e_engine *e, int ent, const e_ent_msg *m)
             g_police_set_wanted((int)m->param);
             return 1;
         }
+        if (m->input == DATA_IN_SAVE_GAME || m->input == DATA_IN_LOAD_GAME) {
+            g_save_ask(m->input == DATA_IN_LOAD_GAME);
+            return 1;
+        }
         if (m->input == DATA_IN_TOGGLE_FAR_VIEW) {
             (void)e_set_far_view(e, e_far_view(e) == 0);
             return 1;
@@ -171,6 +175,26 @@ void g_logic_init(e_engine *e)
     g_lg.change = -1;
     g_lg.text = -1;
     (void)e_logic_init(e, &g_lg_config);
+}
+
+void g_logic_snapshot(e_fx pos[3], e_angle *yaw, int *scene)
+{
+    pos[0] = g_lg.snap.x;
+    pos[1] = g_lg.snap.y;
+    pos[2] = g_lg.snap.z;
+    *yaw = g_lg.snap_yaw;
+    *scene = g_lg.snap_scene;
+}
+
+void g_logic_loaded(const e_fx snap[3], e_angle snap_yaw, int snap_scene)
+{
+    g_lg.snap = e_v3(snap[0], snap[1], snap[2]);
+    g_lg.snap_yaw = snap_yaw;
+    g_lg.snap_scene = (uint8_t)snap_scene;
+    g_lg.place_set = 0;
+    g_lg.cutscene = -1;
+    g_lg.change = -1;
+    g_lg.text = -1;
 }
 
 void g_logic_on_event(e_engine *e, const e_play_event *ev)

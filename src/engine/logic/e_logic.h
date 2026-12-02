@@ -34,6 +34,7 @@
 #define E_LOGIC_H
 
 #include "e_engine.h"
+#include "e_save.h"
 
 /* A message as a class receives it. */
 typedef struct e_ent_msg {
@@ -186,5 +187,19 @@ int32_t e_logic_var(e_engine *e, int var);
 
 /* Messages lost because the queue was full (E_LOGIC_QUEUE): it should stay 0. */
 uint32_t e_logic_dropped(e_engine *e);
+
+/* ---- Saving --------------------------------------------------------------- */
+
+/*
+ * The logic's part of a saved game (e_save.h): the running gamestates (states
+ * and their time, snapshots), variables, flags, results, the loadgroups, the
+ * state bits and values of every entity, the messages waiting (e_logic_save.c).
+ * Taking it does not run anything: no state is entered, no output fires, and
+ * the zones the player stands in are not touched until it moves. The game then
+ * enters the scene (e_logic_scene_entered), which restarts what a scene change
+ * restarts. About 1.6 KB plus the entities' and variables' share; nothing
+ * without logic.
+ */
+extern const e_save_part e_logic_save_part;
 
 #endif /* E_LOGIC_H */

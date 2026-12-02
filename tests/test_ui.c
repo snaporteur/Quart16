@@ -396,3 +396,79 @@ E_TEST(select_weapon_only_takes_what_is_held)
     frame(e, 0, 0);
     E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_NONE);
 }
+
+/* The platform's store of a saved game, in RAM (e_save.h). */
+static uint8_t s_store[8192];
+static int32_t s_len = -1;
+
+int e_platform_save_write(const void *bytes, uint32_t len)
+{
+    if (len > sizeof(s_store)) return 0;
+    memcpy(s_store, bytes, len);
+    s_len = (int32_t)len;
+    return 1;
+}
+
+int32_t e_platform_save_read(void *buf, uint32_t max)
+{
+    uint32_t n = s_len < 0 ? 0 : ((uint32_t)s_len < max ? (uint32_t)s_len : max);
+    if (s_len < 0) return -1;
+    memcpy(buf, s_store, n);
+    return (int32_t)n;
+}
+
+/* "Continuer" shows on the title once a game is saved, and takes it back. */
+E_TEST(the_title_continues_a_saved_game)
+{
+    e_engine *e = e_init(&g_game_data);
+    e_fx x, z;
+    int i;
+    E_REQUIRE(e != NULL);
+    s_len = -1;
+    e_ai_set_enabled(e, 0);
+    frame(e, 0, 0);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_SAVE), 0);
+    frame(e, E_BTN_DOWN, E_BTN_DOWN);   /* no other button: the focus stays */
+    E_CHECK_EQ_INT(e_ui_focus(e), 3);   /* "play" */
+    frame(e, 0, 0);
+    frame(e, E_BTN_A, E_BTN_A);
+    for (i = 0; i < 48; i++) frame(e, 0, 0);
+    frame(e, E_BTN_SELECT, E_BTN_SELECT);   /* the intro is skipped */
+    frame(e, 0, 0);
+    E_REQUIRE(e_engine_world(e)->data->scene == DATA_SCENE_CITY);
+    g_place(e, E_FX(120), E_FX(100), E_ANGLE_DEG(45));
+    frame(e, 0, 0);
+    x = g_player()->body.x;
+    z = g_player()->body.z;
+    e_logic_send(e, 0, DATA_IN_SAVE_GAME, 0, 0);
+    frame(e, 0, 0);
+    E_REQUIRE(s_len > 0);
+    printf("  save of the city: %d B\n", (int)s_len);
+
+    /* Another time: the title, with "Continuer". */
+    e = e_init(&g_game_data);
+    E_REQUIRE(e != NULL);
+    e_ai_set_enabled(e, 0);
+    frame(e, 0, 0);
+    E_CHECK_EQ_INT(e_engine_world(e)->data->scene, DATA_SCENE_TITLE);
+    E_CHECK_EQ_INT(e_ui_menu(e), DATA_UI_PANEL_TITLE);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_SAVE), 1);
+    frame(e, E_BTN_DOWN, E_BTN_DOWN);
+    frame(e, 0, 0);
+    E_CHECK_EQ_INT(e_ui_focus(e), 4);   /* "continue" */
+    frame(e, E_BTN_A, E_BTN_A);
+    frame(e, 0, 0);
+    E_CHECK_EQ_INT(e_engine_world(e)->data->scene, DATA_SCENE_CITY);
+    E_CHECK_EQ_INT(e_ui_menu(e), -1);
+    E_CHECK(e_ui_shown(e, DATA_UI_PANEL_HUD));
+    E_CHECK(!g_get_state()->cutscene);
+    E_CHECK_EQ_INT(e_logic_machine(e, 0), DATA_GAMESTATE_INTRO_STORY);
+    E_CHECK(e_fxabs(g_player()->body.x - x) < E_FX_FRAC(1, 16));
+    E_CHECK(e_fxabs(g_player()->body.z - z) < E_FX_FRAC(1, 16));
+    E_CHECK_EQ_INT(g_player()->heading, E_ANGLE_DEG(45));
+    for (i = 0; i < 10; i++) frame(e, E_BTN_UP, E_BTN_UP);
+    E_CHECK(e_fxabs(g_player()->body.x - x) + e_fxabs(g_player()->body.z - z) >
+            E_FX_FRAC(1, 4)); /* it plays */
+    E_CHECK(at(2, 2) != E_RGB(0x10, 0x18, 0x28)); /* the world, not the title */
+    E_CHECK_EQ_INT(e_logic_dropped(e), 0);
+}

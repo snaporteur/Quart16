@@ -384,4 +384,17 @@ void g_update(e_engine *e, const e_input *in, e_fx dt);
  */
 uint32_t e_platform_time_us(void);
 
+/*
+ * Implemented by the platform, optional (weak defaults in e_hooks.c): where a
+ * saved game is kept (e_save.h), one blob at a time.
+ *   e_platform_save_write  stores `len` bytes in place of the previous blob:
+ *                          1 when they are stored, 0 otherwise. The default
+ *                          stores nothing (0).
+ *   e_platform_save_read   copies the stored blob into buf, at most `max`
+ *                          bytes: how many, or -1 when there is none. The
+ *                          default has none (-1).
+ */
+int     e_platform_save_write(const void *bytes, uint32_t len);
+int32_t e_platform_save_read(void *buf, uint32_t max);
+
 #endif /* E_ENGINE_H */

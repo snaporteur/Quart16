@@ -97,6 +97,43 @@ for one test per instance or volume; `e_instance` and `e_volume` did not grow. W
 `E_MAX_GS_FLAGS` 64, `E_MAX_GS_RESULTS` 256, 4 stacks of 4 gamestates (`core/e_config.h`, checked by
 the compiler). Scenery is not counted.
 
+## Saving
+
+A saved game is one blob that the platform stores (`e_platform_save_write` / `_read`, weak
+defaults that store nothing): a header (magic `TSAV`, `E_SAVE_FORMAT`, the hash of the game data
+`DATA_HASH`, the size, a CRC-32), then **parts** (`src/engine/core/e_save.h`). The engine gives two:
+
+- the logic's (`e_logic_save_part`, `logic/e_logic_save.c`): the block of state above without its
+  pointers and its zones: gamestates (states, times, snapshots), variables, flags, results,
+  loadgroups, every entity's state bits and value, the messages waiting;
+- the panels' (`e_ui_save_part`): the overlays shown; a loaded game has no menu open.
+
+The game adds its own; the demo's (`game/g_save.c`): the scene, where the player is (its car's
+place when it drives) and its heading, its health, its weapons and rounds, the place of the
+gamestates' snapshot. Not saved: the other characters, the cars, the AI, the police (no stars
+after a load), the impacts.
+
+Every part has one size for given data, so the blob has one size (1.5 KB for the small test map,
+1.46 KB for the test city). It is built in the frame arena for the time of the call. A blob of other
+data (the hash), of another format, cut short or damaged (the CRC) is refused and nothing
+changes; every part checks its bytes before any is taken.
+
+**Loading** puts the logic back without running anything (no `enter` action, no output, the
+gamestates' time goes on), then the game enters the saved scene as a scene change does: the
+entities flagged `reset` start again, `logic_auto` fires `OnMapSpawn`, the spawners bring their
+actors and cars back (a dead one stays dead), and the player is put at its place, out of any car,
+without touching the zones there.
+
+In data: the player's inputs `SaveGame` and `LoadGame` (done after the logic of the frame), its
+outputs `OnGameSaved`, `OnSaveFailed` (dead, or the platform could not store it), `OnGameLoaded`,
+`OnLoadFailed`; the ui value `save` is 1 while a valid save is stored. The demo: "Sauver" in the
+weapon menu, "Continuer" on the title (shown while `save` is 1), nothing in the gamestates.
+
+Where it is stored: desktop, `tinyengine.sav` next to the executable (`--save PATH`); NumWorks, the
+record `tinyengine.sav` of Epsilon's storage (the host build: a file, `EADK_SIM_SAVE`; the N0120
+emulator: none); Casio, `\\fls0\TESAVE.dat`. The calculators' storage has never run
+([devices](devices.md#saving-on-the-calculators-never-run)).
+
 ## Showing where to go
 
 A **marker** is a `prop_dynamic` on the demo's object `marker` (a bright unlit ring 3 m wide, no

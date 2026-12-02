@@ -44,8 +44,8 @@ use anyhow::{Context, Result};
 pub fn write_outputs(game: &ir::IrGame, out_dir: &Path) -> Result<()> {
     std::fs::create_dir_all(out_dir)
         .with_context(|| format!("cannot create {}", out_dir.display()))?;
-    let h = emit_c::emit_data_h(game)?;
     let c = emit_c::emit_data_c(game);
+    let h = emit_c::emit_data_h_with(game, emit_c::data_hash(&c))?;
     for (name, text) in [("data.h", h), ("data.c", c)] {
         let p = out_dir.join(name);
         std::fs::write(&p, text).with_context(|| format!("cannot write {}", p.display()))?;

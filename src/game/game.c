@@ -254,6 +254,7 @@ void g_init(e_engine *e)
     g_weapons_reset();
     g_police_reset();
     g_hud_reset();
+    g_save_reset();
 
     g_camera_follow(e, &none, 0);
     g_logic_start(e);
@@ -309,6 +310,8 @@ void g_update(e_engine *e, const e_input *input, e_fx dt)
         g_s.next_scene = -1;
         g_logic_arrived(e);
     }
+    /*    Then a save or a load asked for during the frame. */
+    g_save_update(e);
     if (g_s.cutscene) {
         /* One was just started: show its first frame. */
         (void)e_cutscene_step(e, NULL, 0);

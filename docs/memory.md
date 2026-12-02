@@ -22,10 +22,10 @@ The desktop uses the NumWorks heap size on purpose, so that an overflow shows up
 | | Bytes |
 |---|---|
 | `.data` | 0 |
-| `.bss` | 143 720 |
+| `.bss` | 143 872 |
 | of which the engine heap (`e_heap`) | 143 360 |
-| of which everything else: heap state, the game's and front-end's static variables (the police 20 B) | 360 |
-| **Free of 149 080** | **5 360** |
+| of which everything else: heap state, the game's and front-end's static variables (the police 20 B, the weapons 12 × 18 B, the save 4 B) | 512 |
+| **Free of 149 080** | **5 208** |
 
 The deepest stack use in the emulator's scripted run was 3 376 B, on the OS stack. The Casio
 build has 206 112 B of `.bss` (the 200 KB heap and 1 312 B of the rest); its stack use is not
@@ -81,6 +81,7 @@ That leaves about 88 KB of the NumWorks heap to the frame arena, and about 150 K
 | Band bins, 2 per triangle and band | at most 8 192 | as used |
 | Setup cache: 4 per triangle, plus 64 B (128 B textured) per triangle crossing bands at once | | as used, if it fits |
 | Mesh scratch, 16 per vertex of the mesh being transformed | at most 16 384 | temporary |
+| A saved game being written or read (`e_save.h`), during `e_update` | about 1.5 KB for the test maps | temporary, outside the render |
 
 The first four, **63 808 B**, are allocated at their full capacity every frame: lowering a limit
 of `e_config.h` frees that RAM at once. The measured peak on the desktop is **73 216 B**
@@ -100,6 +101,8 @@ With the demo, persistent use plus the peak is about 127 KB of 140 KB (`numworks
 | A door (`func_door`) | 16 B of engine heap per door of the scene that has the most, only with doors; a value slot (4 B) per door |
 | An item, a door, any entity with a value | 4 B of the logic block, at most `E_MAX_ENT_VALUES` (128) in the whole game |
 | The police | 20 B of the game's static variables; its officers take slots of the pools |
+| Weapons | 2 B per weapon (`G_MAX_WEAPONS`, 8) and per character slot, static (`g_arms`): 144 B more than with two |
+| Saving | 4 B static; the blob in the frame arena while it is written or read; the logic's part is the state of `e_logic` (no RAM of its own) |
 | The far view compiled (`E_FAR_VIEW`) | 128 B of engine heap; 132 B of flash per chunk (masks and a pointer); switched on, frame arena peak 79 816 B instead of 73 216 (host, `bench_city far`) |
 
 ## Flash

@@ -7,7 +7,9 @@
  * Classes: trigger_changescene (a door with `use`, else by walking in),
  * point_changescene (the same, when it is told to; OnArrive once there),
  * trigger_teleport (to an entity), point_cutscene, cutscene_event, game_text,
- * and the player's GiveAmmo and SelectWeapon (0: hands, 1: pistol, 2: rifle).
+ * and the player's GiveAmmo (rounds of the first weapon of the pool),
+ * SelectWeapon (the number of a weapon in the pool, 0: hands), saving
+ * (SaveGame, LoadGame: g_save.c), SetWanted and ToggleFarView.
  * The game's keys: `weapon` and `ammo` of npc_spawner and item_pickup (g_weapon.c),
  * `health` of item_pickup.
  * State data: `objective` (a text) and `marker` (an entity: its distance shows).
@@ -40,6 +42,11 @@ int g_logic_use(e_engine *e, const e_actor *player);
 /* From g_cutscene.c: an event of the running cutscene, and its end. */
 void g_logic_cutscene_event(e_engine *e, int event);
 void g_logic_cutscene_end(e_engine *e, int cutscene);
+
+/* The place the gamestates' snapshot keeps (g_save.c), and the game's side
+ * of a loaded game: that place, nothing asked, no message on screen. */
+void g_logic_snapshot(e_fx pos[3], e_angle *yaw, int *scene);
+void g_logic_loaded(const e_fx snap[3], e_angle snap_yaw, int snap_scene);
 
 /* The objective and the current message, as texts of the project, -1: none;
  * *metres gets the distance to the marker, -1 without one in this scene. */
