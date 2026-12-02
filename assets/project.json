@@ -1,6 +1,7 @@
 {
   "format": "tinyengine.project",
   "version": 4,
+  "name": "TinyCity",
   "scenes": ["city", "title"],
   "start": "title",
   "gamestates": [],

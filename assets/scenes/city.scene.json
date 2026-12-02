@@ -3,9 +3,13 @@
   "version": 5,
   "size": [128, 128],
   "pvs": true,
-  "environment": { "sky": "#8cb8e0", "fog": { "enabled": true, "start": 12, "end": 26 }, "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
+  "environment": {
+    "sky": "#8cb8e0",
+    "fog": { "enabled": true, "start": 12, "end": 26 },
+    "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 }
+  },
   "terrain": { "materials": ["road", "sidewalk", "grass", "concrete", "impact_spark"] },
-  "spawns": { "start": { "pos": [55, 138], "yaw": 270 } },
+  "spawns": { "start": { "pos": [127, 108], "yaw": 90 } },
   "entities": [
     { "id": "block_long_001", "object": "block_long", "pos": [118, 0.25, 52], "yaw": 270 },
     { "id": "building_a_001", "object": "building_a", "pos": [128, 0.25, 52] },
@@ -496,6 +500,13 @@
     { "id": "streetlamp_148", "object": "streetlamp", "pos": [185, 0.25, 247.5], "yaw": 180 },
     { "id": "streetlamp_149", "object": "streetlamp", "pos": [201, 0.25, 247.5], "yaw": 180 },
     { "id": "streetlamp_150", "object": "streetlamp", "pos": [233, 0.25, 247.5], "yaw": 180 },
-    { "id": "car_001", "object": "car", "pos": [146, 0.5, 114], "yaw": 90 }
+    { "id": "car_001", "object": "car", "pos": [146, 0.5, 114], "yaw": 90 },
+    {
+      "id": "pistol_001",
+      "class": "item_pickup",
+      "object": "pistol",
+      "pos": [131, 0, 108],
+      "keys": { "weapon": "pistol" }
+    }
   ]
 }

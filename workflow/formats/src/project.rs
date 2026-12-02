@@ -100,6 +100,8 @@ impl RoleObjects {
 pub struct Project {
     pub format: String,
     pub version: u32,
+    /// The game's name: the programs built and the calculator app (default "tinyengine").
+    pub name: Option<String>,
     /// The scene the game starts in; it says where (`start` of the scene).
     pub start: String,
     /// The scenes of the game (default: every scene file); the start one must be in it.
@@ -125,6 +127,8 @@ pub struct Project {
 pub struct ProjectFile {
     pub format: String,
     pub version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
     pub start: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scenes: Option<Vec<String>>,
@@ -217,6 +221,13 @@ impl Project {
     fn validate(&self) -> Result<()> {
         check_version(&self.format, self.version, PROJECT_FORMAT, PROJECT_VERSION)?;
         check_name(&self.start).context("start")?;
+        if let Some(n) = &self.name {
+            let ok = (1..=16).contains(&n.len())
+                && n.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-');
+            if !ok {
+                bail!("name {n:?}: 1 to 16 letters, digits, '_' or '-'");
+            }
+        }
         for (role, o) in &self.objects.0 {
             o.check().with_context(|| format!("project objects: {role}"))?;
         }

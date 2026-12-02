@@ -5,12 +5,12 @@
 # scripts, the icon converter and the USB installer) is the npm package nwlink.
 #
 # Targets (outputs at the top of the build directory):
-#   numworks          (default) tinyengine.nwa, and tinyengine.bin linked against
+#   numworks          (default) <name>.nwa, and <name>.bin linked against
 #                     the calculator's external-app RAM: an app that does not
 #                     fit fails here
-#   numworks_elf      tinyengine.elf
-#   numworks_size     tinyengine.elf and its section sizes (RAM = .data + .bss)
-#   numworks_install  installs tinyengine.nwa on a calculator over USB. It
+#   numworks_elf      <name>.elf
+#   numworks_size     <name>.elf and its section sizes (RAM = .data + .bss)
+#   numworks_install  installs <name>.nwa on a calculator over USB. It
 #                     replaces the external apps already installed.
 #
 # Cache variables:
@@ -136,6 +136,7 @@ function(e_add_numworks_app)
         "${PROJECT_SOURCE_DIR}/platform/common" "${PROJECT_SOURCE_DIR}/platform/numworks")
     target_link_libraries(numworks_frontend PUBLIC tinyengine_game tinyengine_core)
     add_dependencies(numworks_frontend tinyengine_assets_${E_GAME_DATASET})
+    target_compile_definitions(numworks_frontend PRIVATE "E_GAME_NAME=\"${E_GAME_NAME}\"")
     e_setup_device_target(numworks_frontend)
 
     set(icon_png "${PROJECT_SOURCE_DIR}/platform/numworks/icon.png")
@@ -155,7 +156,7 @@ function(e_add_numworks_app)
     target_sources(numworks_nwa PRIVATE
         "${PROJECT_SOURCE_DIR}/platform/numworks/storage/nw_storage.c")
     target_include_directories(numworks_nwa PRIVATE "${PROJECT_SOURCE_DIR}/platform/numworks")
-    set_target_properties(numworks_nwa PROPERTIES OUTPUT_NAME tinyengine SUFFIX ".nwa"
+    set_target_properties(numworks_nwa PROPERTIES OUTPUT_NAME "${E_GAME_NAME}" SUFFIX ".nwa"
         RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}" LINK_DEPENDS "${icon_object}")
     target_link_libraries(numworks_nwa PRIVATE "${icon_object}")
     add_dependencies(numworks_nwa numworks_icon)
@@ -178,23 +179,23 @@ function(e_add_numworks_app)
 
     # nwlink relinks the app against the RAM range: into the .bin, then the ELF.
     foreach(format IN ITEMS bin elf)
-        set(output "${PROJECT_BINARY_DIR}/tinyengine.${format}")
+        set(output "${PROJECT_BINARY_DIR}/${E_GAME_NAME}.${format}")
         add_custom_command(OUTPUT "${output}"
             COMMAND "${CMAKE_COMMAND}" -E rm -f "${output}"
             COMMAND ${E_NWLINK_COMMAND} nwa-${format}
                     --ram-start ${E_NUMWORKS_RAM_START} --ram-length ${E_NUMWORKS_RAM_LENGTH}
                     "$<TARGET_FILE:numworks_nwa>" "${output}"
             DEPENDS numworks_nwa
-            COMMENT "Linking tinyengine.${format} against ${E_NUMWORKS_RAM_LENGTH} B of RAM"
+            COMMENT "Linking ${E_GAME_NAME}.${format} against ${E_NUMWORKS_RAM_LENGTH} B of RAM"
             VERBATIM)
     endforeach()
-    add_custom_target(numworks ALL DEPENDS "${PROJECT_BINARY_DIR}/tinyengine.bin")
-    add_custom_target(numworks_elf DEPENDS "${PROJECT_BINARY_DIR}/tinyengine.elf")
+    add_custom_target(numworks ALL DEPENDS "${PROJECT_BINARY_DIR}/${E_GAME_NAME}.bin")
+    add_custom_target(numworks_elf DEPENDS "${PROJECT_BINARY_DIR}/${E_GAME_NAME}.elf")
 
     # .heap is what is left free up to E_NUMWORKS_RAM_LENGTH.
     add_custom_target(numworks_size
         COMMAND "${CMAKE_COMMAND}" "-DSIZE=${E_ARM_SIZE}"
-                "-DELF=${PROJECT_BINARY_DIR}/tinyengine.elf"
+                "-DELF=${PROJECT_BINARY_DIR}/${E_GAME_NAME}.elf"
                 -P "${PROJECT_SOURCE_DIR}/cmake/scripts/numworks_size.cmake"
         USES_TERMINAL VERBATIM)
     add_dependencies(numworks_size numworks_elf)

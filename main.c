@@ -32,6 +32,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+/* E_GAME_NAME: the "name" of the game's project file (the window title),
+ * defined by the build. */
+#ifndef E_GAME_NAME
+#  define E_GAME_NAME "tinyengine"
+#endif
+
 #define WINDOW_SCALE 3
 #define DEFAULT_SCREENSHOT_FRAMES 60
 
@@ -207,7 +213,7 @@ int main(int argc, char **argv)
     }
 
     SetTraceLogLevel(LOG_WARNING);
-    InitWindow(E_SCREEN_W * WINDOW_SCALE, E_SCREEN_H * WINDOW_SCALE, "tinyengine");
+    InitWindow(E_SCREEN_W * WINDOW_SCALE, E_SCREEN_H * WINDOW_SCALE, E_GAME_NAME);
     SetExitKey(KEY_ESCAPE);
     SetTargetFPS(60);
 

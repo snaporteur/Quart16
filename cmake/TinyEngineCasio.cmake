@@ -6,7 +6,7 @@
 #   cmake --build build-bench -j                              # TinyBench: build
 # or with the presets casio and casio-bench (cmake/toolchains/casio.cmake).
 # (fxsdk passes its options on to cmake only after -c, so -c comes first.)
-# Result, at the repository root: TinyEngine.g3a, or TinyBench.g3a.
+# Result, at the repository root: <name>.g3a (E_GAME_NAME), or TinyBench.g3a.
 #
 # Target:
 #   tinyengine   the add-in (main_casio.c, platform/casio and platform/common)
@@ -112,7 +112,7 @@ function(e_add_casio_addin)
     if(TINYENGINE_BENCH)
         set(name "TinyBench")
     else()
-        set(name "TinyEngine")
+        set(name "${E_GAME_NAME}")
     endif()
     generate_g3a(TARGET tinyengine OUTPUT "${PROJECT_SOURCE_DIR}/${name}.g3a" NAME "${name}"
         ICONS "${casio}/assets-cg/icon-uns.png" "${casio}/assets-cg/icon-sel.png")

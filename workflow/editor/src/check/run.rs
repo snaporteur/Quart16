@@ -111,7 +111,12 @@ fn build_and_run(
     let mut make = command(Path::new("cmake"));
     make.arg("--build").arg(&build).args(["--config", "Release", "--target", "tinyengine"]);
     step(make, current, say)?;
-    let exe = format!("tinyengine{}", std::env::consts::EXE_SUFFIX);
+    let name = tinyengine_formats::project::ProjectFile::read(&game.project.join("project.json"))
+        .ok()
+        .or_else(|| tinyengine_formats::project::ProjectFile::read(&game.project).ok())
+        .and_then(|p| p.name)
+        .unwrap_or_else(|| "tinyengine".into());
+    let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe =
         [build.join(&exe), build.join("Release").join(&exe)].into_iter().find(|p| p.is_file());
     let exe = exe.context("the game was not built (is raylib installed?)")?;

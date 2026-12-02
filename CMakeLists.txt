@@ -8,10 +8,10 @@
 #   ctest --preset <name>                 # desktop, desktop-debug, strict, numworks-host
 #
 #   desktop, desktop-debug, strict        the raylib application and the tests
-#   numworks                              the app: tinyengine.nwa and .bin
+#   numworks                              the app: <name>.nwa and .bin
 #   numworks-emu                          the same plus the N0120 emulator (QEMU)
 #   numworks-host                         main_numworks.c on this computer, UBSan
-#   casio, casio-bench                    TinyEngine.g3a, TinyBench.g3a
+#   casio, casio-bench                    <name>.g3a, TinyBench.g3a
 #
 # Without presets:
 #   cmake -B build && cmake --build build -j
@@ -46,7 +46,8 @@
 #   E_TARGET             desktop, numworks or casio: defines E_TARGET_*. The
 #                        default follows the toolchain (else desktop). numworks
 #                        without a cross toolchain is the host build.
-#   E_GAME_PROJECT       asset project of the game (default assets/project.json)
+#   E_GAME_PROJECT       asset project of the game (default assets/project.json);
+#                        its "name" names the programs built (<name> below)
 #   E_GAME_START         where it starts instead (scene, scene:spawn, scene@x,z,yaw)
 #   E_GAME_SCENES        its scenes instead of the project's, separated by commas
 #   E_FAR_VIEW           the 52 m view: OFF (not compiled), ON (off at start, the
@@ -159,6 +160,20 @@ set(E_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
 
 get_filename_component(game_project "${E_GAME_PROJECT}" ABSOLUTE
     BASE_DIR "${PROJECT_SOURCE_DIR}")
+# The game's name, from the "name" of its project file: the name of every
+# program built (desktop executable, .nwa/.bin/.elf, .g3a) and of the app on
+# the calculators. Without one, "tinyengine".
+file(READ "${game_project}" game_project_json)
+string(JSON E_GAME_NAME ERROR_VARIABLE game_name_error GET "${game_project_json}" name)
+if(game_name_error)
+    set(E_GAME_NAME tinyengine)
+endif()
+if(NOT E_GAME_NAME MATCHES "^[A-Za-z0-9_-]+$" OR E_GAME_NAME MATCHES "^.................")
+    message(FATAL_ERROR "the name of ${E_GAME_PROJECT} must be 1 to 16 letters, digits, "
+                        "'_' or '-' (got '${E_GAME_NAME}')")
+endif()
+set_property(DIRECTORY APPEND PROPERTY CMAKE_CONFIGURE_DEPENDS "${game_project}")
+message(STATUS "Game: ${E_GAME_NAME}")
 set(E_GAME_DATASET game)
 set(E_GAME_DATA_DIR "${E_GENERATED_DIR}/${E_GAME_DATASET}")
 

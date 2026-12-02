@@ -2,7 +2,7 @@
 # development and tests.
 #
 # Target:
-#   tinyengine   build/<preset>/tinyengine [--frames N] [--screenshot out.png]
+#   tinyengine   build/<preset>/<name> (E_GAME_NAME) [--frames N] [--screenshot out.png]
 #                not declared (with a warning) when raylib is not installed
 
 include_guard(GLOBAL)
@@ -19,6 +19,8 @@ macro(e_platform_targets)
         target_link_libraries(tinyengine PRIVATE tinyengine_game tinyengine_core
             ${raylib_target})
         add_dependencies(tinyengine tinyengine_assets_${E_GAME_DATASET})
+        set_target_properties(tinyengine PROPERTIES OUTPUT_NAME "${E_GAME_NAME}")
+        target_compile_definitions(tinyengine PRIVATE "E_GAME_NAME=\"${E_GAME_NAME}\"")
         e_setup_target(tinyengine)
     else()
         message(WARNING "raylib not found: the desktop executable is not built "

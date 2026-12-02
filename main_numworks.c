@@ -38,7 +38,11 @@
 #else
 #  define EADK_SECTION(name)
 #endif
-const char eadk_app_name[] EADK_SECTION(".rodata.eadk_app_name") = "TinyEngine";
+/* E_GAME_NAME: the "name" of the game's project file, defined by the build. */
+#ifndef E_GAME_NAME
+#  define E_GAME_NAME "tinyengine"
+#endif
+const char eadk_app_name[] EADK_SECTION(".rodata.eadk_app_name") = E_GAME_NAME;
 const uint32_t eadk_api_level EADK_SECTION(".rodata.eadk_api_level") = 0;
 
 #define STATUS_BAR_H   18
