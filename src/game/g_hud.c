@@ -130,17 +130,28 @@ int g_hud_fps10(void)
     return g_hud_s.fps10;
 }
 
-/* What the panels show (classes.json, "ui_values"). */
+/* What the panels show (classes.json, "ui_values"): the slots are in order. */
+E_STATIC_ASSERT(DATA_UI_VALUE_WEAPON_NAME_8 - DATA_UI_VALUE_WEAPON_NAME_1 == G_MAX_WEAPONS - 1 &&
+                    DATA_UI_VALUE_WEAPON_AMMO_8 - DATA_UI_VALUE_WEAPON_AMMO_1 ==
+                        G_MAX_WEAPONS - 1,
+                classes_json_has_a_slot_per_weapon);
+
 static void g_hud_values(e_engine *e)
 {
     const e_actor *p = e_actor_player(e);
     const g_arms *a = g_weapon_arms(e_actors_player(e));
-    int metres, objective = g_logic_objective(e, &metres);
+    const g_weapon_def *d = g_weapon_get_def(a->weapon);
+    int metres, objective = g_logic_objective(e, &metres), w;
     e_ui_set(e, DATA_UI_VALUE_HEALTH, p->health);
     e_ui_set(e, DATA_UI_VALUE_WEAPON, (p->flags & E_ACTOR_IN_VEHICLE) ? -1 : a->weapon);
-    e_ui_set(e, DATA_UI_VALUE_AMMO, a->weapon == G_WPN_NONE ? 0 : a->ammo[a->weapon - 1]);
-    e_ui_set(e, DATA_UI_VALUE_PISTOL_AMMO, a->ammo[G_WPN_PISTOL - 1]);
-    e_ui_set(e, DATA_UI_VALUE_RIFLE_AMMO, a->ammo[G_WPN_RIFLE - 1]);
+    e_ui_set(e, DATA_UI_VALUE_AMMO, d == NULL ? 0 : a->ammo[a->weapon - 1]);
+    e_ui_set(e, DATA_UI_VALUE_WEAPON_NAME, d == NULL ? -1 : d->text);
+    /* The slots of the weapon menu: weapon k of the pool, its name and its rounds. */
+    for (w = 1; w <= G_MAX_WEAPONS; w++) {
+        const g_weapon_def *k = g_weapon_get_def(w);
+        e_ui_set(e, DATA_UI_VALUE_WEAPON_NAME_1 + w - 1, k == NULL ? -1 : k->text);
+        e_ui_set(e, DATA_UI_VALUE_WEAPON_AMMO_1 + w - 1, k == NULL ? 0 : a->ammo[w - 1]);
+    }
     e_ui_set(e, DATA_UI_VALUE_OBJECTIVE, objective);
     e_ui_set(e, DATA_UI_VALUE_DISTANCE, objective < 0 ? -2 : metres);
     e_ui_set(e, DATA_UI_VALUE_MESSAGE, g_logic_message(e));

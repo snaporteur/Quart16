@@ -19,11 +19,15 @@
       { "object": "truck", "profile": "truck" },
       { "object": "bus", "profile": "bus" }
     ],
-    "pistol": "pistol",
-    "rifle": "rifle",
+    "weapon": [
+      { "object": "pistol", "profile": "pistol" },
+      { "object": "rifle", "profile": "rifle" }
+    ],
     "impact": "impact",
     "police": [{ "object": "officer", "profile": "walker" }],
-    "police_car": [{ "object": "car_police", "profile": "sport" }]
+    "police_car": [{ "object": "car_police", "profile": "sport" }],
+    "police_weapon": "pistol",
+    "police_heavy_weapon": "rifle"
   },
   "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 },
   "font": {

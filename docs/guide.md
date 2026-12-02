@@ -23,7 +23,7 @@ recompiles changed assets.
 | Add a car or a pedestrian, change how often one comes | the pools `car` and `pedestrian` of `objects` in `assets/project.json` (Project Settings > Objects) | rebuild |
 | Add a pool | `objects` of `classes.json` (`vehicles` or `actors`), its value in the enum, then its types and its `e_type_pool` in `g_defs.c`, `G_POOL_*` in `g_defs.h`, the assert of `g_logic.c` | rebuild |
 | Change how types are drawn | `e_ai__pick` (`engine/play/e_ai_internal.h`), `e_play__pool_type` (`e_play_internal.h`) | rebuild, `test_play` |
-| Add a field to the profiles | the table in `workflow/formats/src/profile.rs`, then `G_CAR_TYPE` or `G_PEDESTRIAN_TYPE` in `g_defs.c`; every profile file | rebuild |
+| Add a field to the profiles | the table in `workflow/formats/src/profile.rs`, then `G_CAR_TYPE` or `G_PEDESTRIAN_TYPE` in `g_defs.c`, `G_WPN_DEF` in `g_weapon.c`; every profile file | rebuild |
 | Start a gamestate | `gamestates` in `project.json` (global) or `start.gamestates` of a scene | rebuild |
 | Move the player spawn point | `spawns.start` in `assets/scenes/city.scene.json` (`yaw` in degrees counter-clockwise, 0 = north); `start` in `assets/project.json` names the scene and the spawn | rebuild |
 | Change walk, run and jump speeds, character size, health | the player: `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h`; the pedestrians: `assets/profiles/*.actor.json` | rebuild |
@@ -38,14 +38,15 @@ recompiles changed assets.
 | Tune pedestrian walking | `G_AI_PED_*`, `G_AI_CROSS_TIME`, `G_AI_DODGE_TIME`, `G_AI_FREEZE_ODDS` in `g_defs.h` | rebuild |
 | Draw where cars drive, or pedestrians walk | the editor's Traffic and Walk tools; `<scene>.scene.traffic.bin`, `.walk.pgm` ([formats §4.1, §4.3](formats.md#43-traffic)) | rebuild |
 | Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
-| Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json` | rebuild, `test_police` |
+| Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json`; their weapons: the roles `police_weapon` (levels 1 and 2) and `police_heavy_weapon` (level 3), objects of the pool `weapon` | rebuild, `test_police` |
 | Read or set the wanted level in data | `!player`: input `SetWanted` (0 to 3), outputs `OnWanted0` to `OnWanted3`; ui value `wanted` | rebuild |
 | Make a door, a gate that slides or turns | `func_door`, `func_door_rotating` on an object with solid volumes and a zone (`sliding_door` is the example); motion and blocking: `door_update`, `door_held`, `doors_place` (`play/e_play_classes.c`); drawing: `r_cull_chunk_instances` (`render/e_render_cull.c`); reach for the PVS: `reach` (`compiler/map/instances.rs`) | rebuild, `test_features` |
 | Put something to take in a scene (weapon, health, anything) | an `item_pickup` entity on an object: keys `weapon`, `ammo`, `health`, `radius`, `respawn`, output `OnTaken`; how it is taken: `pickup_update` (`play/e_play_classes.c`); what it gives: `g_weapon_on_event`, `g_logic_on_event` | rebuild, `test_features` |
 | Give the player its first weapons | `item_pickup` entities under its spawn (it starts with none) | rebuild |
 | Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
 | Tune driving | `G_AI_CAR_*` in `g_defs.h`; constants of `e_ai_traffic.c` | rebuild, `test_ai` |
-| Tune weapons (damage, fire rate, range, auto-aim cone, ammunition) | `g_wpn_defs` in `game/g_weapon.c` (damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
+| Tune weapons (damage, fire rate, range, auto-aim cone, ammunition, name, impact) | `assets/profiles/*.weapon.json` (Project Settings > Objects, pool `weapon`, Edit profile; [formats §3.2](formats.md#32-profile-files)); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
+| Add a weapon | an object (drawn in hand, grip at its origin) and a `.weapon.json` profile with a `text`, in the pool `weapon` of `project.json` (at most `G_MAX_WEAPONS`, 8); no C: the weapon menu lists the pool (`weapon_name_<k>`, `weapon_ammo_<k>`), pickups and spawners name it in their key `weapon` | rebuild |
 | Change the auto-aim candidates, impacts and the weapon in hand | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_*`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
 | Change the respawn delay | `G_PLAYER_RESPAWN_TIME` in `game.h`; `g_spawn` in `game.c` | rebuild, `test_death` |
 | Change health and death rules (all games) | `e_actor_damage`, `e_actor_kill`, `e_actor_revive`, `e_actors_tick` (`engine/play/e_actor.c`) | rebuild, `test_death` |
@@ -85,7 +86,7 @@ recompiles changed assets.
 | Tilt an object | placed: `pitch`, `roll` on the instance; moving: `e_draw_prefab_rot` | rebuild; `test_rendering` (`tilted_objects`) |
 | Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player` and `pedestrian` are the examples); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
 | Give an object distant sprites, change its levels of detail | `impostor`, `lod`, `far_mesh` in the object file ([formats §5.3](formats.md#53-lod)) | rebuild; `test_limbs` |
-| Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z) | rebuild |
+| Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z); a weapon's impact: `impact` of its profile | rebuild |
 | Add or change a material | `assets/materials/<name>.material.json`: `color` or `texture` ([formats §3.1](formats.md#31-material-file)) | rebuild |
 | Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` in its `.material.json` | rebuild |
 | Add a ground type | a material file, then its name in `terrain.materials` of the scene | rebuild; the macro is `DATA_GROUND_<NAME>` |
@@ -123,7 +124,7 @@ To change the distance itself (`D`, in metres):
 | `scenes/*.scene.json`, `objects/*.object.json`, in `assets/` and `tests/assets/` | `environment.fog.end` and the third `lod` value ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects it) |
 | `workflow/formats/src/object.rs` | `default_lod` is `[16, 24, D]`: below 24 m, lower the first two for objects without `lod` |
 | `G_AI_SPAWN_MIN_DIST` in `g_defs.h` | 18 m; must stay below `G_AI_SPAWN_MAX_DIST` (`D` − 2 m) |
-| `g_wpn_defs` in `g_weapon.c` | ranges are literals (rifle 26 m, pistol 20 m): keep them ≤ `D` |
+| `assets/profiles/*.weapon.json` | `range` (rifle 26 m, pistol 20 m): keep them ≤ `D` |
 | Tests that write 26 | `tests/test_weapon.c` (range check, test prefab LODs), `tests/test_rendering.c` (`fog_range_comes_from_the_game_data`), `workflow/compiler/tests/sample_assets.rs` (fog and lamp distances) |
 
 **Upper limit:** `D` ≤ 32 m × 9/11 ≈ **26.18 m** with the 3×3 chunk window (static assert at
@@ -182,7 +183,7 @@ the end of `e_config.h`).
 | `game.h` | **frame order**, controls, `g_state`, button bindings | read its header comment first |
 | `game.c` | `g_init`, `g_update`, controls, respawn, scenes, cameras | `g_intent_from_input`, `g_scene_switch`, `g_place`, `g_set_player` |
 | `g_defs.*` | types, pools, AI, traffic and camera settings, intent bits | `g_actors_config`, `g_vehicles_config`, `g_ai_config`, `g_traffic_config`, `g_camera_config` |
-| `g_weapon.*` | pistol and rifle | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_select`, `g_weapon_draw` |
+| `g_weapon.*` | the weapons of the pool `weapon` (`g_wpn_defs` from `DATA_POOL_WEAPON`) | `g_weapon_count`, `g_weapon_get_def`, `g_weapon_of_prefab`, `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_select`, `g_weapon_draw` |
 | `g_hud.*` | the values of the panels, debug information | `g_hud_update`, `g_hud_draw` |
 | `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update` |
 | `g_police.*` | the crimes, the wanted level, the officers | `g_police_crime`, `g_police_update`, `g_police_set_wanted` |

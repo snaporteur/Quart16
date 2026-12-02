@@ -27,9 +27,10 @@ Known limits of the editor:
 
 ## Types in JSON
 
-The cars and the pedestrians have profiles ([formats §3.2](docs/formats.md#32-profile-files)). Still in C
-(`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations; and the
-weapons (`g_weapon.c`). Not done: pools per scene or zone, pools of weapons.
+The cars, the pedestrians and the weapons have profiles ([formats §3.2](docs/formats.md#32-profile-files)).
+Still in C (`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations;
+the police levels (`g_police.c`, their weapons are roles). Not done: pools per scene or zone; the
+weapon menu has a slot per weapon (8), it does not grow with the pool.
 
 ## Measurements on the calculators
 

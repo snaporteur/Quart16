@@ -31,6 +31,12 @@
 #define G_VEH_CRUSH_SPEED DATA_VEHICLE_PROFILE_SEDAN_CRUSH_SPEED
 #define G_VEH_CRUSH_DAMAGE DATA_VEHICLE_PROFILE_SEDAN_CRUSH_DAMAGE
 
+/* The weapons of the pool `weapon` of tests/assets/project.json, by their number
+ * (test_weapon checks their objects). */
+#define G_WPN_PISTOL 1
+#define G_WPN_RIFLE  2
+#define G_WPN_COUNT  3   /* bare hands and the two */
+
 /* The weapons the tests give the player: it starts with none. */
 #define G_WPN_START_PISTOL_AMMO 60
 #define G_WPN_START_RIFLE_AMMO  150

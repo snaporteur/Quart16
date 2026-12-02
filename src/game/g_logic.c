@@ -65,7 +65,7 @@ static int g_lg_input(e_engine *e, int ent, const e_ent_msg *m)
         }
         if (m->input != DATA_IN_GIVE_AMMO) return 0;
         if (m->param > 0) {
-            g_weapon_give(g_player_index(), G_WPN_PISTOL,
+            g_weapon_give(g_player_index(), 1,   /* the first weapon of the pool */
                           m->param > 999 ? 999 : (int)m->param);
         }
         return 1;

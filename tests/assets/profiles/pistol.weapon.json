@@ -1,0 +1,10 @@
+{
+  "format": "tinyengine.weapon",
+  "version": 1,
+  "text": "weapon_pistol",
+  "damage": 25,
+  "period": 0.40625,
+  "max_ammo": 120,
+  "range": 20,
+  "aim_cone": 20
+}

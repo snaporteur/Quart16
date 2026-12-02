@@ -161,11 +161,13 @@ impl Classes {
             check_name(&role).context("objects")?;
             let pool = match need.as_str() {
                 "required" | "optional" => None,
-                "vehicles" => Some(ProfileKind::Vehicle),
-                "actors" => Some(ProfileKind::Actor),
-                _ => bail!(
-                    "objects: {role:?} must be \"required\", \"optional\", \"vehicles\" or \"actors\""
-                ),
+                n => match ProfileKind::ALL.into_iter().find(|k| k.pool_name() == n) {
+                    Some(k) => Some(k),
+                    None => bail!(
+                        "objects: {role:?} must be \"required\", \"optional\", \"vehicles\", \
+                         \"actors\" or \"weapons\""
+                    ),
+                },
             };
             if pool.is_some() && role == PLAYER_ROLE {
                 bail!("objects: {role:?} cannot be a pool");

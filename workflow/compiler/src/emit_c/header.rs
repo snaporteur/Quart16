@@ -92,8 +92,9 @@ pub fn emit_data_h(g: &IrGame) -> Result<String> {
     }
     let _ = writeln!(
         o,
-        "\n/* The profiles: e_fx, but the turns (angle units per second, per metre for \
-         TURN_RADIUS),\n * the integers and the prefab CORPSE. */"
+        "\n/* The profiles: e_fx, but the turns and angles (angle units, per second, per metre for \
+         TURN_RADIUS),\n * the integers, PERIOD (1/64 s), the prefabs CORPSE and IMPACT (E_NO_PREFAB: \
+         none) and TEXT\n * (DATA_TEXT_*, -1: none). */"
     );
     for p in &g.profiles {
         for (field, v) in &p.values {

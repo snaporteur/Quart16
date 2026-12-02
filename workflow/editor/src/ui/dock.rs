@@ -476,6 +476,7 @@ impl Editor {
             AssetKind::Panel => "ui",
             AssetKind::Profile(ProfileKind::Vehicle) => "vehicle",
             AssetKind::Profile(ProfileKind::Actor) => "actor",
+            AssetKind::Profile(ProfileKind::Weapon) => "weapon",
             _ => "",
         };
         let w = ui.calc_text_size(icon)[0];

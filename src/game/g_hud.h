@@ -6,9 +6,13 @@
  *     "ui_values") and draws them. What the HUD looks like is in
  *     assets/ui/hud.ui.json.
  *       health       of the player
- *       weapon       in hand, G_WPN_*; -1 in a car
+ *       weapon       in hand: its number in the pool `weapon`, 0 bare hands;
+ *                    -1 in a car
  *       ammo         rounds of the weapon in hand
- *       pistol_ammo, rifle_ammo   rounds; 0: not held
+ *       weapon_name  the text of the weapon in hand, -1: bare hands
+ *       weapon_name_1 .. _8, weapon_ammo_1 .. _8   weapon k of the pool: its
+ *                    text (-1 when the pool has no weapon k) and the player's
+ *                    rounds of it (0: not held). The weapon menu lists them.
  *       objective    a text of the project, -1: none
  *       distance     to its marker in metres, -1 without a marker, -2 without an
  *                    objective

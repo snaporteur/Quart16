@@ -376,7 +376,7 @@ left; what the compiler would refuse of the file shows at the top.
 | Section | Content |
 |---|---|
 | Game | start scene, the scenes of the game, the global gamestates |
-| Objects | the object of each role of `classes.json`; for a pool, its objects with their profile and their weight, and the share of each |
+| Objects | the object of each role of `classes.json`; for a pool (cars, pedestrians, weapons…), its objects with their profile and their weight, and the share of each; "Edit profile" opens a profile (`.vehicle`, `.actor`, `.weapon`) in a tab |
 | Texts | add, change, rename (followed in the files, not in C), delete with its uses listed |
 | Font | image (import, preview), glyph size, characters |
 | Budgets | flash, triangles, vertices, next to the sizes of the last check |
@@ -451,7 +451,7 @@ Everything that changes data goes through `doc/`, so it can be tested without a 
 |---|---|---|
 | C2 | collision volumes as any convex solid | vertex and clipping on volumes keep upright prisms |
 | C3 | horizontal faces honouring their texture coordinates (the renderer takes them from world X/Z) | no shift or rotation on floors and roofs |
-| C4 | actor, vehicle and weapon types as data | they stay edited in C |
+| C4 | the player's type as data | it stays edited in C (the pedestrians, cars and weapons are profiles) |
 
 **To measure:** the cost of sloped ground on the Casio ([roadmap](../roadmap.md)) before much
 terrain is displaced.

@@ -1,5 +1,5 @@
-//! `<name>.vehicle.json` and `<name>.actor.json`: how the vehicles and the actors of a pool of
-//! the project behave (`docs/formats.md` §3.2). The fields are a table, which the checks, the
+//! `<name>.vehicle.json`, `<name>.actor.json` and `<name>.weapon.json`: how the vehicles, the
+//! actors and the weapons of a pool of the project behave (`docs/formats.md` §3.2). The fields are a table, which the checks, the
 //! compiler and the editor's form share.
 
 use std::path::Path;
@@ -17,7 +17,12 @@ use super::tree::scan_all;
 pub enum ProfileKind {
     Vehicle,
     Actor,
+    Weapon,
 }
+
+/// Most objects of a pool of weapons: the game keeps rounds of each for every character
+/// (`G_MAX_WEAPONS` of `src/game/g_weapon.h`).
+pub const MAX_WEAPONS: usize = 8;
 
 /// How a number is compiled.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -28,6 +33,8 @@ pub enum Unit {
     Degrees,
     /// The radius of a turn in metres, to angle units per metre: `65536 / (2 pi R)`.
     Radius,
+    /// Seconds, to 1/64 s, rounded to the nearest (`G_WPN_TICK_HZ`).
+    Ticks,
     Int,
 }
 
@@ -91,6 +98,17 @@ const ACTOR: &[Field] = &[
     field("max_health", Unit::Int, "", [1.0, 255.0], 100.0),
 ];
 
+/// The numbers of `g_weapon_def` (`src/game/g_weapon.h`). The range stays within 32 m, which
+/// keeps the products of the aim in 64 bits; twice the period still fits a byte (the attackers
+/// of the AI shoot half as often).
+const WEAPON: &[Field] = &[
+    field("damage", Unit::Int, "per hit", [0.0, 255.0], 25.0),
+    field("period", Unit::Ticks, "s", [1.0 / 64.0, 127.0 / 64.0], 0.40625),
+    field("max_ammo", Unit::Int, "rounds", [1.0, 65535.0], 120.0),
+    field("range", Unit::Fixed, "m", [SOME, 32.0], 20.0),
+    field("aim_cone", Unit::Degrees, "deg", [0.0, 89.0], 20.0),
+];
+
 /// `E_VEHICLE_CORNER_HALF`: the probes of a vehicle are larger.
 const CORNER_HALF: f64 = 0.0625;
 
@@ -103,18 +121,47 @@ impl Field {
             Unit::Fixed => cut(v * 65536.0),
             Unit::Degrees => cut(v / 360.0 * 65536.0),
             Unit::Radius => cut(10430.0 / v),
+            Unit::Ticks => (v * 64.0).round() as i32,
             Unit::Int => v as i32,
         }
     }
 }
 
 impl ProfileKind {
-    pub const ALL: [Self; 2] = [Self::Vehicle, Self::Actor];
+    pub const ALL: [Self; 3] = [Self::Vehicle, Self::Actor, Self::Weapon];
 
     pub fn format(self) -> &'static str {
         match self {
             Self::Vehicle => "tinyengine.vehicle",
             Self::Actor => "tinyengine.actor",
+            Self::Weapon => "tinyengine.weapon",
+        }
+    }
+
+    /// What `classes.json` calls a pool of this kind.
+    pub fn pool_name(self) -> &'static str {
+        match self {
+            Self::Vehicle => "vehicles",
+            Self::Actor => "actors",
+            Self::Weapon => "weapons",
+        }
+    }
+
+    /// The names of the objects and texts a profile of this kind may name, besides its
+    /// numbers.
+    pub fn names(self) -> &'static [&'static str] {
+        match self {
+            Self::Vehicle => &[],
+            Self::Actor => &["corpse"],
+            Self::Weapon => &["text", "impact"],
+        }
+    }
+
+    /// Most objects of a pool of this kind.
+    pub fn max_pool(self) -> usize {
+        match self {
+            Self::Weapon => MAX_WEAPONS,
+            _ => super::project::MAX_POOL,
         }
     }
 
@@ -123,6 +170,7 @@ impl ProfileKind {
         match self {
             Self::Vehicle => ".vehicle.json",
             Self::Actor => ".actor.json",
+            Self::Weapon => ".weapon.json",
         }
     }
 
@@ -131,6 +179,7 @@ impl ProfileKind {
         match self {
             Self::Vehicle => "VEHICLE",
             Self::Actor => "ACTOR",
+            Self::Weapon => "WEAPON",
         }
     }
 
@@ -138,6 +187,7 @@ impl ProfileKind {
         match self {
             Self::Vehicle => VEHICLE,
             Self::Actor => ACTOR,
+            Self::Weapon => WEAPON,
         }
     }
 }
@@ -150,6 +200,10 @@ pub struct Profile {
     pub values: Vec<f64>,
     /// The object of a dead actor, instead of the game's.
     pub corpse: Option<String>,
+    /// A weapon: the text of the project that names it (menus, HUD).
+    pub text: Option<String>,
+    /// A weapon: the object left where a shot hits, instead of the game's.
+    pub impact: Option<String>,
 }
 
 impl TryFrom<Ordered<Value>> for Profile {
@@ -163,7 +217,7 @@ impl TryFrom<Ordered<Value>> for Profile {
         check_header(text("format"), u32::try_from(version).unwrap_or(0), kind.format())?;
         let known = |k: &str| {
             ["format", "version"].contains(&k)
-                || (k == "corpse" && kind == ProfileKind::Actor)
+                || kind.names().contains(&k)
                 || kind.fields().iter().any(|f| f.name == k)
         };
         if let Some((k, _)) = file.0.iter().find(|x| !known(&x.0)) {
@@ -173,13 +227,14 @@ impl TryFrom<Ordered<Value>> for Profile {
             let v = file.get(f.name).with_context(|| format!("missing field `{}`", f.name))?;
             v.as_f64().with_context(|| format!("{}: {v} is not a number", f.name))
         };
-        let corpse = match file.get("corpse") {
-            None => None,
-            Some(Value::String(s)) => Some(s.clone()),
-            Some(v) => bail!("corpse: {v} is not a name"),
+        let name = |k: &str| match file.get(k) {
+            None => Ok(None),
+            Some(Value::String(s)) => Ok(Some(s.clone())),
+            Some(v) => bail!("{k}: {v} is not a name"),
         };
         let values = kind.fields().iter().map(value).collect::<Result<_>>()?;
-        Ok(Self { kind, values, corpse })
+        let (corpse, text, impact) = (name("corpse")?, name("text")?, name("impact")?);
+        Ok(Self { kind, values, corpse, text, impact })
     }
 }
 
@@ -190,6 +245,8 @@ impl From<Profile> for Ordered<Value> {
             ("version".to_string(), Value::from(FORMAT_VERSION)),
         ];
         out.extend(p.corpse.map(|c| ("corpse".to_string(), Value::from(c))));
+        out.extend(p.text.map(|c| ("text".to_string(), Value::from(c))));
+        out.extend(p.impact.map(|c| ("impact".to_string(), Value::from(c))));
         for (f, &v) in p.kind.fields().iter().zip(&p.values) {
             let whole = v.fract() == 0.0 && v.abs() < 1e9;
             let v = if whole { Value::from(v as i64) } else { Value::from(v) };
@@ -201,7 +258,8 @@ impl From<Profile> for Ordered<Value> {
 
 impl Profile {
     pub fn new(kind: ProfileKind) -> Self {
-        Self { kind, values: kind.fields().iter().map(|f| f.new).collect(), corpse: None }
+        let values = kind.fields().iter().map(|f| f.new).collect();
+        Self { kind, values, corpse: None, text: None, impact: None }
     }
 
     /// Reads a profile. [`Profile::check`] says whether it can be compiled.
@@ -224,8 +282,10 @@ impl Profile {
                 bail!("{}: {v} is not an integer", f.name);
             }
         }
-        if let Some(c) = &self.corpse {
-            check_name(c).context("corpse")?;
+        for (k, n) in [("corpse", &self.corpse), ("text", &self.text), ("impact", &self.impact)] {
+            if let Some(n) = n {
+                check_name(n).context(k)?;
+            }
         }
         if self.kind == ProfileKind::Vehicle {
             let [w, l, p] = ["half_w", "half_l", "probe_half"].map(|n| self.get(n));
@@ -284,6 +344,8 @@ mod tests {
             let mut p = Profile::new(kind);
             p.check().unwrap();
             p.corpse = (kind == ProfileKind::Actor).then(|| "body".into());
+            p.text = (kind == ProfileKind::Weapon).then(|| "weapon_gun".into());
+            p.impact = (kind == ProfileKind::Weapon).then(|| "spark".into());
             let text = crate::write::to_text(&p).unwrap();
             assert_eq!(serde_json::from_str::<Profile>(&text).unwrap(), p);
         }
@@ -298,6 +360,11 @@ mod tests {
         assert_eq!(of("turn_radius", 5.0), 10430 / 5);
         assert_eq!(of("yaw_rate_max", 90.0), 0x4000);
         assert_eq!(of("crush_damage", 17.0), 17);
+        let weapon = |n: &str, v| WEAPON.iter().find(|f| f.name == n).unwrap().compiled(v);
+        assert_eq!(weapon("period", 0.40625), 26);
+        assert_eq!(weapon("period", 0.125), 8);
+        assert_eq!(weapon("range", 20.0), 20 * 65536);
+        assert_eq!(weapon("aim_cone", 12.0), 12 * 65536 / 360);
     }
 
     #[test]
@@ -308,7 +375,7 @@ mod tests {
             p.values[i] = v;
             format!("{:#}", p.check().unwrap_err())
         };
-        use ProfileKind::{Actor, Vehicle};
+        use ProfileKind::{Actor, Vehicle, Weapon};
         for (kind, name, v, why) in [
             (Vehicle, "max_speed", 41.0, "max_speed"),
             (Vehicle, "half_l", 4.5, "5 x probe_half"),
@@ -318,6 +385,9 @@ mod tests {
             (Vehicle, "crush_damage", 1.5, "integer"),
             (Actor, "max_health", 0.0, "max_health"),
             (Actor, "max_health", 256.0, "max_health"),
+            (Weapon, "range", 33.0, "range"),
+            (Weapon, "period", 2.0, "period"),
+            (Weapon, "max_ammo", 0.0, "max_ammo"),
         ] {
             let e = with(kind, name, v);
             assert!(e.contains(why), "{e}");

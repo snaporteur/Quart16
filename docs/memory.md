@@ -92,7 +92,7 @@ With the demo, persistent use plus the peak is about 127 KB of 140 KB (`numworks
 
 | Part | RAM |
 |---|---|
-| One more actor slot | 76 B, plus 33 B with the AI (the demo also 6 B of weapons, static) |
+| One more actor slot | 76 B, plus 33 B with the AI (the demo also 18 B of weapons, static: 2 + 2 × `G_MAX_WEAPONS`) |
 | One more vehicle slot | 60 B, plus 1 B with the traffic |
 | One more dynamic object (`E_MAX_DYNAMIC`) | 28 B |
 | The 2D layer | 12 B per item (`E_MAX_OVERLAY_ITEMS`), 1 B per character |

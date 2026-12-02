@@ -270,7 +270,8 @@ impl Editor {
             items.remove(k);
         }
         let free = objects.iter().find(|o| items.iter().all(|i| i.object != **o));
-        let add = free.zip(profiles.first()).filter(|_| items.len() < MAX_POOL);
+        let add =
+            free.zip(profiles.first()).filter(|_| items.len() < kind.max_pool().min(MAX_POOL));
         {
             let _d = ui.begin_disabled(add.is_none());
             if ui.small_button("Add object")
@@ -455,6 +456,13 @@ impl Editor {
             for i in given.items() {
                 missing(AssetKind::Object, &i.object);
                 r.pool.iter().for_each(|k| missing(AssetKind::Profile(*k), &i.profile));
+            }
+            if let Some(k) = r.pool.filter(|k| given.items().len() > k.max_pool()) {
+                out.push(format!(
+                    "{role}: more than {} objects in a pool of {}",
+                    k.max_pool(),
+                    k.pool_name()
+                ));
             }
             if given.object().is_some() == r.pool.is_some() {
                 let what = if r.pool.is_some() { "a pool" } else { "not a pool" };

@@ -1,5 +1,5 @@
 /*
- * g_weapon.c - weapons: a pistol and a rifle, hitscan with a soft auto-aim,
+ * g_weapon.c - weapons: the pool `weapon` of the data, hitscan with a soft auto-aim,
  * impact markers and the weapon drawn in hand. See g_weapon.h for the model.
  *
  * Cost (per shot): one pass over the characters with integer maths only (a box
@@ -9,12 +9,12 @@
  * candidates, or one raycast for a straight shot. The two divisions of
  * e_vec2_normalize are paid once per hit, for the impact marker.
  *
- * RAM: the arms (G_MAX_CHARACTERS x 6 bytes), the impact ring
+ * RAM: the arms (G_MAX_CHARACTERS x (2 + 2 x G_MAX_WEAPONS) bytes), the impact ring
  * (G_WPN_MAX_IMPACTS x 16 bytes) and a 16-bit tick accumulator.
  *
- * Prefabs: the roles `pistol`, `rifle` and `impact` (DATA_OBJECT_PISTOL, _RIFLE, _IMPACT
- * in data.h). Data without them still builds: the weapon in hand and the impact
- * markers are then not drawn (G_WPN_NO_PREFAB), the shots work the same.
+ * Data: the pool `weapon` (DATA_POOL_WEAPON in data.h) and the profiles it names
+ * (DATA_WEAPON_PROFILE_*), the role `impact` (DATA_OBJECT_IMPACT) for a profile
+ * without one. A pool without weapons still builds: nobody can hold one.
  */
 #include "game.h"
 #include "data.h"
@@ -25,24 +25,32 @@
 /* Tuning                                                                    */
 /* ------------------------------------------------------------------------- */
 
-/* g_weapon_def.prefab of a weapon whose prefab the data does not have. */
-#define G_WPN_NO_PREFAB E_NO_PREFAB
-
 /*
- * The weapons, indexed by G_WPN_*. Rates: 64 / period shots per second.
- * Ranges stay within the draw distance (26 m), so nothing is hit unseen.
+ * The weapons, in the order of the pool: weapon w is g_wpn_defs[w - 1]. Rates:
+ * 64 / period shots per second. The demo's ranges stay within the draw
+ * distance (26 m), so nothing is hit unseen.
  */
-static const g_weapon_def g_wpn_defs[G_WPN_COUNT] = {
-    /* G_WPN_NONE: bare hands, never used (g_weapon_get_def returns NULL). */
-    { 0, 0, 0, 0, 0, G_WPN_NO_PREFAB },
-    /* G_WPN_PISTOL: 25 damage = 4 hits from full health; period 26 ticks =
-     * 2.46 shots/s; 120 rounds max; 20 m; +-20 deg auto-aim. */
-    { 25, 26, 120, E_FX(20), E_ANGLE_DEG(20), DATA_OBJECT_PISTOL },
-    /* G_WPN_RIFLE: 20 damage = 5 hits; period 8 ticks = 8 shots/s (160 hp/s
-     * against 61 for the pistol); 300 rounds max; 26 m; +-12 deg (it rewards
-     * aiming more). */
-    { 20, 8, 300, E_FX(26), E_ANGLE_DEG(12), DATA_OBJECT_RIFLE },
+#define G_WPN_(PROFILE, field) DATA_WEAPON_PROFILE_##PROFILE##_##field
+#define G_WPN_DEF(OBJECT, prefab_id, PROFILE)                                \
+    {                                                                        \
+        .damage = G_WPN_(PROFILE, DAMAGE),                                   \
+        .period = G_WPN_(PROFILE, PERIOD),                                   \
+        .max_ammo = G_WPN_(PROFILE, MAX_AMMO),                               \
+        .range = G_WPN_(PROFILE, RANGE),                                     \
+        .aim_cone = (e_angle)G_WPN_(PROFILE, AIM_CONE),                      \
+        .prefab = (prefab_id),                                               \
+        .impact = G_WPN_(PROFILE, IMPACT) != E_NO_PREFAB                     \
+                      ? G_WPN_(PROFILE, IMPACT)                              \
+                      : DATA_OBJECT_IMPACT,                                  \
+        .text = G_WPN_(PROFILE, TEXT),                                       \
+    },
+
+#if DATA_POOL_WEAPON_COUNT > 0
+static const g_weapon_def g_wpn_defs[DATA_POOL_WEAPON_COUNT] = {
+    DATA_POOL_WEAPON(G_WPN_DEF)
 };
+#endif
+E_STATIC_ASSERT(DATA_POOL_WEAPON_COUNT <= G_MAX_WEAPONS, at_most_G_MAX_WEAPONS_weapons);
 
 /* How many of the nearest candidates in the cone get a line-of-sight
  * raycast per shot: the nearest one, then the next if a wall hides it. */
@@ -77,11 +85,12 @@ E_STATIC_ASSERT((G_WPN_IMPACT_TIME >> G_WPN_TICK_SHIFT) > 0 &&
 /* State                                                                     */
 /* ------------------------------------------------------------------------- */
 
-/* One impact marker: where, and the ticks it stays (0 = free slot). */
+/* One impact marker: where, what, and the ticks it stays (0 = free slot). */
 typedef struct g_wpn_impact {
-    e_vec3  pos;
-    uint8_t ttl;
-    uint8_t pad[3];
+    e_vec3   pos;
+    uint16_t prefab;
+    uint8_t  ttl;
+    uint8_t  pad;
 } g_wpn_impact;
 
 static g_arms       g_wpn_arms[G_MAX_CHARACTERS];   /* by actor slot */
@@ -93,9 +102,28 @@ static uint16_t     g_wpn_tick_acc;      /* dt left over below one tick, fx */
 /* Bookkeeping                                                               */
 /* ------------------------------------------------------------------------- */
 
+int g_weapon_count(void)
+{
+    return DATA_POOL_WEAPON_COUNT;
+}
+
 const g_weapon_def *g_weapon_get_def(int w)
 {
-    return (w > G_WPN_NONE && w < G_WPN_COUNT) ? &g_wpn_defs[w] : NULL;
+#if DATA_POOL_WEAPON_COUNT > 0
+    return (w > G_WPN_NONE && w <= DATA_POOL_WEAPON_COUNT) ? &g_wpn_defs[w - 1] : NULL;
+#else
+    (void)w;
+    return NULL;
+#endif
+}
+
+int g_weapon_of_prefab(uint16_t prefab)
+{
+    int w;
+    for (w = 1; prefab != E_NO_PREFAB && w <= DATA_POOL_WEAPON_COUNT; w++) {
+        if (g_weapon_get_def(w)->prefab == prefab) return w;
+    }
+    return G_WPN_NONE;
 }
 
 void g_weapons_reset(void)
@@ -109,11 +137,6 @@ g_arms *g_weapon_arms(int actor)
 {
     return (actor >= 0 && actor < G_MAX_CHARACTERS) ? &g_wpn_arms[actor] : NULL;
 }
-
-E_STATIC_ASSERT((int)DATA_WEAPON_NONE == (int)G_WPN_NONE &&
-                    (int)DATA_WEAPON_PISTOL == (int)G_WPN_PISTOL &&
-                    (int)DATA_WEAPON_RIFLE == (int)G_WPN_RIFLE,
-                the_enum_weapon_of_classes_json_matches);
 
 void g_weapon_on_event(e_engine *e, const e_play_event *ev)
 {
@@ -174,8 +197,8 @@ void g_weapon_next(int actor)
         return;
     }
     w = a->weapon;
-    for (i = 0; i < G_WPN_COUNT; i++) {
-        w = (w + 1) % G_WPN_COUNT;
+    for (i = 0; i <= DATA_POOL_WEAPON_COUNT; i++) {
+        w = (w + 1) % (DATA_POOL_WEAPON_COUNT + 1);
         if (w == G_WPN_NONE || a->ammo[w - 1] > 0) {
             break;
         }
@@ -186,7 +209,7 @@ void g_weapon_next(int actor)
 void g_weapon_select(int actor, int w)
 {
     g_arms *a = g_weapon_arms(actor);
-    if (a == NULL || w < 0 || w >= G_WPN_COUNT) {
+    if (a == NULL || w < 0 || w > DATA_POOL_WEAPON_COUNT) {
         return;
     }
     if (w == G_WPN_NONE || a->ammo[w - 1] > 0) {
@@ -198,11 +221,13 @@ void g_weapon_select(int actor, int w)
 /* Shots                                                                     */
 /* ------------------------------------------------------------------------- */
 
-/* Leaves an impact marker at p, replacing the oldest when the ring is full. */
-static void g_wpn_add_impact(e_vec3 p)
+/* Leaves an impact marker of weapon d at p, replacing the oldest when the ring
+ * is full. */
+static void g_wpn_add_impact(const g_weapon_def *d, e_vec3 p)
 {
     g_wpn_impact *m = &g_wpn_impacts[g_wpn_next_impact];
     m->pos = p;
+    m->prefab = d->impact;
     m->ttl = G_WPN_IMPACT_TICKS;
     g_wpn_next_impact = (uint8_t)((g_wpn_next_impact + 1u) % G_WPN_MAX_IMPACTS);
 }
@@ -313,7 +338,7 @@ int g_weapon_fire(e_engine *e, int shooter)
         e_vec3 p = g_wpn_chest(t);
         p.x += e_fxmul(dir.x, G_WPN_BODY_GAP);
         p.z += e_fxmul(dir.y, G_WPN_BODY_GAP);
-        g_wpn_add_impact(p);
+        g_wpn_add_impact(d, p);
         (void)e_actor_damage(e, target, foe >= 0 ? d->damage / G_WPN_NPC_DAMAGE : d->damage,
                              shooter);
         return target;
@@ -325,7 +350,7 @@ int g_weapon_fire(e_engine *e, int shooter)
         e_fx t;
         if (e_world_raycast(e_engine_world(e), muzzle, end, &t)) {
             e_fx dist = e_fxmax(e_fxmul(d->range, t) - G_WPN_WALL_GAP, 0);
-            g_wpn_add_impact(e_v3(muzzle.x + e_fxmul(f.x, dist), muzzle.y,
+            g_wpn_add_impact(d, e_v3(muzzle.x + e_fxmul(f.x, dist), muzzle.y,
                                   muzzle.z + e_fxmul(f.z, dist)));
         }
         return -1;
@@ -414,7 +439,7 @@ static void g_wpn_draw_in_hand(e_engine *e, int i)
 {
     const e_actor *ch = e_actor_get(e, i);
     const g_weapon_def *d = g_weapon_get_def(g_weapon_arms(i)->weapon);
-    if (d == NULL || d->prefab == G_WPN_NO_PREFAB || !e_actor_alive(ch) ||
+    if (d == NULL || d->prefab == E_NO_PREFAB || !e_actor_alive(ch) ||
         (ch->flags & E_ACTOR_IN_VEHICLE)) {
         return;
     }
@@ -439,11 +464,9 @@ void g_weapon_draw(e_engine *e)
             drawn++;
         }
     }
-#if DATA_OBJECT_IMPACT != E_NO_PREFAB
     for (i = 0; i < G_WPN_MAX_IMPACTS; i++) {
-        if (g_wpn_impacts[i].ttl > 0) {
-            e_draw_prefab(e, (uint16_t)DATA_OBJECT_IMPACT, g_wpn_impacts[i].pos, 0);
+        if (g_wpn_impacts[i].ttl > 0 && g_wpn_impacts[i].prefab != E_NO_PREFAB) {
+            e_draw_prefab(e, g_wpn_impacts[i].prefab, g_wpn_impacts[i].pos, 0);
         }
     }
-#endif
 }

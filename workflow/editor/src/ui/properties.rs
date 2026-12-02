@@ -310,6 +310,11 @@ impl Names {
             "entity" => {
                 self.targets.iter().chain(&self.far).map(|t| t.0.clone()).collect::<Vec<_>>()
             }
+            // An object of the pool of that role; empty: none.
+            _ if ty.starts_with("pool:") => {
+                let role = ty.trim_start_matches("pool:").trim_end_matches('?');
+                self.pools.get(role).cloned().unwrap_or_default()
+            }
             _ => self.classes.enums.get(ty.strip_prefix("enum:")?)?.clone(),
         })
     }

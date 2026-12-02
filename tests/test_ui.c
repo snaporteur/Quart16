@@ -378,6 +378,14 @@ E_TEST(select_weapon_only_takes_what_is_held)
     e_logic_send(e, 0, DATA_IN_SELECT_WEAPON, G_WPN_RIFLE, 0);
     frame(e, 0, 0);
     E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_RIFLE);
+    /* The values of the panels: the weapon in hand and the slots of the pool. */
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_WEAPON_NAME), DATA_TEXT_WEAPON_RIFLE);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_AMMO), G_WPN_START_RIFLE_AMMO);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_WEAPON_NAME_1), DATA_TEXT_WEAPON_PISTOL);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_WEAPON_AMMO_1), G_WPN_START_PISTOL_AMMO);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_WEAPON_NAME_2), DATA_TEXT_WEAPON_RIFLE);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_WEAPON_NAME_3), -1);
+    E_CHECK_EQ_INT(e_ui_get(e, DATA_UI_VALUE_WEAPON_AMMO_8), 0);
     arms_of(g_player())->ammo[G_WPN_PISTOL - 1] = 0;
     e_logic_send(e, 0, DATA_IN_SELECT_WEAPON, G_WPN_PISTOL, 0);
     e_logic_send(e, 0, DATA_IN_SELECT_WEAPON, 99, 0);

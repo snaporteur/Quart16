@@ -64,6 +64,7 @@ impl Kind {
             (".material.json", Kind::Material, ".material"),
             (".vehicle.json", Kind::Profile, ".vehicle"),
             (".actor.json", Kind::Profile, ".actor"),
+            (".weapon.json", Kind::Profile, ".weapon"),
             (".ui.json", Kind::Panel, ".ui"),
             (".image.png", Kind::Texture, ".image.png"),
             (".png", Kind::Texture, ".png"),
@@ -220,6 +221,7 @@ pub mod tests {
         assert_eq!(of("road.material.json"), Some((Kind::Material, "road.material".into())));
         assert_eq!(of("sedan.vehicle.json"), Some((Kind::Profile, "sedan.vehicle".into())));
         assert_eq!(of("walker.actor.json"), Some((Kind::Profile, "walker.actor".into())));
+        assert_eq!(of("rifle.weapon.json"), Some((Kind::Profile, "rifle.weapon".into())));
         assert_eq!(of("road.png"), Some((Kind::Texture, "road.png".into())));
         assert_eq!(of("project.json"), Some((Kind::Project, "Project Settings".into())));
         assert_eq!(of("hud.ui.json"), Some((Kind::Panel, "hud.ui".into())));

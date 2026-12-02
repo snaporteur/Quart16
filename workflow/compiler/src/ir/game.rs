@@ -133,7 +133,7 @@ pub struct IrPoolItem {
 /// The numbers of a profile, for the code of the game.
 #[derive(Debug, Clone)]
 pub struct IrProfile {
-    /// `VEHICLE` or `ACTOR`.
+    /// `VEHICLE`, `ACTOR` or `WEAPON`.
     pub kind: &'static str,
     pub name: String,
     pub values: Vec<(String, i32)>,

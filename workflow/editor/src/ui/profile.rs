@@ -4,13 +4,19 @@
 use std::sync::Arc;
 
 use imgui::{StyleVar, Ui};
-use tinyengine_formats::profile::{Profile, ProfileKind};
+use tinyengine_formats::profile::Profile;
+use tinyengine_formats::project::Project as Merged;
 
 use super::Editor;
 use super::project::combo;
 use super::properties::label;
 use crate::doc::content::Content;
 use crate::doc::project::AssetKind;
+
+/// Whether the profile of this content names a text: only then are the texts read.
+fn p_kind_has_text(c: &Content) -> bool {
+    matches!(c, Content::Profile(p) if p.kind.names().contains(&"text"))
+}
 
 /// A profile being changed: its document, the content it comes from, and what it becomes.
 pub type Draft = (usize, Arc<Content>, Profile);
@@ -29,6 +35,13 @@ impl Editor {
         let (now, path) = (d.history.now.clone(), d.path.display().to_string());
         let Content::Profile(saved) = &*now else { return path };
         let objects = self.project.as_ref().map(|p| p.names(AssetKind::Object)).unwrap_or_default();
+        // The texts of the project, for a weapon's name.
+        let texts: Vec<String> = match (&self.project, p_kind_has_text(&now)) {
+            (Some(p), true) => {
+                Merged::load(&p.path).map(|m| m.texts.into_keys().collect()).unwrap_or_default()
+            }
+            _ => Vec::new(),
+        };
         // Another tab may be shown at the same time, with the form being changed.
         let draft = self.profile_draft.as_ref().filter(|x| x.0 == id && Arc::ptr_eq(&x.1, &now));
         let mut p = draft.map_or_else(|| saved.clone(), |x| x.2.clone());
@@ -48,12 +61,19 @@ impl Editor {
                 ui.same_line();
                 ui.text_disabled(f.measure);
             }
-            if p.kind == ProfileKind::Actor {
-                label(ui, "corpse");
-                let corpse = p.corpse.clone().unwrap_or_default();
-                if let Some(v) = combo(ui, "##corpse", &corpse, &objects, Some("(the game's)")) {
-                    p.corpse = (!v.is_empty()).then_some(v);
+            for &name in p.kind.names() {
+                let (list, none, slot) = match name {
+                    "corpse" => (&objects, "(the game's)", &mut p.corpse),
+                    "impact" => (&objects, "(the game's)", &mut p.impact),
+                    _ => (&texts, "(none)", &mut p.text),
+                };
+                label(ui, name);
+                let now = slot.clone().unwrap_or_default();
+                if let Some(v) = combo(ui, &format!("##{name}"), &now, list, Some(none)) {
+                    *slot = (!v.is_empty()).then_some(v);
                 }
+                #[cfg(test)]
+                super::tests::record_item(ui, &format!("field {name}"));
             }
         });
         if p != *saved {
