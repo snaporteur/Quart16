@@ -188,6 +188,7 @@ void g_logic_start(e_engine *e)
 void g_logic_update(e_engine *e, e_fx dt)
 {
     e_vec3 p = g_lg_probe(e);
+    e_play_set_activator(e);
     e_logic_update(e, dt, &p);
     if (g_lg.place_set) {
         g_lg.place_set = 0;

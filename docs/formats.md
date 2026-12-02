@@ -699,8 +699,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `math_counter` | `initial`, `min`, `max` (both 0: no limit) | `Add`, `Subtract`, `SetValue` | `OutValue`, `OnHitMin`, `OnHitMax` |
 | `logic_branch` | `initial` | `SetValue`, `Test` | `OnTrue`, `OnFalse` |
 | `logic_loadgroup` | `group` | `Load`, `Unload` | `OnLoaded`, `OnUnloaded` |
-| `trigger_multiple` | `wait` (0: only when entered) | | `OnTrigger`, `OnStartTouch`, `OnEndTouch` |
-| `trigger_once` | | | `OnTrigger`, `OnStartTouch` |
+| `trigger_multiple` | `activator`, `vehicle` (below), `wait` (0: only when entered) | | `OnTrigger`, `OnStartTouch`, `OnEndTouch` |
+| `trigger_once` | `activator`, `vehicle` | | `OnTrigger`, `OnStartTouch` |
 | `func_button` | `once` | `Press` | `OnPressed` (USE in its zone) |
 | `prop_dynamic` | `hidden`, `solid` | `Show`, `Hide`, `EnableCollision`, `DisableCollision` | |
 | `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm`, `object` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom`, `Attack` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived`, `OnTargetDead` |
@@ -712,6 +712,11 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `func_door_rotating` (an object) | `angle` (degrees around its origin, counter-clockwise), `speed` (degrees/s), `wait`, `open`, `use` | the same | the same |
 | `ui_panel`, `ui_button` (§11 only) | | `Show`, `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
+
+The triggers react to the player only: `activator` is `player` (default: on foot or driving),
+`on_foot` or `in_vehicle` (driving any vehicle); `vehicle` (empty by default) names a
+`vehicle_spawner` whose vehicle the player must drive. The player getting into or out of a car
+inside a zone leaves the zone for one filter and enters it for the other.
 
 `classes.json` of the assets adds the game's:
 
@@ -734,6 +739,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
   (an object of the pool of that role, compiled to its place in the pool from 1; empty: 0).
   An input type ending with `?` may have no parameter (0). A key without `default` is required.
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
+- An `entity` key may be empty: -1, none. The engine's enum is `activator`; a game's enum cannot
+  take its name.
 - A class with an engine class's name adds to it; the keys it adds are `DATA_KEY_<CLASS>_<KEY>` too
   (the demo gives `npc_spawner` the keys `weapon` (`pool:weapon`) and `ammo`, what its character
   attacks with, and `item_pickup` those two and `health`, what it gives). The enums name the game's C types, in order

@@ -461,16 +461,41 @@ int e_logic__event(e_engine *e, int ent, int event, int32_t arg)
 /* Zones                                                                     */
 /* ------------------------------------------------------------------------- */
 
-/* The live entities whose zones contain p: at most E_LOGIC_TOUCHED of them. */
+void e_logic_set_activator(e_engine *e, int in_vehicle, int vehicle_ent)
+{
+    e_logic *l = e_logic__get(e);
+    if (l == NULL) return;
+    l->act_in_vehicle = (uint8_t)(in_vehicle != 0);
+    l->act_vehicle = (int16_t)(in_vehicle && vehicle_ent >= 0 ? vehicle_ent : -1);
+}
+
+/* Whether the filter of a trigger (keys `activator`, `vehicle`) lets the player
+ * in as it is now; the other classes take it any way. */
+static int logic_lets_in(e_engine *e, const e_logic *l, int ent)
+{
+    int cls = l->data->ents[ent].cls;
+    int32_t who, vehicle;
+    if (cls != E_CLASS_TRIGGER_MULTIPLE && cls != E_CLASS_TRIGGER_ONCE) return 1;
+    who = e_logic_key(e, ent, E_KEY_TRIGGER_ACTIVATOR);
+    vehicle = e_logic_key(e, ent, E_KEY_TRIGGER_VEHICLE);
+    if (vehicle >= 0) return l->act_in_vehicle && l->act_vehicle == vehicle;
+    if (who == E_ACTIVATOR_ON_FOOT) return !l->act_in_vehicle;
+    if (who == E_ACTIVATOR_IN_VEHICLE) return l->act_in_vehicle;
+    return 1;
+}
+
+/* The live entities whose zones contain p and let the player in: at most
+ * E_LOGIC_TOUCHED of them. */
 static int logic_zones(e_engine *e, e_vec3 p, uint16_t *out)
 {
+    const e_logic *l = e_logic__get(e);
     /* Room for zones of scenery and for entities with several zones. */
     e_world_zone z[2 * E_LOGIC_TOUCHED];
     int n = e_world_zones_at(e_engine_world(e), p, z, 2 * E_LOGIC_TOUCHED);
     int k, j, m = 0;
     for (k = 0; k < n && k < 2 * E_LOGIC_TOUCHED && m < E_LOGIC_TOUCHED; k++) {
         int ent = (int)z[k].volume->entity - 1;
-        if (ent < 0 || !e_logic_live(e, ent)) continue;
+        if (ent < 0 || !e_logic_live(e, ent) || !logic_lets_in(e, l, ent)) continue;
         for (j = 0; j < m && out[j] != ent; j++) {}
         if (j == m) out[m++] = (uint16_t)ent;
     }
@@ -551,6 +576,7 @@ int e_logic_init(e_engine *e, const e_logic_config *cfg)
     memset(l, 0, sizeof(*l));
     l->cfg = cfg;
     l->data = d;
+    l->act_vehicle = -1;
     *e_engine_logic(e) = l;
     e_engine_world(e)->ents = l->state;
     for (k = 0; k < cfg->nsets; k++) {

@@ -479,3 +479,73 @@ E_TEST(what_doors_cost_on_the_host)
            moving * 1e6);
     E_CHECK(moving < 0.001);
 }
+
+/* ------------------------------------------------------------------------- */
+/* Zones for the player on foot, driving, or driving one car                 */
+/* ------------------------------------------------------------------------- */
+
+/* The player gets into the car of spawner `ent`, which is then put at (x, z):
+ * not a teleport for the logic, so the zones there are touched. */
+static void drive_car_of(e_engine *e, int ent, e_fx x, e_fx z)
+{
+    int vi = e_play_spawned(e, ent);
+    e_vehicle *v;
+    E_REQUIRE(vi >= 0);
+    v = e_vehicle_get(e, vi);
+    g_place(e, v->body.x, v->body.z + E_FX(2), 0);
+    steps(e, 2);
+    E_REQUIRE(e_vehicle_try_enter(e, g_player_index()) == vi);
+    steps(e, 2);
+    v->body.x = x;
+    v->body.z = z;
+    steps(e, 2);
+}
+
+E_TEST(zones_can_ask_for_the_player_on_foot_or_driving)
+{
+    e_engine *e = game();
+    const e_actor *p = g_player();
+    int k, vi;
+    E_CHECK_EQ_INT(e_logic_key(e, DATA_ENT_FEATURES_ZONE_GOAL, E_KEY_TRIGGER_VEHICLE),
+                   DATA_ENT_FEATURES_CAR_A);
+    E_CHECK_EQ_INT(e_logic_key(e, DATA_ENT_FEATURES_ZONE_WALK, E_KEY_TRIGGER_ACTIVATOR),
+                   E_ACTIVATOR_ON_FOOT);
+    E_CHECK_EQ_INT(DATA_ACTIVATOR_IN_VEHICLE, E_ACTIVATOR_IN_VEHICLE);
+    E_CHECK_EQ_INT(e_logic_key(e, DATA_ENT_FEATURES_ZONE_DRIVE, E_KEY_TRIGGER_VEHICLE), -1);
+    E_CHECK(e_logic_state(e, DATA_ENT_FEATURES_GOAL) & E_ENTS_HIDDEN);
+    e_logic_send(e, DATA_ENT_FEATURES_GOAL, E_IN_SHOW, 0, 0);   /* "bring the car here" */
+    e_logic_send(e, DATA_ENT_FEATURES_CAR_A, E_IN_SPAWN, 0, 0);
+    e_logic_send(e, DATA_ENT_FEATURES_CAR_B, E_IN_SPAWN, 0, 0);
+    steps(e, 2);
+    E_CHECK(!(e_logic_state(e, DATA_ENT_FEATURES_GOAL) & E_ENTS_HIDDEN));
+
+    /* On foot: only the zone for walkers. */
+    g_place(e, E_FX(28), E_FX(22), 0);
+    for (k = 0; k < 3 * FPS && counter(e, DATA_ENT_FEATURES_WALKED) == 0; k++) {
+        step(e, E_BTN_UP, 0);
+    }
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_WALKED), 1);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_DROVE), 0);
+    E_CHECK(p->body.z < E_FX(18));
+
+    /* Another car: any driver will do, not the car that was asked for. */
+    drive_car_of(e, DATA_ENT_FEATURES_CAR_B, E_FX(28), E_FX(16));
+    E_REQUIRE(p->flags & E_ACTOR_IN_VEHICLE);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_DROVE), 1);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_BROUGHT), 0);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_WALKED), 1);
+    E_CHECK(e_logic_live(e, DATA_ENT_FEATURES_ZONE_GOAL));
+    e_vehicle_exit(e, e_play_spawned(e, DATA_ENT_FEATURES_CAR_B));
+    steps(e, 2);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_WALKED), 2); /* out of the car, in the zone */
+
+    /* The car of car_a: the goal is reached, the marker goes. */
+    vi = e_play_spawned(e, DATA_ENT_FEATURES_CAR_B);
+    e_vehicle_get(e, vi)->body.x = E_FX(4);   /* back where it came from */
+    e_vehicle_get(e, vi)->body.z = E_FX(12);
+    drive_car_of(e, DATA_ENT_FEATURES_CAR_A, E_FX(28), E_FX(16));
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_BROUGHT), 1);
+    E_CHECK_EQ_INT(counter(e, DATA_ENT_FEATURES_DROVE), 2);
+    E_CHECK(e_logic_state(e, DATA_ENT_FEATURES_GOAL) & E_ENTS_HIDDEN);
+    E_CHECK(!e_logic_live(e, DATA_ENT_FEATURES_ZONE_GOAL));
+}

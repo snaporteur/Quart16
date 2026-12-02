@@ -358,6 +358,8 @@ impl<'a> Pass<'a> {
                 }
             }
             "group" => i32::from(self.group(text()?)?),
+            // Empty, in a key: none (-1).
+            "entity" if others.is_some() && text()?.is_empty() => -1,
             "entity" => {
                 let found = self.find(text()?, scene)?;
                 if found.len() != 1 {

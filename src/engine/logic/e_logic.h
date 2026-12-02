@@ -95,13 +95,27 @@ int e_logic_init(e_engine *e, const e_logic_config *cfg);
 void e_logic_start(e_engine *e);
 
 /*
- * One frame, after everything moved: the touched zones, the timers, the sets,
+ * One frame, after everything moved: the touched zones (those whose filter
+ * lets the activator in, e_logic_set_activator), the timers, the sets,
  * the delays, the states' clocks, then the messages that are due. `player` is
  * the point that touches the zones (e.g. 1 m above the feet), NULL: the zones
  * are left as they are. dt = 0 only delivers what is already due (while a
  * cutscene has the screen).
  */
 void e_logic_update(e_engine *e, e_fx dt, const e_vec3 *player);
+
+/* What the key `activator` of trigger_multiple and trigger_once accepts (the
+ * enum `activator` of the engine's classes.json): the player in any way, on
+ * foot only, or driving a vehicle. Their key `vehicle` (an entity, a
+ * vehicle_spawner; -1: any) also requires the vehicle that spawner made. */
+enum { E_ACTIVATOR_PLAYER = 0, E_ACTIVATOR_ON_FOOT = 1, E_ACTIVATOR_IN_VEHICLE = 2 };
+
+/* How the player touches the zones from the next e_logic_update on: on foot
+ * (in_vehicle 0) or driving; `vehicle_ent` is the entity that spawned the
+ * vehicle it drives, -1 for none (on foot, or a car of the traffic). The game
+ * calls it every frame before e_logic_update (g_logic.c, with
+ * e_play_vehicle_owner); until then the player is on foot. */
+void e_logic_set_activator(e_engine *e, int in_vehicle, int vehicle_ent);
 
 /* After e_set_scene: entities flagged `reset` start again, the others keep their
  * state, and the zones the player arrives in are not triggered. */

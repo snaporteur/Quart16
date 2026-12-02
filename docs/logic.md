@@ -42,7 +42,10 @@ enums of `e_assets.h`, and the code. The generated data asserts that they match.
 
 `e_logic_update(e, dt, &player)`, after everything moved:
 
-1. the zones the player is in: touch, inside, untouch (the player only: one zone query);
+1. the zones the player is in: touch, inside, untouch (the player only: one zone query, from the
+   player's car while it drives). A `trigger_multiple` or `trigger_once` may ask for the player on
+   foot or driving (`activator`), or driving the car of one `vehicle_spawner` (`vehicle`): the game
+   tells the logic how the player is before the update (`e_play_set_activator`);
 2. timers, of every scene; the sets' own update (spawners);
 3. delays count down; the states' `after` rules;
 4. the messages that are due, the oldest first.
@@ -93,6 +96,14 @@ for one test per instance or volume; `e_instance` and `e_volume` did not grow. W
 `E_MAX_ENTS` 512, `E_MAX_ENT_VALUES` 128, `E_MAX_ONCE` 1 024, `E_MAX_GROUPS` 64, `E_MAX_GS_VARS` 64,
 `E_MAX_GS_FLAGS` 64, `E_MAX_GS_RESULTS` 256, 4 stacks of 4 gamestates (`core/e_config.h`, checked by
 the compiler). Scenery is not counted.
+
+## Showing where to go
+
+A **marker** is a `prop_dynamic` on the demo's object `marker` (a bright unlit ring 3 m wide, no
+collision): placed with `"hidden": true`, a gamestate sends it `Show` with the objective and `Hide`
+when it is reached. To ask for a car somewhere, put a `trigger_once` with `"vehicle": "<spawner>"`
+(or `"activator": "in_vehicle"` for any car) on the same spot; its `OnTrigger` hides the marker and
+tells the gamestate (`test_features`, `zones_can_ask_for_the_player_on_foot_or_driving`).
 
 ## Doors
 

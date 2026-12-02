@@ -44,6 +44,26 @@
       "keys": { "radius": 2 },
       "outputs": [ { "on": "OnTaken", "target": "taken", "input": "Add", "param": 1000 } ] },
     { "id": "item_high", "class": "item_pickup", "object": "impact", "pos": [4, 3, 20] },
-    { "id": "item_off", "class": "item_pickup", "object": "impact", "pos": [28, 0.5, 4], "disabled": true }
+    { "id": "item_off", "class": "item_pickup", "object": "impact", "pos": [28, 0.5, 4], "disabled": true },
+
+    { "id": "walked", "class": "math_counter" },
+    { "id": "drove", "class": "math_counter" },
+    { "id": "brought", "class": "math_counter" },
+    { "id": "car_a", "class": "vehicle_spawner", "pos": [4, 0, 4], "yaw": 90,
+      "keys": { "type": "car", "auto": false } },
+    { "id": "car_b", "class": "vehicle_spawner", "pos": [4, 0, 12], "yaw": 90,
+      "keys": { "type": "car", "auto": false } },
+    { "id": "goal", "class": "prop_dynamic", "object": "impact", "pos": [28, 1, 16],
+      "keys": { "hidden": true, "solid": false } },
+    { "id": "zone_walk", "class": "trigger_multiple", "pos": [28, 0, 16],
+      "keys": { "activator": "on_foot" }, "zone": { "base": [[-2, -2], [2, -2], [2, 2], [-2, 2]], "bottom": -1, "top": 3 },
+      "outputs": [ { "on": "OnStartTouch", "target": "walked", "input": "Add", "param": 1 } ] },
+    { "id": "zone_drive", "class": "trigger_multiple", "pos": [28, 0, 16],
+      "keys": { "activator": "in_vehicle" }, "zone": { "base": [[-2, -2], [2, -2], [2, 2], [-2, 2]], "bottom": -1, "top": 3 },
+      "outputs": [ { "on": "OnStartTouch", "target": "drove", "input": "Add", "param": 1 } ] },
+    { "id": "zone_goal", "class": "trigger_once", "pos": [28, 0, 16],
+      "keys": { "vehicle": "car_a" }, "zone": { "base": [[-2, -2], [2, -2], [2, 2], [-2, 2]], "bottom": -1, "top": 3 },
+      "outputs": [ { "on": "OnTrigger", "target": "brought", "input": "Add", "param": 1 },
+                   { "on": "OnTrigger", "target": "goal", "input": "Hide" } ] }
   ]
 }

@@ -1288,6 +1288,30 @@ fn weapons_are_a_pool_with_profiles() {
 }
 
 #[test]
+fn triggers_may_ask_for_a_driver() {
+    let trigger = |keys: Value| {
+        sample_edited("scenes/test.scene.json", move |s| {
+            s["entities"].as_array_mut().unwrap().push(json!({
+                "id": "t", "class": "trigger_once", "pos": [31, 0, 24], "keys": keys,
+                "zone": { "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]], "bottom": 0, "top": 2 } }));
+        })
+    };
+    let keys = |c: Compiled| c.game.logic.keys;
+    let (plain, driver) = (
+        keys(trigger(json!({})).unwrap()),
+        keys(trigger(json!({ "activator": "in_vehicle" })).unwrap()),
+    );
+    assert_eq!(plain.len(), driver.len());
+    let differ: Vec<_> = plain.iter().zip(&driver).filter(|k| k.0 != k.1).collect();
+    assert_eq!(differ, [(&0, &2)], "activator 2, vehicle -1 in both");
+    assert!(plain.contains(&-1));
+    let e = error(trigger(json!({ "activator": "boat" })));
+    assert!(e.contains("does not exist"), "{e}");
+    let e = error(trigger(json!({ "vehicle": "nobody" })));
+    assert!(e.contains("no entity"), "{e}");
+}
+
+#[test]
 fn a_spawner_may_choose_an_object_of_its_pool() {
     let spawner = |class: &str, ty: &str, object: &str| {
         let (class, ty, object) = (class.to_string(), ty.to_string(), object.to_string());

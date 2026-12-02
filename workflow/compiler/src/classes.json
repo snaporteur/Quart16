@@ -1,4 +1,7 @@
 {
+  "enums": {
+    "activator": ["player", "on_foot", "in_vehicle"]
+  },
   "base": {
     "inputs": { "Enable": "none", "Disable": "none", "Toggle": "none", "Kill": "none",
                 "FireUser1": "int?", "FireUser2": "int?", "FireUser3": "int?", "FireUser4": "int?" },
@@ -32,9 +35,13 @@
       "inputs": { "Load": "none", "Unload": "none" },
       "outputs": { "OnLoaded": "none", "OnUnloaded": "none" } },
     { "name": "trigger_multiple", "value": true, "zone": true,
-      "keys": { "wait": { "type": "fixed", "default": 0 } },
+      "keys": { "activator": { "type": "enum:activator", "default": "player" },
+                "vehicle": { "type": "entity", "default": "" },
+                "wait": { "type": "fixed", "default": 0 } },
       "outputs": { "OnTrigger": "none", "OnStartTouch": "none", "OnEndTouch": "none" } },
     { "name": "trigger_once", "zone": true,
+      "keys": { "activator": { "type": "enum:activator", "default": "player" },
+                "vehicle": { "type": "entity", "default": "" } },
       "outputs": { "OnTrigger": "none", "OnStartTouch": "none" } },
     { "name": "func_button", "zone": true,
       "keys": { "once": { "type": "bool", "default": false } },

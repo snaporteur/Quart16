@@ -45,6 +45,9 @@ typedef struct e_logic {
     uint16_t nqueue;
     uint8_t  ntouched;
     uint8_t  settle;     /* 1: the next touched zones are not triggered */
+    uint8_t  act_in_vehicle;  /* e_logic_set_activator */
+    uint8_t  pad;
+    int16_t  act_vehicle;     /* spawner of the vehicle driven, -1: none */
     uint16_t touched[E_LOGIC_TOUCHED];
     uint32_t groups[(E_MAX_GROUPS + 31) / 32];
     uint32_t flags[(E_MAX_GS_FLAGS + 31) / 32];

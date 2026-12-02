@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 20u
+#define E_ASSETS_VERSION 21u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -831,7 +831,8 @@ enum { E_KEY_TIMER_SECONDS = 0, E_KEY_TIMER_REPEAT, E_KEY_TIMER_START_ON };
 enum { E_KEY_COUNTER_INITIAL = 0, E_KEY_COUNTER_MIN, E_KEY_COUNTER_MAX };
 enum { E_KEY_BRANCH_INITIAL = 0 };
 enum { E_KEY_LOADGROUP_GROUP = 0 };
-enum { E_KEY_TRIGGER_WAIT = 0 };
+enum { E_KEY_TRIGGER_ACTIVATOR = 0, E_KEY_TRIGGER_VEHICLE, E_KEY_TRIGGER_WAIT };
+/* trigger_once has the first two only. */
 enum { E_KEY_BUTTON_ONCE = 0 };
 enum { E_KEY_PROP_HIDDEN = 0, E_KEY_PROP_SOLID };
 enum { E_KEY_NPC_TYPE = 0, E_KEY_NPC_AUTO, E_KEY_NPC_AI, E_KEY_NPC_RUN,
