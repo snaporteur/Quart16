@@ -6,9 +6,9 @@ tinyengine draws a third-person 3D world on a Casio Graph 90+E or a NumWorks N01
 buildings, pedestrians, traffic and cars you can drive. It does all of this in fixed point (the
 Casio has no FPU), in less than 200 KB of RAM, with every asset read straight from flash.
 
-Games live in `projects/`, each in its own git repository, and are made with the editor. Without
-one, the build plays the engine's test project: a small city with a player on foot, cars to steal,
-pedestrians, a pistol to pick up and a wanted level.
+It ships with **TinyCity**, an example game in `projects/TinyCity/`: a small city with a player on
+foot, cars to steal, pedestrians, a pistol to pick up and a wanted level. Your own games live next
+to it in `projects/`, each in its own git repository, and are made with the editor.
 
 > **Made with AI.** Most of the engine, its tools and its documentation were written by an AI
 > (Anthropic's Claude), directed and reviewed by the project's owner. The owner supports the use
@@ -55,7 +55,7 @@ and Rust from <https://rustup.rs>. Then build, test and play:
 cmake --preset desktop
 cmake --build --preset desktop
 ctest --preset desktop
-./build/desktop/tinyengine          # or build/desktop/<name> with a game in projects/
+./build/desktop/TinyCity
 ```
 
 ### Controls
@@ -92,7 +92,7 @@ outputs are in [docs/build.md](docs/build.md).
 
 1. **Create it** in the editor with **File > New project**, in an empty folder of `projects/`
    (for example `projects/MyGame`). Make it a git repository of its own: the engine's repository
-   ignores `projects/` ([projects/README.md](projects/README.md)).
+   ignores every game but TinyCity ([projects/README.md](projects/README.md)).
 
    ```bash
    cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor
@@ -113,7 +113,7 @@ outputs are in [docs/build.md](docs/build.md).
 src/engine/   the engine: public API (e_engine.h), data contract (e_assets.h),
               core/ render/ world/ logic/ ui/ play/
 src/game/     the game's rules in C: tuning, controls, weapons, HUD, police
-projects/     the games, one git repository each, not tracked here
+projects/     the games: TinyCity, the example, tracked here; yours, one git repository each
 main*.c       one front-end per platform
 platform/     platform code, the NumWorks emulator and host build
 workflow/     host tools in Rust: asset compiler, source formats, editor
@@ -144,6 +144,11 @@ not been measured on one yet: see [roadmap.md](roadmap.md).
 
 ## License
 
-tinyengine is free software under the [GNU General Public License v3.0](LICENSE): you may use,
-study, share and modify it, and anything you distribute that is built on it must be under the same
-license, with its source.
+tinyengine is free software under the [GNU General Public License v3.0](LICENSE), with a
+[game exception](LICENSE-EXCEPTION.md):
+
+- **The engine** (engine, front-ends, platform code, build and tools) stays free: anyone who
+  distributes it, modified or not, must do so under the GPLv3, with its source.
+- **Your game** (its assets in `projects/<game>/` and its own C code in `src/game/`) is yours: you
+  may distribute a game built on tinyengine under any license, commercial or closed, as long as
+  you keep the engine's part under the GPLv3 and say that the game uses tinyengine.
