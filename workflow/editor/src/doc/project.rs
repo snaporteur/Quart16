@@ -308,11 +308,14 @@ mod tests {
             let l = p.assets.iter().filter(|a| a.kind == k);
             l.map(|a| a.name.as_str()).collect::<Vec<_>>()
         };
-        assert_eq!(of(AssetKind::Scene), ["bends", "city", "test", "test_room", "title"]);
-        let main = ["main", "story"];
+        assert_eq!(
+            of(AssetKind::Scene),
+            ["bends", "city", "features", "test", "test_room", "title"]
+        );
+        let main = ["main", "story", "wanted"];
         assert_eq!(of(AssetKind::Gamestate), main, "the others are run by these");
         assert_eq!(of(AssetKind::Panel), ["hud", "title"]);
-        assert_eq!(of(AssetKind::Object).len(), 15);
+        assert_eq!(of(AssetKind::Object).len(), 16);
         assert_eq!(of(AssetKind::Texture), ["road", "sidewalk"]);
         assert_eq!(of(AssetKind::Material).len(), 24);
         assert_eq!(p.materials.len(), 24);

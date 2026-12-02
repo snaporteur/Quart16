@@ -1070,6 +1070,30 @@ mod tests {
         assert!(d.editor.popup.is_some(), "the type of actor is missing");
     }
 
+    /// The classes of the engine added with the police and the doors come through the class
+    /// list: an object becomes a door or an item, and what is saved compiles.
+    #[test]
+    fn a_door_and_an_item_are_made_of_objects() {
+        let mut d = Driver::map();
+        d.select(&["building_a_001"]);
+        d.shortcut('\n', false);
+        d.form().set("func_door_rotating", "gate");
+        d.press("OK");
+        let s = d.scene();
+        let i = mapdoc::entity(&s, "building_a_001").unwrap();
+        assert_eq!(i.class.as_deref(), Some("func_door_rotating"));
+        d.select(&["ramp_001"]);
+        d.shortcut('\n', false);
+        d.form().set("item_pickup", "bonus");
+        d.press("OK");
+        let s = d.scene();
+        let i = mapdoc::entity(&s, "ramp_001").unwrap();
+        assert_eq!(i.class.as_deref(), Some("item_pickup"));
+        d.shortcut('s', false);
+        d.settle();
+        assert!(d.mark("problem 0").is_none(), "what was saved compiles");
+    }
+
     #[test]
     fn an_identifier_follows_the_object_only_when_it_was_generated() {
         let mut d = Driver::map();
@@ -2518,7 +2542,10 @@ mod tests {
         d.press("Every scene");
         assert_eq!(file(&d).scenes, None);
         d.press("Every scene");
-        assert_eq!(file(&d).scenes.unwrap(), ["bends", "city", "test", "test_room", "title"]);
+        assert_eq!(
+            file(&d).scenes.unwrap(),
+            ["bends", "city", "features", "test", "test_room", "title"]
+        );
         d.press("box city");
         assert!(file(&d).scenes.unwrap().contains(&"city".into()), "the start scene stays");
         d.press("box bends");
@@ -2592,11 +2619,11 @@ mod tests {
         d.press("car edit 0");
         assert_eq!(d.active().title, "sedan.vehicle");
         assert!(!d.active().history.can_undo(), "looking changes nothing");
-        d.editor.dialog = Some(Dialog::New(kind, "truck".into()));
+        d.editor.dialog = Some(Dialog::New(kind, "van".into()));
         d.settle();
         d.press("Create");
         d.settle();
-        assert_eq!(d.active().title, "truck.vehicle");
+        assert_eq!(d.active().title, "van.vehicle");
         let at = d.find_button("field max_speed");
         d.drag(MouseButton::Left, at, Vec2::ZERO);
         d.key(Key::End);

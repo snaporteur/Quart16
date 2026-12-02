@@ -75,7 +75,7 @@ Open design questions:
 
 | Limit | Detail |
 |---|---|
-| NumWorks RAM | 5 380 B free of 149 080 |
+| NumWorks RAM | 5 360 B free of 149 080 |
 | Draw distance | at most 26.18 m with the 3×3 chunk window, 52.4 m in the far view (5×5) ([guide](docs/guide.md#draw-distance)) |
 | Visibility sets | little gain on the demo city: 3.76 chunks drawn on average instead of 4.00 on random cameras (`test_city`) |
 | Vehicle types | `half_l` ≤ 5 × `probe_half` (a bus of 11 m with probes of 1.2 m); at most 40 m/s |
