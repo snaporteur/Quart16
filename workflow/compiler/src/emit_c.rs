@@ -55,12 +55,12 @@ use std::fmt::Write as _;
 
 use crate::ir::IrGame;
 
-pub use self::header::emit_data_h;
+pub use self::header::{data_hash, emit_data_h, emit_data_h_with};
 pub use self::layout::TARGET_PTR_SIZE;
 pub use self::sizes::{Sizes, mesh_bytes, roads_bytes, sizes};
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 20;
+pub const ASSETS_VERSION: u32 = 21;
 /// How `data.h` includes `e_assets.h` (its directory is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 

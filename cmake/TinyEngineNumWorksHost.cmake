@@ -40,6 +40,7 @@ macro(e_platform_targets)
         set_target_properties(numworks_host PROPERTIES OUTPUT_NAME tinyengine_sim)
         target_include_directories(numworks_host PRIVATE
             "${PROJECT_SOURCE_DIR}/platform/common"
+            "${PROJECT_SOURCE_DIR}/platform/numworks"
             "${PROJECT_SOURCE_DIR}/platform/numworks/sim")
         target_link_libraries(numworks_host PRIVATE tinyengine_game tinyengine_core
             ${raylib_target} m)

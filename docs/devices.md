@@ -30,8 +30,9 @@ Setup, key maps and overlays are described in
 
 ## Engine contract used by both
 
-- Both define the platform hooks `e_platform_time_us()` and `e_assert_fail()` (the Casio in
-  `platform/casio/casio_platform.c`), which replace the weak defaults of
+- Both define the platform hooks `e_platform_time_us()`, `e_assert_fail()` and the saved game's
+  `e_platform_save_write()` / `_read()` (the Casio in `platform/casio/casio_platform.c`, the
+  NumWorks through `platform/numworks/nw_storage.h`), which replace the weak defaults of
   `src/engine/core/e_hooks.c`. A failed assertion shows the expression, file and line full
   screen and stops.
 - Both link the objects of the engine, the game and the front-end directly (no archive), so
@@ -92,3 +93,36 @@ NumWorks:
 4. Speed: standing still at the spawn point, note the overlay (fps and engine ms), then do the
    same in the emulator and calibrate its model
    ([platform README](../platform/numworks/README.md#how-close-to-the-calculator)).
+
+### Saving on the calculators (never run)
+
+The saved game ([logic](logic.md#saving)) goes, on the NumWorks, into a record `tinyengine.sav`
+of Epsilon's storage, the memory that holds the Python scripts, written by
+`platform/numworks/storage/nw_storage.c` (the official EADK has no write API; the format comes
+from the community library NumWorks Extapp Storage). **It has never run on a calculator**: a
+mistake there can damage the scripts. On the Casio it is the file `TESAVE.dat` of the storage
+memory, written with BFile (`platform/casio/casio_platform.c`): built, never run.
+
+NumWorks, in this order:
+
+1. **Back up the Python scripts** (my.numworks.com, or copy them by hand) before anything else.
+2. Note the scripts that are there and the free memory the Python app shows.
+3. Start the app, play, save (SELECT, "Sauver"). The game must go on without a freeze.
+4. Leave the app (Home). The Python app still lists the same scripts, which open and run; note
+   whether `tinyengine.sav` shows anywhere in Epsilon (it should not: it is not a `.py`).
+5. Start the app: the title shows "Continuer"; take it: the scene, the place, the health and the
+   weapons are those of the save.
+6. Save again somewhere else, power off and on, start the app, "Continuer": the second place.
+7. Reset the calculator (the button at the back): Epsilon starts, the scripts are as before the
+   reset would leave them (a reset may clear the storage: then the save is gone too, which is
+   expected); the app starts and shows no "Continuer" when the save is gone.
+8. If anything is wrong (a script damaged, Epsilon asks to reset its memory): stop, restore the
+   scripts, and report what was seen; the app then saves nothing until the code is fixed.
+
+Casio:
+
+1. Save, leave with EXIT, start again: "Continuer" is there and takes the game back.
+2. The storage memory (LINK or USB) holds `TESAVE.dat`, about 2 KB; delete it: no "Continuer".
+
+The N0120 emulator has no storage: "Continuer" never shows there and "Sauver" fails cleanly
+(OnSaveFailed).

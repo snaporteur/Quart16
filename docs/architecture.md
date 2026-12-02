@@ -46,8 +46,9 @@ The screen is 320×222 RGB565 on every target, with a view depth limit of 26 m.
 
 A front-end does five things in a loop: read the keys into an `e_input` (held and newly
 pressed buttons), measure the frame time, call `e_update`, call `e_render` or `e_render_to`,
-and show the result. It also provides the two platform hooks, `e_platform_time_us` (statistics)
-and `e_assert_fail` (debug builds); weak defaults are in `src/engine/core/e_hooks.c`.
+and show the result. It also provides the platform hooks, `e_platform_time_us` (statistics),
+`e_assert_fail` (debug builds) and `e_platform_save_write` / `_read` (the saved game,
+`core/e_save.h`); weak defaults are in `src/engine/core/e_hooks.c`.
 
 | | Desktop | NumWorks | Casio |
 |---|---|---|---|
@@ -64,7 +65,7 @@ C99, one public entry header, `e_engine.h`. Directories depend downwards:
 
 | Directory | Holds | Uses |
 |---|---|---|
-| `core/` | `e_types.h`, `e_config.h` (every limit), `e_math.*`, `e_memory.*`, `e_hooks.c` | nothing else |
+| `core/` | `e_types.h`, `e_config.h` (every limit), `e_math.*`, `e_memory.*`, `e_hooks.c`, `e_save.*` (the blob of a saved game) | nothing else |
 | `e_assets.h` | the data contract with the compiler (`E_ASSETS_VERSION`) | `core/` |
 | `world/` | `e_world*` (cells, volumes, movement, raycast), `e_roads.*` | data, `core/` |
 | `render/` | `e_rendering*`, `e_render_*`, `e_raster*`, `e_camera.*`, `e_text.*`, `e_anim.*` | `world/`, data, `core/` |

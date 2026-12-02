@@ -13,6 +13,7 @@
 #include <eadk.h>
 
 #include "nwemu.h"
+#include "nw_storage.h"
 
 #define MAILBOX ((volatile nw_mailbox *)NW_MAILBOX)
 
@@ -110,6 +111,26 @@ uint32_t eadk_random(void)
 {
     call(NW_OP_RANDOM, 0, 0, 0, 0, 0);
     return MAILBOX->ret[0];
+}
+
+/* ------------------------------------------------------------------------- */
+/* Storage: the emulated calculator has none                                 */
+/* ------------------------------------------------------------------------- */
+
+int32_t nw_storage_read(const char *name, void *buf, uint32_t max)
+{
+    (void)name;
+    (void)buf;
+    (void)max;
+    return -1;
+}
+
+int nw_storage_write(const char *name, const void *bytes, uint32_t len)
+{
+    (void)name;
+    (void)bytes;
+    (void)len;
+    return 0;
 }
 
 /* ------------------------------------------------------------------------- */

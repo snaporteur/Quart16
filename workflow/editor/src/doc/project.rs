@@ -41,7 +41,7 @@ pub enum AssetKind {
 }
 
 impl AssetKind {
-    pub const ALL: [AssetKind; 10] = [
+    pub const ALL: [AssetKind; 11] = [
         AssetKind::Scene,
         AssetKind::Object,
         AssetKind::Material,
@@ -50,6 +50,7 @@ impl AssetKind {
         AssetKind::Cutscene,
         AssetKind::Profile(ProfileKind::Vehicle),
         AssetKind::Profile(ProfileKind::Actor),
+        AssetKind::Profile(ProfileKind::Weapon),
         AssetKind::Panel,
         AssetKind::Image,
     ];
@@ -64,6 +65,7 @@ impl AssetKind {
             AssetKind::Cutscene => "cutscene",
             AssetKind::Profile(ProfileKind::Vehicle) => "vehicle profile",
             AssetKind::Profile(ProfileKind::Actor) => "actor profile",
+            AssetKind::Profile(ProfileKind::Weapon) => "weapon profile",
             AssetKind::Panel => "panel",
             AssetKind::Image => "image",
             AssetKind::Button => "button",

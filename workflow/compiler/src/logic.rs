@@ -340,7 +340,26 @@ impl<'a> Pass<'a> {
                     i as i32 + 1
                 }
             },
+            // 1 + its place in the pool of that role; empty: 0.
+            _ if ty.starts_with("pool:") => {
+                let role = &ty["pool:".len()..];
+                let pool = self.inp.pools.iter().find(|p| p.name == role);
+                let pool =
+                    pool.with_context(|| format!("{role:?} is not a pool of classes.json"))?;
+                match text()? {
+                    "" => 0,
+                    name => {
+                        let i = pool.items.iter().position(|i| i.object == name);
+                        i.with_context(|| {
+                            format!("{name:?} is not an object of the pool {role:?}")
+                        })? as i32
+                            + 1
+                    }
+                }
+            }
             "group" => i32::from(self.group(text()?)?),
+            // Empty, in a key: none (-1).
+            "entity" if others.is_some() && text()?.is_empty() => -1,
             "entity" => {
                 let found = self.find(text()?, scene)?;
                 if found.len() != 1 {

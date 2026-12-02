@@ -232,7 +232,23 @@ E_TEST(defs_are_sane)
         E_CHECK(d->range > 0 && d->range <= E_FX(26));
         E_CHECK(d->aim_cone > 0 && d->aim_cone < E_ANGLE_QUARTER);
         E_CHECK(d->max_ammo >= G_WPN_START_RIFLE_AMMO || w == G_WPN_PISTOL);
+        E_CHECK(d->impact == DATA_OBJECT_IMPACT && d->text >= 0);
     }
+    /* The pool of tests/assets: the pistol, then the rifle, with the numbers the
+     * weapons had in C (period in 1/64 s). */
+    E_CHECK_EQ_INT(g_weapon_count(), G_WPN_COUNT - 1);
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_PISTOL)->prefab, DATA_PREFAB_PISTOL);
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_RIFLE)->prefab, DATA_PREFAB_RIFLE);
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_PISTOL)->period, 26);
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_RIFLE)->period, 8);
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_RIFLE)->max_ammo, 300);
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_PISTOL)->range, E_FX(20));
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_RIFLE)->aim_cone, E_ANGLE_DEG(12));
+    E_CHECK_EQ_INT(g_weapon_get_def(G_WPN_PISTOL)->text, DATA_TEXT_WEAPON_PISTOL);
+    E_CHECK_EQ_INT(g_weapon_of_prefab(DATA_PREFAB_RIFLE), G_WPN_RIFLE);
+    E_CHECK_EQ_INT(g_weapon_of_prefab(DATA_OBJECT_POLICE_WEAPON), G_WPN_PISTOL);
+    E_CHECK_EQ_INT(g_weapon_of_prefab(DATA_PREFAB_CAR), G_WPN_NONE);
+    E_CHECK_EQ_INT(g_weapon_of_prefab(E_NO_PREFAB), G_WPN_NONE);
     /* 4 pistol hits kill a fresh character, 3 do not. */
     E_CHECK(4 * g_weapon_get_def(G_WPN_PISTOL)->damage >= G_CHAR_MAX_HEALTH);
     E_CHECK(3 * g_weapon_get_def(G_WPN_PISTOL)->damage < G_CHAR_MAX_HEALTH);

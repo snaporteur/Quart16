@@ -19,15 +19,18 @@ typedef struct g_police_level {
     uint16_t heat;      /* from this heat on */
     uint8_t  officers;  /* at once, drivers included */
     uint8_t  cars;      /* of them, how many may be at the wheel */
-    uint8_t  weapon;    /* G_WPN_* */
     uint8_t  ammo;
+    uint16_t weapon;    /* the object of a role, a weapon of the pool (g_weapon_of_prefab) */
 } g_police_level;
 
+/* The weapons are the roles `police_weapon` and `police_heavy_weapon` of
+ * project.json: objects of the pool `weapon`; without one, the officers come
+ * unarmed. */
 static const g_police_level g_police_levels[G_POLICE_MAX_LEVEL + 1] = {
-    { 0, 0, 0, G_WPN_NONE, 0 },
-    { 60, 1, 0, G_WPN_PISTOL, 120 },
-    { 150, 2, 1, G_WPN_PISTOL, 120 },
-    { 250, 2, 1, G_WPN_RIFLE, 250 },
+    { 0, 0, 0, 0, E_NO_PREFAB },
+    { 60, 1, 0, 120, DATA_OBJECT_POLICE_WEAPON },
+    { 150, 2, 1, 120, DATA_OBJECT_POLICE_WEAPON },
+    { 250, 2, 1, 250, DATA_OBJECT_POLICE_HEAVY_WEAPON },
 };
 
 #define G_POL_MAX_HEAT 300
@@ -184,7 +187,7 @@ static void g_pol_round(e_engine *e, const e_actor *p)
     for (k = 0; cars < l->cars && i < 0 && k < G_POL_CAR_TRIES; k++) i = g_pol_bring(e, 1);
     if (i < 0) i = g_pol_bring(e, 0);
     if (i >= 0) {
-        g_weapon_give(i, l->weapon, l->ammo);
+        g_weapon_give(i, g_weapon_of_prefab(l->weapon), l->ammo);
         (void)e_ai_order(e, i, E_AI_ORDER_ATTACK, 0, 0, g_player_index(), 0);
     }
 }

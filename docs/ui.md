@@ -44,7 +44,12 @@ The project starts in the scene `title`, which is empty. Its gamestate `main` sh
 runs `story`, which changes scene (`point_changescene`), plays the intro (`point_cutscene`) and stays
 in the city. A run that starts in another scene (Run map, tests, TinyBench) has no title and no intro.
 `ui/hud` is an overlay shown from the start; `ui/weapons` opens with SELECT and sends `SelectWeapon`
-or `ToggleFarView` (the 52 m view) to the player. The stars of the HUD show the ui value `wanted`. Respawn is still C (`game.c`).
+(the number of a weapon in its pool, 0 bare hands) or `ToggleFarView` (the 52 m view) to the player.
+It lists the pool `weapon` with one button per slot: `{@weapon_name_<k>} {weapon_ammo_<k>}`, shown
+while the player holds rounds of weapon k (8 slots, `G_MAX_WEAPONS`); a new weapon needs no edit.
+The HUD writes the weapon in hand with `{@weapon_name} {ammo}`. The weapon menu's "Sauver" sends
+`SaveGame`; the title's "Continuer", shown while the ui value `save` is 1, sends `LoadGame`: the
+loaded game has no menu open ([logic](logic.md#saving)). The stars of the HUD show the ui value `wanted`. Respawn is still C (`game.c`).
 
 ## A frame
 

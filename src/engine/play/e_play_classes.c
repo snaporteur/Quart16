@@ -49,6 +49,18 @@ static int owner_of(e_engine *e, int cls, int index)
     return -1;
 }
 
+int e_play_vehicle_owner(e_engine *e, int vehicle)
+{
+    return e_logic_get_data(e) != NULL ? owner_of(e, E_CLASS_VEHICLE_SPAWNER, vehicle) : -1;
+}
+
+void e_play_set_activator(e_engine *e)
+{
+    const e_actor *p = e_actor_player(e);
+    int v = p != NULL && (p->flags & E_ACTOR_IN_VEHICLE) ? (int)p->vehicle : -1;
+    e_logic_set_activator(e, v >= 0, e_play_vehicle_owner(e, v));
+}
+
 /* Doors look at who is this near to them; this much room is kept around bodies. */
 #define DOOR_NEAR   E_FX(16)
 #define DOOR_MARGIN E_FX_FRAC(1, 16)

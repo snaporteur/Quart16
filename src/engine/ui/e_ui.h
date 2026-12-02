@@ -73,4 +73,8 @@ int e_ui_focus(e_engine *e);
 /* Back to the panels that are there from the start, every value 0 (a new game). */
 void e_ui_reset(e_engine *e);
 
+/* The panels' part of a saved game (e_save.h): the overlays shown. A loaded
+ * game has no menu open. 4 bytes. */
+extern const e_save_part e_ui_save_part;
+
 #endif /* E_UI_H */

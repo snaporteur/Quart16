@@ -59,13 +59,17 @@ static int g_lg_input(e_engine *e, int ent, const e_ent_msg *m)
             g_police_set_wanted((int)m->param);
             return 1;
         }
+        if (m->input == DATA_IN_SAVE_GAME || m->input == DATA_IN_LOAD_GAME) {
+            g_save_ask(m->input == DATA_IN_LOAD_GAME);
+            return 1;
+        }
         if (m->input == DATA_IN_TOGGLE_FAR_VIEW) {
             (void)e_set_far_view(e, e_far_view(e) == 0);
             return 1;
         }
         if (m->input != DATA_IN_GIVE_AMMO) return 0;
         if (m->param > 0) {
-            g_weapon_give(g_player_index(), G_WPN_PISTOL,
+            g_weapon_give(g_player_index(), 1,   /* the first weapon of the pool */
                           m->param > 999 ? 999 : (int)m->param);
         }
         return 1;
@@ -173,6 +177,26 @@ void g_logic_init(e_engine *e)
     (void)e_logic_init(e, &g_lg_config);
 }
 
+void g_logic_snapshot(e_fx pos[3], e_angle *yaw, int *scene)
+{
+    pos[0] = g_lg.snap.x;
+    pos[1] = g_lg.snap.y;
+    pos[2] = g_lg.snap.z;
+    *yaw = g_lg.snap_yaw;
+    *scene = g_lg.snap_scene;
+}
+
+void g_logic_loaded(const e_fx snap[3], e_angle snap_yaw, int snap_scene)
+{
+    g_lg.snap = e_v3(snap[0], snap[1], snap[2]);
+    g_lg.snap_yaw = snap_yaw;
+    g_lg.snap_scene = (uint8_t)snap_scene;
+    g_lg.place_set = 0;
+    g_lg.cutscene = -1;
+    g_lg.change = -1;
+    g_lg.text = -1;
+}
+
 void g_logic_on_event(e_engine *e, const e_play_event *ev)
 {
     if (ev->kind == E_PLAY_PICKUP_TAKEN) {
@@ -188,6 +212,7 @@ void g_logic_start(e_engine *e)
 void g_logic_update(e_engine *e, e_fx dt)
 {
     e_vec3 p = g_lg_probe(e);
+    e_play_set_activator(e);
     e_logic_update(e, dt, &p);
     if (g_lg.place_set) {
         g_lg.place_set = 0;

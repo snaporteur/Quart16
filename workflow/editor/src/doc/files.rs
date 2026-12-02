@@ -611,6 +611,9 @@ mod tests {
             (AssetKind::Material, "lamp_light", "lamp_lightx"),
             (AssetKind::Profile(ProfileKind::Vehicle), "sedan", "sedanx"),
             (AssetKind::Profile(ProfileKind::Actor), "walker", "walkerx"),
+            (AssetKind::Profile(ProfileKind::Weapon), "rifle", "riflex"),
+            (AssetKind::Text, "weapon_rifle", "weapon_riflex"),
+            (AssetKind::Object, "rifle", "riflex"),
             (AssetKind::Panel, "title", "titlex"),
             (AssetKind::Button, "title/play", "playx"),
             (AssetKind::Text, "hud_health", "hud_healthx"),
@@ -680,6 +683,7 @@ mod tests {
             (AssetKind::Panel, "fresh"),
             (AssetKind::Profile(ProfileKind::Vehicle), "fresh"),
             (AssetKind::Profile(ProfileKind::Actor), "fresh"),
+            (AssetKind::Profile(ProfileKind::Weapon), "fresh"),
         ] {
             create(&p, &asset(kind, name), "grass").unwrap();
             assert!(create(&p, &asset(kind, name), "grass").is_err());

@@ -11,7 +11,9 @@ Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)
   are shut and never move, so nothing can stand on a moving object.
 - **Triggers touched by others than the player**: one zone query per tracked actor and frame.
 - **Content in the city**: it has no entity yet; the demo of the module is the small test project.
-- **Saving**: the state is one block without pointers but to flash; no platform code stores it.
+- **Saving, what is left**: the calculators' storage has never run
+  ([devices](docs/devices.md#saving-on-the-calculators-never-run)); one save only, no slots; the
+  cars, the people and the police are not saved; a game data change refuses the old saves.
 
 ## Editor
 
@@ -27,9 +29,10 @@ Known limits of the editor:
 
 ## Types in JSON
 
-The cars and the pedestrians have profiles ([formats §3.2](docs/formats.md#32-profile-files)). Still in C
-(`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations; and the
-weapons (`g_weapon.c`). Not done: pools per scene or zone, pools of weapons.
+The cars, the pedestrians and the weapons have profiles ([formats §3.2](docs/formats.md#32-profile-files)).
+Still in C (`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations;
+the police levels (`g_police.c`, their weapons are roles). Not done: pools per scene or zone; the
+weapon menu has a slot per weapon (8), it does not grow with the pool.
 
 ## Measurements on the calculators
 

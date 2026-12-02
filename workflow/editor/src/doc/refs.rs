@@ -61,6 +61,7 @@ fn typed(ty: &str, v: &mut Value, f: Visit) {
         ("object", v) => value(K::Object, v, f),
         // Empty: none is chosen.
         ("pool_object", v) if v.as_str() != Some("") => value(K::Object, v, f),
+        (t, v) if t.starts_with("pool:") && v.as_str() != Some("") => value(K::Object, v, f),
         ("text", v) => value(K::Text, v, f),
         ("cutscene", v) => value(K::Cutscene, v, f),
         ("entity" | "group", Value::String(s)) => target(s, f),
@@ -73,8 +74,9 @@ fn typed(ty: &str, v: &mut Value, f: Visit) {
 fn param(input: &str, v: &mut Value, classes: &Classes, f: Visit) {
     for c in &classes.classes {
         if let Some(ty) = c.inputs.get(input)
-            && ["scene", "object", "entity", "group", "cutscene", "text"]
+            && (["scene", "object", "entity", "group", "cutscene", "text"]
                 .contains(&ty.trim_end_matches('?'))
+                || ty.starts_with("pool:"))
         {
             return typed(ty, v, f);
         }
@@ -208,8 +210,11 @@ pub fn project(p: &mut ProjectFile, classes: &Classes, f: Visit) {
 }
 
 pub fn profile(p: &mut Profile, f: Visit) {
-    if let Some(c) = &mut p.corpse {
-        f(K::Object, c);
+    for o in [&mut p.corpse, &mut p.impact].into_iter().flatten() {
+        f(K::Object, o);
+    }
+    if let Some(t) = &mut p.text {
+        f(K::Text, t);
     }
 }
 

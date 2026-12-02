@@ -5,6 +5,8 @@
 
 #include <gint/keyboard.h>
 #include <gint/clock.h>
+#include <gint/bfile.h>
+#include <gint/gint.h>
 
 #include <string.h>
 
@@ -198,6 +200,61 @@ void casio_show_message(const char *title, const char *line1, const char *line2,
     }
     dtext(8, 72, CASIO_TEXT_DIM, footer);
     dupdate();
+}
+
+/* ------------------------------------------------------------------------- */
+/* Saved game: one file of the storage memory, through BFile in the OS world  */
+/* ------------------------------------------------------------------------- */
+
+/* \\fls0\TESAVE.dat */
+static const uint16_t casio_save_path[] = { '\\', '\\', 'f', 'l', 's', '0', '\\', 'T', 'E',
+                                            'S',  'A',  'V', 'E', '.', 'd', 'a', 't', 0 };
+
+/* What the OS-world calls work on. */
+static struct {
+    const void *bytes;
+    void       *buf;
+    int         len;
+} casio_save;
+
+/* One write of the whole blob, of even size: remove, create, write. */
+static int casio_save_os_write(void)
+{
+    int size = casio_save.len, fd, rc;
+    BFile_Remove(casio_save_path);
+    if (BFile_Create(casio_save_path, BFile_File, &size) < 0) return -1;
+    fd = BFile_Open(casio_save_path, BFile_WriteOnly);
+    if (fd < 0) return -2;
+    rc = BFile_Write(fd, casio_save.bytes, casio_save.len);
+    BFile_Close(fd);
+    return rc < 0 ? -3 : 0;
+}
+
+/* Reads at most len bytes from the start: how many, or -1. */
+static int casio_save_os_read(void)
+{
+    int fd = BFile_Open(casio_save_path, BFile_ReadOnly), size, rc;
+    if (fd < 0) return -1;
+    size = BFile_Size(fd);
+    if (size > casio_save.len) size = casio_save.len;
+    rc = size > 0 ? BFile_Read(fd, casio_save.buf, size, 0) : -1;
+    BFile_Close(fd);
+    return rc < 0 ? -1 : size;
+}
+
+int e_platform_save_write(const void *bytes, uint32_t len)
+{
+    if ((len & 1u) != 0 || len > 0x7FFFFFFFu) return 0;   /* BFile writes even sizes */
+    casio_save.bytes = bytes;
+    casio_save.len = (int)len;
+    return gint_world_switch(GINT_CALL(casio_save_os_write)) == 0;
+}
+
+int32_t e_platform_save_read(void *buf, uint32_t max)
+{
+    casio_save.buf = buf;
+    casio_save.len = max > 0x7FFFFFFFu ? 0x7FFFFFFF : (int)max;
+    return gint_world_switch(GINT_CALL(casio_save_os_read));
 }
 
 void e_assert_fail(const char *expr, const char *file, int line)

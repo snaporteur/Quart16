@@ -39,4 +39,13 @@ extern const e_class_set e_play_classes;
 /* Actor (npc_spawner) or vehicle (vehicle_spawner) of a spawner, -1: none. */
 int e_play_spawned(e_engine *e, int ent);
 
+/* The vehicle_spawner of the current scene that spawned vehicle `vehicle`, -1:
+ * none (a car of the traffic). One pass over the entities with a value. */
+int e_play_vehicle_owner(e_engine *e, int vehicle);
+
+/* Tells the logic how the player touches the zones this frame (on foot, or the
+ * vehicle it drives and its spawner: e_logic_set_activator). Call it before
+ * e_logic_update. */
+void e_play_set_activator(e_engine *e);
+
 #endif /* E_PLAY_CLASSES_H */

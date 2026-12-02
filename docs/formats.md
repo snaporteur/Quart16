@@ -92,7 +92,7 @@ Common rules:
 | `DATA_GAMESTATE_*`, `DATA_GS_STATE_<G>_<STATE>`, `DATA_VAR_<G>_*`, `DATA_FLAG_*`, `DATA_RESULT_<G>_*` | gamestates |
 | `DATA_OBJECT_<ROLE>` | the prefab of each role of `classes.json` that takes one object, `E_NO_PREFAB` without |
 | `DATA_POOL_<ROLE>(X)`, `_PICKS(X)`, `_COUNT` | the pools: `X(OBJECT, prefab, PROFILE)` per object, `X(index)` as many times as it weighs, the number of objects |
-| `DATA_VEHICLE_PROFILE_<NAME>_<FIELD>`, `DATA_ACTOR_PROFILE_<NAME>_<FIELD>` | the profiles (§3.2) |
+| `DATA_VEHICLE_PROFILE_<NAME>_<FIELD>`, `DATA_ACTOR_PROFILE_<NAME>_<FIELD>`, `DATA_WEAPON_PROFILE_<NAME>_<FIELD>` | the profiles (§3.2) |
 | `DATA_UI_PANEL_<NAME>`, `DATA_UI_VALUE_<NAME>` | the panels (§11), the values of `classes.json` |
 | `DATA_ENT_UI_<PANEL>`, `DATA_ENT_UI_<PANEL>_<BUTTON>` | their entities |
 
@@ -120,7 +120,8 @@ Common rules:
 - `start`: the scene the game starts in. Where in it, its gamestates and its light belong to the scene
   (§4).
 - `objects`: what each **role** of `classes.json` (§9.3) is given: the name of one object, or for a
-  role that is a **pool** a list (at most 32, possibly empty) of objects the game draws from.
+  role that is a **pool** a list (at most 32, 8 for weapons, possibly empty) of objects the game
+  draws from or, for weapons, offers.
   `player` is always required. Of each object of a pool:
   - `object`: its name, once in the pool;
   - `profile`: how it behaves (§3.2), by name;
@@ -161,8 +162,8 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
 
 ### 3.2 Profile files
 
-`<name>.vehicle.json` and `<name>.actor.json`, in any folder (`profiles/` by default): how the objects
-of a pool behave. Every field is required; the table of fields is in `workflow/formats/src/profile.rs`,
+`<name>.vehicle.json`, `<name>.actor.json` and `<name>.weapon.json`, in any folder (`profiles/` by
+default): how the objects of a pool behave. Every field is required; the table of fields is in `workflow/formats/src/profile.rs`,
 and their meaning in `e_vehicle.h` and `e_actor.h` (metres, m/s, m/s²).
 
 - Vehicle (`"format": "tinyengine.vehicle"`): `half_w`, `half_l`, `height`, `probe_half`,
@@ -173,9 +174,16 @@ and their meaning in `e_vehicle.h` and `e_actor.h` (metres, m/s, m/s²).
 - Actor (`"tinyengine.actor"`): `half_w`, `height`, `head`, `corpse_length`, `walk_speed`,
   `run_factor`, `accel`, `jump_speed`, `turn_rate` (degrees/s), `max_health` (1 to 255), and an
   optional `corpse`, an object instead of the game's.
+- Weapon (`"tinyengine.weapon"`), its object being drawn in hand: `damage` (health per hit, 0 to 255),
+  `period` (seconds between two shots, compiled to 1/64 s, at most 127/64), `max_ammo` (1 to 65 535),
+  `range` (metres, at most 32), `aim_cone` (degrees each side of the heading for the auto-aim, below
+  90), and the optional `text` (a text of the project that names it: the menu, the HUD) and
+  `impact` (the object left where a shot hits, instead of the game's). Their meaning is in
+  `src/game/g_weapon.h`.
 
 Every profile compiles to `DATA_*_PROFILE_*` constants, whether a pool uses it or not: they cost no
-flash until the game uses them.
+flash until the game uses them. `CORPSE` and `IMPACT` are prefabs (`E_NO_PREFAB`: none), `TEXT` a
+`DATA_TEXT_*` (-1: none), `PERIOD` 1/64 s.
 
 ## 4. Scene file
 
@@ -691,8 +699,8 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `math_counter` | `initial`, `min`, `max` (both 0: no limit) | `Add`, `Subtract`, `SetValue` | `OutValue`, `OnHitMin`, `OnHitMax` |
 | `logic_branch` | `initial` | `SetValue`, `Test` | `OnTrue`, `OnFalse` |
 | `logic_loadgroup` | `group` | `Load`, `Unload` | `OnLoaded`, `OnUnloaded` |
-| `trigger_multiple` | `wait` (0: only when entered) | | `OnTrigger`, `OnStartTouch`, `OnEndTouch` |
-| `trigger_once` | | | `OnTrigger`, `OnStartTouch` |
+| `trigger_multiple` | `activator`, `vehicle` (below), `wait` (0: only when entered) | | `OnTrigger`, `OnStartTouch`, `OnEndTouch` |
+| `trigger_once` | `activator`, `vehicle` | | `OnTrigger`, `OnStartTouch` |
 | `func_button` | `once` | `Press` | `OnPressed` (USE in its zone) |
 | `prop_dynamic` | `hidden`, `solid` | `Show`, `Hide`, `EnableCollision`, `DisableCollision` | |
 | `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm`, `object` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom`, `Attack` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived`, `OnTargetDead` |
@@ -704,6 +712,11 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `func_door_rotating` (an object) | `angle` (degrees around its origin, counter-clockwise), `speed` (degrees/s), `wait`, `open`, `use` | the same | the same |
 | `ui_panel`, `ui_button` (§11 only) | | `Show`, `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
+
+The triggers react to the player only: `activator` is `player` (default: on foot or driving),
+`on_foot` or `in_vehicle` (driving any vehicle); `vehicle` (empty by default) names a
+`vehicle_spawner` whose vehicle the player must drive. The player getting into or out of a car
+inside a zone leaves the zone for one filter and enters it for the other.
 
 `classes.json` of the assets adds the game's:
 
@@ -722,17 +735,20 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 
 - Types: `none`, `int`, `fixed` (seconds, metres), `bool`, `text`, `scene`, `spawn` (of the scene the
   key `scene` names, else its own), `entity`, `group`, `cutscene`, `event`, `object`, `enum:<name>`,
-  `pool_object` (an object of the pool the key `type` names; empty: one is drawn).
+  `pool_object` (an object of the pool the key `type` names; empty: one is drawn), `pool:<role>`
+  (an object of the pool of that role, compiled to its place in the pool from 1; empty: 0).
   An input type ending with `?` may have no parameter (0). A key without `default` is required.
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
+- An `entity` key may be empty: -1, none. The engine's enum is `activator`; a game's enum cannot
+  take its name.
 - A class with an engine class's name adds to it; the keys it adds are `DATA_KEY_<CLASS>_<KEY>` too
-  (the demo gives `npc_spawner` the keys `weapon` and `ammo`, what its character attacks with, and
-  `item_pickup` those two and `health`, what it gives). The enums name the game's C types, in order
+  (the demo gives `npc_spawner` the keys `weapon` (`pool:weapon`) and `ammo`, what its character
+  attacks with, and `item_pickup` those two and `health`, what it gives). The enums name the game's C types, in order
   (the demo asserts that they match). Those of `actor_type` and `vehicle_type` are pools, or the player.
 
 `objects` lists the roles the game's code gives to objects of the project (§3): `required` or
-`optional` for one object, `vehicles` or `actors` for a pool with profiles of that kind, which may be
-empty; a vehicle whose pool is empty cannot be placed. `texts` lists the texts the code
+`optional` for one object, `vehicles`, `actors` or `weapons` for a pool with profiles of that kind,
+which may be empty; a vehicle whose pool is empty cannot be placed. `texts` lists the texts the code
 names: the project must have them. `ui_values` lists the values the code gives to the panels (§11).
 
 ### 9.4 Loadgroups
@@ -791,9 +807,9 @@ How they behave is in [ui.md](ui.md).
   "widgets": [
     { "type": "rect", "pos": [88, 56], "size": [144, 108], "color": "#101828" },
     { "type": "text", "pos": [160, 64], "text": "Armes", "align": "center" },
-    { "type": "button", "id": "pistol", "pos": [100, 106], "size": [120, 18],
-      "text": "{text:weapon_pistol} {pistol_ammo}", "color": "#303850", "focus_color": "#f0c040",
-      "visible": { "value": "pistol_ammo", "op": ">", "to": 0 },
+    { "type": "button", "id": "slot_1", "pos": [100, 106], "size": [120, 18],
+      "text": "{@weapon_name_1} {weapon_ammo_1}", "color": "#303850", "focus_color": "#f0c040",
+      "visible": { "value": "weapon_ammo_1", "op": ">", "to": 0 },
       "outputs": [ { "on": "OnPressed", "target": "ui/weapons", "input": "Hide" } ] } ] }
 ```
 

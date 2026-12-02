@@ -7,11 +7,15 @@
     "pedestrian": [{ "object": "pedestrian", "profile": "walker" }],
     "corpse": "corpse",
     "car": [{ "object": "car", "profile": "sedan" }],
-    "pistol": "pistol",
-    "rifle": "rifle",
+    "weapon": [
+      { "object": "pistol", "profile": "pistol" },
+      { "object": "rifle", "profile": "rifle" }
+    ],
     "impact": "impact",
     "police": [{ "object": "pedestrian", "profile": "walker" }],
-    "police_car": [{ "object": "car", "profile": "sedan" }]
+    "police_car": [{ "object": "car", "profile": "sedan" }],
+    "police_weapon": "pistol",
+    "police_heavy_weapon": "rifle"
   },
   "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 },
   "font": {

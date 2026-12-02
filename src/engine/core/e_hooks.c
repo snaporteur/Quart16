@@ -34,4 +34,18 @@ E_WEAK uint32_t e_platform_time_us(void)
     return 0;
 }
 
+E_WEAK int e_platform_save_write(const void *bytes, uint32_t len)
+{
+    E_UNUSED(bytes);
+    E_UNUSED(len);
+    return 0;
+}
+
+E_WEAK int32_t e_platform_save_read(void *buf, uint32_t max)
+{
+    E_UNUSED(buf);
+    E_UNUSED(max);
+    return -1;
+}
+
 #endif /* !E_NO_DEFAULT_HOOKS */

@@ -34,6 +34,7 @@
 #define E_LOGIC_H
 
 #include "e_engine.h"
+#include "e_save.h"
 
 /* A message as a class receives it. */
 typedef struct e_ent_msg {
@@ -95,13 +96,27 @@ int e_logic_init(e_engine *e, const e_logic_config *cfg);
 void e_logic_start(e_engine *e);
 
 /*
- * One frame, after everything moved: the touched zones, the timers, the sets,
+ * One frame, after everything moved: the touched zones (those whose filter
+ * lets the activator in, e_logic_set_activator), the timers, the sets,
  * the delays, the states' clocks, then the messages that are due. `player` is
  * the point that touches the zones (e.g. 1 m above the feet), NULL: the zones
  * are left as they are. dt = 0 only delivers what is already due (while a
  * cutscene has the screen).
  */
 void e_logic_update(e_engine *e, e_fx dt, const e_vec3 *player);
+
+/* What the key `activator` of trigger_multiple and trigger_once accepts (the
+ * enum `activator` of the engine's classes.json): the player in any way, on
+ * foot only, or driving a vehicle. Their key `vehicle` (an entity, a
+ * vehicle_spawner; -1: any) also requires the vehicle that spawner made. */
+enum { E_ACTIVATOR_PLAYER = 0, E_ACTIVATOR_ON_FOOT = 1, E_ACTIVATOR_IN_VEHICLE = 2 };
+
+/* How the player touches the zones from the next e_logic_update on: on foot
+ * (in_vehicle 0) or driving; `vehicle_ent` is the entity that spawned the
+ * vehicle it drives, -1 for none (on foot, or a car of the traffic). The game
+ * calls it every frame before e_logic_update (g_logic.c, with
+ * e_play_vehicle_owner); until then the player is on foot. */
+void e_logic_set_activator(e_engine *e, int in_vehicle, int vehicle_ent);
 
 /* After e_set_scene: entities flagged `reset` start again, the others keep their
  * state, and the zones the player arrives in are not triggered. */
@@ -172,5 +187,19 @@ int32_t e_logic_var(e_engine *e, int var);
 
 /* Messages lost because the queue was full (E_LOGIC_QUEUE): it should stay 0. */
 uint32_t e_logic_dropped(e_engine *e);
+
+/* ---- Saving --------------------------------------------------------------- */
+
+/*
+ * The logic's part of a saved game (e_save.h): the running gamestates (states
+ * and their time, snapshots), variables, flags, results, the loadgroups, the
+ * state bits and values of every entity, the messages waiting (e_logic_save.c).
+ * Taking it does not run anything: no state is entered, no output fires, and
+ * the zones the player stands in are not touched until it moves. The game then
+ * enters the scene (e_logic_scene_entered), which restarts what a scene change
+ * restarts. About 1.6 KB plus the entities' and variables' share; nothing
+ * without logic.
+ */
+extern const e_save_part e_logic_save_part;
 
 #endif /* E_LOGIC_H */

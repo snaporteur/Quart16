@@ -63,6 +63,8 @@ struct Base {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct EngineFile {
+    #[serde(default)]
+    enums: Ordered<Vec<String>>,
     base: Base,
     classes: Vec<Class>,
 }
@@ -142,7 +144,7 @@ impl Classes {
 
     fn build(game: Option<GameFile>) -> Result<Self> {
         let engine: EngineFile = serde_json::from_str(ENGINE_CLASSES)?;
-        let mut c = Self::default();
+        let mut c = Self { enums: engine.enums, ..Self::default() };
         add_names(&mut c.inputs, &engine.base.inputs);
         add_names(&mut c.outputs, &engine.base.outputs);
         for mut class in engine.classes {
@@ -155,17 +157,24 @@ impl Classes {
         }
         c.engine = (c.classes.len(), c.inputs.len(), c.outputs.len());
         let Some(game) = game else { return Ok(c) };
-        c.enums = game.enums;
+        for (name, values) in game.enums.0 {
+            if c.enums.get(&name).is_some() {
+                bail!("enums: {name:?} is the engine's");
+            }
+            c.enums.0.push((name, values));
+        }
         c.state_data = game.state_data;
         for (role, need) in game.objects.0 {
             check_name(&role).context("objects")?;
             let pool = match need.as_str() {
                 "required" | "optional" => None,
-                "vehicles" => Some(ProfileKind::Vehicle),
-                "actors" => Some(ProfileKind::Actor),
-                _ => bail!(
-                    "objects: {role:?} must be \"required\", \"optional\", \"vehicles\" or \"actors\""
-                ),
+                n => match ProfileKind::ALL.into_iter().find(|k| k.pool_name() == n) {
+                    Some(k) => Some(k),
+                    None => bail!(
+                        "objects: {role:?} must be \"required\", \"optional\", \"vehicles\", \
+                         \"actors\" or \"weapons\""
+                    ),
+                },
             };
             if pool.is_some() && role == PLAYER_ROLE {
                 bail!("objects: {role:?} cannot be a pool");

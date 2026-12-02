@@ -7,13 +7,16 @@
  * x3, maps the keyboard to E_BTN_*, and feeds the frame time to the engine.
  * Floats are allowed here (and only here among the C files).
  *
- * Usage: tinyengine [--frames N] [--screenshot out.png]
+ * Usage: tinyengine [--frames N] [--screenshot out.png] [--save PATH]
  *   --frames N         quit after N frames; the time step is then a fixed
  *                      1/60 s instead of the measured one, so the output is
  *                      deterministic
  *   --screenshot PATH  after the last frame (N, or 60 when --frames is not
  *                      given), save the 320x222 engine frame to PATH (the
  *                      extension picks the format, e.g. .png) and quit
+ *
+ *   --save PATH        where the saved game is kept (default: tinyengine.sav
+ *                      next to the executable)
  *
  * Keys (raylib names keys after the US layout, so these are physical
  * positions: Z/X/A/S are W/X/Q/S on an AZERTY keyboard):
@@ -48,6 +51,48 @@ void e_assert_fail(const char *expr, const char *file, int line)
 uint32_t e_platform_time_us(void)
 {
     return (uint32_t)(unsigned long long)(GetTime() * 1000000.0);
+}
+
+/* The saved game (e_save.h): one file, replaced whole. */
+static char save_path[1024] = "tinyengine.sav";
+
+int e_platform_save_write(const void *bytes, uint32_t len)
+{
+    char tmp[sizeof(save_path) + 4];
+    FILE *f;
+    int ok;
+    snprintf(tmp, sizeof(tmp), "%s.new", save_path);
+    f = fopen(tmp, "wb");
+    if (f == NULL) return 0;
+    ok = fwrite(bytes, 1, len, f) == len;
+    ok = (fclose(f) == 0) && ok;
+    /* The old file stays until the new one is complete. */
+    ok = ok && rename(tmp, save_path) == 0;
+    if (!ok) {
+        remove(tmp);
+        fprintf(stderr, "tinyengine: cannot save to %s\n", save_path);
+    }
+    return ok;
+}
+
+int32_t e_platform_save_read(void *buf, uint32_t max)
+{
+    FILE *f = fopen(save_path, "rb");
+    size_t n;
+    if (f == NULL) return -1;
+    n = fread(buf, 1, max, f);
+    fclose(f);
+    return (int32_t)n;
+}
+
+/* save_path: the file next to the executable. */
+static void default_save_path(const char *argv0)
+{
+    const char *slash = strrchr(argv0, '/');
+    size_t dir = slash != NULL ? (size_t)(slash - argv0) + 1 : 0;
+    if (dir + sizeof("tinyengine.sav") > sizeof(save_path)) return;
+    memcpy(save_path, argv0, dir);
+    memcpy(save_path + dir, "tinyengine.sav", sizeof("tinyengine.sav"));
 }
 
 /* ------------------------------------------------------------------------- */
@@ -114,7 +159,7 @@ static Image frame_image(void)
 
 static void usage(const char *argv0)
 {
-    fprintf(stderr, "usage: %s [--frames N] [--screenshot out.png]\n", argv0);
+    fprintf(stderr, "usage: %s [--frames N] [--screenshot out.png] [--save PATH]\n", argv0);
 }
 
 int main(int argc, char **argv)
@@ -128,8 +173,16 @@ int main(int argc, char **argv)
     int status = 0;
     int i;
 
+    default_save_path(argv[0]);
     for (i = 1; i < argc; ++i) {
-        if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
+        if (strcmp(argv[i], "--save") == 0 && i + 1 < argc) {
+            const char *path = argv[++i];
+            if (strlen(path) >= sizeof(save_path)) {
+                usage(argv[0]);
+                return 2;
+            }
+            memcpy(save_path, path, strlen(path) + 1);
+        } else if (strcmp(argv[i], "--frames") == 0 && i + 1 < argc) {
             max_frames = strtol(argv[++i], NULL, 10);
             if (max_frames <= 0) {
                 usage(argv[0]);

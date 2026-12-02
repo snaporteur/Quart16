@@ -89,6 +89,12 @@ averaged over half a second: fps, wall time per frame, engine time per frame (fr
 EADK only has a millisecond clock, so every time on the NumWorks has a 1 ms resolution. Use the
 Casio for fine profiling.
 
+The saved game is the record `tinyengine.sav` of Epsilon's storage (where the Python scripts
+are), written by `storage/nw_storage.c` after the community library NumWorks Extapp Storage: the
+EADK has no file API. **It has never run on a calculator**: back up the scripts and follow the
+[checklist](../../docs/devices.md#saving-on-the-calculators-never-run) first. The emulator has no
+storage (`emu/guest.c`); the host build writes a file (`sim/storage_sim.c`, `EADK_SIM_SAVE`).
+
 ## Run on the Mac: the N0120 emulator
 
 ```bash

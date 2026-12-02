@@ -4,7 +4,7 @@
 #     cmake -DROOT=<repository root> -P tests/check_logic_layer.cmake
 # src/engine/logic may only include what another kind of game would have too.
 
-set(allowed e_logic.h e_logic_internal.h e_engine.h e_memory.h string.h)
+set(allowed e_logic.h e_logic_internal.h e_engine.h e_memory.h e_save.h string.h)
 file(GLOB files "${ROOT}/src/engine/logic/*.c" "${ROOT}/src/engine/logic/*.h")
 if(NOT files)
     message(FATAL_ERROR "no source file in ${ROOT}/src/engine/logic")

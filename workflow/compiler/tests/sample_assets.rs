@@ -1005,7 +1005,8 @@ fn entities_and_gamestates_are_compiled() {
 fn a_game_adds_keys_to_a_class_of_the_engine() {
     let c = compile_with(&assets(), &Options::of("features", &["features"])).unwrap();
     let h = emit_c::emit_data_h(&c.game).unwrap();
-    for d in ["DATA_KEY_NPC_SPAWNER_WEAPON 6", "DATA_KEY_NPC_SPAWNER_AMMO 7", "DATA_WEAPON_RIFLE 2"]
+    for d in
+        ["DATA_KEY_NPC_SPAWNER_WEAPON 6", "DATA_KEY_NPC_SPAWNER_AMMO 7", "DATA_POOL_WEAPON_COUNT 2"]
     {
         assert!(h.contains(&format!("#define {d}\n")), "{d}");
     }
@@ -1043,7 +1044,7 @@ fn wrong_entities_are_refused() {
         (
             json!({ "id": "r", "class": "item_pickup", "object": "pistol", "pos": [8, 0, 8],
                     "keys": { "weapon": "bazooka" } }),
-            "does not exist",
+            "not an object of the pool",
         ),
         (json!({ "id": "r", "class": "prop_dynamic" }), "needs an `object`"),
         (json!({ "id": "r", "class": "npc_spawner" }), "needs the key \"type\""),
@@ -1208,13 +1209,13 @@ fn the_project_gives_objects_to_the_roles() {
     assert!(h(&c).contains("#define DATA_POOL_PEDESTRIAN_COUNT 0\n"));
     assert!(h(&c).contains("#define DATA_VEHICLE_PROFILE_SEDAN_MAX_SPEED 917504\n"));
     assert!(h(&c).contains("#define DATA_ACTOR_PROFILE_WALKER_CORPSE 65535\n"));
-    assert!(h(&c).contains("#define DATA_OBJECT_PISTOL 0xFFFFu\n"));
+    assert!(h(&c).contains("#define DATA_OBJECT_IMPACT 0xFFFFu\n"));
     for (bad, what) in [
         (roles(|p| p["objects"]["player"] = json!("nobody")), "not an object"),
         (roles(|p| p["objects"]["boat"] = json!("car")), "not a role"),
         (roles(|p| p["objects"] = json!({})), "\"player\" has no object"),
         (roles(|p| p["objects"]["car"] = json!("car")), "takes a list"),
-        (roles(|p| p["objects"]["pistol"] = json!([])), "takes one object"),
+        (roles(|p| p["objects"]["impact"] = json!([])), "takes one object"),
         (roles(|p| p["objects"]["car"][0]["object"] = json!("boat")), "not an object"),
         (roles(|p| p["objects"]["car"][0]["profile"] = json!("walker")), "walker.vehicle.json"),
         (roles(|p| p["objects"]["car"][0]["weight"] = json!(0)), "weight 0"),
@@ -1232,6 +1233,82 @@ fn the_project_gives_objects_to_the_roles() {
     });
     let e = error(compile_with(&tmp, &small()));
     assert!(e.contains("has the role \"car\""), "{e}");
+}
+
+#[test]
+fn weapons_are_a_pool_with_profiles() {
+    let h = |c: &Compiled| emit_c::emit_data_h(&c.game).unwrap();
+    let c = sample();
+    let pool = "#define DATA_POOL_WEAPON(X)  \\\n    X(PISTOL, ";
+    assert!(h(&c).contains(pool), "{}", h(&c));
+    assert!(h(&c).contains("#define DATA_WEAPON_PROFILE_PISTOL_PERIOD 26\n"));
+    assert!(h(&c).contains("#define DATA_WEAPON_PROFILE_RIFLE_RANGE 1703936\n"));
+    assert!(h(&c).contains("#define DATA_WEAPON_PROFILE_RIFLE_IMPACT 65535\n"));
+    let text = c.game.texts.iter().position(|t| t.0 == "weapon_rifle").unwrap();
+    assert!(h(&c).contains(&format!("#define DATA_WEAPON_PROFILE_RIFLE_TEXT {text}\n")));
+    let roles = |f: fn(&mut Value)| sample_edited("project.json", f);
+    let nine = |p: &mut Value| {
+        let one = json!({ "object": "pistol", "profile": "pistol" });
+        let mut list = vec![one; 9];
+        for (k, o) in list.iter_mut().enumerate() {
+            o["object"] = json!(
+                [
+                    "pistol",
+                    "rifle",
+                    "car",
+                    "player",
+                    "corpse",
+                    "impact",
+                    "ramp",
+                    "door",
+                    "streetlamp"
+                ][k]
+            );
+        }
+        p["objects"]["weapon"] = json!(list);
+    };
+    let e = error(roles(nine));
+    assert!(e.contains("more than 8 in a pool of weapons"), "{e}");
+    let e = error(roles(|p| p["objects"]["weapon"][0]["profile"] = json!("sedan")));
+    assert!(e.contains("sedan.weapon.json"), "{e}");
+    // An item names a weapon of the pool: its number, from 1.
+    let item = |weapon: &str| {
+        let weapon = weapon.to_string();
+        sample_edited("scenes/test.scene.json", move |s| {
+            s["entities"].as_array_mut().unwrap().push(json!({
+                "id": "w", "class": "item_pickup", "object": "rifle", "pos": [31, 0, 24],
+                "keys": { "weapon": weapon } }));
+        })
+    };
+    let (none, rifle) = (item("").unwrap().game.logic.keys, item("rifle").unwrap().game.logic.keys);
+    let differ: Vec<_> = none.iter().zip(&rifle).filter(|k| k.0 != k.1).collect();
+    assert_eq!(differ, [(&0, &2)]);
+    let e = error(item("car"));
+    assert!(e.contains("not an object of the pool \"weapon\""), "{e}");
+}
+
+#[test]
+fn triggers_may_ask_for_a_driver() {
+    let trigger = |keys: Value| {
+        sample_edited("scenes/test.scene.json", move |s| {
+            s["entities"].as_array_mut().unwrap().push(json!({
+                "id": "t", "class": "trigger_once", "pos": [31, 0, 24], "keys": keys,
+                "zone": { "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]], "bottom": 0, "top": 2 } }));
+        })
+    };
+    let keys = |c: Compiled| c.game.logic.keys;
+    let (plain, driver) = (
+        keys(trigger(json!({})).unwrap()),
+        keys(trigger(json!({ "activator": "in_vehicle" })).unwrap()),
+    );
+    assert_eq!(plain.len(), driver.len());
+    let differ: Vec<_> = plain.iter().zip(&driver).filter(|k| k.0 != k.1).collect();
+    assert_eq!(differ, [(&0, &2)], "activator 2, vehicle -1 in both");
+    assert!(plain.contains(&-1));
+    let e = error(trigger(json!({ "activator": "boat" })));
+    assert!(e.contains("does not exist"), "{e}");
+    let e = error(trigger(json!({ "vehicle": "nobody" })));
+    assert!(e.contains("no entity"), "{e}");
 }
 
 #[test]
@@ -1343,7 +1420,8 @@ fn panels_are_entities() {
     let ent = |n: &str| g.logic.ents.iter().position(|e| e.name == n).unwrap();
     let (title, play) = (ent("ui_title"), ent("ui_title_play"));
     assert_eq!(play, title + 1);
-    assert_eq!((g.logic.ents[title].scene, g.logic.ui_ents), (0xFF, 3));
+    // The title, its buttons "play" and "continue", and the HUD.
+    assert_eq!((g.logic.ents[title].scene, g.logic.ui_ents), (0xFF, 4));
     let panel = g.ui.panels.iter().find(|p| p.name == "title").unwrap();
     assert_eq!(usize::from(panel.ent), title);
     let button = panel.widgets.iter().find(|w| w.kind == 4).unwrap();
@@ -1357,7 +1435,7 @@ fn panels_are_entities() {
     }
     let hud = &g.ui.panels[0];
     assert_eq!(hud.widgets[0].text.as_deref(), Some("Vie \u{1}!"));
-    assert_eq!(hud.widgets[6].text.as_deref(), Some("\u{2}("));
+    assert_eq!(hud.widgets[5].text.as_deref(), Some("\u{2}'"));
 }
 
 #[test]

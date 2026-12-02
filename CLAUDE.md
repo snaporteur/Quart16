@@ -25,22 +25,29 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects; assets version 20), entities with
+  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects, the weapons one of them; assets version 21), entities with
   messages, loadgroups and gamestates, the user interface (panels: menus and overlays, `src/engine/ui`), the demo game (its title, intro and flow are gamestates) on the engine's
   modules, the AI (traffic and walk files, threats, paths, routes, orders, attacks), items to take
   (`item_pickup`), doors (`func_door`, `func_door_rotating`), the demo's police and wanted level
-  (`g_police`), trucks and buses (vehicles up to 5 probes long), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools, the panels), one CMake build for every target, the NumWorks emulator, the VS Code
+  (`g_police`), trucks and buses (vehicles up to 5 probes long), triggers for the player on foot,
+  driving, or driving one spawner's car, and a round `marker` object, saving and loading (the logic
+  and the player: `e_save.h`, `g_save.c`; desktop, NumWorks host and Casio files, the NumWorks
+  storage), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools, the panels), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-12-02:** 33/33 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 273
-  Rust tests (compiler 57 + 1 + 45, formats 24, generator 17, editor 129; the
-  2 that build and play the game are ignored: they need a display); clippy and fmt clean;
-  `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random), unchanged; NumWorks `.text` 117 756,
-  `.rodata` 337 806, `.data` 0, `.bss` 143 720, 5 360 B free of 149 080; N0120 emulator 43.7 fps on
-  the scripted run (title, city, weapon menu) (44.7 at the base of the branch on the same machine; the step is the start without weapons: the script's down, OK in the weapon menu now switches the far view on for its last frames); `e_ai_update` 0.43 us on the host;
-  `TinyEngine.g3a` 547 444 B; engine heap of the demo on the host: persistent 56 280 B, frame peak
-  73 216 B (`bench_city`). Far view figures of 2026-12-01: 38.4 fps on the emulator's scripted run,
-  frame peak 79 816 B. Doors on the host: `e_logic_update` 0.57 us, 0.94 us with three doors moving.
-- **Not verified:** the police, the items, the doors, the trucks and buses on a calculator and
+- **Verified 2026-12-02:** 34/34 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 276
+  Rust tests (compiler 57 + 1 + 47, formats 24, generator 17, editor 130; the 2 that build and play the game are ignored: they need a display);
+  clippy and fmt clean; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random), unchanged;
+  NumWorks `.text` 121 696, `.rodata` 339 774, `.data` 0, `.bss` 143 872, 5 208 B free of 149 080
+  (148 B more than at the base of the branch, measured 143 724: 144 B of weapons, 4 B of saving);
+  N0120 emulator 43.3 fps on the scripted run (title, city, weapon menu) (43.7 at the base of the
+  branch on the same machine); `TinyEngine.g3a` 553 752 B (547 556 at the base); engine heap of the
+  demo on the host: persistent 56 280 B (unchanged), frame peak 73 216 B (`bench_city`); a save is
+  1 496 B on the small test map, 1 460 B on the test city. Far view figures of 2026-12-01: 38.4 fps
+  on the emulator's scripted run, frame peak 79 816 B. Doors on the host: `e_logic_update` 0.57 us,
+  0.94 us with three doors moving.
+- **Not verified:** saving on either calculator (the NumWorks storage code and the Casio file have
+  never run: [devices](docs/devices.md#saving-on-the-calculators-never-run)), saving and the new weapon
+  menu by hand in the desktop window; the police, the items, the doors, the trucks and buses on a calculator and
   by hand in the desktop window (only the tests and the emulator's scripted run, which has none of
   them on screen); the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
@@ -177,7 +184,7 @@ Update this section and [docs/build.md](docs/build.md) when the build changes.
 
 ```bash
 cmake --preset desktop && cmake --build --preset desktop && ctest --preset desktop
-./build/desktop/tinyengine                      # [--frames 60 --screenshot out.png]
+./build/desktop/tinyengine                      # [--frames 60 --screenshot out.png] [--save PATH]
 cmake --preset strict && cmake --build --preset strict && ctest --preset strict
 cmake --preset numworks-host && cmake --build --preset numworks-host && ctest --preset numworks-host
 cmake --build build/desktop --target bench_city bench_city_prof bench_raster

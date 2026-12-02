@@ -92,7 +92,6 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     let all_roles = classes.roles();
     let roles = roles(&project, &all_roles, &prefab_index)?;
     let pools = pools(&project, &all_roles, &profiles, &prefab_index)?;
-    let profiles = profile_values(&profiles, &prefab_index)?;
     warn_animations(&pools, &prefabs, &mut res.library);
     let player_prefab = roles
         .iter()
@@ -106,6 +105,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
     }
     let prop_keys = prop_keys(&scenes)?;
     let Texts { font, texts } = load_texts(&assets_dir, &project)?;
+    let profiles = profile_values(&profiles, &prefab_index, &texts)?;
 
     let inputs = scenes::Inputs::new(&names, &scenes, &prefabs, &prop_keys, &texts);
     let mut ir_scenes = Vec::new();
@@ -240,7 +240,17 @@ fn pools(
     for role in roles {
         let Some(kind) = role.pool else { continue };
         let mut items = Vec::new();
-        for i in project.objects.get(&role.name).map_or(&[][..], RoleObjects::items) {
+        let given = project.objects.get(&role.name).map_or(&[][..], RoleObjects::items);
+        if given.len() > kind.max_pool() {
+            bail!(
+                "project objects: {}: {} objects, more than {} in a pool of {}",
+                role.name,
+                given.len(),
+                kind.max_pool(),
+                kind.pool_name()
+            );
+        }
+        for i in given {
             if !profiles.iter().any(|p| p.1.kind == kind && p.0 == i.profile) {
                 bail!(
                     "project objects: {} {:?}: there is no file {}{}",
@@ -266,21 +276,38 @@ fn pools(
 fn profile_values(
     profiles: &[(String, Profile)],
     prefabs: &HashMap<String, u16>,
+    texts: &[(String, String)],
 ) -> Result<Vec<IrProfile>> {
+    let object = |name: &str, what: &str, o: &Option<String>| -> Result<i32> {
+        Ok(match o {
+            Some(o) => (*prefabs
+                .get(o)
+                .with_context(|| format!("profile {name:?}: the {what} {o:?} is not an object"))?)
+            .into(),
+            None => NO_PREFAB.into(),
+        })
+    };
     let mut out = Vec::new();
     for (name, p) in profiles {
         let mut values: Vec<(String, i32)> = Vec::new();
         for (f, &v) in p.kind.fields().iter().zip(&p.values) {
             values.push((f.name.into(), f.compiled(v)));
         }
-        if p.kind == ProfileKind::Actor {
-            let corpse = match &p.corpse {
-                Some(o) => *prefabs.get(o).with_context(|| {
-                    format!("profile {name:?}: the corpse {o:?} is not an object")
-                })?,
-                None => NO_PREFAB,
-            };
-            values.push(("corpse".into(), corpse.into()));
+        match p.kind {
+            ProfileKind::Vehicle => {}
+            ProfileKind::Actor => {
+                values.push(("corpse".into(), object(name, "corpse", &p.corpse)?))
+            }
+            ProfileKind::Weapon => {
+                values.push(("impact".into(), object(name, "impact", &p.impact)?));
+                let text = match &p.text {
+                    Some(t) => texts.iter().position(|x| x.0 == *t).with_context(|| {
+                        format!("profile {name:?}: the text {t:?} is not in the project")
+                    })? as i32,
+                    None => -1,
+                };
+                values.push(("text".into(), text));
+            }
         }
         out.push(IrProfile { kind: p.kind.macro_name(), name: name.clone(), values });
     }

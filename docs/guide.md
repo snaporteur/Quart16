@@ -23,7 +23,7 @@ recompiles changed assets.
 | Add a car or a pedestrian, change how often one comes | the pools `car` and `pedestrian` of `objects` in `assets/project.json` (Project Settings > Objects) | rebuild |
 | Add a pool | `objects` of `classes.json` (`vehicles` or `actors`), its value in the enum, then its types and its `e_type_pool` in `g_defs.c`, `G_POOL_*` in `g_defs.h`, the assert of `g_logic.c` | rebuild |
 | Change how types are drawn | `e_ai__pick` (`engine/play/e_ai_internal.h`), `e_play__pool_type` (`e_play_internal.h`) | rebuild, `test_play` |
-| Add a field to the profiles | the table in `workflow/formats/src/profile.rs`, then `G_CAR_TYPE` or `G_PEDESTRIAN_TYPE` in `g_defs.c`; every profile file | rebuild |
+| Add a field to the profiles | the table in `workflow/formats/src/profile.rs`, then `G_CAR_TYPE` or `G_PEDESTRIAN_TYPE` in `g_defs.c`, `G_WPN_DEF` in `g_weapon.c`; every profile file | rebuild |
 | Start a gamestate | `gamestates` in `project.json` (global) or `start.gamestates` of a scene | rebuild |
 | Move the player spawn point | `spawns.start` in `assets/scenes/city.scene.json` (`yaw` in degrees counter-clockwise, 0 = north); `start` in `assets/project.json` names the scene and the spawn | rebuild |
 | Change walk, run and jump speeds, character size, health | the player: `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h`; the pedestrians: `assets/profiles/*.actor.json` | rebuild |
@@ -38,14 +38,15 @@ recompiles changed assets.
 | Tune pedestrian walking | `G_AI_PED_*`, `G_AI_CROSS_TIME`, `G_AI_DODGE_TIME`, `G_AI_FREEZE_ODDS` in `g_defs.h` | rebuild |
 | Draw where cars drive, or pedestrians walk | the editor's Traffic and Walk tools; `<scene>.scene.traffic.bin`, `.walk.pgm` ([formats §4.1, §4.3](formats.md#43-traffic)) | rebuild |
 | Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
-| Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json` | rebuild, `test_police` |
+| Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json`; their weapons: the roles `police_weapon` (levels 1 and 2) and `police_heavy_weapon` (level 3), objects of the pool `weapon` | rebuild, `test_police` |
 | Read or set the wanted level in data | `!player`: input `SetWanted` (0 to 3), outputs `OnWanted0` to `OnWanted3`; ui value `wanted` | rebuild |
 | Make a door, a gate that slides or turns | `func_door`, `func_door_rotating` on an object with solid volumes and a zone (`sliding_door` is the example); motion and blocking: `door_update`, `door_held`, `doors_place` (`play/e_play_classes.c`); drawing: `r_cull_chunk_instances` (`render/e_render_cull.c`); reach for the PVS: `reach` (`compiler/map/instances.rs`) | rebuild, `test_features` |
 | Put something to take in a scene (weapon, health, anything) | an `item_pickup` entity on an object: keys `weapon`, `ammo`, `health`, `radius`, `respawn`, output `OnTaken`; how it is taken: `pickup_update` (`play/e_play_classes.c`); what it gives: `g_weapon_on_event`, `g_logic_on_event` | rebuild, `test_features` |
 | Give the player its first weapons | `item_pickup` entities under its spawn (it starts with none) | rebuild |
 | Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
 | Tune driving | `G_AI_CAR_*` in `g_defs.h`; constants of `e_ai_traffic.c` | rebuild, `test_ai` |
-| Tune weapons (damage, fire rate, range, auto-aim cone, ammunition) | `g_wpn_defs` in `game/g_weapon.c` (damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
+| Tune weapons (damage, fire rate, range, auto-aim cone, ammunition, name, impact) | `assets/profiles/*.weapon.json` (Project Settings > Objects, pool `weapon`, Edit profile; [formats §3.2](formats.md#32-profile-files)); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
+| Add a weapon | an object (drawn in hand, grip at its origin) and a `.weapon.json` profile with a `text`, in the pool `weapon` of `project.json` (at most `G_MAX_WEAPONS`, 8); no C: the weapon menu lists the pool (`weapon_name_<k>`, `weapon_ammo_<k>`), pickups and spawners name it in their key `weapon` | rebuild |
 | Change the auto-aim candidates, impacts and the weapon in hand | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_*`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
 | Change the respawn delay | `G_PLAYER_RESPAWN_TIME` in `game.h`; `g_spawn` in `game.c` | rebuild, `test_death` |
 | Change health and death rules (all games) | `e_actor_damage`, `e_actor_kill`, `e_actor_revive`, `e_actors_tick` (`engine/play/e_actor.c`) | rebuild, `test_death` |
@@ -73,6 +74,9 @@ recompiles changed assets.
 | Make a slope, a hill or a ramp | the corner heights in `<scene>.scene.heights.pgm` (twice the scene size, a 2×2 block `nw ne / sw se` per cell) | rebuild; at most 256 sloped cells per chunk |
 | Add a 3D model (object) | `assets/objects/<name>.object.json` ([formats §5](formats.md#5-object-file)); its materials in `assets/materials/` ([formats §3.1](formats.md#31-material-file)). A thin model whose box looks wrong from afar needs an authored `far_mesh` | rebuild; use `DATA_PREFAB_<NAME>` (alphabetical: never hard-code indices) |
 | Give an object walls, a floor, a bridge deck or an invisible collision | `volumes` in the object file (`solid` drawn and blocking, `collision` blocking only, `detail` drawn only; [formats §5.1](formats.md#51-volumes)) | rebuild |
+| Save and load a game; add the game's state to a save | inputs `SaveGame`, `LoadGame` of the player, outputs `OnGameSaved`, `OnSaveFailed`, `OnGameLoaded`, `OnLoadFailed`, ui value `save` (`assets/classes.json`, `game/g_save.c`); the blob: `core/e_save.h`; the logic's part `logic/e_logic_save.c`, the panels' `e_ui_save_part` (`ui/e_ui.c`), the game's `g_sv_part` ([logic](logic.md#saving)) | rebuild, `test_save` |
+| Change where a save is stored | the hooks `e_platform_save_write` / `_read`: `main.c` (`--save`), `main_numworks.c` with `platform/numworks/nw_storage.h` (device `storage/nw_storage.c`, host `sim/storage_sim.c`, emulator `emu/guest.c`), `platform/casio/casio_platform.c` | rebuild |
+| React to the player on foot, driving, or driving one car; show where to go | keys `activator` and `vehicle` of `trigger_multiple` and `trigger_once`; the filter: `logic_lets_in` (`logic/e_logic.c`), told by `e_play_set_activator` (`play/e_play_classes.c`); the marker: a `prop_dynamic` on `assets/objects/marker.object.json` ([logic](logic.md#showing-where-to-go)) | rebuild, `test_features` |
 | Add a zone and react to it in C | a `zone` volume with a `tag`, `props` on the instance; `e_world_zones_at` (`DATA_TAG_*`), `e_world_prop` (`DATA_PROP_*`), `e_world_instance` | rebuild |
 | Add an interior or another scene, and a door | a new `assets/scenes/<name>.scene.json` (and grids, a `camera` distance for small rooms), in `scenes` of `project.json`; a door is an entity of class `trigger_changescene` on an object with a zone (`door_room` in `test.scene.json`). The switch: `g_scene_switch` in `game.c` | rebuild; `test_scenes` |
 | Make objects react to each other, add a trigger, a button, a timer, a spawner | `class`, `outputs` in the scene's `entities` ([formats §9](formats.md#9-entities-classes-and-loadgroups), [logic](logic.md)) | rebuild |
@@ -85,7 +89,7 @@ recompiles changed assets.
 | Tilt an object | placed: `pitch`, `roll` on the instance; moving: `e_draw_prefab_rot` | rebuild; `test_rendering` (`tilted_objects`) |
 | Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player` and `pedestrian` are the examples); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
 | Give an object distant sprites, change its levels of detail | `impostor`, `lod`, `far_mesh` in the object file ([formats §5.3](formats.md#53-lod)) | rebuild; `test_limbs` |
-| Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z) | rebuild |
+| Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `rifle`, `impact`, `streetlamp` in `assets/objects/` (origin where the game places them, front towards −Z); a weapon's impact: `impact` of its profile | rebuild |
 | Add or change a material | `assets/materials/<name>.material.json`: `color` or `texture` ([formats §3.1](formats.md#31-material-file)) | rebuild |
 | Make a material unlit or unfogged | `"unlit": true` / `"no_fog": true` in its `.material.json` | rebuild |
 | Add a ground type | a material file, then its name in `terrain.materials` of the scene | rebuild; the macro is `DATA_GROUND_<NAME>` |
@@ -123,7 +127,7 @@ To change the distance itself (`D`, in metres):
 | `scenes/*.scene.json`, `objects/*.object.json`, in `assets/` and `tests/assets/` | `environment.fog.end` and the third `lod` value ≤ `D`, each `lod` list never decreasing; set them to `D` to avoid pop-out (the street lamp's second value too: `test_lamps_city` expects it) |
 | `workflow/formats/src/object.rs` | `default_lod` is `[16, 24, D]`: below 24 m, lower the first two for objects without `lod` |
 | `G_AI_SPAWN_MIN_DIST` in `g_defs.h` | 18 m; must stay below `G_AI_SPAWN_MAX_DIST` (`D` − 2 m) |
-| `g_wpn_defs` in `g_weapon.c` | ranges are literals (rifle 26 m, pistol 20 m): keep them ≤ `D` |
+| `assets/profiles/*.weapon.json` | `range` (rifle 26 m, pistol 20 m): keep them ≤ `D` |
 | Tests that write 26 | `tests/test_weapon.c` (range check, test prefab LODs), `tests/test_rendering.c` (`fog_range_comes_from_the_game_data`), `workflow/compiler/tests/sample_assets.rs` (fog and lamp distances) |
 
 **Upper limit:** `D` ≤ 32 m × 9/11 ≈ **26.18 m** with the 3×3 chunk window (static assert at
@@ -148,7 +152,8 @@ the end of `e_config.h`).
 | `core/e_config.h` | **every limit and budget** | |
 | `core/e_math.h`, `e_math.c` | vectors, matrices, sine, `e_atan2`, `e_recip`, `e_fxsqrt`; the look-up tables | |
 | `core/e_memory.*` | heap, arenas, pools, statistics | `e_mem_persistent`, `e_mem_frame`, `E_ARENA_NEW`, `e_mem_get_stats` |
-| `core/e_hooks.c` | weak default platform hooks | `e_platform_time_us`, `e_assert_fail` |
+| `core/e_hooks.c` | weak default platform hooks | `e_platform_time_us`, `e_assert_fail`, `e_platform_save_write`, `e_platform_save_read` |
+| `core/e_save.h`, `e_save.c` | the blob of a saved game: header, parts, CRC | `e_save_write`, `e_save_check`, `e_save_load`, `e_save_size` |
 | `world/e_world.h`, `e_world.c` | cells, slopes, instances, props, active chunks | `e_world_cell_at`, `e_world_slope_at`, `e_slope_eval`, `e_world_instance`, `e_world_prop`, `e_world_update_active` |
 | `world/e_world_volume.c` | volumes and zones | `e_world_zones_at`, `e_vplane_eval` |
 | `world/e_world_move.c` | heights and box movement | `e_world_move_box`, `e_world_height_at`, `e_world_floor_under`, `e_world_floor_at` |
@@ -169,7 +174,8 @@ the end of `e_config.h`).
 | `play/e_ai.h`, `e_ai.c`, `e_ai_walk.c`, `e_ai_threat.c`, `e_ai_path.c`, `e_ai_traffic.c` | spawner, alerts and orders, walkers, threats, paths, drivers | `e_ai_init`, `e_ai_traffic_init`, `e_ai_update`, `e_ai_think`, `e_ai_drive`, `e_ai_alert`, `e_ai_order` |
 | `play/e_game_camera.*` | follow and free cameras | `e_follow_cam_update`, `e_fly_cam_update` |
 | `play/e_cutscene.*` | cutscene player (public API in `e_engine.h`) | `e_cut_step`, `e_cut_camera_apply`, `e_cut_draw` |
-| `logic/e_logic.h`, `e_logic.c` | entities, messages, loadgroups, zones | `e_logic_init`, `e_logic_start`, `e_logic_update`, `e_logic_use`, `e_logic_fire`, `e_logic_send` |
+| `logic/e_logic.h`, `e_logic.c` | entities, messages, loadgroups, zones | `e_logic_init`, `e_logic_start`, `e_logic_update`, `e_logic_use`, `e_logic_fire`, `e_logic_send`, `e_logic_set_activator` |
+| `logic/e_logic_save.c` | the logic's part of a saved game | `e_logic_save_part` |
 | `logic/e_gamestate.c` | state machines | `gs_do`, `gs_rules`, `e_logic_state_data` |
 | `ui/e_ui.*` | panels: menus, overlays, focus, drawing ([ui](ui.md)) | `e_ui_classes`, `e_ui_update`, `e_ui_draw`, `e_ui_set`, `e_ui_show` |
 | `play/e_play_classes.*` | the player's, spawners' and triggers' classes | `e_play_classes`, `e_play_spawned` |
@@ -182,10 +188,11 @@ the end of `e_config.h`).
 | `game.h` | **frame order**, controls, `g_state`, button bindings | read its header comment first |
 | `game.c` | `g_init`, `g_update`, controls, respawn, scenes, cameras | `g_intent_from_input`, `g_scene_switch`, `g_place`, `g_set_player` |
 | `g_defs.*` | types, pools, AI, traffic and camera settings, intent bits | `g_actors_config`, `g_vehicles_config`, `g_ai_config`, `g_traffic_config`, `g_camera_config` |
-| `g_weapon.*` | pistol and rifle | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_select`, `g_weapon_draw` |
+| `g_weapon.*` | the weapons of the pool `weapon` (`g_wpn_defs` from `DATA_POOL_WEAPON`) | `g_weapon_count`, `g_weapon_get_def`, `g_weapon_of_prefab`, `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_select`, `g_weapon_draw` |
 | `g_hud.*` | the values of the panels, debug information | `g_hud_update`, `g_hud_draw` |
 | `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update` |
 | `g_police.*` | the crimes, the wanted level, the officers | `g_police_crime`, `g_police_update`, `g_police_set_wanted` |
+| `g_save.*` | saving and loading: the game's part (the player), the inputs | `g_save_ask`, `g_save_update`, `g_save_exists`, `g_save_config` |
 | `g_logic.*` | the game's entity classes, the objective | `g_logic_update`, `g_logic_arrived`, `g_logic_use`, `g_logic_objective` |
 
 ## 4. Host tools (`workflow/`)
@@ -295,7 +302,8 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_scenes` | scene table, `e_set_scene`, both doors |
 | `test_cutscene` | the cutscene player and the game's side |
 | `test_logic` | the logic module alone, then the demo's entities, loadgroups and gamestates |
-| `test_ui` | menus, focus, overlays, drawing; title, intro and city by gamestates alone |
+| `test_ui` | menus, focus, overlays, drawing; title, intro and city by gamestates alone; "Continuer" |
+| `test_save` | the blob, a damaged or foreign save, a game loaded where it was saved (small map) |
 | `test_text` | 2D layer against a reference painted from the font, HUD |
 | `test_limbs` | characters, impostors, animations |
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |

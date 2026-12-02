@@ -22,6 +22,7 @@
  *                     reactions to their events
  *   g_logic.c/.h      the game's entity classes, the objective (e_logic.h)
  *   g_police.c/.h     crimes, the wanted level, the officers
+ *   g_save.c/.h       saving and loading (the engine's e_save.h)
  * Every g_*.c may include game.h, which includes the module headers.
  *
  * File-local (static) names: the unit tests build game.c and every g_*.c as one
@@ -119,6 +120,7 @@
 #include "g_cutscene.h"
 #include "g_logic.h"
 #include "g_police.h"
+#include "g_save.h"
 
 /* "Use" (enter / leave a car, take a door): a button free in play mode. */
 #define G_BTN_USE         E_BTN_Y

@@ -2,7 +2,9 @@
  * casio_platform.h - the gint side of the add-in, used by the game loop
  * (main_casio.c) and by TinyBench (tinybench.c): the microsecond clock, the CPU
  * speed, the screen and the error messages. casio_platform.c also defines the
- * engine's platform hooks, e_platform_time_us() and e_assert_fail().
+ * engine's platform hooks, e_platform_time_us(), e_assert_fail() and the saved
+ * game's e_platform_save_write() / _read(): the file \\fls0\TESAVE.dat, through
+ * BFile in the OS world (one write of even size; remove, then create).
  *
  * Screen. gint drives the whole 396x224 panel through one RGB565 VRAM
  * (gint_vram). The 320x222 engine frame is centred in it, at x 38..357 and

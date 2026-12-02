@@ -2636,6 +2636,52 @@ mod tests {
         assert!(!d.active().history.dirty());
     }
 
+    #[test]
+    fn weapons_are_a_pool_with_profiles_in_tabs() {
+        let mut d = Driver::new(&["project.json"]);
+        d.editor.open_settings();
+        d.settle();
+        d.press("Objects");
+        let weapons = |d: &Driver| {
+            let f = d.editor.settings_file().unwrap();
+            f.objects.get("weapon").map(|r| r.items().to_vec()).unwrap_or_default()
+        };
+        assert_eq!(weapons(&d).len(), 2);
+        assert!(d.mark("weapon add").is_some(), "the pool shows like the others");
+        // The window is too short for its button: the tab it opens.
+        let kind = AssetKind::Profile(tinyengine_formats::profile::ProfileKind::Weapon);
+        d.editor.open_asset(&Asset { kind, name: "rifle".into() });
+        d.settle();
+        assert_eq!(d.active().title, "rifle.weapon");
+        let Content::Profile(p) = &*d.active().history.now else { panic!("a profile") };
+        assert_eq!((p.text.as_deref(), p.get("period")), (Some("weapon_rifle"), 0.125));
+        assert!(d.mark("field text").is_some() && d.mark("field impact").is_some());
+        // Nine weapons are too many.
+        d.editor.edit_settings(|f| {
+            for r in f.objects.0.iter_mut().filter(|r| r.0 == "weapon") {
+                if let tinyengine_formats::project::RoleObjects::Pool(l) = &mut r.1 {
+                    let one = l[0].clone();
+                    l.clear();
+                    for o in
+                        ["pistol", "rifle", "car", "player", "corpse", "impact", "ramp", "door"]
+                    {
+                        l.push(tinyengine_formats::project::PoolItem {
+                            object: o.into(),
+                            ..one.clone()
+                        });
+                    }
+                    l.push(tinyengine_formats::project::PoolItem {
+                        object: "streetlamp".into(),
+                        ..one
+                    });
+                }
+            }
+        });
+        d.editor.open_settings();
+        d.settle();
+        assert!(d.mark("settings problem").is_some());
+    }
+
     fn ui_panel(d: &Driver) -> tinyengine_formats::ui::Panel {
         d.editor.panel(d.editor.active.unwrap()).unwrap()
     }
@@ -2692,7 +2738,8 @@ mod tests {
         d.shortcut('v', false);
         assert_eq!(ui_panel(&d).buttons().last().unwrap().id.as_deref(), Some("button_002"));
         d.key(Key::Delete);
-        assert_eq!(ui_panel(&d).buttons().count(), 2);
+        // The title's own buttons ("play", "continue") and the one drawn.
+        assert_eq!(ui_panel(&d).buttons().count(), first.buttons().count() + 1);
         d.shortcut('s', false);
         assert!(!d.active().history.dirty());
         tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
