@@ -144,11 +144,13 @@ not been measured on one yet: see [roadmap.md](roadmap.md).
 
 ## License
 
-tinyengine is free software under the [GNU General Public License v3.0](LICENSE), with a
-[game exception](LICENSE-EXCEPTION.md):
+tinyengine is free software under the [GNU General Public License v3.0](LICENSE). How it applies
+to games is in [LICENSING.md](LICENSING.md):
 
-- **The engine** (engine, front-ends, platform code, build and tools) stays free: anyone who
-  distributes it, modified or not, must do so under the GPLv3, with its source.
-- **Your game** (its assets in `projects/<game>/` and its own C code in `src/game/`) is yours: you
-  may distribute a game built on tinyengine under any license, commercial or closed, as long as
-  you keep the engine's part under the GPLv3 and say that the game uses tinyengine.
+- **A game made with tinyengine is open source, assets included.** The engine, the game's code and
+  its data are linked into one program, so a distributed game falls under the GPLv3 as a whole:
+  its C code and its project folder (scenes, models, textures, texts…) must be published with it.
+- **The owner of the project is the only exception:** as the copyright holder, they may
+  distribute their own games under other terms.
+- **Contributions** are licensed under the GPLv3, and their authors also let the owner use them
+  under other terms.
