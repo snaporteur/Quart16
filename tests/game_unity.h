@@ -21,6 +21,7 @@
 #include "../src/game/g_hud.c"
 #include "../src/game/g_cutscene.c"
 #include "../src/game/g_logic.c"
+#include "../src/game/g_police.c"
 
 /* The car of the tests: the profile of tests/assets. */
 #define G_VEH_HALF_W DATA_VEHICLE_PROFILE_SEDAN_HALF_W
@@ -29,6 +30,17 @@
 #define G_VEH_MAX_REVERSE DATA_VEHICLE_PROFILE_SEDAN_MAX_REVERSE
 #define G_VEH_CRUSH_SPEED DATA_VEHICLE_PROFILE_SEDAN_CRUSH_SPEED
 #define G_VEH_CRUSH_DAMAGE DATA_VEHICLE_PROFILE_SEDAN_CRUSH_DAMAGE
+
+/* The weapons the tests give the player: it starts with none. */
+#define G_WPN_START_PISTOL_AMMO 60
+#define G_WPN_START_RIFLE_AMMO  150
+
+static E_INLINE void arm_player(void)
+{
+    g_weapon_give(g_player_index(), G_WPN_PISTOL, G_WPN_START_PISTOL_AMMO);
+    g_weapon_give(g_player_index(), G_WPN_RIFLE, G_WPN_START_RIFLE_AMMO);
+    g_weapon_arms(g_player_index())->weapon = G_WPN_NONE;   /* hands until SELECT */
+}
 
 /* What a character carries, from the pointer (the game's g_weapon_arms takes
  * its slot). */

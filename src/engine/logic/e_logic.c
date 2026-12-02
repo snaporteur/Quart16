@@ -82,6 +82,14 @@ static void logic_reset_ent(e_engine *e, e_logic *l, int ent)
     case E_CLASS_LOGIC_BRANCH:
         if (e_logic_key(e, ent, E_KEY_BRANCH_INITIAL)) s |= E_ENTS_ON;
         break;
+    case E_CLASS_FUNC_DOOR:
+    case E_CLASS_FUNC_DOOR_ROTATING:
+        if (e_logic_key(e, ent, t->cls == E_CLASS_FUNC_DOOR ? (int)E_KEY_DOOR_OPEN
+                                                            : (int)E_KEY_ROTATING_OPEN)) {
+            s |= E_ENTS_ON | E_ENTS_NOT_SOLID;
+            value = E_FX_ONE;
+        }
+        break;
     case E_CLASS_PROP_DYNAMIC:
         if (e_logic_key(e, ent, E_KEY_PROP_HIDDEN)) s |= E_ENTS_HIDDEN;
         if (!e_logic_key(e, ent, E_KEY_PROP_SOLID)) s |= E_ENTS_NOT_SOLID;
@@ -367,7 +375,12 @@ static void logic_input(e_engine *e, int ent, const e_ent_msg *m)
     e_logic *l = e_logic__get(e);
     int k;
     if (!logic_valid(l, ent) || (l->state[ent] & LOGIC_GONE)) return;
-    switch (m->input) {
+    k = l->data->ents[ent].cls;
+    /* A door toggles itself, not whether it listens. */
+    switch (m->input == E_IN_TOGGLE &&
+                    (k == E_CLASS_FUNC_DOOR || k == E_CLASS_FUNC_DOOR_ROTATING)
+                ? (int)E_IN_OPEN
+                : m->input) {
     case E_IN_ENABLE:  l->state[ent] = (uint8_t)(l->state[ent] & ~E_ENTS_DISABLED); return;
     case E_IN_DISABLE: l->state[ent] |= E_ENTS_DISABLED; return;
     case E_IN_TOGGLE:  l->state[ent] ^= E_ENTS_DISABLED; return;

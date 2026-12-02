@@ -64,6 +64,7 @@ static e_engine *start(int ai)
     e = e_init(&g_game_data);
     e_ai_seed(e, 1234);
     e_ai_set_enabled(e, ai);
+    arm_player();
     if (e != NULL) e_render(e, present_none, NULL);   /* active chunks */
     return e;
 }

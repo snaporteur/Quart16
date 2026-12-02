@@ -29,6 +29,7 @@ recompiles changed assets.
 | Change walk, run and jump speeds, character size, health | the player: `G_WALK_SPEED`, `G_RUN_FACTOR`, `G_JUMP_SPEED`, `G_CHAR_*` in `game/g_defs.h`; the pedestrians: `assets/profiles/*.actor.json` | rebuild |
 | Change the follow camera | `G_CAM_*` (on foot), `G_VEH_CAM_*` (driving) in `game/g_defs.h`; elevations, lag rates, clearance in `g_camera_config` (`game/g_defs.c`); a scene's distance: `camera` in its file | rebuild, `test_game` |
 | Change the camera on a dead player | `G_CAM_DEAD_FOCUS` in `g_defs.h` | rebuild |
+| Add a truck, a bus, any long vehicle | an object and a `.vehicle.json` profile (`half_l` ≤ 5 × `probe_half`), in the pool `car` of `project.json` (`truck` and `bus` are the examples); what grows with the length: `e_traffic_more` (`play/e_ai_traffic.c`), the probes and circles of `play/e_vehicle.c`, `G_VEH_CAM_*` (`g_defs.h`) | rebuild, `test_long_vehicles` |
 | Tune car handling and size | `assets/profiles/*.vehicle.json` ([formats §3.2](formats.md#32-profile-files)); entering, leaving and the camera: `G_VEH_*` in `g_defs.h`. The tests use `tests/assets/profiles/` | rebuild |
 | Tune when a car hurts or kills | `crush_*` of its profile; logic in `e_veh__crush` (`engine/play/e_vehicle.c`) | rebuild, `test_death` |
 | Change how many pedestrians or cars appear, and where | `G_AI_PEDESTRIANS`, `G_AI_CARS`, `G_AI_SPAWN_*`, `G_AI_DESPAWN_DIST`, `G_AI_HIDDEN_LIMIT` in `g_defs.h` | rebuild, `test_ai` |
@@ -36,7 +37,13 @@ recompiles changed assets.
 | Tune corpses, flight and alerts | `G_AI_CORPSE_*`, `G_AI_*_ALARM_RADIUS`, `G_AI_ALERT_FLEE_TIME`, `G_AI_FLEE_*` in `g_defs.h`; `G_WPN_ALARM_RADIUS` in `g_weapon.h` for shots | rebuild |
 | Tune pedestrian walking | `G_AI_PED_*`, `G_AI_CROSS_TIME`, `G_AI_DODGE_TIME`, `G_AI_FREEZE_ODDS` in `g_defs.h` | rebuild |
 | Draw where cars drive, or pedestrians walk | the editor's Traffic and Walk tools; `<scene>.scene.traffic.bin`, `.walk.pgm` ([formats §4.1, §4.3](formats.md#43-traffic)) | rebuild |
-| Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
+| Tell an actor where to go | in data: `GoTo`, `Follow`, `FleeFrom`, `Stay`, `Wander`, `Attack` of an `npc_spawner`; in C: `e_ai_order` | `test_ai`, `test_logic` |
+| Tune the police (heat of the crimes, levels, officers, weapons, times) | `g_police_crimes`, `g_police_levels` (`game/g_police.c`), `G_POLICE_*` (`g_police.h`); who they are: the pools `police`, `police_car` of `project.json` | rebuild, `test_police` |
+| Read or set the wanted level in data | `!player`: input `SetWanted` (0 to 3), outputs `OnWanted0` to `OnWanted3`; ui value `wanted` | rebuild |
+| Make a door, a gate that slides or turns | `func_door`, `func_door_rotating` on an object with solid volumes and a zone (`sliding_door` is the example); motion and blocking: `door_update`, `door_held`, `doors_place` (`play/e_play_classes.c`); drawing: `r_cull_chunk_instances` (`render/e_render_cull.c`); reach for the PVS: `reach` (`compiler/map/instances.rs`) | rebuild, `test_features` |
+| Put something to take in a scene (weapon, health, anything) | an `item_pickup` entity on an object: keys `weapon`, `ammo`, `health`, `radius`, `respawn`, output `OnTaken`; how it is taken: `pickup_update` (`play/e_play_classes.c`); what it gives: `g_weapon_on_event`, `g_logic_on_event` | rebuild, `test_features` |
+| Give the player its first weapons | `item_pickup` entities under its spawn (it starts with none) | rebuild |
+| Make a character attack, arm it | `Attack`, and the keys `weapon`, `ammo` of its `npc_spawner`; how it attacks: `e_walk_attack` (`play/e_ai_walk.c`); its handicap: `G_WPN_NPC_*` (`g_weapon.h`) | rebuild, `test_features` |
 | Tune driving | `G_AI_CAR_*` in `g_defs.h`; constants of `e_ai_traffic.c` | rebuild, `test_ai` |
 | Tune weapons (damage, fire rate, range, auto-aim cone, ammunition) | `g_wpn_defs` in `game/g_weapon.c` (damage, period in 1/64 s ticks, max_ammo, range, aim_cone); `G_WPN_*` in `g_weapon.h` | rebuild, `test_weapon` |
 | Change the auto-aim candidates, impacts and the weapon in hand | `G_WPN_LOS_TRIES`, `G_WPN_WALL_GAP`, `G_WPN_BODY_GAP`, `G_WPN_HAND_*`, `G_WPN_MAX_DRAWN` in `g_weapon.c` | rebuild, `test_weapon` |
@@ -178,6 +185,7 @@ the end of `e_config.h`).
 | `g_weapon.*` | pistol and rifle | `g_weapon_update`, `g_weapon_fire`, `g_weapon_give`, `g_weapon_next`, `g_weapon_select`, `g_weapon_draw` |
 | `g_hud.*` | the values of the panels, debug information | `g_hud_update`, `g_hud_draw` |
 | `g_cutscene.*` | the game around a cutscene | `g_cutscene_play`, `g_cutscene_update` |
+| `g_police.*` | the crimes, the wanted level, the officers | `g_police_crime`, `g_police_update`, `g_police_set_wanted` |
 | `g_logic.*` | the game's entity classes, the objective | `g_logic_update`, `g_logic_arrived`, `g_logic_use`, `g_logic_objective` |
 
 ## 4. Host tools (`workflow/`)
@@ -293,6 +301,9 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | `test_game`, `test_character` | player, cameras, actor pool, player switching |
 | `test_vehicle`, `test_vehicle_city` | car physics, collisions, entering and leaving |
 | `test_ai` | pedestrians, threats, orders, drivers, spawner on the city |
+| `test_features` | on the map `features`: attacks, items, doors, the wanted level in a gamestate |
+| `test_police` | crimes, levels, officers on the city |
+| `test_long_vehicles` | trucks and buses in the traffic and at the wheel, with a game of its own |
 | `test_bends` | the traffic on roads of any angle |
 | `test_weapon` | weapons: fire rate, auto-aim, walls, impacts |
 | `test_death`, `test_death_city` | deaths, crushing, alerts, respawn; a long run in the city |
@@ -303,4 +314,4 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 
 Helpers: `e_test.h` (framework, `E_TEST_GAME_STUBS`), `game_unity.h` (the whole game in one
 test), `e_ai_set_enabled(e, 0)` (keeps the spawner out of tests that check pool indices),
-`city/data.c` and `small/data.c`, from `tests/assets/` (one executable cannot include both).
+`city/data.c`, `small/data.c` and `features/data.c`, from `tests/assets/` (one executable cannot include both).

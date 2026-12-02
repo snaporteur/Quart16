@@ -22,10 +22,10 @@ The desktop uses the NumWorks heap size on purpose, so that an overflow shows up
 | | Bytes |
 |---|---|
 | `.data` | 0 |
-| `.bss` | 143 700 |
+| `.bss` | 143 720 |
 | of which the engine heap (`e_heap`) | 143 360 |
-| of which everything else: heap state, the game's and front-end's static variables | 340 |
-| **Free of 149 080** | **5 380** |
+| of which everything else: heap state, the game's and front-end's static variables (the police 20 B) | 360 |
+| **Free of 149 080** | **5 360** |
 
 The deepest stack use in the emulator's scripted run was 3 376 B, on the OS stack. The Casio
 build has 206 112 B of `.bss` (the 200 KB heap and 1 312 B of the rest); its stack use is not
@@ -97,6 +97,9 @@ With the demo, persistent use plus the peak is about 127 KB of 140 KB (`numworks
 | One more dynamic object (`E_MAX_DYNAMIC`) | 28 B |
 | The 2D layer | 12 B per item (`E_MAX_OVERLAY_ITEMS`), 1 B per character |
 | A bigger map, more scenes, more textures | no RAM: flash only |
+| A door (`func_door`) | 16 B of engine heap per door of the scene that has the most, only with doors; a value slot (4 B) per door |
+| An item, a door, any entity with a value | 4 B of the logic block, at most `E_MAX_ENT_VALUES` (128) in the whole game |
+| The police | 20 B of the game's static variables; its officers take slots of the pools |
 | The far view compiled (`E_FAR_VIEW`) | 128 B of engine heap; 132 B of flash per chunk (masks and a pointer); switched on, frame arena peak 79 816 B instead of 73 216 (host, `bench_city far`) |
 
 ## Flash
@@ -122,7 +125,7 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 399 478 B (`.text` 110 056, `.rodata` 283 502, icon and name) |
+| NumWorks `tinyengine.bin` | 461 445 B (`.text` 117 756, `.rodata` 337 806, icon and name; the officer, the police car, the truck and the bus take 54 KB of `.rodata`, most of it their sprites) |
 | Casio `TinyEngine.g3a` | 483 620 B |
 
 The Casio links every engine object without removing unused sections, so modules a game does not

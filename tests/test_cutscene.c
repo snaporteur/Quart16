@@ -28,6 +28,7 @@ static void present_band(void *user, int y, int h, const e_color *pixels)
 static e_engine *start(void)
 {
     e_engine *e = e_init(&g_game_data);
+    arm_player();
     e_ai_set_enabled(e, 1);
     return e;
 }

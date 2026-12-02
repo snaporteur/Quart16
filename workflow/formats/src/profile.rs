@@ -239,8 +239,8 @@ impl Profile {
                 let f = VEHICLE.iter().find(|f| f.name == n);
                 f.map_or(0, |f| f.compiled(v))
             };
-            if fx("half_l", l) > 3 * fx("probe_half", p) {
-                bail!("half_l ({l}) is more than 3 x probe_half ({p})");
+            if fx("half_l", l) > 5 * fx("probe_half", p) {
+                bail!("half_l ({l}) is more than 5 x probe_half ({p})");
             }
             if self.get("crush_kill_speed") < self.get("crush_speed") {
                 bail!("crush_kill_speed is less than crush_speed");
@@ -311,7 +311,7 @@ mod tests {
         use ProfileKind::{Actor, Vehicle};
         for (kind, name, v, why) in [
             (Vehicle, "max_speed", 41.0, "max_speed"),
-            (Vehicle, "half_l", 2.5, "3 x probe_half"),
+            (Vehicle, "half_l", 4.5, "5 x probe_half"),
             (Vehicle, "half_l", 0.5, "less than half_w"),
             (Vehicle, "probe_half", 0.95, "probe_half"),
             (Vehicle, "crush_kill_speed", 1.0, "crush_kill_speed"),

@@ -15,11 +15,15 @@
     "car": [
       { "object": "car", "profile": "sedan", "weight": 2 },
       { "object": "car_red", "profile": "sport" },
-      { "object": "car_green", "profile": "sedan", "weight": 2 }
+      { "object": "car_green", "profile": "sedan", "weight": 2 },
+      { "object": "truck", "profile": "truck" },
+      { "object": "bus", "profile": "bus" }
     ],
     "pistol": "pistol",
     "rifle": "rifle",
-    "impact": "impact"
+    "impact": "impact",
+    "police": [{ "object": "officer", "profile": "walker" }],
+    "police_car": [{ "object": "car_police", "profile": "sport" }]
   },
   "budget": { "flash_kb": 5120, "max_tris_per_object": 256, "max_verts_per_object": 512 },
   "font": {

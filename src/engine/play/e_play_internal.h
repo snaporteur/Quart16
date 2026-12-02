@@ -28,6 +28,7 @@ typedef struct e_ai_ops {
     void (*update)(e_engine *e, e_fx dt);
     int  (*order)(e_engine *e, int actor, int kind, e_fx x, e_fx z, int target, unsigned flags);
     int  (*order_state)(e_engine *e, int actor);
+    int  (*order_kind)(e_engine *e, int actor);
     /* One of the n >= 1 entries of a list of actor (vehicle) types. */
     int  (*pick)(e_engine *e, int vehicles, const uint8_t *list, int n);
 } e_ai_ops;
@@ -61,6 +62,7 @@ typedef struct e_play {
     void *user;                 /* of the listener */
     void (*logic_react)(e_engine *e, const e_play_event *ev); /* set by
                                    e_play_classes (e_play_classes.h) */
+    e_ent_move *moves;          /* the poses of the doors, NULL without any */
 } e_play;
 
 /* The hub of an engine (e_engine.c). */

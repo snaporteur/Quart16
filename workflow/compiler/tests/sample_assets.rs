@@ -27,7 +27,7 @@ fn sample() -> Compiled {
 }
 
 /// The object files in alphabetical order: the prefab index order.
-const OBJECTS: [&str; 15] = [
+const OBJECTS: [&str; 16] = [
     "block_long",
     "block_low",
     "block_tall",
@@ -42,6 +42,7 @@ const OBJECTS: [&str; 15] = [
     "player",
     "ramp",
     "rifle",
+    "sliding_door",
     "streetlamp",
 ];
 
@@ -128,6 +129,8 @@ fn sample_meshes_face_outward_and_sit_on_their_pivot() {
         // point); each part of a character is checked on its own below.
         !PROPS.iter().any(|p| m.name.starts_with(p))
             && m.name != "door"
+            // A door turns around its hinge: its origin is at one end.
+            && m.name != "sliding_door"
             && !m.name.starts_with("player")
             && !m.name.starts_with("pedestrian")
     }) {
@@ -601,7 +604,7 @@ fn city_compiles_with_a_pvs() {
     let g = &c.game;
     assert_eq!((g.start().map.cw, g.start().map.ch), (8, 8));
     // Same prefabs and grounds as the small map, so the same data.h macros.
-    assert_eq!(g.prefabs.len(), 15);
+    assert_eq!(g.prefabs.len(), 16);
     assert_eq!(g.player_prefab, 11);
     // 32 masks per chunk; every mask holds its own chunk, and the PVS culls something.
     let n = PVS_MASKS;
@@ -997,6 +1000,34 @@ fn entities_and_gamestates_are_compiled() {
     assert!(m.occluders.iter().all(|v| v.entity == 0));
 }
 
+/// The game's keys of a class of the engine follow the engine's, and have their constants.
+#[test]
+fn a_game_adds_keys_to_a_class_of_the_engine() {
+    let c = compile_with(&assets(), &Options::of("features", &["features"])).unwrap();
+    let h = emit_c::emit_data_h(&c.game).unwrap();
+    for d in ["DATA_KEY_NPC_SPAWNER_WEAPON 6", "DATA_KEY_NPC_SPAWNER_AMMO 7", "DATA_WEAPON_RIFLE 2"]
+    {
+        assert!(h.contains(&format!("#define {d}\n")), "{d}");
+    }
+    assert!(!h.contains("DATA_KEY_NPC_SPAWNER_TYPE"), "the engine's own are E_KEY_*");
+    let l = &c.game.logic;
+    let thug = l.ents.iter().find(|e| e.name == "features_thug").unwrap();
+    assert_eq!(l.keys[usize::from(thug.first_key) + 6..][..2], [1, 90]);
+}
+
+/// What a door may cover once open is in the box of its chunk, and in the PVS targets.
+#[test]
+fn a_door_reaches_where_it_opens() {
+    let c = compile_with(&assets(), &Options::of("features", &["features"])).unwrap();
+    let map = &c.game.scenes[0].map;
+    let gate = map.chunks.iter().flat_map(|ch| &ch.instances).find(|i| i.reach == 3 * 256);
+    assert!(gate.is_some(), "the gate slides 3 m");
+    // The leaf is 2.25 m tall on a floor of 0.25 m, and rises by 3 m.
+    assert!(f64::from(map.chunks[0].bmax[1]) / 256.0 >= 5.5, "{:?}", map.chunks[0].bmax);
+    let turning = map.chunks.iter().flat_map(|ch| &ch.instances).filter(|i| i.reach > 3 * 256);
+    assert_eq!(turning.count(), 1, "the turning door reaches across its circle");
+}
+
 #[test]
 fn wrong_entities_are_refused() {
     let scene = "scenes/test.scene.json";
@@ -1008,6 +1039,12 @@ fn wrong_entities_are_refused() {
         (json!({ "id": "r" }), "it needs a `class`"),
         (json!({ "id": "r", "class": "player" }), "always there"),
         (json!({ "id": "r", "class": "func_button" }), "needs a `zone`"),
+        (json!({ "id": "r", "class": "item_pickup", "pos": [8, 0, 8] }), "needs an `object`"),
+        (
+            json!({ "id": "r", "class": "item_pickup", "object": "pistol", "pos": [8, 0, 8],
+                    "keys": { "weapon": "bazooka" } }),
+            "does not exist",
+        ),
         (json!({ "id": "r", "class": "prop_dynamic" }), "needs an `object`"),
         (json!({ "id": "r", "class": "npc_spawner" }), "needs the key \"type\""),
         (

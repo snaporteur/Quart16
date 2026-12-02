@@ -246,8 +246,8 @@ impl<'a> Pass<'a> {
             }
             self.ir.engine.push((format!("E_{kind}_GAME"), engine));
         }
-        for k in &c.classes[nc..] {
-            for (i, (key, _)) in k.keys.0.iter().enumerate() {
+        for k in &c.classes {
+            for (i, (key, _)) in k.keys.0.iter().enumerate().skip(k.engine_keys) {
                 self.ir.defines.push((
                     format!("DATA_KEY_{}_{}", k.name.to_uppercase(), key.to_uppercase()),
                     i,

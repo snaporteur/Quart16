@@ -209,9 +209,10 @@ static const e_play_hooks g_hooks = { g_actor_acted, g_actors_done, NULL };
 /* What happens to the characters and cars: the place for the game's rules. */
 static void g_on_event(e_engine *e, const e_play_event *ev, void *user)
 {
-    (void)e;
     (void)user;
-    g_weapon_on_event(ev);
+    g_weapon_on_event(e, ev);
+    g_logic_on_event(e, ev);
+    g_police_on_event(e, ev);
 }
 
 /* ------------------------------------------------------------------------- */
@@ -251,10 +252,8 @@ void g_init(e_engine *e)
     E_ASSERT(player >= 0);
     g_set_player(player);   /* orbit offset 0, camera snapped behind */
     g_weapons_reset();
+    g_police_reset();
     g_hud_reset();
-    g_weapon_give(player, G_WPN_PISTOL, G_WPN_START_PISTOL_AMMO);
-    g_weapon_give(player, G_WPN_RIFLE, G_WPN_START_RIFLE_AMMO);
-    g_weapon_arms(player)->weapon = G_WPN_NONE;   /* hands until SELECT */
 
     g_camera_follow(e, &none, 0);
     g_logic_start(e);
@@ -297,6 +296,7 @@ void g_update(e_engine *e, const e_input *input, e_fx dt)
 
         /* 3. Brains, characters, weapons, cars: everything moves. */
         e_play_update(e, dt, g_s.debug ? g_player_index() : -1, &g_hooks);
+        g_police_update(e, dt);
     }
 
     /* 4. The entities and the gamestates, now that nothing moves. */

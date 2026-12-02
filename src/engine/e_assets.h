@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 19u
+#define E_ASSETS_VERSION 20u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -792,7 +792,10 @@ enum {
     E_CLASS_GAME_EVENTS = 15,      /* play */
     E_CLASS_UI_PANEL = 16,         /* ui */
     E_CLASS_UI_BUTTON = 17,        /* ui */
-    E_CLASS_GAME = 18              /* first class of the game */
+    E_CLASS_ITEM_PICKUP = 18,      /* play */
+    E_CLASS_FUNC_DOOR = 19,        /* play */
+    E_CLASS_FUNC_DOOR_ROTATING = 20, /* play */
+    E_CLASS_GAME = 21              /* first class of the game */
 };
 
 /* Inputs of the engine's classes; the game's follow (DATA_IN_<NAME>). */
@@ -803,7 +806,8 @@ enum {
     E_IN_ADD, E_IN_SUBTRACT, E_IN_SET_VALUE, E_IN_TEST, E_IN_LOAD, E_IN_UNLOAD,
     E_IN_PRESS, E_IN_SHOW, E_IN_HIDE, E_IN_ENABLE_COLLISION,
     E_IN_DISABLE_COLLISION, E_IN_SPAWN, E_IN_REMOVE,
-    E_IN_GO_TO, E_IN_FOLLOW, E_IN_FLEE_FROM, E_IN_STAY, E_IN_WANDER,
+    E_IN_GO_TO, E_IN_FOLLOW, E_IN_FLEE_FROM, E_IN_STAY, E_IN_WANDER, E_IN_ATTACK,
+    E_IN_OPEN, E_IN_CLOSE,
     E_IN_GAME
 };
 
@@ -814,9 +818,11 @@ enum {
     E_OUT_ON_LEAVE_VEHICLE, E_OUT_ON_TRIGGER, E_OUT_ON_MAP_SPAWN, E_OUT_ON_TIMER,
     E_OUT_OUT_VALUE, E_OUT_ON_HIT_MIN, E_OUT_ON_HIT_MAX, E_OUT_ON_TRUE,
     E_OUT_ON_FALSE, E_OUT_ON_LOADED, E_OUT_ON_UNLOADED, E_OUT_ON_START_TOUCH,
-    E_OUT_ON_END_TOUCH, E_OUT_ON_PRESSED, E_OUT_ON_SPAWN, E_OUT_ON_ARRIVED, E_OUT_ON_ENTERED,
+    E_OUT_ON_END_TOUCH, E_OUT_ON_PRESSED, E_OUT_ON_SPAWN, E_OUT_ON_ARRIVED,
+    E_OUT_ON_TARGET_DEAD, E_OUT_ON_ENTERED,
     E_OUT_ON_ACTOR_DIED, E_OUT_ON_PLAYER_KILL, E_OUT_ON_VEHICLE_HIT,
-    E_OUT_ON_SHOW, E_OUT_ON_HIDE, E_OUT_ON_CANCEL, E_OUT_ON_FOCUS,
+    E_OUT_ON_SHOW, E_OUT_ON_HIDE, E_OUT_ON_CANCEL, E_OUT_ON_FOCUS, E_OUT_ON_TAKEN,
+    E_OUT_ON_OPENED, E_OUT_ON_CLOSED,
     E_OUT_GAME
 };
 
@@ -832,6 +838,11 @@ enum { E_KEY_NPC_TYPE = 0, E_KEY_NPC_AUTO, E_KEY_NPC_AI, E_KEY_NPC_RUN,
        E_KEY_NPC_CALM, E_KEY_NPC_OBJECT };
 enum { E_KEY_VEHICLE_TYPE = 0, E_KEY_VEHICLE_AUTO, E_KEY_VEHICLE_OBJECT };
 enum { E_KEY_HURT_DAMAGE = 0, E_KEY_HURT_INTERVAL };
+enum { E_KEY_PICKUP_RADIUS = 0, E_KEY_PICKUP_RESPAWN };
+enum { E_KEY_DOOR_X = 0, E_KEY_DOOR_Y, E_KEY_DOOR_Z, E_KEY_DOOR_SPEED, E_KEY_DOOR_WAIT,
+       E_KEY_DOOR_OPEN, E_KEY_DOOR_USE };
+enum { E_KEY_ROTATING_ANGLE = 0, E_KEY_ROTATING_SPEED, E_KEY_ROTATING_WAIT,
+       E_KEY_ROTATING_OPEN, E_KEY_ROTATING_USE };
 
 /* e_ent.flags */
 #define E_ENT_START_DISABLED 0x01u

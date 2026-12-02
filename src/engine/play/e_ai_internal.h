@@ -97,6 +97,10 @@ typedef struct e_traffic_ops {
     /* Spawns a vehicle if the census allows it; returns 1 when it tried (the
      * census is then stale). */
     int  (*spawn)(e_engine *e, const e_view *view, const e_ai_census *c);
+    /* Brings a vehicle of a type and its driver (-1: of the configured ones); the
+     * driver's index, or -1. */
+    int  (*bring)(e_engine *e, const e_view *view, int vehicle_type, int actor_type,
+                  uint8_t flags);
     /* Removes every vehicle the spawner owns. */
     void (*clear)(e_engine *e);
     /* One decision of the driver of vehicle slot i; 1 when a brain thought. */

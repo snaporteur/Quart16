@@ -168,7 +168,7 @@ and their meaning in `e_vehicle.h` and `e_actor.h` (metres, m/s, m/s²).
 - Vehicle (`"format": "tinyengine.vehicle"`): `half_w`, `half_l`, `height`, `probe_half`,
   `max_speed`, `max_reverse`, `accel`, `brake`, `rev_accel`, `roll`, `drag`, `steer_rate`, `turn_radius`
   (metres), `yaw_rate_max` (degrees/s), `bounce`, `crush_speed`, `crush_kill_speed`, `crush_damage`.
-  The limits are those of `e_vehicles_init`: `half_w` ≤ `half_l` ≤ 3 × `probe_half`, `probe_half` in
+  The limits are those of `e_vehicles_init`: `half_w` ≤ `half_l` ≤ 5 × `probe_half`, `probe_half` in
   1/16 m to `half_w`, at most 40 m/s.
 - Actor (`"tinyengine.actor"`): `half_w`, `height`, `head`, `corpse_length`, `walk_speed`,
   `run_factor`, `accel`, `jump_speed`, `turn_rate` (degrees/s), `max_health` (1 to 255), and an
@@ -695,10 +695,13 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `trigger_once` | | | `OnTrigger`, `OnStartTouch` |
 | `func_button` | `once` | `Press` | `OnPressed` (USE in its zone) |
 | `prop_dynamic` | `hidden`, `solid` | `Show`, `Hide`, `EnableCollision`, `DisableCollision` | |
-| `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm`, `object` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived` |
+| `npc_spawner` | `type`, `auto`, `ai`, `run`, `calm`, `object` | `Spawn`, `Remove`, `GoTo`, `Follow`, `FleeFrom`, `Attack` (an entity), `Stay`, `Wander` | `OnSpawn`, `OnDeath`, `OnArrived`, `OnTargetDead` |
 | `vehicle_spawner` | `type`, `auto`, `object` | `Spawn`, `Remove` | `OnSpawn`, `OnEntered` |
 | `trigger_hurt` | `damage`, `interval` | | `OnStartTouch`, `OnEndTouch` |
 | `game_events` | | | `OnActorDied`, `OnPlayerKill`, `OnVehicleHit` |
+| `item_pickup` (an object) | `radius` (1 m), `respawn` (seconds, 0: never); the demo's: `weapon`, `ammo`, `health` | | `OnTaken` |
+| `func_door` (an object) | `x`, `y`, `z` (metres in the object's axes), `speed` (m/s), `wait` (s, 0: stays open), `open`, `use` | `Open`, `Close`, `Toggle` (opens or closes it, not its listening) | `OnOpened`, `OnClosed` |
+| `func_door_rotating` (an object) | `angle` (degrees around its origin, counter-clockwise), `speed` (degrees/s), `wait`, `open`, `use` | the same | the same |
 | `ui_panel`, `ui_button` (§11 only) | | `Show`, `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
 
@@ -722,7 +725,9 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
   `pool_object` (an object of the pool the key `type` names; empty: one is drawn).
   An input type ending with `?` may have no parameter (0). A key without `default` is required.
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
-- A class with an engine class's name adds to it. The enums name the game's C types, in order
+- A class with an engine class's name adds to it; the keys it adds are `DATA_KEY_<CLASS>_<KEY>` too
+  (the demo gives `npc_spawner` the keys `weapon` and `ammo`, what its character attacks with, and
+  `item_pickup` those two and `health`, what it gives). The enums name the game's C types, in order
   (the demo asserts that they match). Those of `actor_type` and `vehicle_type` are pools, or the player.
 
 `objects` lists the roles the game's code gives to objects of the project (§3): `required` or

@@ -126,7 +126,8 @@ pub(super) fn of_chunk(
                 b[2] = b[2].max(ox + rx);
                 b[3] = b[3].max(oz + rz);
             }
-            [b[0], b[1], b[2], b[3], f64::from(i.y) / 256.0 + bmax[1]]
+            let r = f64::from(i.reach) / 256.0;
+            [b[0] - r, b[1] - r, b[2] + r, b[3] + r, f64::from(i.y) / 256.0 + bmax[1] + r]
         })
         .collect();
     let cellf = |v: f64| (v / CELL_SIZE_M).floor() as i32;

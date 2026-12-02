@@ -41,6 +41,9 @@ pub struct IrInstance {
     pub roll: u16,
     /// 1 + its entity, 0 for scenery.
     pub entity: u16,
+    /// How far from its place it may be drawn (a door), 8.8 metres: for the chunk boxes and
+    /// the PVS only (not emitted).
+    pub reach: u16,
 }
 
 /// A square of [`CHUNK_CELLS`]² cells and what stands on it (`e_chunk`).

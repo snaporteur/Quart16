@@ -22,7 +22,7 @@ share the flags declared by the project's ones and the results they ended with.
 | Part | Holds | Knows |
 |---|---|---|
 | `engine/logic/` | entities, messages, loadgroups, gamestates; `logic_*`, `math_counter`, `trigger_*`, `func_button`, `prop_dynamic` | the world and the data |
-| `engine/play/e_play_classes.*` | `player`, `npc_spawner`, `vehicle_spawner`, `trigger_hurt`, `game_events` | the actors and vehicles |
+| `engine/play/e_play_classes.*` | `player`, `npc_spawner`, `vehicle_spawner`, `trigger_hurt`, `game_events`, `item_pickup`, `func_door`, `func_door_rotating` | the actors and vehicles |
 | `engine/ui/` | `ui_panel`, `ui_button`: the panels ([ui](ui.md)) | the logic and the 2D layer |
 | the game (`game/g_logic.c`) | its own classes (`assets/classes.json`), what a scene change or a cutscene means | everything |
 
@@ -60,7 +60,10 @@ and timers stand still.
 Everything is in one block without pointers to anything but flash (about 2.9 KB of the engine heap,
 allocated only when the data has entities). It survives scene changes; an entity with
 `"reset": true` starts again whenever its scene is entered. Loading a group resets its entities.
-Entering a scene, a respawn or a teleport does not trigger the zones one lands in.
+Entering a scene, a respawn or a teleport does not trigger the zones one lands in. An `item_pickup`
+has no zone: its distance to the player is looked at every frame, so one that lies there is taken.
+**This is how to give the first weapons:** items under the player's spawn. The player starts with
+none, and keeps its weapons and its rounds when it dies.
 
 A **spawner** owns what it spawned: it goes with its loadgroup, and comes back with its scene unless
 it died. When the pool is full it takes the place of an AI actor or vehicle.
@@ -89,5 +92,14 @@ for one test per instance or volume; `e_instance` and `e_volume` did not grow. W
 
 `E_MAX_ENTS` 512, `E_MAX_ENT_VALUES` 128, `E_MAX_ONCE` 1 024, `E_MAX_GROUPS` 64, `E_MAX_GS_VARS` 64,
 `E_MAX_GS_FLAGS` 64, `E_MAX_GS_RESULTS` 256, 4 stacks of 4 gamestates (`core/e_config.h`, checked by
-the compiler). Scenery is not counted. An object cannot move by itself: a moving one is drawn
-by the game (`E_MAX_DYNAMIC`).
+the compiler). Scenery is not counted.
+
+## Doors
+
+A `func_door` slides, a `func_door_rotating` turns around its object's origin. It stays an
+instance of the scene, drawn displaced (`e_world.moves`, 16 B of engine heap per door of the scene
+that has the most): it takes none of the `E_MAX_DYNAMIC` places, and only the instances of an entity
+look in that table. Its volumes never move: they block while it is shut, and not while it opens, is
+open or shuts. While somebody, a car included, stands in them it stops shutting, so it never crushes
+nor shuts anybody in. The compiler grows the chunk boxes and the PVS targets by how far the door
+reaches. USE in the zone of its object opens or shuts it (`use`).

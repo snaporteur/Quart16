@@ -19,8 +19,9 @@
 
 #include <string.h>
 
-/* Probes of the outline: 3 on the axis, 4 corners. */
-#define E_VEH_NPROBES 7
+/* Probes of the outline: 3 on the axis, 4 corners, and 2 more on the axis of a
+ * vehicle longer than 3 * probe_half. */
+#define E_VEH_NPROBES 9
 
 E_STATIC_ASSERT(E_VEHICLE_SUBSTEP * 4 <= E_CELL_SIZE, substeps_never_skip_a_cell);
 E_STATIC_ASSERT((E_VEHICLE_MAX_SUBSTEPS & (E_VEHICLE_MAX_SUBSTEPS - 1)) == 0,
@@ -81,16 +82,18 @@ static unsigned e_veh_probe(const e_world *w, const e_vehicle_type *t, e_fx x, e
     const e_fx ofs = t->half_l - t->probe_half;     /* along the axis */
     const e_fx cr = t->half_w - E_VEHICLE_CORNER_HALF;
     const e_fx cf = t->half_l - E_VEHICLE_CORNER_HALF;
-    const e_fx lr[E_VEH_NPROBES] = { 0, 0, 0, cr, -cr, cr, -cr };
-    const e_fx lf[E_VEH_NPROBES] = { 0, ofs, -ofs, cf, cf, -cf, -cf };
+    const e_fx lr[E_VEH_NPROBES] = { 0, 0, 0, cr, -cr, cr, -cr, 0, 0 };
+    const e_fx lf[E_VEH_NPROBES] = { 0, ofs, -ofs, cf, cf, -cf, -cf, ofs / 2, -ofs / 2 };
+    const unsigned n = ofs > 2 * t->probe_half ? E_VEH_NPROBES : E_VEH_NPROBES - 2;
     e_veh_frame k = e_veh_frame_of(heading);
     e_fx top = y + E_STEP_MAX, best = E_FX_MIN;
     unsigned mask = 0, i;
 
-    for (i = 0; i < E_VEH_NPROBES; i++) {
+    for (i = 0; i < n; i++) {
         e_fx px, pz, f;
         e_veh_to_world(&k, x, z, lr[i], lf[i], &px, &pz);
-        f = e_world_floor_under(w, px, pz, i < 3 ? t->probe_half : E_VEHICLE_CORNER_HALF);
+        f = e_world_floor_under(w, px, pz,
+                                (i < 3 || i >= 7) ? t->probe_half : E_VEHICLE_CORNER_HALF);
         if (f > top) {
             mask |= 1u << i;
         } else if (f > best) {
@@ -398,16 +401,17 @@ void e_veh__push_actors(e_engine *e, const e_vehicle *v, const e_veh_pose *befor
     }
 }
 
-/* Pushes vehicle v out of the other vehicles (three circles each) and bounces it
+/* Pushes vehicle v out of the other vehicles (three or five circles each) and bounces it
  * back when it was driving into one. The other one is not moved: it resolves its
  * own contacts in its own step. */
 static void e_veh_push_vehicles(const e_world *w, const e_vehicles *mod,
                                 const e_vehicle_type *t, e_vehicle *v)
 {
     /* The circles: radius = half width, at the centre and reaching the front and
-     * the back. */
+     * the back, and halfway to them when they would leave a gap (a long vehicle). */
     const e_fx cv = t->half_l - t->half_w;
-    const e_fx ofs[3] = { 0, cv, -cv };
+    const e_fx ofs[5] = { 0, cv, -cv, cv / 2, -cv / 2 };
+    const int na = cv > 2 * t->half_w ? 5 : 3;
     int j;
     for (j = 0; j < mod->cfg->capacity; j++) {
         const e_vehicle *o = &mod->items[j];
@@ -415,7 +419,7 @@ static void e_veh_push_vehicles(const e_world *w, const e_vehicles *mod,
         e_fx dmin, reach, co;
         int64_t dmin2;
         e_veh_frame kv, ko;
-        int a, b, bounced = 0;
+        int a, b, nb, bounced = 0;
         if (o == v || !(o->flags & E_VEHICLE_ACTIVE)) {
             continue;
         }
@@ -428,16 +432,19 @@ static void e_veh_push_vehicles(const e_world *w, const e_vehicles *mod,
         }
         dmin2 = (int64_t)dmin * dmin;
         co = ot->half_l - ot->half_w;
+        nb = co > 2 * ot->half_w ? 5 : 3;
         ko = e_veh_frame_of(o->heading);
-        for (a = 0; a < 3; a++) {
-            for (b = 0; b < 3; b++) {
+        for (a = 0; a < na; a++) {
+            for (b = 0; b < nb; b++) {
+                static const int8_t part[5] = { 0, 2, -2, 1, -1 };
                 e_fx ax, az, bx, bz, dx, dz, d, pen, nx, nz;
                 int64_t d2;
                 e_veh_move m;
                 e_fx floor;
                 kv = e_veh_frame_of(v->heading);
                 e_veh_to_world(&kv, v->body.x, v->body.z, 0, ofs[a], &ax, &az);
-                e_veh_to_world(&ko, o->body.x, o->body.z, 0, b == 0 ? 0 : b == 1 ? co : -co,
+                e_veh_to_world(&ko, o->body.x, o->body.z, 0, part[b] * (co / 2) +
+                               (part[b] == 2 ? co % 2 : part[b] == -2 ? -(co % 2) : 0),
                                &bx, &bz);
                 dx = ax - bx;
                 dz = az - bz;
@@ -857,7 +864,7 @@ static int e_veh_type_ok(const e_vehicle_type *t)
     const int64_t reach = (int64_t)E_VEHICLE_MAX_SUBSTEPS * E_VEHICLE_SUBSTEP * E_FX_ONE;
     return t->half_w > 0 && t->half_l >= t->half_w && t->height > 0 &&
            t->probe_half > E_VEHICLE_CORNER_HALF && t->probe_half <= t->half_w &&
-           (int64_t)t->half_l <= (int64_t)3 * t->probe_half && t->max_speed > 0 &&
+           (int64_t)t->half_l <= (int64_t)5 * t->probe_half && t->max_speed > 0 &&
            t->max_reverse > 0 && (int64_t)t->max_speed * E_VEHICLE_DT_MAX <= reach &&
            (int64_t)t->max_reverse * E_VEHICLE_DT_MAX <= reach;
 }

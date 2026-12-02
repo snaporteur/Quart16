@@ -8,7 +8,9 @@
 
 E_STATIC_ASSERT((int)DATA_ACTOR_TYPE_PLAYER == (int)G_POOL_PLAYER &&
                     (int)DATA_ACTOR_TYPE_PEDESTRIAN == (int)G_POOL_PEDESTRIAN &&
-                    (int)DATA_VEHICLE_TYPE_CAR == (int)G_POOL_CAR,
+                    (int)DATA_ACTOR_TYPE_POLICE == (int)G_POOL_POLICE &&
+                    (int)DATA_VEHICLE_TYPE_CAR == (int)G_POOL_CAR &&
+                    (int)DATA_VEHICLE_TYPE_POLICE_CAR == (int)G_POOL_POLICE_CAR,
                 classes_json_enums_match_g_defs);
 
 static struct {
@@ -51,6 +53,10 @@ static int g_lg_input(e_engine *e, int ent, const e_ent_msg *m)
     case E_CLASS_PLAYER:
         if (m->input == DATA_IN_SELECT_WEAPON) {
             g_weapon_select(g_player_index(), (int)m->param);
+            return 1;
+        }
+        if (m->input == DATA_IN_SET_WANTED) {
+            g_police_set_wanted((int)m->param);
             return 1;
         }
         if (m->input == DATA_IN_TOGGLE_FAR_VIEW) {
@@ -165,6 +171,13 @@ void g_logic_init(e_engine *e)
     g_lg.change = -1;
     g_lg.text = -1;
     (void)e_logic_init(e, &g_lg_config);
+}
+
+void g_logic_on_event(e_engine *e, const e_play_event *ev)
+{
+    if (ev->kind == E_PLAY_PICKUP_TAKEN) {
+        e_logic_send(e, 0, E_IN_HEAL, e_logic_key(e, ev->value, DATA_KEY_ITEM_PICKUP_HEALTH), 0);
+    }
 }
 
 void g_logic_start(e_engine *e)

@@ -81,6 +81,7 @@ pub(super) fn place(
             pitch: 0,
             roll: 0,
             entity: p.entity,
+            reach: 0,
         };
         let (pts, bottom, top) = in_world(&v, &at, corner).with_context(err)?;
         let (instance, flags, tag, entity) = (u16::MAX, VOL_ZONE, 0, p.entity);

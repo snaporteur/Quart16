@@ -178,3 +178,21 @@ int e_world_zones_at(const e_world *w, e_vec3 p, e_world_zone *out, int max)
     }
     return n;
 }
+
+/* ---- Entities ------------------------------------------------------------- */
+
+int e_world_ent_holds(const e_world *w, int ent, e_fx x, e_fx z, e_fx half_w, e_fx y,
+                      e_fx height)
+{
+    uint32_t i;
+    for (i = 0; i < w->data->nvolumes; i++) {
+        const e_volume *v = &w->data->volumes[i];
+        e_fx bot, top;
+        if ((int)v->entity == ent + 1 && (v->flags & E_VOL_BLOCKS) &&
+            e_world_vol_span(v, x - half_w, x + half_w, z - half_w, z + half_w, &bot, &top) &&
+            y < top && y + height > bot) {
+            return 1;
+        }
+    }
+    return 0;
+}

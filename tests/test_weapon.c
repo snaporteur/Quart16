@@ -182,6 +182,7 @@ static e_engine *start(void)
     g_prev_held = 0;
     e = e_init(wt_game_data());
     e_ai_set_enabled(e, 0);
+    arm_player();
     return e;
 }
 
@@ -237,13 +238,14 @@ E_TEST(defs_are_sane)
     E_CHECK(3 * g_weapon_get_def(G_WPN_PISTOL)->damage < G_CHAR_MAX_HEALTH);
 }
 
-E_TEST(protagonist_starts_with_hands_and_ammo)
+E_TEST(protagonist_starts_without_a_weapon)
 {
     e_engine *e = start();
     E_REQUIRE(e != NULL);
+    e = e_init(wt_game_data());
     E_CHECK_EQ_INT(arms_of(g_player())->weapon, G_WPN_NONE);
-    E_CHECK_EQ_INT(arms_of(g_player())->ammo[G_WPN_PISTOL - 1], G_WPN_START_PISTOL_AMMO);
-    E_CHECK_EQ_INT(arms_of(g_player())->ammo[G_WPN_RIFLE - 1], G_WPN_START_RIFLE_AMMO);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[G_WPN_PISTOL - 1], 0);
+    E_CHECK_EQ_INT(arms_of(g_player())->ammo[G_WPN_RIFLE - 1], 0);
     E_CHECK_EQ_INT(impacts_shown(), 0);
 }
 

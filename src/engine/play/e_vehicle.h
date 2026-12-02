@@ -60,7 +60,8 @@
  *   - world: the vehicle, a rectangle that turns, is probed with 7 square
  *     footprints in its own frame (e_world_floor_under): 3 of half-width
  *     probe_half on its axis, at 0 and +-(half_l - probe_half), and 4 tiny ones
- *     at its corners. A probe is blocked when its floor is more than E_STEP_MAX
+ *     at its corners; a vehicle longer than 3 * probe_half has 2 more on its axis,
+ *     halfway. A probe is blocked when its floor is more than E_STEP_MAX
  *     above the vehicle; a pose is allowed when it blocks no probe that was not
  *     already blocked, so a vehicle that starts in a wall can still drive out.
  *     The motion is split into 1, 2, 4 or 8 equal sub-steps of at most
@@ -73,7 +74,8 @@
  *     one slides along the wall, at any frame rate;
  *   - living actors on foot: pushed sideways out of the outline, and run over
  *     when hit hard enough (below); corpses are flat: never pushed, driven over;
- *   - other vehicles: three circles of radius half_w each along the axis; this
+ *   - other vehicles: three circles of radius half_w each along the axis (five for
+ *     a vehicle longer than 3 * half_w); this
  *     one is pushed out and bounces back at `bounce` of its speed.
  * dt is clamped to E_VEHICLE_DT_MAX: no tunnelling.
  * Cost: 7 e_world_floor_under per probe, up to ~6 probes per sub-step.
@@ -121,10 +123,10 @@ typedef struct e_vehicle_type {
     /* Outline: a box around the pivot. */
     e_fx     half_w;         /* half the width, > 0 */
     e_fx     half_l;         /* half the length, >= half_w and
-                                <= 3 * probe_half (the probes span the
+                                <= 5 * probe_half (the probes span the
                                 length) */
     e_fx     height;         /* > 0 */
-    e_fx     probe_half;     /* half-width of the 3 probes on the axis,
+    e_fx     probe_half;     /* half-width of the probes on the axis,
                                 E_VEHICLE_CORNER_HALF < it <= half_w */
 
     /* Speed. */

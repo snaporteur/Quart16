@@ -7,10 +7,9 @@ Anything marked "to settle" has not been decided.
 
 Entities, loadgroups and gamestates are in place ([docs/logic.md](docs/logic.md)). Ahead:
 
-- **Moving objects** (an animated `func_door`, a lift): an object of the scene cannot move, and
-  the 28 places of `E_MAX_DYNAMIC` are taken by the demo.
+- **Lifts and moving floors**: the doors move only in the picture; their volumes block while they
+  are shut and never move, so nothing can stand on a moving object.
 - **Triggers touched by others than the player**: one zone query per tracked actor and frame.
-- **Attacking** for spawned actors: orders are to go, follow, flee, stay and wander.
 - **Content in the city**: it has no entity yet; the demo of the module is the small test project.
 - **Saving**: the state is one block without pointers but to flash; no platform code stores it.
 
@@ -30,8 +29,7 @@ Known limits of the editor:
 
 The cars and the pedestrians have profiles ([formats §3.2](docs/formats.md#32-profile-files)). Still in C
 (`src/game/g_defs.h`): the player, entering and leaving a car, its camera, the animations; and the
-weapons (`g_weapon.c`). Not done: pools per scene or zone, pools of weapons, buses and trucks (the
-traffic is tuned for the size of the car).
+weapons (`g_weapon.c`). Not done: pools per scene or zone, pools of weapons.
 
 ## Measurements on the calculators
 
@@ -50,8 +48,6 @@ The current build has never run on a calculator. To do:
 
 - **Object attachments** ([formats §5.4](docs/formats.md#54-attachments)): named points on an
   object (weapon in hand, driver's seat, car door), compiled and queried by the game.
-- **Police and wanted level.**
-- **Pickups.**
 - **Night mode.**
 - **Cutting geometry past the fog end**: a scene with a short fog could draw less than the
   26 m draw distance.
@@ -78,13 +74,13 @@ Open design questions:
 
 | Limit | Detail |
 |---|---|
-| NumWorks RAM | 5 380 B free of 149 080 |
+| NumWorks RAM | 5 360 B free of 149 080 |
 | Draw distance | at most 26.18 m with the 3×3 chunk window, 52.4 m in the far view (5×5) ([guide](docs/guide.md#draw-distance)) |
 | Visibility sets | little gain on the demo city: 3.76 chunks drawn on average instead of 4.00 on random cameras (`test_city`) |
-| Vehicle types | `half_l` ≤ 3 × `probe_half`; at most 40 m/s |
+| Vehicle types | `half_l` ≤ 5 × `probe_half` (a bus of 11 m with probes of 1.2 m); at most 40 m/s |
 | Sharp junctions | between roads under about 70°, cars cut the corner by up to 1.6 m (`test_bends`) |
 | Cars and obstacles | drivers wait for the player or another actor that stands in the road, without end |
-| Driving | several heuristics of the traffic (braking, distances of sight and of the lost lane) are constants of `e_ai_traffic.c` tuned for the demo car |
+| Driving | the heuristics of the traffic are tuned for the demo car, and grow with the length of a longer vehicle; a bus swings wide at the junctions (2.2 m beside the roads of `bends`, `test_long_vehicles`), and a vehicle turns around its centre |
 | Demo pools | 12 characters leave room for only 6 pedestrians once 4 AI cars exist |
 | Demo traffic | AI cars respawn often (`G_AI_HIDDEN_LIMIT`, `G_AI_DESPAWN_DIST`) |
 | Demo content | the city has no door; only the test maps have one |

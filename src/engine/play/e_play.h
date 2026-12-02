@@ -98,10 +98,15 @@ enum {
                                      vehicle */
     E_PLAY_VEHICLE_LEFT = 9,      /* actor got out of vehicle (also thrown
                                      out, or dying at the wheel) */
-    E_PLAY_VEHICLE_HIT = 10       /* vehicle ran into actor hard enough to hurt
+    E_PLAY_VEHICLE_HIT = 10,      /* vehicle ran into actor hard enough to hurt
                                      it (it may have died: E_PLAY_ACTOR_DIED
                                      came before); value: the impact speed,
                                      e_fx m/s; other: the driver */
+    E_PLAY_ENTITY_SPAWNED = 11,   /* a spawner entity (e_play_classes.h) brought
+                                     actor or vehicle; value: the entity, whose
+                                     keys tell the game what to give it */
+    E_PLAY_PICKUP_TAKEN = 12      /* actor (the player) walked over an item_pickup;
+                                     value: the entity, likewise */
 };
 
 /* One thing that happened to an actor or a vehicle. */

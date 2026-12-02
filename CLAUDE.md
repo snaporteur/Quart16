@@ -25,18 +25,24 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects; assets version 19), entities with
+  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects; assets version 20), entities with
   messages, loadgroups and gamestates, the user interface (panels: menus and overlays, `src/engine/ui`), the demo game (its title, intro and flow are gamestates) on the engine's
-  modules, the AI (traffic and walk files, threats, paths, routes, orders), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools, the panels), one CMake build for every target, the NumWorks emulator, the VS Code
+  modules, the AI (traffic and walk files, threats, paths, routes, orders, attacks), items to take
+  (`item_pickup`), doors (`func_door`, `func_door_rotating`), the demo's police and wanted level
+  (`g_police`), trucks and buses (vehicles up to 5 probes long), the source formats read and written, the editor (milestones M0 to M9, dockable windows, the Traffic and Walk tools, the panels), one CMake build for every target, the NumWorks emulator, the VS Code
   configuration. No audio. Object attachments are not implemented.
-- **Verified 2026-12-01:** 30/30 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 270
-  Rust tests and 2 that build and play the game; `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random); NumWorks `.text` 110 056,
-  `.rodata` 283 502, `.data` 0, `.bss` 143 700, 5 380 B free of 149 080; N0120 emulator 45.0 fps on
-  the scripted run (title, city, weapon menu; 50.1 in the city alone, 48.1 before the panels); `e_ai_update` 0.45 us on the host, 0.40% of a frame; `TinyEngine.g3a` 483 620 B; engine
-  heap of the demo on the host: persistent 56 256 B, frame peak 73 216 B. Far view (52 m, 5×5 chunks,
-  CMake `E_FAR_VIEW`, SELECT menu) on: 38.4 fps on the emulator's scripted run instead of 44.7,
-  frame peak 79 816 B, nothing dropped (`bench_city far`).
-- **Not verified:** the current build on either calculator (earlier builds ran correctly on the
+- **Verified 2026-12-02:** 33/33 tests (presets `desktop`, `strict`, `numworks-host` with UBSan), 273
+  Rust tests (compiler 57 + 1 + 45, formats 24, generator 17, editor 129; the
+  2 that build and play the game are ignored: they need a display); clippy and fmt clean;
+  `bench_city` hashes `f8f7154f` (drive), `a33569fc` (random), unchanged; NumWorks `.text` 117 756,
+  `.rodata` 337 806, `.data` 0, `.bss` 143 720, 5 360 B free of 149 080; N0120 emulator 43.7 fps on
+  the scripted run (title, city, weapon menu) (44.7 at the base of the branch on the same machine; the step is the start without weapons: the script's down, OK in the weapon menu now switches the far view on for its last frames); `e_ai_update` 0.43 us on the host;
+  `TinyEngine.g3a` 547 444 B; engine heap of the demo on the host: persistent 56 280 B, frame peak
+  73 216 B (`bench_city`). Far view figures of 2026-12-01: 38.4 fps on the emulator's scripted run,
+  frame peak 79 816 B. Doors on the host: `e_logic_update` 0.57 us, 0.94 us with three doors moving.
+- **Not verified:** the police, the items, the doors, the trucks and buses on a calculator and
+  by hand in the desktop window (only the tests and the emulator's scripted run, which has none of
+  them on screen); the current build on either calculator (earlier builds ran correctly on the
   owner's calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
   2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
   Linux, and most of M7 to M9, the Traffic and Walk tools, the pools, the profiles and the panels by hand; the cost of a `dim` background on the Casio; the cost of the AI and of a second sun (`relight`) on a
@@ -70,7 +76,7 @@ src/engine/     e_engine.h (public API), e_assets.h (data contract), core/, rend
                 logic/ (entities, gamestates; knows no gameplay module),
                 ui/ (panels, on logic/),
                 play/ (actors, vehicles, AI, cameras, cutscenes; entry e_play.h)
-src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene
+src/game/       The demo game: game.c, g_defs, g_weapon, g_hud, g_cutscene, g_police
 main*.c         Front-ends: main.c (raylib), main_numworks.c, main_casio.c
 platform/       common/, casio/ (platform code, TinyBench), numworks/ (emu/, sim/)
 assets/         Sources, in any folder: project.json, classes.json, gamestates/, scenes/, objects/, cutscenes/,
@@ -114,8 +120,8 @@ docs/           Documentation; docs/bench/ Casio reports
   (CTest `logic_knows_no_gameplay`).
 - **User interface** ([docs/ui.md](docs/ui.md)): a panel is a menu or an overlay; panels and buttons are
   entities (`ui/title`, `ui/title/play`). **The flow of the game goes in gamestates, not in C** (the
-  owner, 2026-12-01): C keeps what is critical and offers inputs, outputs and `ui_values`. Respawn and
-  the starting weapons are still C.
+  owner, 2026-12-01): C keeps what is critical and offers inputs, outputs and `ui_values`. Respawn is still C. The player
+  starts without weapons: `item_pickup` entities under its spawn give them.
 - **Controls** (desktop keys): arrows, A [Z] run, B [X] jump, X [A] fire, Y [S] use,
   SELECT [Backspace] weapon menu, L/R [Q/W] orbit, START [Enter] debug camera. In menus: arrows, A press, B cancel.
 - `e_assets.h` is the contract with `workflow/compiler`: change both together and bump
@@ -200,7 +206,7 @@ Build notes:
 - Sources are globbed under `src/engine/`, `src/game/` and `tests/test_*.c`: adding a file needs
   no build change. A new `g_*.c` must also be added to `tests/game_unity.h`.
 - Tests link the engine built with `E_DEBUG` (`E_ASSERT` on). The game and the data are not
-  linked into them: a test includes `city/data.c`, `small/data.c`, `bends/data.c` or `flow/data.c` (from `tests/assets/`), then `game_unity.h` to run
+  linked into them: a test includes `city/data.c`, `small/data.c`, `bends/data.c`, `features/data.c` or `flow/data.c` (from `tests/assets/`), then `game_unity.h` to run
   the real game, or `E_TEST_GAME_STUBS()`. One executable cannot include both maps.
 - Tests that check exact pool indices call `e_ai_set_enabled(e, 0)`, so the spawner stays out.
 - `E_TEST_PPM_DIR=<dir>` before running a test writes its frames as PPM.

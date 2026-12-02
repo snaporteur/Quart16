@@ -1,0 +1,16 @@
+{
+  "format": "tinyengine.gamestate", "version": 1,
+  "start": "free",
+  "states": {
+    "free": {
+      "on": [
+        { "output": "!player.OnWanted2", "do": [ { "goto": "chased" } ] }
+      ] },
+    "chased": {
+      "enter": [ { "send": "features/level", "input": "SetValue", "param": 2 } ],
+      "on": [
+        { "output": "!player.OnWanted0", "do": [ { "goto": "free" } ] }
+      ],
+      "exit": [ { "send": "features/level", "input": "SetValue", "param": 0 } ] }
+  }
+}

@@ -1081,6 +1081,44 @@ E_TEST(stealing_a_car_from_an_ai_driver)
     E_CHECK(v->flags & E_VEHICLE_ACTIVE);
 }
 
+/* A driver told to attack the player, who stands on the pavement far along the road,
+ * drives there, stops, gets out and shoots. */
+E_TEST(a_driver_that_attacks_gets_out)
+{
+    e_engine *e = start(31, 1);
+    const e_actor *p = g_player();
+    e_fx x, z, px, pz, along = 0;
+    e_angle h;
+    e_vec3 fw;
+    int vi, di, f, out = -1, lane;
+    E_REQUIRE(e != NULL);
+    lane = e_road_nearest_lane(&g_game_data, E_FX(120), 0, E_FX(100), E_ANGLE_QUARTER, E_FX(40),
+                               &along);
+    E_REQUIRE(lane >= 0);
+    e_road_lane_point(&g_game_data, lane, E_FX(2), &x, &z, &h);
+    fw = e_yaw_forward(h);
+    find_sidewalk(e, TO_D(x + e_fxmul(fw.x, E_FX(22)) - e_fxmul(fw.z, E_FX(5))),
+                  TO_D(z + e_fxmul(fw.z, E_FX(22)) + e_fxmul(fw.x, E_FX(5))), &px, &pz);
+    g_place(e, px, pz, h);
+    vi = car(e, x, z, h, 0, E_VEHICLE_PERSISTENT);
+    di = e_actor_index(e, driver_for(e, vi));
+    e_actor_get(e, di)->flags |= E_ACTOR_PERSISTENT;
+    g_weapon_give(di, G_WPN_PISTOL, 60);
+    E_REQUIRE(e_ai_order(e, di, E_AI_ORDER_ATTACK, 0, 0, g_player_index(), 0));
+    for (f = 0; f < 40 * FPS && p->health == G_CHAR_MAX_HEALTH; f++) {
+        frame(e, 0);
+        if (out < 0 && !(e_actor_get(e, di)->flags & E_ACTOR_IN_VEHICLE)) {
+            out = f;
+            E_CHECK(e_fxabs(e_vehicle_get(e, vi)->speed) < E_FX(1));
+        }
+    }
+    printf("  out of the car after %.1f s, first hit after %.1f s\n", (double)out / FPS,
+           (double)f / FPS);
+    E_CHECK(out >= 0);
+    E_CHECK(p->health < G_CHAR_MAX_HEALTH);
+    E_CHECK_EQ_INT(p->last_attacker, di);
+}
+
 /* 2 minutes of the game at 24 fps, the player walking around: no AI
  * pedestrian is stuck against a wall (wants to walk, does not move) for
  * more than 3 s, and none ever stands inside a wall. */

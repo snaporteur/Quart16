@@ -110,7 +110,12 @@ g_arms *g_weapon_arms(int actor)
     return (actor >= 0 && actor < G_MAX_CHARACTERS) ? &g_wpn_arms[actor] : NULL;
 }
 
-void g_weapon_on_event(const e_play_event *ev)
+E_STATIC_ASSERT((int)DATA_WEAPON_NONE == (int)G_WPN_NONE &&
+                    (int)DATA_WEAPON_PISTOL == (int)G_WPN_PISTOL &&
+                    (int)DATA_WEAPON_RIFLE == (int)G_WPN_RIFLE,
+                the_enum_weapon_of_classes_json_matches);
+
+void g_weapon_on_event(e_engine *e, const e_play_event *ev)
 {
     g_arms *a = g_weapon_arms(ev->actor);
     if (a == NULL) {
@@ -120,7 +125,30 @@ void g_weapon_on_event(const e_play_event *ev)
         memset(a, 0, sizeof(*a));
     } else if (ev->kind == E_PLAY_ACTOR_REVIVED) {
         a->fire_cd = 0;
+    } else if (ev->kind == E_PLAY_ENTITY_SPAWNED) {
+        g_weapon_give(ev->actor, (int)e_logic_key(e, ev->value, DATA_KEY_NPC_SPAWNER_WEAPON),
+                      (int)e_logic_key(e, ev->value, DATA_KEY_NPC_SPAWNER_AMMO));
+    } else if (ev->kind == E_PLAY_PICKUP_TAKEN) {
+        g_weapon_give(ev->actor, (int)e_logic_key(e, ev->value, DATA_KEY_ITEM_PICKUP_WEAPON),
+                      (int)e_logic_key(e, ev->value, DATA_KEY_ITEM_PICKUP_AMMO));
     }
+}
+
+e_fx g_weapon_reach(e_engine *e, int actor)
+{
+    const g_arms *a = g_weapon_arms(actor);
+    const g_weapon_def *d = a != NULL ? g_weapon_get_def(a->weapon) : NULL;
+    (void)e;
+    return d != NULL && a->ammo[a->weapon - 1] > 0 ? d->range : 0;
+}
+
+/* The character an attacker of the AI fights, or -1 for anyone else. */
+static int g_wpn_foe(e_engine *e, int actor)
+{
+    return e_actor_get(e, actor)->ctrl == E_CTRL_AI &&
+                   e_ai_order_kind(e, actor) == E_AI_ORDER_ATTACK
+               ? e_ai_order_target(e, actor)
+               : -1;
 }
 
 void g_weapon_give(int actor, int w, int rounds)
@@ -190,11 +218,11 @@ static e_vec3 g_wpn_chest(const e_actor *ch)
  * The auto-aim target of character `shooter` (index si) for weapon d, or -1:
  * the nearest living character on foot within d->range whose bearing is
  * within d->aim_cone of the heading, and that the grid does not hide from
- * the muzzle. One pass keeps the two nearest candidates, then at most
+ * the muzzle (only `foe` with foe >= 0). One pass keeps the two nearest candidates, then at most
  * G_WPN_LOS_TRIES raycasts.
  */
 static int g_wpn_find_target(e_engine *e, int si, const e_actor *shooter,
-                             const g_weapon_def *d)
+                             const g_weapon_def *d, int foe)
 {
     const e_world *w = e_engine_world(e);
     e_vec3 f3 = e_yaw_forward(shooter->heading);
@@ -214,7 +242,7 @@ static int g_wpn_find_target(e_engine *e, int si, const e_actor *shooter,
         const e_actor *t = e_actor_get(e, i);
         e_fx dx, dz;
         int64_t d2, dot, cross;
-        if (i == si || !e_actor_alive(t) || (t->flags & E_ACTOR_IN_VEHICLE)) {
+        if (i == si || (foe >= 0 && i != foe) || !e_actor_alive(t) || (t->flags & E_ACTOR_IN_VEHICLE)) {
             continue;
         }
         dx = t->body.x - shooter->body.x;
@@ -262,7 +290,7 @@ int g_weapon_fire(e_engine *e, int shooter)
     g_arms *arms = g_weapon_arms(shooter);
     const g_weapon_def *d;
     e_vec3 muzzle;
-    int target;
+    int target, foe;
 
     if (!e_actor_alive(ch) || (ch->flags & E_ACTOR_IN_VEHICLE)) {
         return -2;
@@ -275,7 +303,9 @@ int g_weapon_fire(e_engine *e, int shooter)
     muzzle = g_wpn_chest(ch);
     e_ai_alert(e, ch->body.x, ch->body.z, G_WPN_ALARM_RADIUS);
 
-    target = g_wpn_find_target(e, shooter, ch, d);
+    if (shooter == g_player_index()) g_police_crime(G_CRIME_SHOT);
+    foe = g_wpn_foe(e, shooter);
+    target = g_wpn_find_target(e, shooter, ch, d, foe);
     if (target >= 0) {
         const e_actor *t = e_actor_get(e, target);
         /* The marker on the target's chest, on the shooter's side. */
@@ -284,7 +314,8 @@ int g_weapon_fire(e_engine *e, int shooter)
         p.x += e_fxmul(dir.x, G_WPN_BODY_GAP);
         p.z += e_fxmul(dir.y, G_WPN_BODY_GAP);
         g_wpn_add_impact(p);
-        (void)e_actor_damage(e, target, d->damage, shooter);
+        (void)e_actor_damage(e, target, foe >= 0 ? d->damage / G_WPN_NPC_DAMAGE : d->damage,
+                             shooter);
         return target;
     } else {
         /* Straight shot along the heading, to the first wall or the range. */
@@ -336,7 +367,7 @@ void g_weapon_update(e_engine *e, e_fx dt)
         const e_actor *ch = e_actor_get(e, i);
         g_arms *arms = &g_wpn_arms[i];
         const g_weapon_def *d;
-        int over;
+        int over, period;
         if (!e_actor_alive(ch) || (ch->flags & E_ACTOR_IN_VEHICLE)) {
             continue;
         }
@@ -357,7 +388,8 @@ void g_weapon_update(e_engine *e, e_fx dt)
         if (d == NULL || g_weapon_fire(e, i) == -2) {
             continue;
         }
-        arms->fire_cd = (uint8_t)(d->period > over ? d->period - over : 1);
+        period = g_wpn_foe(e, i) >= 0 ? d->period * G_WPN_NPC_PERIOD : d->period;
+        arms->fire_cd = (uint8_t)(period > over ? period - over : 1);
     }
 }
 

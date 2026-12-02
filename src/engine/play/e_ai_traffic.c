@@ -30,6 +30,16 @@ e_actor *e_ai_driver_of(e_engine *e, const e_vehicle *v)
 /* Driver brain                                                              */
 /* ------------------------------------------------------------------------- */
 
+/* The heuristics below were tuned for a car 4.2 m long; a longer vehicle adds what it
+ * has more. */
+#define E_TRAFFIC_CAR_HALF_L E_FX_FRAC(21, 10)
+
+/* How much longer than the car vehicle type t is, metres (0 for a shorter one). */
+static E_INLINE e_fx e_traffic_more(const e_vehicle_type *t)
+{
+    return e_fxmax(2 * (t->half_l - E_TRAFFIC_CAR_HALF_L), 0);
+}
+
 /* Distance to a junction at which a driver asks for its turn. */
 #define E_TRAFFIC_ASK E_FX(18)
 
@@ -165,6 +175,9 @@ typedef struct e_traffic_view {
                            move by itself, or E_FX_MAX */
     int  oncoming;      /* a vehicle uses the left of the road, or could */
 } e_traffic_view;
+
+/* A driver that attacks gets out this near to its target. */
+#define E_TRAFFIC_OUT E_FX(12)
 
 /* Nothing farther than this matters to a driver. */
 #define E_TRAFFIC_SIGHT E_FX(26)
@@ -375,7 +388,8 @@ static e_fx e_traffic_turns(e_engine *e, e_vehicle *v, const e_traffic_path *pat
     const e_road_node *n = e_road_node_at(e_engine_world(e)->data, path->a.to);
     e_drive_brain *br = &v->brain;
     if ((n->flags & (E_ROAD_NODE_JUNCTION | E_ROAD_NODE_NO_TURNS)) != E_ROAD_NODE_JUNCTION ||
-        br->hold == path->a.to || left > E_TRAFFIC_ASK) {
+        br->hold == path->a.to ||
+        left > E_TRAFFIC_ASK + e_traffic_more(e_vehicle_type_of(e, v))) {
         return limit;
     }
     if (e_traffic_may_enter(e, v, path) || br->wait >= E_AI_TURN_THINKS ||
@@ -426,7 +440,8 @@ static int e_traffic_next(e_engine *e, int driver, int lane)
     const e_ai_walker *w = &ai->walkers[driver];
     const unsigned choice = e_ai__rand(ai);
     int i, next, n = e_road_exit_count(d, lane);
-    if ((w->order != E_AI_ORDER_GOTO && w->order != E_AI_ORDER_FOLLOW) || w->cx < 0) {
+    if ((w->order != E_AI_ORDER_GOTO && w->order != E_AI_ORDER_FOLLOW &&
+         w->order != E_AI_ORDER_ATTACK) || w->cx < 0) {
         return e_road_next_lane(d, lane, choice);
     }
     for (i = 0; i < n; i++) {
@@ -442,6 +457,26 @@ static int e_traffic_next(e_engine *e, int driver, int lane)
         next = e_road_lane_towards(d, lane, e_road_lane_at(d, w->cx)->to);
     }
     return next != E_ROAD_NONE ? next : e_road_next_lane(d, lane, choice);
+}
+
+/* 1 when a driver that attacks goes on on foot: its target does not drive, and it
+ * is near it, or at the point of the road nearest to it. */
+static int e_traffic_get_out(e_engine *e, const e_vehicle *v, const e_ai_walker *w,
+                             const e_actor *t)
+{
+    const e_game_data *d = e_engine_world(e)->data;
+    e_road_lane_info l;
+    e_fx x, z;
+    if (t->flags & E_ACTOR_IN_VEHICLE) {
+        return 0;
+    }
+    if (w->cx < 0 || e_ai__within(v->body.x, v->body.z, t->body.x, t->body.z, E_TRAFFIC_OUT)) {
+        return e_ai__within(v->body.x, v->body.z, t->body.x, t->body.z, E_TRAFFIC_OUT);
+    }
+    e_road_lane_info_get(d, w->cx, &l);
+    e_road_lane_point(d, w->cx, e_fxclamp(e_traffic_along(&l, t->body.x, t->body.z), 0, l.length),
+                      &x, &z, NULL);
+    return e_ai__within(v->body.x, v->body.z, x, z, E_FX(6));
 }
 
 /* Carries out the order of a driver; 1 when it must stop. */
@@ -464,11 +499,12 @@ static int e_traffic_obey(e_engine *e, e_vehicle *v, int driver)
         }
         return w->state == E_AI_ORDER_DONE;
     }
-    if (w->order == E_AI_ORDER_FOLLOW) {
+    if (w->order == E_AI_ORDER_FOLLOW || w->order == E_AI_ORDER_ATTACK) {
         e_fx x, z;
         t = e_actor_get(e, w->target);
         if (!e_actor_alive(t)) {
-            w->state = E_AI_ORDER_FAILED;
+            w->state = t != NULL && w->order == E_AI_ORDER_ATTACK ? E_AI_ORDER_DONE
+                                                                  : E_AI_ORDER_FAILED;
             return 1;
         }
         x = t->body.x;
@@ -482,11 +518,16 @@ static int e_traffic_obey(e_engine *e, e_vehicle *v, int driver)
             w->z = z;
             w->cx = -1;
         }
+        if (w->order == E_AI_ORDER_ATTACK && e_traffic_get_out(e, v, w, t)) {
+            e_actor_get(e, driver)->intent.buttons =
+                v->speed < E_FX_HALF && v->speed > -E_FX_HALF ? E_INTENT_USE : 0u;
+            return 1;
+        }
     }
     if (w->cx < 0) {
         w->cx = (int16_t)e_traffic_lane_of(e, w->x, w->z);
         if (w->cx < 0) {
-            w->state = w->order == E_AI_ORDER_FOLLOW ? E_AI_ORDER_BUSY : E_AI_ORDER_FAILED;
+            w->state = w->order == E_AI_ORDER_GOTO ? E_AI_ORDER_FAILED : E_AI_ORDER_BUSY;
             return 1;
         }
         if (v->brain.mode == E_AI_DRIVE_LANE && v->brain.hold == E_LANE_NONE) {
@@ -507,7 +548,7 @@ static int e_traffic_obey(e_engine *e, e_vehicle *v, int driver)
         e_fx ahead;
         e_road_lane_info_get(e_engine_world(e)->data, v->brain.lane, &l);
         ahead = e_fxmul(w->x - v->body.x, l.dx) + e_fxmul(w->z - v->body.z, l.dz);
-        if (w->order == E_AI_ORDER_FOLLOW) {
+        if (w->order != E_AI_ORDER_GOTO) {
             return 1;
         }
         if (ahead < E_FX(3)) {
@@ -669,7 +710,9 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
         br->timer = 0;
     }
     if (e_traffic_obey(e, v, di)) {
+        const uint16_t out = it->buttons & E_INTENT_USE;
         e_traffic_brake(v, it);
+        it->buttons = out;
         return;
     }
     if (br->next_lane == E_LANE_NONE) {
@@ -720,7 +763,7 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
      * nearest lane again at the next decision. */
     if (br->mode == E_AI_DRIVE_LANE && br->along > 0 && br->along < path.a.length &&
         e_fxabs(e_fxmul(v->body.x - path.a.x0, path.a.dz) -
-                e_fxmul(v->body.z - path.a.z0, path.a.dx)) > E_FX(6)) {
+                e_fxmul(v->body.z - path.a.z0, path.a.dx)) > E_FX(6) + e_traffic_more(t)) {
         br->mode = E_AI_DRIVE_LOST;
     }
 
@@ -755,7 +798,7 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
         const int sharp = turn == E_ROAD_UTURN || bend > E_ANGLE_DEG(100) ||
                           bend < -E_ANGLE_DEG(100);
         e_fx slow = sharp ? cfg->uturn_speed : cfg->turn_speed;
-        if (sharp && left < E_FX(8)) {
+        if (sharp && left < E_FX(8) + e_traffic_more(t)) {
             look = e_fxmul(look, E_FX_FRAC(1, 2));
         }
         want = e_fxmin(want, slow + e_fxmul(left, E_FX_FRAC(3, 5)));
@@ -769,11 +812,12 @@ void e_ai_drive(e_engine *e, e_vehicle *v, e_actor *driver)
     view.oncoming = 0;
     e_traffic_look(e, v, &path, s, shift, &view);
     if (br->flags & E_AI_DRIVE_PASS) {
-        if (view.parked > s + E_FX(10) || br->mode != E_AI_DRIVE_LANE) {
+        if (view.parked > s + E_FX(10) + e_traffic_more(t) || br->mode != E_AI_DRIVE_LANE) {
             br->flags = (uint8_t)(br->flags & ~E_AI_DRIVE_PASS);
         }
-    } else if (view.parked < s + E_FX(14) && view.limit < E_FX(2) &&
-               br->mode == E_AI_DRIVE_LANE && left > view.parked - s + E_FX(6) &&
+    } else if (view.parked < s + E_FX(14) + e_traffic_more(t) && view.limit < E_FX(2) &&
+               br->mode == E_AI_DRIVE_LANE &&
+               left > view.parked - s + E_FX(6) + e_traffic_more(t) &&
                e_road_lane_at(d, br->lane)->reverse != E_ROAD_NO_LANE && !view.oncoming) {
         if (++br->wait >= E_AI_PASS_THINKS) {
             br->wait = 0;
@@ -862,7 +906,8 @@ static void e_traffic_despawn(e_engine *e, const e_view *view)
             hidden_runs[i] = 0;
             continue;
         }
-        hidden = e_ai__hidden(ai, view, v->body.x, v->body.y, v->body.z, E_FX(3));
+        hidden = e_ai__hidden(ai, view, v->body.x, v->body.y, v->body.z,
+                              E_FX(3) + e_traffic_more(e_vehicle_type_of(e, v)));
         if (e_ai__hidden_too_long(&hidden_runs[i], hidden, ai->cfg->hidden_limit) ||
             e_ai__too_far(ai, e_engine_world(e), view, v->body.x, v->body.z)) {
             e_vehicle_remove(e, i);
@@ -885,7 +930,8 @@ static void e_traffic_count(e_engine *e, e_ai_census *c)
 }
 
 /* A vehicle on a random lane point out of view, with a new driver. */
-static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
+static int e_traffic_bring(e_engine *e, const e_view *view, int vehicle_type, int actor_type,
+                           uint8_t flags)
 {
     struct e_ai *ai = e_ai__module(e);
     const e_traffic_config *cfg = ai->traffic->cfg;
@@ -895,7 +941,7 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
     const uint32_t nz = (uint32_t)(w->active_z1 - w->active_z0);
     int t;
     if (e_road_lane_count(d) <= 0 || nx == 0 || nz == 0) {
-        return;
+        return -1;
     }
     for (t = 0; t < ai->cfg->spawn_tries; t++) {
         /* A lane of the active chunks: the rest of the map is out of reach. */
@@ -927,16 +973,30 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
             !e_ai__place_free(e, x, z, E_FX(4), E_FX(12))) {
             continue;
         }
-        vi = e_vehicle_spawn(e, e_ai__pick(e, 1, cfg->vehicle_types, cfg->nvehicle_types), x, z,
-                             heading, 0);
-        if (vi < 0) {
-            return;
+        if (vehicle_type < 0) {
+            vehicle_type = e_ai__pick(e, 1, cfg->vehicle_types, cfg->nvehicle_types);
         }
-        ci = e_actor_spawn(e, e_ai__pick(e, 0, cfg->driver_types, cfg->ndriver_types), x, z,
-                           heading, E_CTRL_AI, 0);
+        {
+            /* A long one needs more room, and more of the lane. */
+            const e_fx more = e_traffic_more(&e_engine_play(e)->vehicles->cfg->types[vehicle_type]);
+            if (more > 0 && (along < E_FX(3) + more / 2 || along > len - E_FX(3) - more / 2 ||
+                             !e_ai__spawn_place(ai, w, view, x, z, E_FX(3) + more) ||
+                             !e_ai__place_free(e, x, z, E_FX(4) + more, E_FX(12) + 2 * more))) {
+                continue;
+            }
+        }
+        vi = e_vehicle_spawn(e, vehicle_type, x, z, heading,
+                             (flags & E_ACTOR_PERSISTENT) ? E_VEHICLE_PERSISTENT : 0);
+        if (vi < 0) {
+            return -1;
+        }
+        if (actor_type < 0) {
+            actor_type = e_ai__pick(e, 0, cfg->driver_types, cfg->ndriver_types);
+        }
+        ci = e_actor_spawn(e, actor_type, x, z, heading, E_CTRL_AI, flags);
         if (ci < 0) {
             e_vehicle_remove(e, vi);
-            return;
+            return -1;
         }
         if (e_vehicle_try_enter(e, ci) != vi) {
             const e_actor *a = e_actor_get(e, ci);
@@ -945,7 +1005,7 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
             }
             e_actor_remove(e, ci);
             e_vehicle_remove(e, vi);
-            return;
+            return -1;
         }
         v = e_vehicle_get(e, vi);
         v->brain.lane = (uint16_t)lane;
@@ -955,8 +1015,9 @@ static void e_traffic_spawn_vehicle(e_engine *e, const e_view *view)
         v->brain.arg = 0;
         v->brain.hold = E_LANE_NONE;
         ai->traffic->spawned = 1;
-        return;
+        return ci;
     }
+    return -1;
 }
 
 static int e_traffic_spawn(e_engine *e, const e_view *view, const e_ai_census *c)
@@ -967,7 +1028,7 @@ static int e_traffic_spawn(e_engine *e, const e_view *view, const e_ai_census *c
         c->free_actors <= ai->cfg->free_actors) {
         return 0;
     }
-    e_traffic_spawn_vehicle(e, view);
+    (void)e_traffic_bring(e, view, -1, -1, 0);
     return 1;
 }
 
@@ -1021,8 +1082,8 @@ static void e_traffic_reset(e_engine *e)
 /* ------------------------------------------------------------------------- */
 
 static const e_traffic_ops e_traffic_module_ops = {
-    e_traffic_reset, e_traffic_despawn, e_traffic_count, e_traffic_spawn, e_traffic_clear,
-    e_traffic_think, e_traffic_alert
+    e_traffic_reset, e_traffic_despawn, e_traffic_count, e_traffic_spawn, e_traffic_bring,
+    e_traffic_clear, e_traffic_think, e_traffic_alert
 };
 
 /* 1 when the n >= 1 listed types are all below ntypes. */

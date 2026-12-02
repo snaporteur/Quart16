@@ -69,6 +69,8 @@ Set it in `g_init` before the first spawn to see every spawn.
 | `E_PLAY_PLAYER_CHANGED` | `e_actor_set_player` | previous player |
 | `E_PLAY_VEHICLE_SPAWNED`, `_REMOVING` | vehicle slots | |
 | `E_PLAY_VEHICLE_ENTERED`, `_LEFT` | an actor gets in or out (also thrown out or dying) | |
+| `E_PLAY_ENTITY_SPAWNED` | a spawner entity brought an actor or a vehicle | the entity (its keys tell the game what to give it) |
+| `E_PLAY_PICKUP_TAKEN` | the player walked over an `item_pickup` | the entity (likewise) |
 | `E_PLAY_VEHICLE_HIT` | a vehicle hits an actor hard enough to hurt it | driver; impact speed, m/s |
 
 The listener may read everything and change the game's own data. It **must not spawn or remove**
@@ -135,7 +137,7 @@ A vehicle (`e_vehicle`) is driven by the intent of its driver.
   speeds and accelerations, steering (`yaw_per_mps` = 65536 / (2π R) for a turn radius R, up to
   `yaw_rate_max`), bounce, entry and exit distances, crush speeds and damage, and the follow
   camera's distance and height.
-- **Limits checked by `e_vehicles_init`:** `half_w` ≤ `half_l` ≤ 3 × `probe_half`,
+- **Limits checked by `e_vehicles_init`:** `half_w` ≤ `half_l` ≤ 5 × `probe_half`,
   1/16 m < `probe_half` ≤ `half_w`, and neither top speed above 40 m/s (a step is at most
   0.1 s, in at most 8 sub-steps of 0.5 m).
 - **Physics:** an arcade bicycle model without sideways slip: speed from the throttle, brake,
@@ -143,7 +145,7 @@ A vehicle (`e_vehicle`) is driven by the intent of its driver.
 - **World collisions:** 7 square probes in the vehicle's frame (3 along the axis, 4 at the
   corners) against `e_world_floor_under`; a blocked axis is bisected and stops. It climbs and
   descends steps up to 0.5 m and falls otherwise; it never pitches or rolls.
-- **Other vehicles:** three circles each; the moving one is pushed out and bounces.
+- **Other vehicles:** three circles each (five for a long one); the moving one is pushed out and bounces.
 - **Actors:** pushed aside; hit by the front (or the back when reversing) they take damage from
   `crush_speed` and die from `crush_kill_speed`, with the driver as attacker.
 - **Getting in and out:** `e_vehicle_try_enter` takes the nearest vehicle within `enter_dist`,
@@ -175,14 +177,23 @@ as the player's.
   finish crossing; take turns at the junctions (the first to ask goes, after about 10 s they go
   anyway); drive round what is parked when the left is free; back out when stuck; speed up for a
   while when there is an alert.
-- **Orders** (`e_ai_order`): wander, stay, go to a point, follow an actor, flee from a point, on foot
-  or at the wheel; flags to run, to leave the pavement, to fear nothing. `e_ai_order_state` tells
+- **Orders** (`e_ai_order`): wander, stay, go to a point, follow an actor, flee from a point, attack an
+  actor, on foot or at the wheel; flags to run, to leave the pavement, to fear nothing. `e_ai_order_state` tells
   when it is done. In data: the inputs of `npc_spawner`.
+- **Attacks** (`E_AI_ORDER_ATTACK`): the engine approaches, faces, checks the range and the line of
+  sight, and sets the intent bits `attack_buttons`; how far the actor reaches comes from the game
+  (`attack_range`). Attackers fear nothing. One at the wheel drives near its target and gets out.
+  Nobody shoots at who drives: actors in a vehicle cannot be hurt. In the demo an attacker hits
+  nobody but its target, for a third of the damage and half as often (`G_WPN_NPC_*`).
 - **Spawner:** every `spawn_period` frames it removes its own walkers, corpses and vehicles
   that are too far or hidden too long, and spawns at most one vehicle (with its driver) and one
   walker, out of view, between `spawn_min_dist` and `spawn_max_dist` from the camera, in the
   active chunks. It keeps `free_actors` and `free_vehicles` slots free and never removes the
   player, persistent actors or vehicles.
+- **Reinforcements:** `e_ai_spawn_walker` and `e_ai_spawn_driver` bring an actor of a type as the
+  spawner would, out of view, keeping the free slots (a hidden walker makes room); `e_ai_pick_type`
+  draws its type from a pool. The demo's police (`g_police.h`) is crimes, a level, these and the order
+  to attack: the engine knows no police.
 - **Alerts:** `e_ai_alert(e, x, z, radius)` makes walkers flee; the module raises one itself
   around a death and around an actor a vehicle hurt.
 - **Thinking budget:** `thinks_per_frame` decisions in turn over all slots, plus up to
@@ -193,8 +204,10 @@ Other controls: `e_ai_set_enabled` stops it (tests, scripted scenes), `e_ai_clea
 it owns, `e_ai_think` and `e_ai_drive` make one decision on demand.
 
 Several driving heuristics (look-ahead distances for obstacles, braking factors, the distance
-at which a driver counts as lost) are constants of `e_ai_traffic.c` tuned for a car like the
-demo's ([roadmap.md](../roadmap.md#known-issues)).
+at which a driver counts as lost) are constants of `e_ai_traffic.c` tuned for a car 4.2 m long;
+a longer vehicle (a truck, a bus) adds to the distances what it has more (`e_traffic_more`), and
+needs more room to spawn. The follow camera of the demo stands back and rises by the size of the
+vehicle.
 
 ## Cameras
 
