@@ -63,6 +63,11 @@ SECTIONS
     } > RAM
 }
 
+/* The names nwlink's linker script gives to the app's whole RAM, which
+ * main_numworks.c clears before leaving. */
+_data_section_start_ram = ORIGIN(RAM);
+_heap_end = ORIGIN(RAM) + LENGTH(RAM);
+
 /* A pattern that stops matching would put the startup code in the timed flash,
  * and the run would hang. */
 ASSERT(nw_reset >= ORIGIN(OS), "guest.c is not in the OS region: check the pattern of .os")

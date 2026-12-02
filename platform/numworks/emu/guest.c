@@ -80,10 +80,40 @@ void eadk_display_draw_string(const char *text, eadk_point_t p, bool large_font,
     call(NW_OP_DRAW_STRING, (uint32_t)text, pack(p.x, p.y), large_font, fg, bg);
 }
 
+__attribute__((noreturn)) static void stop(void)
+{
+    for (;;) {
+    }
+}
+
+/* A scan that saw Home: the next eadk_event_get ends the app, as Epsilon's
+ * kernel does. Kept in the word below the stack, outside the app's RAM,
+ * which main_numworks.c clears in between (a static of guest.c is in that
+ * RAM); the plugin does not watch the accesses of guest.c. */
+#define home_seen (*(volatile uint32_t *)(NW_STACK_BASE - 4u))
+
 eadk_keyboard_state_t eadk_keyboard_scan(void)
 {
+    eadk_keyboard_state_t keys;
+
     call(NW_OP_KEYS, 0, 0, 0, 0, 0);
-    return result64();
+    keys = result64();
+    if (eadk_keyboard_key_down(keys, eadk_key_home)) {
+        home_seen = 1;
+    }
+    return keys;
+}
+
+/* The app calls it once a frame so that Epsilon's kernel takes Home: after a
+ * scan that saw Home, it ends the app here too. No event is used. */
+eadk_event_t eadk_event_get(int32_t *timeout)
+{
+    (void)timeout;
+    if (home_seen) {
+        call(NW_OP_EXIT, 0, 0, 0, 0, 0);
+        stop();
+    }
+    return 0;
 }
 
 uint64_t eadk_timing_millis(void)
@@ -137,11 +167,6 @@ int nw_storage_write(const char *name, const void *bytes, uint32_t len)
 /* Startup and faults                                                        */
 /* ------------------------------------------------------------------------- */
 
-__attribute__((noreturn)) static void stop(void)
-{
-    for (;;) {
-    }
-}
 
 __attribute__((noreturn)) void nw_reset(void)
 {

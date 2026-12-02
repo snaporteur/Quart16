@@ -88,11 +88,29 @@ NumWorks:
    firmware.
 2. The image starts right under the status bar (y = 18), and the overlay line does not overflow
    (the small font is assumed to be 7 px wide).
-3. Keys: each mapping; Home quits (whether the OS also handles Home in an external app is
-   unknown; the app checks it either way).
+3. Keys: each mapping; a short press on Home quits at once, at the title, in a cutscene and in
+   the city, and Epsilon goes on without a crash ([leaving with Home](#leaving-with-home)).
 4. Speed: standing still at the spawn point, note the overlay (fps and engine ms), then do the
    same in the emulator and calibrate its model
    ([platform README](../platform/numworks/README.md#how-close-to-the-calculator)).
+
+### Leaving with Home
+
+Epsilon's kernel ends an external app on Home by itself: a keyboard scan that sees Home notes
+it, and the kernel jumps back to the checkpoint Epsilon set before starting the app, inside
+`eadk_event_get`, or from a 500 ms timer for an app that never calls it (Epsilon 18.2 sources,
+the last with the kernel: `ion/src/shared/events.cpp`, `ion/src/shared/keyboard.cpp`, kernel
+`drivers/events.cpp`, `drivers/circuit_breaker.cpp`). On Epsilon 26.4.0 two things crashed the
+calculator once back in Epsilon, mostly in the city and in cutscenes:
+
+- returning from `main` on Home: the Home the kernel had noted was taken later, in Epsilon;
+- leaving the app's RAM dirty: the title, which leaves most of the engine heap zero, did not
+  crash; the same title with the free RAM filled with 0xA5 did. What Epsilon keeps there is not
+  known.
+
+So the app calls `eadk_event_get` once a frame without waiting, and on Home clears its whole RAM
+(`nw_leave` in `main_numworks.c`) before the kernel ends it in that call. Verified on the
+owner's N0120, Epsilon 26.4.0, 2026-12-02.
 
 ### Saving on the calculators (never run)
 

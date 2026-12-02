@@ -17,6 +17,23 @@
  *   x,n,t = L         var = R      EXE = START  Toolbox = SELECT
  *   Home = quit the app
  *
+ * Leaving with Home (device). Epsilon's kernel ends an external app on Home
+ * by itself: a keyboard scan that sees Home notes it, and the kernel jumps
+ * back to the checkpoint Epsilon set before starting the app, inside
+ * eadk_event_get, or from a 500 ms timer for an app that never calls it
+ * (Epsilon 18.2 sources, the last with the kernel). Two rules follow, both
+ * found on Epsilon 26.4.0, where breaking either crashed the calculator once
+ * back in Epsilon:
+ *   - never return from main on Home: the Home the kernel noted would be
+ *     taken later, in Epsilon itself. The app calls eadk_event_get once a
+ *     frame, without waiting, so the kernel ends it at once, between frames;
+ *   - give the RAM back clean: Epsilon crashes after an app that leaves its
+ *     RAM dirty (what it keeps there is not known). On Home, nw_leave()
+ *     clears the app's RAM before the kernel ends it.
+ * The N0120 emulator's eadk_event_get ends the app on Home as the kernel
+ * does (emu/guest.c); the host build, which has no kernel, quits from the
+ * loop.
+ *
  * Time. EADK only has a millisecond clock (eadk_timing_millis), so
  * e_platform_time_us() and every timing shown here have a 1 ms resolution.
  * Cycles = microseconds * 550 on an N0120 (Cortex-M7, 550 MHz at most).
@@ -27,6 +44,7 @@
 #include "nw_storage.h"
 
 #include <eadk.h>
+#include <string.h>
 
 /* App metadata read by the NumWorks launcher (the icon comes from
  * platform/numworks/icon.png, converted by nwlink into eadk_app_icon). The
@@ -201,6 +219,43 @@ static void clear_status_bar(void)
 }
 
 /* ------------------------------------------------------------------------- */
+/* Leaving with Home (device; see the top of the file)                       */
+/* ------------------------------------------------------------------------- */
+
+#if defined(PLATFORM_DEVICE) && PLATFORM_DEVICE
+/* nwlink's linker script (emu/guest.ld defines the same two): the app's RAM,
+ * .data + .bss + what is left up to the end of the range Epsilon gives. */
+extern uint8_t _data_section_start_ram[];
+extern uint8_t _heap_end[];
+
+#define NW_LEAVE_WAIT_MS 1000u
+
+/* Clears the app's RAM, then lets the kernel end the app in eadk_event_get.
+ * Nothing of the app is used after the clear, only locals of this function.
+ * If the kernel has not ended the app after a second (a firmware that does it
+ * otherwise), the caller returns from main. */
+static void nw_leave(void)
+{
+    uintptr_t begin = (uintptr_t)_data_section_start_ram;
+    uintptr_t end = (uintptr_t)_heap_end;
+    uintptr_t here = (uintptr_t)&begin;
+    uint64_t start;
+
+    /* The stack is Epsilon's, outside this range; were it inside (another
+     * firmware), the clear stops 256 bytes below this frame. */
+    if (here > begin && here < end) {
+        end = here > begin + 256u ? here - 256u : begin;
+    }
+    memset(_data_section_start_ram, 0, (size_t)(end - begin));
+    start = eadk_timing_millis();
+    while (eadk_timing_millis() - start < NW_LEAVE_WAIT_MS) {
+        int32_t no_wait = 0;
+        (void)eadk_event_get(&no_wait);
+    }
+}
+#endif
+
+/* ------------------------------------------------------------------------- */
 /* Errors                                                                    */
 /* ------------------------------------------------------------------------- */
 
@@ -239,6 +294,11 @@ void e_assert_fail(const char *expr, const char *file, int line)
     show_message("Assertion failed", expr, where,
                  "The app is stopped: press Home or reset.");
     for (;;) {
+#if defined(PLATFORM_DEVICE) && PLATFORM_DEVICE
+        if (eadk_keyboard_key_down(eadk_keyboard_scan(), eadk_key_home)) {
+            nw_leave();
+        }
+#endif
         eadk_timing_msleep(100);
     }
 }
@@ -267,10 +327,19 @@ int main(int argc, char *argv[])
                      "Press Back or Home to quit.");
         for (;;) {
             eadk_keyboard_state_t keys = eadk_keyboard_scan();
-            if (eadk_keyboard_key_down(keys, eadk_key_back) ||
-                eadk_keyboard_key_down(keys, eadk_key_home)) {
+            if (eadk_keyboard_key_down(keys, eadk_key_back)) {
                 return 1;
             }
+#if defined(PLATFORM_DEVICE) && PLATFORM_DEVICE
+            if (eadk_keyboard_key_down(keys, eadk_key_home)) {
+                nw_leave();
+                return 1;
+            }
+#else
+            if (eadk_keyboard_key_down(keys, eadk_key_home)) {
+                return 1;
+            }
+#endif
             eadk_timing_msleep(20);
         }
     }
@@ -286,9 +355,21 @@ int main(int argc, char *argv[])
         uint32_t t_now;
         uint32_t frame_us;
 
+#if defined(PLATFORM_DEVICE) && PLATFORM_DEVICE
+        if (eadk_keyboard_key_down(keys, eadk_key_home)) {
+            nw_leave();
+            return 0;
+        }
+        {
+            /* Where the kernel takes Home; the event itself is not used. */
+            int32_t no_wait = 0;
+            (void)eadk_event_get(&no_wait);
+        }
+#else
         if (eadk_keyboard_key_down(keys, eadk_key_home)) {
             break;
         }
+#endif
         input.held = buttons_from(keys);
         input.pressed = input.held & ~prev_held;
         prev_held = input.held;

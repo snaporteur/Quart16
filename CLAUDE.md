@@ -45,6 +45,9 @@ header opens with a comment describing its module.
   1 496 B on the small test map, 1 460 B on the test city. Far view figures of 2026-12-01: 38.4 fps
   on the emulator's scripted run, frame peak 79 816 B. Doors on the host: `e_logic_update` 0.57 us,
   0.94 us with three doors moving.
+- **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
+  26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
+  `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).
 - **Not verified:** saving on either calculator (the NumWorks storage code and the Casio file have
   never run: [devices](docs/devices.md#saving-on-the-calculators-never-run)), saving and the new weapon
   menu by hand in the desktop window; the police, the items, the doors, the trucks and buses on a calculator and

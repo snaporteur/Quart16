@@ -77,7 +77,7 @@ The app shows up on the home screen as **TinyEngine**.
 | x,n,t / var | L / R |
 | EXE | START |
 | Toolbox | SELECT |
-| Home | quit the app |
+| Home | quit the app: it clears its RAM, then Epsilon's kernel ends it ([why](../../docs/devices.md#leaving-with-home)) |
 
 What the demo game does with each button is in the
 [controls table](../../docs/gameplay.md#the-demo-game).
