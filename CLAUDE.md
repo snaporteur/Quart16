@@ -45,6 +45,9 @@ header opens with a comment describing its module.
   1 496 B on the small test map, 1 460 B on the test city. Far view figures of 2026-12-01: 38.4 fps
   on the emulator's scripted run, frame peak 79 816 B. Doors on the host: `e_logic_update` 0.57 us,
   0.94 us with three doors moving.
+- **Verified 2026-12-03 (10-part characters):** TinyCity's player, pedestrians and officers have
+  elbows and knees (10 parts); `desktop`, `strict`, `numworks-host` 33/33, the Rust tests pass;
+  NumWorks `.bss` unchanged (5 208 B free); N0120 emulator 44.7 fps on the scripted run.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).

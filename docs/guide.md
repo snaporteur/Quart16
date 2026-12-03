@@ -90,7 +90,7 @@ recompiles changed assets.
 | Show something of the current gamestate | `state_data` in `classes.json`; `e_logic_state_data`; the demo: `g_logic_objective`, `g_hud_values` | rebuild |
 | Change the limits of the logic | `E_MAX_ENTS`… in `e_config.h` and the same in `compiler/logic.rs` (asserted) | rebuild, `test_logic` |
 | Tilt an object | placed: `pitch`, `roll` on the instance; moving: `e_draw_prefab_rot` | rebuild; `test_rendering` (`tilted_objects`) |
-| Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player` and `pedestrian` are the examples); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
+| Make or change a limbed character | `character` in the object file ([formats §5.5](formats.md#55-characters); `player`, `pedestrian`, `officer` of `projects/TinyCity/objects/` are the examples, 10 parts with elbows and knees); the animation names and speeds an actor uses: its `e_actor_type` (`g_defs.c`) | rebuild; `test_limbs` |
 | Give an object distant sprites, change its levels of detail | `impostor`, `lod`, `far_mesh` in the object file ([formats §5.3](formats.md#53-lod)) | rebuild; `test_limbs` |
 | Change the corpse, weapon, impact or lamp models | `corpse`, `pistol`, `impact`, `streetlamp` in `projects/TinyCity/objects/` (origin where the game places them, front towards −Z); a weapon's impact: `impact` of its profile | rebuild |
 | Add or change a material | `projects/TinyCity/materials/<name>.material.json`: `color` or `texture` ([formats §3.1](formats.md#31-material-file)) | rebuild |

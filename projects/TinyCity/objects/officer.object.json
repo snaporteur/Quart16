@@ -1,13 +1,18 @@
 {
-  "format": "tinyengine.object", "version": 1,
+  "format": "tinyengine.object",
+  "version": 1,
   "lod": [12, 12, 26],
   "impostor": {
-    "size": [16, 32], "directions": 8, "mirror": true,
+    "size": [16, 32],
+    "directions": 8,
+    "mirror": true,
     "frames": [
       { "animation": "idle", "t": 0 },
-      { "animation": "walk", "t": 0 }, { "animation": "walk", "t": 0.267 },
+      { "animation": "walk", "t": 0 },
+      { "animation": "walk", "t": 0.267 },
       { "animation": "walk", "t": 0.533 },
-      { "animation": "run", "t": 0 }, { "animation": "run", "t": 0.25 }
+      { "animation": "run", "t": 0 },
+      { "animation": "run", "t": 0.25 }
     ]
   },
   "meshes": [
@@ -24,30 +29,12 @@
         [0.16, 1.45, 0.11]
       ],
       "faces": [
-        {
-          "v": [4, 6, 7, 5],
-          "material": "character_body_police"
-        },
-        {
-          "v": [0, 1, 3, 2],
-          "material": "character_body_police"
-        },
-        {
-          "v": [1, 5, 7, 3],
-          "material": "character_body_police"
-        },
-        {
-          "v": [0, 2, 6, 4],
-          "material": "character_body_police"
-        },
-        {
-          "v": [2, 3, 7, 6],
-          "material": "character_body_police"
-        },
-        {
-          "v": [0, 4, 5, 1],
-          "material": "character_body_police"
-        }
+        { "v": [4, 6, 7, 5], "material": "character_body_police" },
+        { "v": [0, 1, 3, 2], "material": "character_body_police" },
+        { "v": [1, 5, 7, 3], "material": "character_body_police" },
+        { "v": [0, 2, 6, 4], "material": "character_body_police" },
+        { "v": [2, 3, 7, 6], "material": "character_body_police" },
+        { "v": [0, 4, 5, 1], "material": "character_body_police" }
       ]
     },
     {
@@ -63,227 +50,208 @@
         [0.12, 1.78, 0.12]
       ],
       "faces": [
-        {
-          "v": [4, 6, 7, 5],
-          "material": "character_skin"
-        },
-        {
-          "v": [0, 1, 3, 2],
-          "material": "character_skin"
-        },
-        {
-          "v": [1, 5, 7, 3],
-          "material": "character_skin"
-        },
-        {
-          "v": [0, 2, 6, 4],
-          "material": "character_skin"
-        },
-        {
-          "v": [2, 3, 7, 6],
-          "material": "character_skin"
-        },
-        {
-          "v": [0, 4, 5, 1],
-          "material": "character_skin"
-        }
+        { "v": [4, 6, 7, 5], "material": "character_skin" },
+        { "v": [0, 1, 3, 2], "material": "character_skin" },
+        { "v": [1, 5, 7, 3], "material": "character_skin" },
+        { "v": [0, 2, 6, 4], "material": "character_skin" },
+        { "v": [2, 3, 7, 6], "material": "character_skin" },
+        { "v": [0, 4, 5, 1], "material": "character_skin" }
       ]
     },
     {
       "name": "arm_l",
       "vertices": [
-        [-0.25, 0.85, -0.06],
-        [-0.165, 0.85, -0.06],
-        [-0.25, 0.85, 0.06],
-        [-0.165, 0.85, 0.06],
+        [-0.25, 1.15, -0.06],
+        [-0.165, 1.15, -0.06],
+        [-0.25, 1.15, 0.06],
+        [-0.165, 1.15, 0.06],
         [-0.25, 1.45, -0.06],
         [-0.165, 1.45, -0.06],
         [-0.25, 1.45, 0.06],
         [-0.165, 1.45, 0.06]
       ],
       "faces": [
-        {
-          "v": [0, 1, 3, 2],
-          "material": "character_skin"
-        },
-        {
-          "v": [1, 5, 7, 3],
-          "material": "character_body_police"
-        },
-        {
-          "v": [0, 2, 6, 4],
-          "material": "character_body_police"
-        },
-        {
-          "v": [2, 3, 7, 6],
-          "material": "character_body_police"
-        },
-        {
-          "v": [0, 4, 5, 1],
-          "material": "character_body_police"
-        }
+        { "v": [0, 1, 3, 2], "material": "character_body_police" },
+        { "v": [1, 5, 7, 3], "material": "character_body_police" },
+        { "v": [0, 2, 6, 4], "material": "character_body_police" },
+        { "v": [2, 3, 7, 6], "material": "character_body_police" },
+        { "v": [0, 4, 5, 1], "material": "character_body_police" }
       ]
     },
     {
       "name": "arm_r",
       "vertices": [
-        [0.165, 0.85, -0.06],
-        [0.25, 0.85, -0.06],
-        [0.165, 0.85, 0.06],
-        [0.25, 0.85, 0.06],
+        [0.165, 1.15, -0.06],
+        [0.25, 1.15, -0.06],
+        [0.165, 1.15, 0.06],
+        [0.25, 1.15, 0.06],
         [0.165, 1.45, -0.06],
         [0.25, 1.45, -0.06],
         [0.165, 1.45, 0.06],
         [0.25, 1.45, 0.06]
       ],
       "faces": [
-        {
-          "v": [0, 1, 3, 2],
-          "material": "character_skin"
-        },
-        {
-          "v": [1, 5, 7, 3],
-          "material": "character_body_police"
-        },
-        {
-          "v": [0, 2, 6, 4],
-          "material": "character_body_police"
-        },
-        {
-          "v": [2, 3, 7, 6],
-          "material": "character_body_police"
-        },
-        {
-          "v": [0, 4, 5, 1],
-          "material": "character_body_police"
-        }
+        { "v": [0, 1, 3, 2], "material": "character_body_police" },
+        { "v": [1, 5, 7, 3], "material": "character_body_police" },
+        { "v": [0, 2, 6, 4], "material": "character_body_police" },
+        { "v": [2, 3, 7, 6], "material": "character_body_police" },
+        { "v": [0, 4, 5, 1], "material": "character_body_police" }
       ]
     },
     {
       "name": "leg_l",
       "vertices": [
-        [-0.15, 0.0, -0.08],
-        [-0.01, 0.0, -0.08],
-        [-0.15, 0.0, 0.08],
-        [-0.01, 0.0, 0.08],
+        [-0.15, 0.42, -0.08],
+        [-0.01, 0.42, -0.08],
+        [-0.15, 0.42, 0.08],
+        [-0.01, 0.42, 0.08],
         [-0.15, 0.8, -0.08],
         [-0.01, 0.8, -0.08],
         [-0.15, 0.8, 0.08],
         [-0.01, 0.8, 0.08]
       ],
       "faces": [
-        {
-          "v": [0, 1, 3, 2],
-          "material": "character_legs"
-        },
-        {
-          "v": [1, 5, 7, 3],
-          "material": "character_legs"
-        },
-        {
-          "v": [0, 2, 6, 4],
-          "material": "character_legs"
-        },
-        {
-          "v": [2, 3, 7, 6],
-          "material": "character_legs"
-        },
-        {
-          "v": [0, 4, 5, 1],
-          "material": "character_legs"
-        }
+        { "v": [0, 1, 3, 2], "material": "character_legs" },
+        { "v": [1, 5, 7, 3], "material": "character_legs" },
+        { "v": [0, 2, 6, 4], "material": "character_legs" },
+        { "v": [2, 3, 7, 6], "material": "character_legs" },
+        { "v": [0, 4, 5, 1], "material": "character_legs" }
       ]
     },
     {
       "name": "leg_r",
       "vertices": [
-        [0.01, 0.0, -0.08],
-        [0.15, 0.0, -0.08],
-        [0.01, 0.0, 0.08],
-        [0.15, 0.0, 0.08],
+        [0.01, 0.42, -0.08],
+        [0.15, 0.42, -0.08],
+        [0.01, 0.42, 0.08],
+        [0.15, 0.42, 0.08],
         [0.01, 0.8, -0.08],
         [0.15, 0.8, -0.08],
         [0.01, 0.8, 0.08],
         [0.15, 0.8, 0.08]
       ],
       "faces": [
-        {
-          "v": [0, 1, 3, 2],
-          "material": "character_legs"
-        },
-        {
-          "v": [1, 5, 7, 3],
-          "material": "character_legs"
-        },
-        {
-          "v": [0, 2, 6, 4],
-          "material": "character_legs"
-        },
-        {
-          "v": [2, 3, 7, 6],
-          "material": "character_legs"
-        },
-        {
-          "v": [0, 4, 5, 1],
-          "material": "character_legs"
-        }
+        { "v": [0, 1, 3, 2], "material": "character_legs" },
+        { "v": [1, 5, 7, 3], "material": "character_legs" },
+        { "v": [0, 2, 6, 4], "material": "character_legs" },
+        { "v": [2, 3, 7, 6], "material": "character_legs" },
+        { "v": [0, 4, 5, 1], "material": "character_legs" }
+      ]
+    },
+    {
+      "name": "forearm_l",
+      "vertices": [
+        [-0.25, 0.85, -0.06],
+        [-0.165, 0.85, -0.06],
+        [-0.25, 0.85, 0.06],
+        [-0.165, 0.85, 0.06],
+        [-0.25, 1.15, -0.06],
+        [-0.165, 1.15, -0.06],
+        [-0.25, 1.15, 0.06],
+        [-0.165, 1.15, 0.06]
+      ],
+      "faces": [
+        { "v": [0, 1, 3, 2], "material": "character_skin" },
+        { "v": [1, 5, 7, 3], "material": "character_body_police" },
+        { "v": [0, 2, 6, 4], "material": "character_body_police" },
+        { "v": [2, 3, 7, 6], "material": "character_body_police" },
+        { "v": [0, 4, 5, 1], "material": "character_body_police" }
+      ]
+    },
+    {
+      "name": "forearm_r",
+      "vertices": [
+        [0.165, 0.85, -0.06],
+        [0.25, 0.85, -0.06],
+        [0.165, 0.85, 0.06],
+        [0.25, 0.85, 0.06],
+        [0.165, 1.15, -0.06],
+        [0.25, 1.15, -0.06],
+        [0.165, 1.15, 0.06],
+        [0.25, 1.15, 0.06]
+      ],
+      "faces": [
+        { "v": [0, 1, 3, 2], "material": "character_skin" },
+        { "v": [1, 5, 7, 3], "material": "character_body_police" },
+        { "v": [0, 2, 6, 4], "material": "character_body_police" },
+        { "v": [2, 3, 7, 6], "material": "character_body_police" },
+        { "v": [0, 4, 5, 1], "material": "character_body_police" }
+      ]
+    },
+    {
+      "name": "shin_l",
+      "vertices": [
+        [-0.15, 0, -0.08],
+        [-0.01, 0, -0.08],
+        [-0.15, 0, 0.08],
+        [-0.01, 0, 0.08],
+        [-0.15, 0.42, -0.08],
+        [-0.01, 0.42, -0.08],
+        [-0.15, 0.42, 0.08],
+        [-0.01, 0.42, 0.08]
+      ],
+      "faces": [
+        { "v": [0, 1, 3, 2], "material": "character_legs" },
+        { "v": [1, 5, 7, 3], "material": "character_legs" },
+        { "v": [0, 2, 6, 4], "material": "character_legs" },
+        { "v": [2, 3, 7, 6], "material": "character_legs" },
+        { "v": [0, 4, 5, 1], "material": "character_legs" }
+      ]
+    },
+    {
+      "name": "shin_r",
+      "vertices": [
+        [0.01, 0, -0.08],
+        [0.15, 0, -0.08],
+        [0.01, 0, 0.08],
+        [0.15, 0, 0.08],
+        [0.01, 0.42, -0.08],
+        [0.15, 0.42, -0.08],
+        [0.01, 0.42, 0.08],
+        [0.15, 0.42, 0.08]
+      ],
+      "faces": [
+        { "v": [0, 1, 3, 2], "material": "character_legs" },
+        { "v": [1, 5, 7, 3], "material": "character_legs" },
+        { "v": [0, 2, 6, 4], "material": "character_legs" },
+        { "v": [2, 3, 7, 6], "material": "character_legs" },
+        { "v": [0, 4, 5, 1], "material": "character_legs" }
       ]
     }
   ],
   "character": {
     "parts": [
-      {
-        "name": "torso",
-        "parent": null,
-        "joint": [0, 0.8, 0],
-        "mesh": "torso"
-      },
-      {
-        "name": "head",
-        "parent": "torso",
-        "joint": [0, 1.45, 0],
-        "mesh": "head"
-      },
-      {
-        "name": "arm_l",
-        "parent": "torso",
-        "joint": [-0.205, 1.42, 0],
-        "mesh": "arm_l"
-      },
-      {
-        "name": "arm_r",
-        "parent": "torso",
-        "joint": [0.205, 1.42, 0],
-        "mesh": "arm_r"
-      },
-      {
-        "name": "leg_l",
-        "parent": "torso",
-        "joint": [-0.08, 0.8, 0],
-        "mesh": "leg_l"
-      },
-      {
-        "name": "leg_r",
-        "parent": "torso",
-        "joint": [0.08, 0.8, 0],
-        "mesh": "leg_r"
-      }
+      { "name": "torso", "joint": [0, 0.8, 0], "mesh": "torso" },
+      { "name": "head", "parent": "torso", "joint": [0, 1.45, 0], "mesh": "head" },
+      { "name": "arm_l", "parent": "torso", "joint": [-0.205, 1.42, 0], "mesh": "arm_l" },
+      { "name": "arm_r", "parent": "torso", "joint": [0.205, 1.42, 0], "mesh": "arm_r" },
+      { "name": "leg_l", "parent": "torso", "joint": [-0.08, 0.8, 0], "mesh": "leg_l" },
+      { "name": "leg_r", "parent": "torso", "joint": [0.08, 0.8, 0], "mesh": "leg_r" },
+      { "name": "forearm_l", "parent": "arm_l", "joint": [-0.205, 1.15, 0], "mesh": "forearm_l" },
+      { "name": "forearm_r", "parent": "arm_r", "joint": [0.205, 1.15, 0], "mesh": "forearm_r" },
+      { "name": "shin_l", "parent": "leg_l", "joint": [-0.08, 0.42, 0], "mesh": "shin_l" },
+      { "name": "shin_r", "parent": "leg_r", "joint": [0.08, 0.42, 0], "mesh": "shin_r" }
     ],
     "animations": [
       {
         "name": "idle",
-        "duration": 2.0,
+        "duration": 2,
         "loop": true,
         "keys": [
           {
-            "t": 0.0,
-            "angles": {}
+            "t": 0,
+            "angles": {
+              "forearm_l": [6, 0, 0],
+              "forearm_r": [6, 0, 0]
+            }
           },
           {
-            "t": 1.0,
+            "t": 1,
             "angles": {
               "arm_l": [0, 0, -3],
               "arm_r": [0, 0, 3],
+              "forearm_l": [10, 0, 0],
+              "forearm_r": [10, 0, 0],
               "head": [2, 0, 0]
             }
           }
@@ -295,23 +263,55 @@
         "loop": true,
         "keys": [
           {
-            "t": 0.0,
+            "t": 0,
             "angles": {
-              "torso": [0, 0, 0],
-              "leg_l": [25, 0, 0],
-              "leg_r": [-25, 0, 0],
               "arm_l": [-20, 0, 0],
-              "arm_r": [20, 0, 0]
+              "forearm_l": [10, 0, 0],
+              "arm_r": [20, 0, 0],
+              "forearm_r": [30, 0, 0],
+              "leg_l": [25, 0, 0],
+              "shin_l": [-5, 0, 0],
+              "leg_r": [-25, 0, 0],
+              "shin_r": [-15, 0, 0]
+            }
+          },
+          {
+            "t": 0.2,
+            "angles": {
+              "arm_l": [0, 0, 0],
+              "forearm_l": [18, 0, 0],
+              "arm_r": [0, 0, 0],
+              "forearm_r": [18, 0, 0],
+              "leg_l": [0, 0, 0],
+              "shin_l": [-5, 0, 0],
+              "leg_r": [0, 0, 0],
+              "shin_r": [-45, 0, 0]
             }
           },
           {
             "t": 0.4,
             "angles": {
-              "torso": [0, 0, 0],
-              "leg_l": [-25, 0, 0],
-              "leg_r": [25, 0, 0],
               "arm_l": [20, 0, 0],
-              "arm_r": [-20, 0, 0]
+              "forearm_l": [30, 0, 0],
+              "arm_r": [-20, 0, 0],
+              "forearm_r": [10, 0, 0],
+              "leg_l": [-25, 0, 0],
+              "shin_l": [-15, 0, 0],
+              "leg_r": [25, 0, 0],
+              "shin_r": [-5, 0, 0]
+            }
+          },
+          {
+            "t": 0.6,
+            "angles": {
+              "arm_l": [0, 0, 0],
+              "forearm_l": [18, 0, 0],
+              "arm_r": [0, 0, 0],
+              "forearm_r": [18, 0, 0],
+              "leg_l": [0, 0, 0],
+              "shin_l": [-45, 0, 0],
+              "leg_r": [0, 0, 0],
+              "shin_r": [-5, 0, 0]
             }
           }
         ]
@@ -322,23 +322,59 @@
         "loop": true,
         "keys": [
           {
-            "t": 0.0,
+            "t": 0,
             "angles": {
               "torso": [-6, 0, 0],
-              "leg_l": [40, 0, 0],
-              "leg_r": [-40, 0, 0],
               "arm_l": [-35, 0, 0],
-              "arm_r": [35, 0, 0]
+              "forearm_l": [70, 0, 0],
+              "arm_r": [35, 0, 0],
+              "forearm_r": [90, 0, 0],
+              "leg_l": [40, 0, 0],
+              "shin_l": [-10, 0, 0],
+              "leg_r": [-40, 0, 0],
+              "shin_r": [-30, 0, 0]
+            }
+          },
+          {
+            "t": 0.125,
+            "angles": {
+              "torso": [-6, 0, 0],
+              "arm_l": [0, 0, 0],
+              "forearm_l": [80, 0, 0],
+              "arm_r": [0, 0, 0],
+              "forearm_r": [80, 0, 0],
+              "leg_l": [0, 0, 0],
+              "shin_l": [-15, 0, 0],
+              "leg_r": [0, 0, 0],
+              "shin_r": [-85, 0, 0]
             }
           },
           {
             "t": 0.25,
             "angles": {
               "torso": [-6, 0, 0],
-              "leg_l": [-40, 0, 0],
-              "leg_r": [40, 0, 0],
               "arm_l": [35, 0, 0],
-              "arm_r": [-35, 0, 0]
+              "forearm_l": [90, 0, 0],
+              "arm_r": [-35, 0, 0],
+              "forearm_r": [70, 0, 0],
+              "leg_l": [-40, 0, 0],
+              "shin_l": [-30, 0, 0],
+              "leg_r": [40, 0, 0],
+              "shin_r": [-10, 0, 0]
+            }
+          },
+          {
+            "t": 0.375,
+            "angles": {
+              "torso": [-6, 0, 0],
+              "arm_l": [0, 0, 0],
+              "forearm_l": [80, 0, 0],
+              "arm_r": [0, 0, 0],
+              "forearm_r": [80, 0, 0],
+              "leg_l": [0, 0, 0],
+              "shin_l": [-85, 0, 0],
+              "leg_r": [0, 0, 0],
+              "shin_r": [-15, 0, 0]
             }
           }
         ]

@@ -471,8 +471,12 @@ A character is an object with a `character` section; its meshes are grouped in r
   (`e_draw_prefab_anim`); placed instances stand in the rest pose.
 - C: `e_draw_prefab_anim(e, prefab, pos, yaw, anim, time)`, `e_character_anim(d, prefab,
   "walk")`, `DATA_ANIM_<OBJECT>_<NAME>`. An actor type names its idle, walk and run
-  animations ([gameplay.md](gameplay.md#actors)). The demo's player and pedestrians are 6-part
-  characters (torso, head, arms, legs) with `idle`, `walk` and `run`. They go from the parts
+  animations ([gameplay.md](gameplay.md#actors)). The demo's player, pedestrians and officers
+  (`projects/TinyCity/objects/`) are 10-part characters: torso, head, and each arm and leg in two
+  parts (`arm_*` and `forearm_*` at the elbow, 1.15 m; `leg_*` and `shin_*` at the knee,
+  0.42 m), the lower part a child of the upper one, so that the elbows (pitch > 0) and the knees
+  (pitch < 0) bend; with `idle`, `walk` and `run` (4 keys each for walking and running). The
+  frozen copy in `tests/assets/` keeps the 6-part ones (torso, head, arms, legs). All of them go from the parts
   straight to their sprites (`lod` `[12, 12, 26]`): 8 directions (5 stored), an idle frame,
   3 walk and 2 run frames.
 
