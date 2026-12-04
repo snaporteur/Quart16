@@ -20,6 +20,7 @@ recompiles changed assets.
 | Change the sky colour | `environment.sky` in the scene file | rebuild |
 | Change the sun or the ambient light of a scene | `environment.sun` of the scene (Map properties) | rebuild |
 | Rename the game, its programs and its calculator app | `name` in `projects/TinyCity/project.json`; read by `CMakeLists.txt` (`E_GAME_NAME`) | reconfigure, rebuild |
+| Change a shortcut script (play, editor, tests, NumWorks, Casio) | `run_*.sh`, `build_*.sh` at the root ([build](build.md#shortcut-scripts)) | — |
 | Change which object is the player, a weapon, a corpse… | `objects` in `projects/TinyCity/project.json` (Project Settings > Objects); a new role: `objects` in `classes.json`, then `DATA_OBJECT_<ROLE>` in `g_defs.c` | rebuild |
 | Add a car or a pedestrian, change how often one comes | the pools `car` and `pedestrian` of `objects` in `projects/TinyCity/project.json` (Project Settings > Objects) | rebuild |
 | Add a pool | `objects` of `classes.json` (`vehicles` or `actors`), its value in the enum, then its types and its `e_type_pool` in `g_defs.c`, `G_POOL_*` in `g_defs.h`, the assert of `g_logic.c` | rebuild |

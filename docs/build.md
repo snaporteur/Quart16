@@ -54,6 +54,24 @@ cmake --list-presets=build               # build presets, including the extra ta
 A build preset needs its configure preset to have run once. The generator of the presets is
 Ninja.
 
+## Shortcut scripts
+
+Scripts at the repository root wrap the commands below for daily use. Each configures its preset
+the first time (when `build/<preset>/CMakeCache.txt` is missing), then builds.
+
+| Script | Does |
+|---|---|
+| `./run_game.sh [args]` | builds `desktop`, plays the game; arguments go to it (`--frames`, `--screenshot`, `--save`) |
+| `./run_editor.sh [project.json]` | opens the editor (default: the first `projects/<game>/project.json`) |
+| `./run_tests.sh [preset]` | builds and runs `ctest` (default `desktop`), then the Rust tests |
+| `./build_numworks.sh` | builds the `.nwa` and `.bin`, prints the RAM use (`numworks-size`) |
+| `./run_numworks_install.sh` | builds and installs over USB (**replaces the external apps**) |
+| `./run_numworks_emu.sh [shots]` | the N0120 emulator in a window; `shots`: the scripted run |
+| `./build_casio.sh [bench]` | the `.g3a` (`bench`: `TinyBench.g3a`) |
+
+`E_GAME_PROJECT=projects/<game>/project.json` before `run_game.sh` reconfigures for that game;
+`run_editor.sh` takes it too. Change a script with the commands it wraps.
+
 ## Desktop
 
 ```bash

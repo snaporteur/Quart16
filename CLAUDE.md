@@ -226,6 +226,10 @@ cmake --preset casio && cmake --build --preset casio            # <name>.g3a (ca
 - The emulator needs qemu and raylib (Homebrew) plus the device toolchain.
 - `-DE_CARGO_FLAGS="--locked --offline"` builds without network once the crates are fetched.
 
+Shortcuts at the root ([build](docs/build.md#shortcut-scripts)): `run_game.sh`, `run_editor.sh`,
+`run_tests.sh`, `build_numworks.sh`, `run_numworks_install.sh`, `run_numworks_emu.sh`,
+`build_casio.sh`; keep them in step with the presets.
+
 Build notes:
 - Sources are globbed under `src/engine/`, `src/game/` and `tests/test_*.c`: adding a file needs
   no build change. A new `g_*.c` must also be added to `tests/game_unity.h`.
