@@ -9,8 +9,8 @@
 
 /* Heat of each crime. */
 static const uint8_t g_police_crimes[G_CRIME_COUNT] = {
-    [G_CRIME_SHOT] = 1,          [G_CRIME_HURT] = 5,          [G_CRIME_KILL] = 25,
-    [G_CRIME_HURT_OFFICER] = 30, [G_CRIME_KILL_OFFICER] = 60, [G_CRIME_STEAL] = 10,
+    [G_CRIME_SHOT] = 3,          [G_CRIME_HURT] = 30,          [G_CRIME_KILL] = 45,
+    [G_CRIME_HURT_OFFICER] = 60, [G_CRIME_KILL_OFFICER] = 60, [G_CRIME_STEAL] = 25,
 };
 
 /* What a level brings. The heat cools by G_POLICE_COOL a second down to the heat of
