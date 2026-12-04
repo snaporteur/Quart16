@@ -4,21 +4,19 @@
  * I/O). The emulator's window links it too, but the emulated app has its own
  * (platform/numworks/emu/guest.c: no storage).
  *
- *   EADK_SIM_SAVE=PATH   the file of the saved game (default
- *                        tinyengine_sim.sav in the current directory).
+ *   EADK_SIM_SAVE=PATH   the file of the saved game (default the record's
+ *                        name, <game>_save.py, in the current directory).
  */
 #include "../nw_storage.h"
 
 #include <stdio.h>
 #include <stdlib.h>
-#include <string.h>
 
-/* The file of record `name`: only the saved game is kept. */
+/* The file of record `name`: the app keeps one record, the saved game. */
 static const char *sim_path(const char *name)
 {
     const char *env = getenv("EADK_SIM_SAVE");
-    if (strcmp(name, NW_SAVE_RECORD) != 0) return NULL;
-    return env != NULL && env[0] != '\0' ? env : "tinyengine_sim.sav";
+    return env != NULL && env[0] != '\0' ? env : name;
 }
 
 int32_t nw_storage_read(const char *name, void *buf, uint32_t max)

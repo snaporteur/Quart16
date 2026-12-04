@@ -48,6 +48,14 @@ header opens with a comment describing its module.
 - **Verified 2026-12-03 (10-part characters):** TinyCity's player, pedestrians and officers have
   elbows and knees (10 parts); `desktop`, `strict`, `numworks-host` 33/33, the Rust tests pass;
   NumWorks `.bss` unchanged (5 208 B free); N0120 emulator 44.7 fps on the scripted run.
+- **Verified 2026-12-04 (NumWorks save as a Python script):** the save is `<game>_save.py`,
+  `print("Save file for <game>")` and a JWT (HS256) in comments (`platform/common/save_text.h`);
+  `nw_storage.c` rewritten after Epsilon's sources (the bytes after the records are not cleared,
+  the new record writes the size 0 that ends them, Epsilon's record cache cleared when records
+  move, its offsets checked with the ARM compiler); `desktop`, `strict`, `numworks-host` 35/35
+  (`test_save_text`, `test_nw_storage` added, `test_police` disabled); the host build saves
+  `tinycity_save.py` (2 184 B), "Continuer" shows, one changed character hides it; NumWorks
+  `.bss` unchanged (5 208 B free), `.text` 124 172.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).

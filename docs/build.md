@@ -171,7 +171,7 @@ ctest --preset numworks-host
 
 Without a display, the scripted runs fall back to a headless mode (`EADK_SIM_HEADLESS=1` asks
 for it), where text is drawn as boxes. The host build keeps the saved game in a file
-(`EADK_SIM_SAVE`, default `tinyengine_sim.sav` in the current directory); the emulator has no
+(`EADK_SIM_SAVE`, default the script's name, `<game>_save.py`, in the current directory); the emulator has no
 storage.
 
 The script of both scripted runs is set by cache variables (`E_SIM_FRAMES`, `E_SIM_INPUT`,

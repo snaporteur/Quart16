@@ -38,6 +38,7 @@ macro(e_platform_targets)
         add_executable(numworks_host "${PROJECT_SOURCE_DIR}/main_numworks.c"
             ${numworks_host_sources})
         set_target_properties(numworks_host PROPERTIES OUTPUT_NAME tinyengine_sim)
+        target_compile_definitions(numworks_host PRIVATE "E_GAME_NAME=\"${E_GAME_NAME}\"")
         target_include_directories(numworks_host PRIVATE
             "${PROJECT_SOURCE_DIR}/platform/common"
             "${PROJECT_SOURCE_DIR}/platform/numworks"

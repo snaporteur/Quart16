@@ -42,6 +42,8 @@
 #include "data.h"
 #include "frontend.h"
 #include "nw_storage.h"
+#include "save_text.h"
+#include "e_memory.h"
 
 #include <eadk.h>
 #include <string.h>
@@ -86,17 +88,77 @@ uint32_t e_platform_time_us(void)
 }
 
 /* ------------------------------------------------------------------------- */
-/* Saved game: one record of the calculator's storage (nw_storage.h)         */
+/* Saved game: a Python script of the calculator's storage (nw_storage.h)    */
 /* ------------------------------------------------------------------------- */
+
+/* The script is <game>_save.py, the game's name made a name Epsilon takes for a
+ * script ([a-z_][a-z0-9_]*: lower case, '-' becomes '_'). Its value is what
+ * Epsilon keeps for a script: one status byte (0: not imported by the
+ * console), the text of save_text.h, a terminating 0. The text is built in the
+ * frame arena, above the blob that e_save_write holds there. */
+#define NW_SAVE_SUFFIX "_save.py"
+#define NW_SAVE_NAME_MAX 40u
+/* Room for a script a little longer than ours (line ends changed by a
+ * transfer): beyond it, the read is cut and refused. */
+#define NW_SAVE_SLACK 512u
+
+E_STATIC_ASSERT(sizeof(E_GAME_NAME) - 1u + sizeof(NW_SAVE_SUFFIX) + 1u <= NW_SAVE_NAME_MAX,
+                numworks_save_name_fits);
+
+static void nw_save_name(char name[NW_SAVE_NAME_MAX])
+{
+    const char *g = E_GAME_NAME;
+    char *p = name;
+    if (*g >= '0' && *g <= '9') *p++ = '_';
+    for (; *g != '\0'; g++) {
+        char c = *g;
+        if (c >= 'A' && c <= 'Z') c = (char)(c - 'A' + 'a');
+        *p++ = (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ? c : '_';
+    }
+    memcpy(p, NW_SAVE_SUFFIX, sizeof(NW_SAVE_SUFFIX));
+}
 
 int e_platform_save_write(const void *bytes, uint32_t len)
 {
-    return nw_storage_write(NW_SAVE_RECORD, bytes, len);
+    char name[NW_SAVE_NAME_MAX];
+    e_arena *arena = e_mem_frame();
+    size_t mark = e_arena_mark(arena);
+    uint32_t text = fe_save_text_size(E_GAME_NAME, len);
+    char *value = (char *)e_arena_alloc(arena, text + 2u);
+    int ok = 0;
+    if (value != NULL) {
+        value[0] = 0;
+        fe_save_text_encode(value + 1, E_GAME_NAME, bytes, len);
+        value[1u + text] = '\0';
+        nw_save_name(name);
+        ok = nw_storage_write(name, value, text + 2u);
+    }
+    e_arena_reset_to(arena, mark);
+    return ok;
 }
 
 int32_t e_platform_save_read(void *buf, uint32_t max)
 {
-    return nw_storage_read(NW_SAVE_RECORD, buf, max);
+    char name[NW_SAVE_NAME_MAX];
+    e_arena *arena = e_mem_frame();
+    size_t mark = e_arena_mark(arena);
+    uint32_t cap = fe_save_text_size(E_GAME_NAME, max) + 2u + NW_SAVE_SLACK;
+    char *value = (char *)e_arena_alloc(arena, cap);
+    int32_t got = -1;
+    if (value != NULL) {
+        nw_save_name(name);
+        got = nw_storage_read(name, value, cap);
+        /* The status byte, then the text; a script that is not a save gives no
+         * byte, which e_save_read takes for a foreign save. */
+        if (got >= 1) {
+            got = fe_save_text_decode(value + 1, (uint32_t)got - 1u, E_GAME_NAME, buf, max);
+            if (got < 0) got = 0;
+        } else {
+            got = -1;
+        }
+    }
+    e_arena_reset_to(arena, mark);
+    return got;
 }
 
 /* ------------------------------------------------------------------------- */

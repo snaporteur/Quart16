@@ -130,8 +130,9 @@ outputs `OnGameSaved`, `OnSaveFailed` (dead, or the platform could not store it)
 weapon menu, "Continuer" on the title (shown while `save` is 1), nothing in the gamestates.
 
 Where it is stored: desktop, `tinyengine.sav` next to the executable (`--save PATH`); NumWorks, the
-record `tinyengine.sav` of Epsilon's storage (the host build: a file, `EADK_SIM_SAVE`; the N0120
-emulator: none); Casio, `\\fls0\TESAVE.dat`. The calculators' storage has never run
+Python script `<game>_save.py` of Epsilon's storage, a signed token in comments
+(`platform/common/save_text.h`; the host build: a file, `EADK_SIM_SAVE`; the N0120 emulator:
+none); Casio, `\\fls0\TESAVE.dat`. The calculators' storage has never run
 ([devices](devices.md#saving-on-the-calculators-never-run)).
 
 ## Showing where to go

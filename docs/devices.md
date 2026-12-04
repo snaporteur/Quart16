@@ -114,11 +114,22 @@ owner's N0120, Epsilon 26.4.0, 2026-12-02.
 
 ### Saving on the calculators (never run)
 
-The saved game ([logic](logic.md#saving)) goes, on the NumWorks, into a record `tinyengine.sav`
-of Epsilon's storage, the memory that holds the Python scripts, written by
-`platform/numworks/storage/nw_storage.c` (the official EADK has no write API; the format comes
-from the community library NumWorks Extapp Storage). **It has never run on a calculator**: a
-mistake there can damage the scripts. On the Casio it is the file `TESAVE.dat` of the storage
+The saved game ([logic](logic.md#saving)) goes, on the NumWorks, into a Python script
+`<game>_save.py` (`tinycity_save.py`: the project's name in lower case, `-` made `_`, as Epsilon
+wants script names) of Epsilon's storage, the memory that holds the Python scripts, written by
+`platform/numworks/storage/nw_storage.c` (the official EADK has no write API). That file follows
+Epsilon's sources (github.com/numworks/epsilon, master of 2026-10-12; its comment gives the
+files): the userland header of the running slot gives the `FileSystem` object; the bytes after
+the last record are not cleared by Epsilon, so a new record writes the size 0 that ends them;
+Epsilon keeps a pointer to the last record it found and does not clear it when an app returns, so
+records of others move only when the save changes size and is not the last record, and then that
+cache is cleared as Epsilon does (its place, +168 to +176 after the buffer, is checked first, and
+was checked with the ARM compiler). The record logic is tested on the host (`test_nw_storage`). The script's text
+(`platform/common/save_text.h`) is `print("Save file for <game>")`, then, in comments, a JWT
+(HS256, payload the save's bytes in base64url): a script changed by accident, or the save of
+another game, is refused. It is about 2.2 KB of the scripts' memory for TinyCity; its status byte
+is 0, so the Python console does not import it. The host build writes and reads the same script
+(tested). **It has never run on a calculator**: a mistake there can damage the scripts. On the Casio it is the file `TESAVE.dat` of the storage
 memory, written with BFile (`platform/casio/casio_platform.c`): built, never run.
 
 NumWorks, in this order:
@@ -126,15 +137,17 @@ NumWorks, in this order:
 1. **Back up the Python scripts** (my.numworks.com, or copy them by hand) before anything else.
 2. Note the scripts that are there and the free memory the Python app shows.
 3. Start the app, play, save (SELECT, "Sauver"). The game must go on without a freeze.
-4. Leave the app (Home). The Python app still lists the same scripts, which open and run; note
-   whether `tinyengine.sav` shows anywhere in Epsilon (it should not: it is not a `.py`).
+4. Leave the app (Home). The Python app still lists the same scripts, which open and run, and
+   `tinycity_save.py`: running it prints "Save file for TinyCity". Open it without changing it.
 5. Start the app: the title shows "Continuer"; take it: the scene, the place, the health and the
    weapons are those of the save.
 6. Save again somewhere else, power off and on, start the app, "Continuer": the second place.
 7. Reset the calculator (the button at the back): Epsilon starts, the scripts are as before the
    reset would leave them (a reset may clear the storage: then the save is gone too, which is
    expected); the app starts and shows no "Continuer" when the save is gone.
-8. If anything is wrong (a script damaged, Epsilon asks to reset its memory): stop, restore the
+8. Change one character of the token in `tinycity_save.py`: the title no longer shows "Continuer";
+   back it up from my.numworks.com and send it back: "Continuer" again.
+9. If anything is wrong (a script damaged, Epsilon asks to reset its memory): stop, restore the
    scripts, and report what was seen; the app then saves nothing until the code is fixed.
 
 Casio:
