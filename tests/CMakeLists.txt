@@ -24,6 +24,10 @@ function(e_add_host_program target source core)
     if(NOT WIN32)
         target_link_libraries(${target} PRIVATE m)
     endif()
+    # glibc hides clock_gettime under -std=c99 unless POSIX is requested.
+    if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+        target_compile_definitions(${target} PRIVATE _POSIX_C_SOURCE=200809L)
+    endif()
     add_dependencies(${target} tinyengine_assets_city tinyengine_assets_small
         tinyengine_assets_bends tinyengine_assets_flow tinyengine_assets_features)
     e_setup_target(${target})

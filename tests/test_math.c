@@ -526,7 +526,7 @@ E_TEST(vec)
 /* ------------------------------------------------------------------------------------------ */
 
 /* Max |m - ref| in LSB, ref in doubles. */
-static double mat_err(const e_mat3 *m, const double ref[3][3])
+static double mat_err(const e_mat3 *m, double ref[3][3])
 {
     double e = 0;
     int i, j;
@@ -538,7 +538,7 @@ static double mat_err(const e_mat3 *m, const double ref[3][3])
     return e;
 }
 
-static void ref_mul(double r[3][3], const double a[3][3], const double b[3][3])
+static void ref_mul(double r[3][3], double a[3][3], double b[3][3])
 {
     int i, j;
     for (i = 0; i < 3; ++i)

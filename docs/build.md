@@ -22,6 +22,11 @@ the first NumWorks configuration lets `npx` fetch nwlink. Later builds work offl
 `-DE_CARGO_FLAGS="--locked --offline"`. Without raylib the desktop app is skipped with a
 warning; tests and benchmarks still build.
 
+On Linux (GCC + glibc, checked on Fedora), the host presets build as on macOS. The packages are
+`cmake ninja-build gcc raylib-devel` (Fedora names), plus `libubsan` for the `numworks-host`
+preset, whose link fails without it. The host tests define `_POSIX_C_SOURCE` there so that
+`clock_gettime` is declared under `-std=c99`.
+
 ## Presets
 
 ```bash

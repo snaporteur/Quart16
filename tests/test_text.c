@@ -330,7 +330,7 @@ E_TEST(the_engine_draws_the_layer_over_the_image_for_one_frame)
 
 E_TEST(hud_numbers)
 {
-    char s[G_HUD_LINE];
+    char s[G_HUD_LINE] = {0}; /* GCC -Wmaybe-uninitialized reads `end` as an input */
     const char *end = s + G_HUD_LINE - 1;
     g_hud_put_tenths(s, end, 0);
     E_CHECK(strcmp(s, "0.0") == 0);

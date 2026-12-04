@@ -175,11 +175,12 @@ void e_assert_fail(const char *expr, const char *file, int line)
 
 int main(int argc, char **argv)
 {
-    const char *filter = argc > 1 ? argv[1] : NULL;
-    int run = 0, failed = 0, i;
+    /* volatile: these live across the setjmp below (GCC's -Wclobbered). */
+    const char *volatile filter = argc > 1 ? argv[1] : NULL;
+    volatile int run = 0, failed = 0, i;
 
     for (i = 0; i < e_test_g.ncases; ++i) {
-        const e_test_case *tc = &e_test_g.cases[i];
+        const e_test_case *volatile tc = &e_test_g.cases[i];
         if (filter != NULL && strstr(tc->name, filter) == NULL) {
             continue;
         }
