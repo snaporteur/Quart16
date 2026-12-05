@@ -692,6 +692,10 @@ How they behave is in [logic.md](logic.md).
   targets are several messages. A name that nothing has is an error.
 - `input` and `param`: checked against the target's class. Without `param` the value of the
   output goes along when the types agree.
+- A **`text` parameter** is written in place: `"param": "Rejoins Tony au port."`. The compiler cuts
+  it at spaces into lines as wide as a subtitle (at most 2), checks it against the font, and adds it
+  after the texts of the project (once, however often it is written; it has no `DATA_TEXT_*`).
+  `"@<name>"` names a text of the project instead. Without one an optional text is none (-1).
 - `delay`: seconds. `once`: sent only the first time.
 
 ### 9.3 Classes
@@ -718,7 +722,7 @@ The engine's are in `workflow/compiler/src/classes.json`. Every class has the in
 | `item_pickup` (an object) | `radius` (1 m), `respawn` (seconds, 0: never); the demo's: `weapon`, `ammo`, `health` | | `OnTaken` |
 | `func_door` (an object) | `x`, `y`, `z` (metres in the object's axes), `speed` (m/s), `wait` (s, 0: stays open), `open`, `use` | `Open`, `Close`, `Toggle` (opens or closes it, not its listening) | `OnOpened`, `OnClosed` |
 | `func_door_rotating` (an object) | `angle` (degrees around its origin, counter-clockwise), `speed` (degrees/s), `wait`, `open`, `use` | the same | the same |
-| `ui_panel`, `ui_button` (§11 only) | | `Show`, `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
+| `ui_panel`, `ui_button` (§11 only) | | `Show` (a text, optional: the panel's `{@}`), `Hide`; `Press` | `OnShow`, `OnHide`, `OnCancel`; `OnPressed`, `OnFocus` |
 | `player` (`!player` only) | | `Hurt`, `Heal`, `Die` | `OnDeath`, `OnHurt`, `OnRevived`, `OnEnterVehicle`, `OnLeaveVehicle` |
 
 The triggers react to the player only: `activator` is `player` (default: on foot or driving),
@@ -745,7 +749,8 @@ inside a zone leaves the zone for one filter and enters it for the other.
   key `scene` names, else its own), `entity`, `group`, `cutscene`, `event`, `object`, `enum:<name>`,
   `pool_object` (an object of the pool the key `type` names; empty: one is drawn), `pool:<role>`
   (an object of the pool of that role, compiled to its place in the pool from 1; empty: 0).
-  An input type ending with `?` may have no parameter (0). A key without `default` is required.
+  An input type ending with `?` may have no parameter (0; a `text`: -1, none). A `text` parameter is
+  written in place (§9.2). A key without `default` is required.
 - `value`: its entities have a 32-bit value in RAM. `zone`, `object`: they need one.
 - An `entity` key may be empty: -1, none. The engine's enum is `activator`; a game's enum cannot
   take its name.
@@ -837,7 +842,8 @@ How they behave is in [ui.md](ui.md).
 | `button` (menus) | `id`, `size`, `text` (centred), `color`, `text_color`, `focus_color`, `focus_text_color`, `disabled`, `outputs` |
 
 - **Texts** are written in the panel. `{name}` is replaced by a value, `{@name}` by the text of the
-  project a value numbers (nothing when there is none), `{text:name}` by a text of the project.
+  project a value numbers (nothing when there is none), `{text:name}` by a text of the project,
+  `{@}` by the text the panel was last shown with (§9.2; nothing without one).
 - **Images:** any size up to the screen; the pixels under half opacity are transparent; more than 255
   colours are reduced.
 - A scene cannot be called `ui`. The entities are named `ui/<panel>` and `ui/<panel>/<button>`, from

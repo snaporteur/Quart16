@@ -70,9 +70,20 @@ fn typed(ty: &str, v: &mut Value, f: Visit) {
 }
 
 /// The parameter of a message. The class of its target is not looked up: an input of that
-/// name that takes an asset is enough.
+/// name that takes an asset is enough. A text parameter names a text of the project only
+/// after `@`; anything else is the text itself.
 fn param(input: &str, v: &mut Value, classes: &Classes, f: Visit) {
     for c in &classes.classes {
+        if let Some(ty) = c.inputs.get(input)
+            && ty.trim_end_matches('?') == "text"
+        {
+            if let Some(name) = v.as_str().and_then(|s| s.strip_prefix('@')) {
+                let mut n = name.to_string();
+                f(K::Text, &mut n);
+                *v = Value::String(format!("@{n}"));
+            }
+            return;
+        }
         if let Some(ty) = c.inputs.get(input)
             && (["scene", "object", "entity", "group", "cutscene", "text"]
                 .contains(&ty.trim_end_matches('?'))
@@ -104,6 +115,7 @@ pub fn panel(p: &mut Panel, classes: &Classes, f: Visit) {
                 Piece::Text(t) => t,
                 Piece::Value(n) => format!("{{{n}}}"),
                 Piece::ValueText(n) => format!("{{@{n}}}"),
+                Piece::Shown => "{@}".into(),
                 Piece::Named(mut n) => {
                     f(K::Text, &mut n);
                     format!("{{text:{n}}}")

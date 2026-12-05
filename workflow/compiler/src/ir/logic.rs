@@ -130,4 +130,7 @@ pub struct IrLogic {
     pub engine: Vec<(String, usize)>,
     /// The game's `DATA_*` constants about classes: `(name, value)`.
     pub defines: Vec<(String, usize)>,
+    /// The texts written in parameters (`docs/formats.md` §9.2), cut into lines: the game's
+    /// texts after the project's, without a name.
+    pub lines: Vec<String>,
 }

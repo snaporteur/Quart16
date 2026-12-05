@@ -42,7 +42,7 @@
 #include "e_config.h"
 
 /* Version of this format. e_init refuses data with another version. */
-#define E_ASSETS_VERSION 21u
+#define E_ASSETS_VERSION 22u
 
 /* ------------------------------------------------------------------------- */
 /* Geometry                                                                  */
@@ -1019,9 +1019,11 @@ enum { E_UI_LEFT = 0, E_UI_CENTER, E_UI_RIGHT };
 enum { E_UI_UP = 0, E_UI_DOWN, E_UI_TOWARDS_LEFT, E_UI_TOWARDS_RIGHT };
 
 /* In e_ui_widget.text, one of these then '!' + the number of a value stand for
- * the value, or for the text of the game (e_text) that it numbers. */
+ * the value, or for the text of the game (e_text) that it numbers. The third,
+ * alone, stands for the text the panel was last shown with (input Show). */
 #define E_UI_CODE_VALUE 1
 #define E_UI_CODE_TEXT  2
+#define E_UI_CODE_SHOWN 3
 
 /* A piece of a panel. 44 bytes (32-bit). */
 typedef struct e_ui_widget {

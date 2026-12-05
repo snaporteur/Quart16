@@ -422,6 +422,8 @@ pub enum Piece {
     ValueText(String),
     /// `{text:name}`: a text of the project.
     Named(String),
+    /// `{@}`: the text the panel was last shown with (the parameter of its input `Show`).
+    Shown,
 }
 
 /// Cuts the text of a widget; a lone `{` is an error.
@@ -434,6 +436,11 @@ pub fn pieces(text: &str) -> Result<Vec<Piece>> {
         }
         let (name, after) =
             tail.split_once('}').with_context(|| format!("{text:?}: `{{` without `}}`"))?;
+        if name == "@" {
+            out.push(Piece::Shown);
+            rest = after;
+            continue;
+        }
         let (piece, name) = if let Some(n) = name.strip_prefix('@') {
             (Piece::ValueText(n.into()), n)
         } else if let Some(n) = name.strip_prefix("text:") {

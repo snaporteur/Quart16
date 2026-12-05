@@ -25,6 +25,8 @@ const MAX_ITEMS: usize = 64;
 /// The codes of a value in a text: the next byte is `!` + its number.
 const VALUE: char = '\u{1}';
 const VALUE_TEXT: char = '\u{2}';
+/// The code of the text the panel was shown with, alone.
+const SHOWN: char = '\u{3}';
 
 /// `e_ui_widget.flags`
 const FILL: u8 = 1;
@@ -130,6 +132,7 @@ impl Pass<'_> {
                 }
                 Piece::Value(n) => code(VALUE, n)?,
                 Piece::ValueText(n) => code(VALUE_TEXT, n)?,
+                Piece::Shown => SHOWN.to_string(),
             };
             if matches!(p, Piece::Text(_) | Piece::Named(_)) {
                 fixed.push_str(&s);

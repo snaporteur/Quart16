@@ -60,7 +60,7 @@ pub use self::layout::TARGET_PTR_SIZE;
 pub use self::sizes::{Sizes, mesh_bytes, roads_bytes, sizes};
 
 /// Value of `E_ASSETS_VERSION` this emitter writes for.
-pub const ASSETS_VERSION: u32 = 21;
+pub const ASSETS_VERSION: u32 = 22;
 /// How `data.h` includes `e_assets.h` (its directory is on the include path).
 pub const ASSETS_INCLUDE: &str = "e_assets.h";
 

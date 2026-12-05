@@ -36,7 +36,7 @@ struct e_engine;
 /* "TSAV" in the first 4 bytes, read as a little-endian word. */
 #define E_SAVE_MAGIC  0x56415354u
 /* Bump when the header or a part of the engine changes. */
-#define E_SAVE_FORMAT 1u
+#define E_SAVE_FORMAT 2u
 /* Bytes of the header. */
 #define E_SAVE_HEADER 20u
 

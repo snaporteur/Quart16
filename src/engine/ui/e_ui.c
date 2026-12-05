@@ -163,38 +163,53 @@ void e_ui_reset(e_engine *e)
     d = u->d;
     memset(u, 0, sizeof(*u));
     u->d = d;
+    for (i = 0; i < E_UI_MAX_PANELS; i++) u->texts[i] = -1;
     for (i = 0; i < d->npanels; i++) {
         if (d->panels[i].shown) (void)ui_put(u, i);
     }
 }
 
+#define UI_SAVE_SIZE (4u + 2u * E_UI_MAX_PANELS)
+
 static uint32_t ui_save_size(e_engine *e)
 {
     (void)e;
-    return 4;
+    return UI_SAVE_SIZE;
 }
 
 static void ui_save_write(e_engine *e, uint8_t *out)
 {
     const e_ui *u = ui_get(e);
     uint32_t overlays = u != NULL ? u->overlays : 0;
+    int i;
     memcpy(out, &overlays, 4);
+    for (i = 0; i < E_UI_MAX_PANELS; i++) {
+        int16_t t = u != NULL ? u->texts[i] : -1;
+        memcpy(out + 4 + 2 * i, &t, 2);
+    }
 }
 
 static int ui_save_read(e_engine *e, const uint8_t *in, uint32_t len, int apply)
 {
     e_ui *u = ui_get(e);
+    int ntexts = e_engine_world(e)->data->ntexts;
     uint32_t overlays;
+    int16_t texts[E_UI_MAX_PANELS];
     int i;
-    if (len != 4) return 0;
+    if (len != UI_SAVE_SIZE) return 0;
     memcpy(&overlays, in, 4);
+    memcpy(texts, in + 4, sizeof(texts));
     if (u == NULL) return 1;
     for (i = 0; i < 32; i++) {
         if (((overlays >> i) & 1u) && (i >= u->d->npanels || u->d->panels[i].menu)) return 0;
     }
+    for (i = 0; i < E_UI_MAX_PANELS; i++) {
+        if (texts[i] < -1 || texts[i] >= ntexts) return 0;
+    }
     if (apply) {
         u->overlays = overlays;
         u->nmenus = 0;
+        memcpy(u->texts, texts, sizeof(texts));
     }
     return 1;
 }
@@ -287,14 +302,17 @@ static char *ui_put_int(char *p, const char *end, int32_t v)
     return ui_put_text(p, end, &digits[n]);
 }
 
-/* `s` with its values written, in `buf`. */
-static void ui_format(e_engine *e, const e_ui *u, const char *s, char *buf)
+/* `s` with its values and the text of its panel (`shown`) written, in `buf`. */
+static void ui_format(e_engine *e, const e_ui *u, const char *s, int shown, char *buf)
 {
     const e_game_data *d = e_engine_world(e)->data;
     const char *end = buf + UI_TEXT - 1;
     char *p = buf;
     while (*s != '\0' && p < end) {
-        if (*s == E_UI_CODE_VALUE || *s == E_UI_CODE_TEXT) {
+        if (*s == E_UI_CODE_SHOWN) {
+            p = ui_put_text(p, end, e_text(d, shown));
+            s++;
+        } else if (*s == E_UI_CODE_VALUE || *s == E_UI_CODE_TEXT) {
             int32_t v = u->values[s[1] - '!'];
             p = *s == E_UI_CODE_VALUE ? ui_put_int(p, end, v)
                                       : ui_put_text(p, end, e_text(d, (int)v));
@@ -338,7 +356,7 @@ static e_color ui_half(e_color c)
     return (e_color)((c & 0xF7DEu) >> 1);
 }
 
-static void ui_widget(e_engine *e, const e_ui *u, const e_ui_widget *w, int focused)
+static void ui_widget(e_engine *e, const e_ui *u, const e_ui_widget *w, int shown, int focused)
 {
     const e_game_data *d = e_engine_world(e)->data;
     char buf[UI_TEXT];
@@ -352,7 +370,7 @@ static void ui_widget(e_engine *e, const e_ui *u, const e_ui_widget *w, int focu
         break;
     case E_UI_TEXT:
         if (d->font == NULL) break;
-        ui_format(e, u, w->text, buf);
+        ui_format(e, u, w->text, shown, buf);
         if (buf[0] == '\0') break;
         if (w->flags & E_UI_FILL) {
             int tw = e_text_width(d, buf);
@@ -382,7 +400,7 @@ static void ui_widget(e_engine *e, const e_ui *u, const e_ui_widget *w, int focu
         }
         if (d->font == NULL) break;
         if (!e_logic_live(e, w->ent)) ink = ui_half(ink);
-        ui_format(e, u, w->text, buf);
+        ui_format(e, u, w->text, shown, buf);
         ui_text(e, buf, w->x + w->w / 2,
                 w->y + (w->h - (ui_lines(buf) * (d->font->h + 1) - 1)) / 2, E_UI_CENTER, ink);
         break;
@@ -395,7 +413,9 @@ static void ui_panel(e_engine *e, const e_ui *u, int panel, unsigned focus)
     const e_ui_panel *p = &u->d->panels[panel];
     unsigned i;
     for (i = 0; i < p->nwidgets; i++) {
-        if (ui_visible(u, &p->widgets[i])) ui_widget(e, u, &p->widgets[i], i == focus);
+        if (ui_visible(u, &p->widgets[i])) {
+            ui_widget(e, u, &p->widgets[i], u->texts[panel], i == focus);
+        }
     }
 }
 
@@ -444,7 +464,7 @@ static void ui_init(e_engine *e)
 
 static int ui_input(e_engine *e, int ent, const e_ent_msg *m)
 {
-    const e_ui *u = ui_get(e);
+    e_ui *u = ui_get(e);
     int i, cls = e_logic_get_data(e)->ents[ent].cls;
     if (u == NULL) return 0;
     if (cls == E_CLASS_UI_BUTTON && m->input == E_IN_PRESS) {
@@ -453,7 +473,14 @@ static int ui_input(e_engine *e, int ent, const e_ent_msg *m)
     }
     if (cls != E_CLASS_UI_PANEL) return 0;
     for (i = 0; i < u->d->npanels && u->d->panels[i].ent != ent; i++) {}
+    if (i >= u->d->npanels) return 0;
     if (m->input == E_IN_SHOW) {
+        /* Its text first: a panel already shown only changes it. */
+        if (e_logic_live(e, ent)) {
+            u->texts[i] = (int16_t)(m->param >= 0 && m->param < e_engine_world(e)->data->ntexts
+                                        ? m->param
+                                        : -1);
+        }
         e_ui_show(e, i);
     } else if (m->input == E_IN_HIDE) {
         e_ui_hide(e, i);

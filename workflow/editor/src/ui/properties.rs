@@ -298,6 +298,8 @@ impl Names {
         let here = self.scenes.get(scene);
         Some(match ty {
             "text" => self.texts.clone(),
+            // A text parameter: written as it is, or a text of the project after `@`.
+            PARAM_TEXT => self.texts.iter().map(|t| format!("@{t}")).collect(),
             "scene" => self.scenes.keys().cloned().collect(),
             "spawn" => here.map(|s| s.0.clone()).unwrap_or_default(),
             // A loadgroup is named with its scene, as the compiler wants.
@@ -344,6 +346,24 @@ pub(super) fn label(ui: &Ui, text: &str) {
     let wide = ui.window_content_region_max()[0];
     ui.same_line_with_pos(VALUE_X.min(wide * 0.45));
     ui.set_next_item_width(VALUE_W.min(ui.content_region_avail()[0]).max(60.0));
+}
+
+/// The type a parameter of type `ty` is edited as: a text parameter is written in place
+/// (`docs/formats.md` §9.2), so it gets [`PARAM_TEXT`].
+pub(super) fn param_type(ty: &str) -> &str {
+    match ty.trim_end_matches('?') {
+        "text" => PARAM_TEXT,
+        _ => ty,
+    }
+}
+
+/// The type of a text parameter for [`typed`] and `Names::list`: the text itself, or
+/// `@<name>` for a text of the project.
+pub(super) const PARAM_TEXT: &str = "param_text";
+
+/// The width of the field of a parameter of type `ty`: a text is a sentence.
+pub(super) fn param_width(ty: &str) -> f32 {
+    if param_type(ty) == PARAM_TEXT { 360.0 } else { 160.0 }
 }
 
 /// A list to choose from that also takes what is typed.
@@ -989,8 +1009,8 @@ pub(super) fn outputs_list(ui: &Ui, list: &mut Vec<Output>, class: &Class, names
             }
             ui.same_line();
             if let Some(p) = &mut o.param {
-                ui.set_next_item_width(160.0);
-                typed(ui, "param", ty, p, names, &names.scene);
+                ui.set_next_item_width(param_width(ty));
+                typed(ui, "param", param_type(ty), p, names, &names.scene);
                 ui.same_line();
             }
         }

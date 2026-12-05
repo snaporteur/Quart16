@@ -152,7 +152,7 @@ pub fn emit_data_h_with(g: &IrGame, hash: u32) -> Result<String> {
     }
     let _ = writeln!(o, "\n/* Texts of the project (e_text, instance props). */");
     define(&mut o, "DATA_TEXT_COUNT".into(), g.texts.len().to_string())?;
-    for (i, (name, _)) in g.texts.iter().enumerate() {
+    for (i, (name, _)) in g.texts.iter().enumerate().filter(|t| !t.1.0.is_empty()) {
         define(&mut o, format!("DATA_TEXT_{}", macro_name(name)), i.to_string())?;
     }
     let _ = writeln!(o, "\n/* Cutscenes (e_cutscene_play) and their events (e_cutscene_event). */");

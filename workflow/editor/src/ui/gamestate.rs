@@ -11,7 +11,7 @@ use tinyengine_formats::write;
 
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button};
-use super::properties::{FOOTER, Names, choose, label, typed};
+use super::properties::{FOOTER, Names, PARAM_TEXT, choose, label, param_type, param_width, typed};
 use crate::doc::content::Content;
 use crate::doc::gamestate::{Gamestates, Row, What};
 use crate::doc::project::{Asset, AssetKind};
@@ -378,8 +378,8 @@ fn send(ui: &Ui, o: &mut Map<String, Value>, names: &Names) {
         }
         ui.same_line();
         if let Some(p) = o.get_mut("param") {
-            ui.set_next_item_width(160.0);
-            typed(ui, "param", ty, p, names, "");
+            ui.set_next_item_width(param_width(ty));
+            typed(ui, "param", param_type(ty), p, names, "");
             ui.same_line();
         }
     }
@@ -652,7 +652,16 @@ fn value_problem(ty: &str, v: &Value, names: &Names, say: &mut dyn FnMut(String)
         }
         return;
     };
-    if ty == "entity" {
+    if ty == PARAM_TEXT {
+        // The compiler checks the font and the length.
+        match s.strip_prefix('@') {
+            Some(n) if !names.texts.iter().any(|t| t == n) => {
+                say(format!("the text {n:?} does not exist"));
+            }
+            None if s.trim().is_empty() => say("the text is empty".into()),
+            _ => {}
+        }
+    } else if ty == "entity" {
         let n = if s.is_empty() { 0 } else { names.classes_of(s).len() };
         if n != 1 {
             say(format!("{s:?} names {n} entities, expected one"));
@@ -744,7 +753,7 @@ fn action_problems(
                             say(format!("{input} takes no parameter, {v} is given"));
                         }
                         (Some(ty), Some(v)) => {
-                            value_problem(ty.trim_end_matches('?'), v, names, say);
+                            value_problem(param_type(ty).trim_end_matches('?'), v, names, say);
                         }
                         (Some(ty), None) if ty != "none" && !ty.ends_with('?') => {
                             say(format!("{input} needs a parameter"));

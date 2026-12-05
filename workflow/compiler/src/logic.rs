@@ -4,14 +4,17 @@
 //! becomes one message per entity, and a gamestate that listens to an output is one more
 //! message of that entity. Every class, input, output, key, parameter and limit is checked.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use anyhow::{Context, Result, bail};
 use serde_json::{Map, Value};
 
+use crate::cutscene::{SUBTITLE_W, wrap};
+use crate::font;
 use crate::ir::{
-    IrAction, IrCond, IrCutscene, IrEnt, IrGroup, IrLogic, IrMachine, IrOutput, IrPool, IrRule,
-    IrScene, IrState, LOGIC_NONE, degrees_to_angle, to_fx,
+    IrAction, IrCond, IrCutscene, IrEnt, IrFont, IrGroup, IrLogic, IrMachine, IrOutput, IrPool,
+    IrRule, IrScene, IrState, LOGIC_NONE, degrees_to_angle, to_fx,
 };
 use crate::source::errors::Errors;
 use crate::source::logic::{Class, Classes, Cond, Gamestate, Rule};
@@ -58,6 +61,8 @@ pub struct Inputs<'a> {
     /// The pools of the project.
     pub pools: &'a [IrPool],
     pub texts: &'a [(String, String)],
+    /// The project's font: the texts written in a parameter are checked and cut with it.
+    pub font: Option<&'a IrFont>,
     pub prefabs: &'a HashMap<String, u16>,
     pub cutscenes: &'a [IrCutscene],
     pub events: &'a [String],
@@ -84,6 +89,8 @@ struct Pass<'a> {
     groups: Vec<String>,
     /// Messages of each entity.
     rows: Vec<Vec<IrOutput>>,
+    /// The texts written in parameters, numbered after the project's.
+    lines: RefCell<Vec<String>>,
     ir: IrLogic,
 }
 
@@ -94,6 +101,7 @@ pub fn build(inp: &Inputs) -> Result<IrLogic> {
         ents: Vec::new(),
         groups: Vec::new(),
         rows: Vec::new(),
+        lines: RefCell::new(Vec::new()),
         ir: IrLogic::default(),
     };
     p.collect()?;
@@ -107,6 +115,7 @@ pub fn build(inp: &Inputs) -> Result<IrLogic> {
     errors.take(p.machines());
     errors.finish()?;
     p.finish()?;
+    p.ir.lines = p.lines.into_inner();
     Ok(p.ir)
 }
 
@@ -537,12 +546,38 @@ impl<'a> Pass<'a> {
         };
         match param {
             Some(_) if base == "none" => bail!("input {input:?} takes no parameter"),
+            Some(v) if base == "text" => Ok((self.line(v)?, true)),
             Some(v) => Ok((self.value(base, v, scene, None)?, true)),
+            // No text: none, not the first text of the project.
+            None if base == "text" && optional => Ok((-1, true)),
             // The value of the output goes along.
             None if base == from && base != "none" => Ok((0, false)),
             None if base == "none" || optional => Ok((0, true)),
             None => bail!("input {input:?} needs a parameter ({base})"),
         }
+    }
+
+    /// A text parameter: `"@name"` is a text of the project, anything else the text itself,
+    /// cut into lines like a subtitle and numbered after the project's texts (once each).
+    fn line(&self, v: &Value) -> Result<i32> {
+        let s = v.as_str().with_context(|| format!("{v} is not a text"))?;
+        if let Some(name) = s.strip_prefix('@') {
+            let i = self.inp.texts.iter().position(|t| t.0 == name);
+            return Ok(i.with_context(|| format!("the project has no text {name:?}"))? as i32);
+        }
+        let font = self.inp.font.context("a text needs the project's `font`")?;
+        let text =
+            wrap(s, SUBTITLE_W / usize::from(font.w)).with_context(|| format!("text {s:?}"))?;
+        font::check_text(font, &text).with_context(|| format!("text {s:?}"))?;
+        let mut lines = self.lines.borrow_mut();
+        let i = match lines.iter().position(|l| *l == text) {
+            Some(i) => i,
+            None => {
+                lines.push(text);
+                lines.len() - 1
+            }
+        };
+        Ok((self.inp.texts.len() + i) as i32)
     }
 
     /// The targets of a message: `(to, entity)`.

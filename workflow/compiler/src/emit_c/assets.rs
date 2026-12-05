@@ -199,7 +199,11 @@ pub(super) fn text(o: &mut String, g: &IrGame) {
         let _ = writeln!(o, "static const e_font s_font = {font};");
     }
     if !g.texts.is_empty() {
-        let _ = writeln!(o, "\n/* The texts, UTF-8, alphabetical by name (DATA_TEXT_*). */");
+        let _ = writeln!(
+            o,
+            "\n/* The texts, UTF-8, alphabetical by name (DATA_TEXT_*), then the ones written in \
+             parameters. */"
+        );
         let _ = writeln!(o, "static const char *const s_texts[{}] = {{", g.texts.len());
         for (i, (name, text)) in g.texts.iter().enumerate() {
             let _ = writeln!(o, "    {}, /* {i}: {} */", c_string(text), comment(name));

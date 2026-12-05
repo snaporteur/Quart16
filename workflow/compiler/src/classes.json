@@ -75,7 +75,7 @@
     { "name": "game_events",
       "outputs": { "OnActorDied": "none", "OnPlayerKill": "none", "OnVehicleHit": "none" } },
     { "name": "ui_panel",
-      "inputs": { "Show": "none", "Hide": "none" },
+      "inputs": { "Show": "text?", "Hide": "none" },
       "outputs": { "OnShow": "none", "OnHide": "none", "OnCancel": "none" } },
     { "name": "ui_button",
       "inputs": { "Press": "none" },

@@ -24,7 +24,7 @@ edited in the editor ([editor §7.1](editor.md#71-panels)). The format is in
 
 | Class | Inputs | Outputs |
 |---|---|---|
-| `ui_panel` | `Show`, `Hide` | `OnShow`, `OnHide`, `OnCancel` (B, menus) |
+| `ui_panel` | `Show` (a text, optional), `Hide` | `OnShow`, `OnHide`, `OnCancel` (B, menus) |
 | `ui_button` | `Press` | `OnPressed`, `OnFocus` |
 
 `Enable` and `Disable` work on both: a disabled panel is not shown, a disabled button is dim and the
@@ -37,6 +37,28 @@ focus skips it. `OnCancel` closes nothing by itself: send `Hide` to `!self` from
    on `ui/title/play.OnPressed`.
 3. Nothing in C, unless it shows a number the game does not give yet: `ui_values`, then `e_ui_set`
    in `g_hud_values` (`src/game/g_hud.c`).
+
+## Subtitles while the game goes on
+
+`Show` may carry a text, written in the gamestate itself ([formats §9.2](formats.md#92-outputs)):
+the panel's `{@}` writes it. A `Show` to a panel already shown changes only its text, so one overlay
+says one line after the other:
+
+1. New > UI panel, Overlay; a `text` widget `{@}` (with a `color`, it gets a box behind it). Name it,
+   say, `subtitles`.
+2. In the gamestate:
+
+```json
+"enter": [
+  { "send": "ui/subtitles", "input": "Show", "param": "Tony : rejoins-moi au port." },
+  { "send": "ui/subtitles", "input": "Show", "param": "Et prends une voiture rapide.", "delay": 4 },
+  { "send": "ui/subtitles", "input": "Hide", "delay": 8 } ]
+```
+
+The game goes on under an overlay: the player drives while the lines show. Leaving the state cancels
+the delayed messages, not a line on screen: hide it in `exit`. A line is cut into at most 2 lines
+as wide as a cutscene's subtitle; `"@<name>"` takes a text of the project. The panel's text is kept
+in a saved game.
 
 ## The demo
 
@@ -69,7 +91,8 @@ each button in each direction, and turns the values of the texts into codes.
 (`core/e_config.h`, checked by the compiler). An image is at most 320×222 pixels, in 255 colours of
 its own: a full screen takes 71.6 KB of flash.
 
-RAM, all in the engine heap: 2D layer 1 280 B (736 more than before the panels), `e_ui` about 160 B,
+RAM, all in the engine heap: 2D layer 1 280 B (736 more than before the panels), `e_ui` about 224 B
+(64 of them the text of each panel),
 and the logic module (about 2.9 KB), which a game with panels needs. On the N0120 emulator (2026-12-01),
 a full-screen `dim` costs 1.85 ms a frame (20.22 to 22.07 ms); the opaque title takes 10.1 ms.
 Neither was measured on the Casio.

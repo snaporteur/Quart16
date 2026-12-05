@@ -968,6 +968,51 @@ fn cutscenes_are_checked() {
     );
 }
 
+/// A text parameter is written in place (or names a text of the project after `@`): it is
+/// cut into lines, checked with the font, and numbered after the project's texts, once.
+#[test]
+fn texts_written_in_a_parameter_follow_the_project_texts() {
+    let file = "gamestates/mission_01.gamestate.json";
+    let send = |param: Option<&str>, delay: f64| {
+        let mut a = json!({ "send": "ui/hud", "input": "Show", "delay": delay });
+        if let Some(p) = param {
+            a["param"] = json!(p);
+        }
+        a
+    };
+    let c = sample_edited(file, |g| {
+        g["states"]["report"]["enter"] = json!([
+            send(Some("Appelle Tony depuis la cabine, puis file au port avant la nuit."), 0.0),
+            send(Some("@hud_health"), 1.0),
+            send(Some("Appelle Tony depuis la cabine, puis file au port avant la nuit."), 2.0),
+            send(None, 3.0),
+        ]);
+    })
+    .unwrap();
+    let texts = &c.game.texts;
+    let named = texts.iter().filter(|t| !t.0.is_empty()).count();
+    let health = texts.iter().position(|t| t.0 == "hud_health").unwrap() as i32;
+    assert_eq!(texts.len(), named + 1);
+    // Cut at a space to fit the box of a subtitle.
+    assert_eq!(texts[named].1, "Appelle Tony depuis la cabine, puis file au port\navant la nuit.");
+    let l = &c.game.logic;
+    let hud = l.ents.iter().position(|e| e.name == "ui_hud").unwrap() as u16;
+    let sent: Vec<i32> = l.actions.iter().filter(|a| a.target == hud).map(|a| a.value).collect();
+    assert_eq!(sent, [named as i32, health, named as i32, -1]);
+    let h = tinyengine_compiler::emit_c::emit_data_h(&c.game).unwrap();
+    assert!(h.contains(&format!("#define DATA_TEXT_COUNT {}\n", named + 1)));
+    assert_eq!(h.matches("#define DATA_TEXT_").count(), named + 1);
+
+    for (param, expected) in
+        [("Vie ♥", "U+2665"), ("@nope", "no text \"nope\""), (&*"mot ".repeat(40), "lines")]
+    {
+        let got = logic_error(file, |g| {
+            g["states"]["report"]["enter"] = json!([send(Some(param), 0.0)]);
+        });
+        assert!(got.contains(expected), "{param}: {got}");
+    }
+}
+
 /// A file of a copied assets dir edited by `f`, the test project's error.
 fn logic_error(file: &str, f: impl FnOnce(&mut Value)) -> String {
     error(sample_edited(file, f))

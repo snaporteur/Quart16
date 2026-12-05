@@ -25,7 +25,7 @@ header opens with a comment describing its module.
 ## Status (keep this section current)
 
 - **Done:** the engine (renderer, world, gameplay modules, text, cutscenes, scenes), the asset
-  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects, the weapons one of them; assets version 21), entities with
+  compiler and its source formats (version 1, scenes 5, project 4; materials and profiles in files; pools of objects, the weapons one of them; assets version 22), entities with
   messages, loadgroups and gamestates, the user interface (panels: menus and overlays, `src/engine/ui`), the base game TinyCity (its title, intro and flow are gamestates; `projects/TinyCity/` keeps one car, one pedestrian, the pistol and the police, the other examples are in `tests/assets/`) on the engine's
   modules, the AI (traffic and walk files, threats, paths, routes, orders, attacks), items to take
   (`item_pickup`), doors (`func_door`, `func_door_rotating`), the demo's police and wanted level
@@ -56,6 +56,12 @@ header opens with a comment describing its module.
   (`test_save_text`, `test_nw_storage` added, `test_police` disabled); the host build saves
   `tinycity_save.py` (2 184 B), "Continuer" shows, one changed character hides it; NumWorks
   `.bss` unchanged (5 208 B free), `.text` 124 172.
+- **Verified 2026-12-05 (texts written in parameters, subtitles while driving):** a `text`
+  parameter is written in place (`"@name"`: a text of the project), cut like a subtitle and added
+  after the project's texts; `ui_panel`'s `Show` takes one, which the panel's `{@}` writes
+  ([ui](docs/ui.md#subtitles-while-the-game-goes-on)); assets version 22, save format 2 (a save is
+  64 B longer: 1 524 B on the test city); `desktop`, `strict`, `numworks-host` 35/35; NumWorks `.bss`
+  unchanged (5 208 B free), `.text` 124 492. Not tried by hand in the game or the editor.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).

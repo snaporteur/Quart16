@@ -43,6 +43,8 @@ impl Preview {
                 .ok()
                 .and_then(|i| self.texts.values().nth(i).cloned())
                 .unwrap_or_default(),
+            // What a gamestate gives with `Show`: a stand-in of the same kind.
+            Piece::Shown => "Text given with Show".into(),
         };
         list.iter().map(of).collect()
     }

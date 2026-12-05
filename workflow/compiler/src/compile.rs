@@ -104,7 +104,7 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         }
     }
     let prop_keys = prop_keys(&scenes)?;
-    let Texts { font, texts } = load_texts(&assets_dir, &project)?;
+    let Texts { font, mut texts } = load_texts(&assets_dir, &project)?;
     let profiles = profile_values(&profiles, &prefab_index, &texts)?;
 
     let inputs = scenes::Inputs::new(&names, &scenes, &prefabs, &prop_keys, &texts);
@@ -142,11 +142,17 @@ pub fn compile_sources(sources: Sources) -> Result<Compiled> {
         roots: &roots,
         pools: &pools,
         texts: &texts,
+        font: font.as_ref(),
         prefabs: &prefab_index,
         cutscenes: &cutscenes,
         events: &events,
         has_zone: &has_zone,
     })?;
+    // The texts written in parameters follow the project's, without a name.
+    texts.extend(logic.lines.iter().map(|l| (String::new(), l.clone())));
+    if texts.len() > usize::from(i16::MAX as u16) {
+        bail!("{} texts, with the ones written in parameters: more than 32767", texts.len());
+    }
     let first_ent = logic.ents.len() - logic.ui_ents;
     let ui = ui::build(&ui::Inputs {
         assets: &assets_dir,

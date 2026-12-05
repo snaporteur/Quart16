@@ -89,7 +89,10 @@ static const e_ui_widget c_hud[] = {
     { .x = 100, .y = 100, .w = 100, .h = 5, .kind = E_UI_RECT, .flags = E_UI_DIM,
       .cond = E_UI_NONE },
     { .text = "\001!|\002#", .x = 200, .y = 150, .kind = E_UI_TEXT, .color = RED,
-      .text_color = WHITE, .align = E_UI_CENTER, .flags = E_UI_FILL, .cond = E_UI_NONE }
+      .text_color = WHITE, .align = E_UI_CENTER, .flags = E_UI_FILL, .cond = E_UI_NONE },
+    /* The text the panel was shown with: nothing without one. */
+    { .text = "\003", .x = 60, .y = 190, .kind = E_UI_TEXT, .color = RED,
+      .text_color = WHITE, .align = E_UI_LEFT, .flags = E_UI_FILL, .cond = E_UI_NONE }
 };
 /* 3x2: the first row is transparent, RED, GREEN; the second all RED. */
 static const uint8_t c_texels[] = { 0, 1, 2, 1, 1, 1 };
@@ -97,7 +100,7 @@ static const e_color c_pal[] = { 0, RED, GREEN };
 static const e_ui_image c_images[] = { { c_texels, c_pal, 3, 2, 1, { 0, 0, 0 } } };
 static const e_ui_panel c_panels[] = {
     { c_menu, MENU_ENT, 0, E_BTN_SELECT, 3, 1, 1, 0, E_UI_BG_DIM, 0 },
-    { c_hud, HUD_ENT, 0, 0, 5, 0, 0, 1, 0, 0 },
+    { c_hud, HUD_ENT, 0, 0, 6, 0, 0, 1, 0, 0 },
     { NULL, TOP_ENT, GREEN, 0, 0, 1, 0, 0, E_UI_BG_OPAQUE, 0 }
 };
 static const uint8_t c_overlays[] = { HUD };
@@ -318,6 +321,50 @@ E_TEST(numbers_and_bars_bear_any_value)
     e_ui_draw(e);
     e_render(e, present, NULL);
     E_CHECK(at(199, 107) == GREEN);
+}
+
+/* Show carries a text, which `{@}` writes; a Show to a panel already shown changes
+ * only that text. It is kept in a saved game. */
+E_TEST(show_gives_a_panel_its_text)
+{
+    e_engine *e = core();
+    e_ui *u;
+    uint32_t words[(4 + 2 * E_UI_MAX_PANELS) / 4]; /* 4-byte aligned */
+    uint8_t *blob = (uint8_t *)words;
+    E_REQUIRE(e != NULL);
+    u = *e_engine_ui(e);
+    E_CHECK_EQ_INT(u->texts[HUD], -1);
+    e_ui_draw(e);
+    e_render(e, present, NULL);
+    E_CHECK(at(58, 188) != RED);
+
+    /* "Vie", 3 glyphs from x = 60, 3 pixels around. */
+    e_logic_send(e, HUD_ENT, E_IN_SHOW, DATA_TEXT_HUD_HEALTH, 0);
+    (void)fired(e);
+    E_CHECK_EQ_INT(u->texts[HUD], DATA_TEXT_HUD_HEALTH);
+    E_CHECK(e_ui_shown(e, HUD));
+    e_ui_draw(e);
+    e_render(e, present, NULL);
+    E_CHECK(at(57, 187) == RED && at(80, 187) == RED && at(81, 187) != RED);
+
+    /* Saved, then forgotten, then loaded back. */
+    E_CHECK_EQ_INT((int)e_ui_save_part.size(e), (int)sizeof(words));
+    e_ui_save_part.write(e, blob);
+    e_logic_send(e, HUD_ENT, E_IN_SHOW, -1, 0);
+    (void)fired(e);
+    E_CHECK_EQ_INT(u->texts[HUD], -1);
+    E_CHECK(e_ui_save_part.read(e, blob, sizeof(words), 1));
+    E_CHECK_EQ_INT(u->texts[HUD], DATA_TEXT_HUD_HEALTH);
+
+    /* A number that is no text is none; a damaged save is refused. */
+    e_logic_send(e, HUD_ENT, E_IN_SHOW, DATA_TEXT_COUNT, 0);
+    (void)fired(e);
+    E_CHECK_EQ_INT(u->texts[HUD], -1);
+    blob[4] = 0xFF;
+    blob[5] = 0x7F;
+    E_CHECK(!e_ui_save_part.read(e, blob, sizeof(words), 0));
+    e_ui_reset(e);
+    E_CHECK_EQ_INT(u->texts[HUD], -1);
 }
 
 /* ------------------------------------------------------------------------- */
