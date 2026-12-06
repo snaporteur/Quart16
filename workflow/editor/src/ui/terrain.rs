@@ -159,7 +159,7 @@ impl Editor {
         match self.no_draw {
             true => Some(Paint::NoDraw),
             false if self.material.is_empty() => None,
-            false => Some(Paint::Material(self.material.clone())),
+            false => Some(Paint::Material { name: self.material.clone(), water: self.water }),
         }
     }
 
@@ -241,6 +241,10 @@ impl Editor {
         ui.text("Texture application");
         self.material_list(ui);
         ui.checkbox("nodraw", &mut self.no_draw);
+        ui.checkbox("water", &mut self.water);
+        if ui.is_item_hovered() {
+            ui.tooltip_text("Painted cells are water: whoever stands there drowns");
+        }
         ui.text_disabled("Radius (m), 0: one cell");
         ui.set_next_item_width(-1.0);
         ui.slider_config("##radius", 0.0, 32.0)

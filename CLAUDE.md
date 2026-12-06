@@ -62,6 +62,14 @@ header opens with a comment describing its module.
   ([ui](docs/ui.md#subtitles-while-the-game-goes-on)); assets version 22, save format 2 (a save is
   64 B longer: 1 524 B on the test city); `desktop`, `strict`, `numworks-host` 35/35; NumWorks `.bss`
   unchanged (5 208 B free), `.text` 124 492. Not tried by hand in the game or the editor.
+- **Verified 2026-12-06 (water, drowning, 1 024 traffic nodes):** scene flag `8` makes water
+  cells (`E_CELL_WATER`); an actor on foot standing in water drowns (`e_actor_drown`,
+  `E_PLAY_ACTOR_DIED` carries the cause), a vehicle that reaches it sinks (`E_VEHICLE_SUNK`) and
+  its driver drowns; the editor's texture tool paints water; traffic files take 1 024 nodes and
+  2 048 roads, the compiler refuses a route table over 2 MiB; `desktop`, `strict`, `numworks-host`
+  35/35, 278 Rust tests (compiler 58 + 1 + 48), clippy and fmt clean, `bench_city` hashes
+  unchanged; NumWorks `.bss` unchanged (5 208 B free), `.text`
+  124 732. Not tried by hand in the game or the editor; water is drawn with its material only.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).

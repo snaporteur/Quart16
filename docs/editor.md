@@ -202,7 +202,8 @@ editor-only grouping of this kind.
   Ctrl + wheel changes the radius. The Tool window shows the sloped cells of the fullest chunk (256 at
   most).
 - The texture tool paints the cells with the current material (from its list, or clicked in the
-  content browser) and completes `terrain.materials`. `nodraw` sets the "do not draw" flag. Alt+click
+  content browser) and completes `terrain.materials`. `nodraw` sets the "do not draw" flag; `water` paints water with the material (painting
+  without it dries the cells). Alt+click
   takes the material of a cell. A new scene is made of a plain colour.
 - **Traffic** ([formats §4.3](formats.md#43-traffic)), in the top and camera views. "Draw": a click
   adds a node on the ground and joins it to the chosen one; on a node, it joins it; Escape or

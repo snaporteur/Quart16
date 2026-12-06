@@ -4,7 +4,9 @@
 use std::sync::Arc;
 
 use glam::Vec2;
-use tinyengine_formats::terrain::{CELL_M, SCENE_FLAG_NO_DRAW, STEP_M, TerrainGrids};
+use tinyengine_formats::terrain::{
+    CELL_M, SCENE_FLAG_NO_DRAW, SCENE_FLAG_WATER, STEP_M, TerrainGrids,
+};
 use tinyengine_formats::{CHUNK_CELLS, scene::MAX_CHUNKS};
 
 /// Sloped cells a chunk may have (`docs/formats.md` §4.1).
@@ -160,8 +162,9 @@ impl Stroke {
 /// What the texture tool paints cells with.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Paint {
-    Material(String),
-    /// Not drawn: an object covers the cell.
+    /// A material; `water` sets the cells' water flag, or clears it.
+    Material { name: String, water: bool },
+    /// Not drawn: an object covers the cell (the water flag stays).
     NoDraw,
 }
 
@@ -188,9 +191,13 @@ pub fn paint(
     what: &Paint,
 ) -> bool {
     let cells = covered(size, at, radius);
+    let water = match what {
+        Paint::Material { water: true, .. } => SCENE_FLAG_WATER,
+        _ => 0,
+    };
     let index = match what {
         Paint::NoDraw => None,
-        Paint::Material(m) => match materials.iter().position(|x| x == m) {
+        Paint::Material { name: m, .. } => match materials.iter().position(|x| x == m) {
             Some(i) => Some(i as u8),
             None if cells.is_empty() || materials.len() >= MAX_MATERIALS => return false,
             None => {
@@ -200,7 +207,9 @@ pub fn paint(
         },
     };
     let same = |g: &TerrainGrids, i: usize| match index {
-        Some(m) => g.ground[i] == m && g.flags[i] & SCENE_FLAG_NO_DRAW == 0,
+        Some(m) => {
+            g.ground[i] == m && g.flags[i] & (SCENE_FLAG_NO_DRAW | SCENE_FLAG_WATER) == water
+        }
         None => g.flags[i] & SCENE_FLAG_NO_DRAW != 0,
     };
     if cells.iter().all(|&i| same(grids, i)) {
@@ -211,7 +220,7 @@ pub fn paint(
         match index {
             Some(m) => {
                 g.ground[i] = m;
-                g.flags[i] &= !SCENE_FLAG_NO_DRAW;
+                g.flags[i] = (g.flags[i] & !(SCENE_FLAG_NO_DRAW | SCENE_FLAG_WATER)) | water;
             }
             None => g.flags[i] |= SCENE_FLAG_NO_DRAW,
         }
@@ -377,7 +386,7 @@ mod tests {
     fn painting_covers_cells_and_completes_the_list_of_materials() {
         let mut g = flat(16);
         let mut list = vec!["road".to_string()];
-        let grass = Paint::Material("grass".into());
+        let grass = Paint::Material { name: "grass".into(), water: false };
         let at = Vec2::new(5.0, 7.0);
         assert!(paint(&mut g, &mut list, SIZE, at, 0.0, &grass));
         assert_eq!(list, ["road", "grass"]);
@@ -390,8 +399,16 @@ mod tests {
         assert_eq!(g.flags[cell_at(SIZE, at).unwrap()], SCENE_FLAG_NO_DRAW);
         assert!(paint(&mut g, &mut list, SIZE, at, 0.0, &grass), "drawn again");
         assert_eq!(g.flags[cell_at(SIZE, at).unwrap()], 0);
+        let river = Paint::Material { name: "grass".into(), water: true };
+        assert!(paint(&mut g, &mut list, SIZE, at, 0.0, &river), "water");
+        assert_eq!(g.flags[cell_at(SIZE, at).unwrap()], SCENE_FLAG_WATER);
+        assert!(paint(&mut g, &mut list, SIZE, at, 0.0, &Paint::NoDraw));
+        assert_eq!(g.flags[cell_at(SIZE, at).unwrap()], SCENE_FLAG_WATER | SCENE_FLAG_NO_DRAW);
+        assert!(paint(&mut g, &mut list, SIZE, at, 0.0, &grass), "dry again");
+        assert_eq!(g.flags[cell_at(SIZE, at).unwrap()], 0);
         let outside = Vec2::new(-50.0, 0.0);
-        assert!(!paint(&mut g, &mut list, SIZE, outside, 1.0, &Paint::Material("x".into())));
+        let x = Paint::Material { name: "x".into(), water: false };
+        assert!(!paint(&mut g, &mut list, SIZE, outside, 1.0, &x));
         assert_eq!((list.len(), cell_at(SIZE, outside)), (2, None));
     }
 

@@ -55,14 +55,17 @@
  *   1. The AI (e_ai_update): spawner, then a few brains write the intents of the
  *      AI actors.
  *   2. Actors on foot, in pool order: e_actor_step with their own intent (a
- *      dead one with a zero intent: it only falls). For a living one the hook
+ *      dead one with a zero intent: it only falls). A living one that then
+ *      stands in water drowns (e_actor_drown) and does nothing more this
+ *      frame. For a living one the hook
  *      actor_acted then sees the intent; the one-shot bits are cleared; then, if
  *      the intent had E_INTENT_USE and the hook did not handle it,
  *      e_vehicle_try_enter (an actor that just got in does not leave in step 4
  *      of the same frame).
  *   3. The hook actors_done (e.g. weapons).
  *   4. Vehicles, in pool order (e_vehicle_step with the driver's intent, a zero
- *      one without a driver); the driver's one-shot bits are then cleared. A
+ *      one without a driver; one that reaches water sinks and its driver
+ *      drowns); the driver's one-shot bits are then cleared. A
  *      vehicle entered in step 2 moves in the same frame.
  *   5. e_actors_tick: the dead_time of every corpse.
  * The `frozen` actor, and the vehicle it drives, are not moved. The game then
@@ -88,7 +91,8 @@ enum {
     E_PLAY_ACTOR_REMOVING = 1, /* actor: about to leave its slot */
     E_PLAY_ACTOR_HURT = 2,     /* actor lost `value` health and lives; other:
                                   the attacker */
-    E_PLAY_ACTOR_DIED = 3,     /* actor died; other: the attacker */
+    E_PLAY_ACTOR_DIED = 3,     /* actor died; other: the attacker; value:
+                                  the cause, E_DEATH_* (e_actor.h) */
     E_PLAY_ACTOR_REVIVED = 4,  /* actor is alive again */
     E_PLAY_PLAYER_CHANGED = 5, /* actor now has the controls; other: the
                                   previous player */

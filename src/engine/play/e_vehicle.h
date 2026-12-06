@@ -183,7 +183,10 @@ typedef struct e_vehicle_type {
                                         the previous such vehicle */
 #define E_VEHICLE_CONTACT     0x08u  /* internal: touched a wall in its last
                                         step */
-#define E_VEHICLE_GAME_FLAGS  0xF0u  /* free for the game */
+#define E_VEHICLE_SUNK        0x10u  /* went into water (e_world_in_water at
+                                        its centre): it no longer moves, its
+                                        driver drowned and no one gets in */
+#define E_VEHICLE_GAME_FLAGS  0xE0u  /* free for the game */
 
 /* No lane (e_drive_brain.lane). */
 #define E_LANE_NONE           0xFFFFu
@@ -295,7 +298,9 @@ const e_vehicle_type *e_vehicle_type_of(e_engine *e, const e_vehicle *v);
  * gets out first and the vehicle rolls on. While it has a driver, it keeps the
  * driver's body at the vehicle (x, z of the centre, y of the floor), the
  * driver's heading equal to its own and the driver's speed at 0, so the actor
- * is where its vehicle is.
+ * is where its vehicle is. A vehicle that ends the step on the ground with its
+ * centre in water (e_world_in_water) sinks: E_VEHICLE_SUNK, speed and steering
+ * 0, its driver drowned (e_actor_drown); a sunk vehicle is no longer moved.
  */
 void e_vehicle_step(e_engine *e, e_vehicle *v, const e_intent *in, e_fx dt);
 
@@ -308,7 +313,7 @@ void e_vehicles_update(e_engine *e, e_fx dt, int frozen);
 
 /*
  * Actor `actor`, alive and on foot, tries to get into the nearest vehicle
- * within its type's enter_dist (and enter_dy). A vehicle another actor drives,
+ * within its type's enter_dist (and enter_dy), never a sunk one. A vehicle another actor drives,
  * unless it is the player, has that driver thrown out first, as e_vehicle_exit:
  * it goes back to its default_ctrl with a zero intent. A vehicle the player
  * drives is never taken. On success the actor gets E_ACTOR_IN_VEHICLE and

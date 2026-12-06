@@ -314,7 +314,8 @@ static void e_act_lay_down(e_engine *e, e_actor *a)
     }
 }
 
-void e_actor_kill(e_engine *e, int victim, int attacker)
+/* e_actor_kill with the cause of death (E_DEATH_*) the event carries. */
+static void e_act_die(e_engine *e, int victim, int attacker, int cause)
 {
     e_actor *a = e_actor_get(e, victim);
     const e_play *p = e_engine_play(e);
@@ -333,7 +334,17 @@ void e_actor_kill(e_engine *e, int victim, int attacker)
     a->dead_time = 0;
     memset(&a->intent, 0, sizeof(a->intent));
     e_act_lay_down(e, a);
-    e_play__emit(e, E_PLAY_ACTOR_DIED, victim, attacker, -1, 0);
+    e_play__emit(e, E_PLAY_ACTOR_DIED, victim, attacker, -1, cause);
+}
+
+void e_actor_kill(e_engine *e, int victim, int attacker)
+{
+    e_act_die(e, victim, attacker, E_DEATH_KILLED);
+}
+
+void e_actor_drown(e_engine *e, int victim)
+{
+    e_act_die(e, victim, -1, E_DEATH_DROWNED);
 }
 
 void e_actor_revive(e_engine *e, int index)

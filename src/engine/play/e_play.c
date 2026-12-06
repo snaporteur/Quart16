@@ -68,6 +68,11 @@ static void e_play_actors(e_engine *e, e_fx dt, int frozen, const e_play_hooks *
             continue;
         }
         e_actor_step(e, a, &a->intent, dt);
+        if (a->body.on_ground &&
+            e_world_in_water(e_engine_world(e), a->body.x, a->body.y, a->body.z)) {
+            e_actor_drown(e, i);
+            continue;
+        }
         if (hooks != NULL && hooks->actor_acted != NULL) {
             handled = hooks->actor_acted(e, i, hooks->user);
         }

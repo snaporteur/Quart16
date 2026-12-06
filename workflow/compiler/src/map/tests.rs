@@ -10,8 +10,9 @@ use super::instances::chunk_bounds;
 use super::terrain::cell_flags;
 use super::{MapContext, Sphere, build_map, spawn};
 use crate::ir::{
-    CELL_CROSSING, CELL_NO_FLOOR, CELL_SLOPED, CELL_STEEP, CELL_WALK, CHUNK_CELLS, IrCell, IrChunk,
-    IrInstance, IrMap, IrPlane, IrProp, VOL_BLOCKS, VOL_ZONE, rotate_y, rotate_ypr, to_fx,
+    CELL_CROSSING, CELL_NO_FLOOR, CELL_SLOPED, CELL_STEEP, CELL_WALK, CELL_WATER, CHUNK_CELLS,
+    IrCell, IrChunk, IrInstance, IrMap, IrPlane, IrProp, VOL_BLOCKS, VOL_ZONE, rotate_y,
+    rotate_ypr, to_fx,
 };
 use crate::light::Lighting;
 use crate::source::pgm::Pgm;
@@ -169,7 +170,9 @@ fn flags_map_to_the_cell_bits() {
     assert_eq!(cell_flags(1).unwrap(), CELL_NO_FLOOR);
     assert!(format!("{:#}", cell_flags(2).unwrap_err()).contains("collision volumes"));
     assert!(format!("{:#}", cell_flags(4).unwrap_err()).contains("four corner heights"));
-    assert!(cell_flags(8).is_err());
+    assert_eq!(cell_flags(8).unwrap(), CELL_WATER);
+    assert_eq!(cell_flags(9).unwrap(), CELL_WATER | CELL_NO_FLOOR);
+    assert!(cell_flags(16).is_err());
 }
 
 #[test]
@@ -408,7 +411,7 @@ fn errors_are_clear() {
     assert!(err(scene(16, 16, dup)).contains("two entities have the id \"a\""));
     assert!(err(scene(20, 16, json!({}))).contains("multiple of 16"));
     let mut s = scene(16, 16, json!({}));
-    s["terrain"]["flags"][2] = json!(8);
+    s["terrain"]["flags"][2] = json!(16);
     assert!(err(s).contains("cell (2, 0)"));
     let mut s = scene(16, 16, json!({}));
     s["terrain"]["ground"][3] = json!(9);

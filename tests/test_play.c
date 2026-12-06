@@ -499,12 +499,21 @@ E_TEST(events_tell_what_happens)
     E_CHECK_EQ_INT(my.log[0].vehicle, iv);
     E_CHECK_EQ_INT(my.log[1].kind, E_PLAY_ACTOR_DIED);
     E_CHECK_EQ_INT(my.log[1].other, is);
+    E_CHECK_EQ_INT(my.log[1].value, E_DEATH_KILLED);
     E_CHECK_EQ_INT(v->driver, -1);
     /* A hit of all the health left sends the death only. */
     my.nlog = 0;
     E_CHECK_EQ_INT(e_actor_damage(e, is, 1000, -1), 1);
     E_CHECK_EQ_INT(my.nlog, 1);
     E_CHECK_EQ_INT(my.log[0].kind, E_PLAY_ACTOR_DIED);
+    /* Drowning: no attacker, its own cause. */
+    e_actor_revive(e, is);
+    my.nlog = 0;
+    e_actor_drown(e, is);
+    E_CHECK_EQ_INT(my.nlog, 1);
+    E_CHECK_EQ_INT(my.log[0].kind, E_PLAY_ACTOR_DIED);
+    E_CHECK_EQ_INT(my.log[0].other, -1);
+    E_CHECK_EQ_INT(my.log[0].value, E_DEATH_DROWNED);
 
     my.nlog = 0;
     e_actor_revive(e, hero_i);

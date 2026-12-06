@@ -11,6 +11,8 @@ use super::pgm::Pgm;
 
 /// Scene `flags` bit: do not draw the cell top (an object covers it).
 pub const SCENE_FLAG_NO_DRAW: u8 = 1;
+/// Scene `flags` bit: water; whoever stands on the cell top drowns (`E_CELL_WATER`).
+pub const SCENE_FLAG_WATER: u8 = 8;
 
 /// Values of the `walk` grid: pedestrians may not go there, may, or may cross a road there.
 pub const WALK_NONE: u8 = 0;

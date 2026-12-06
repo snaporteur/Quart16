@@ -370,8 +370,10 @@ typedef struct e_instance {
                               /* 0x02: unused */
 #define E_CELL_NO_FLOOR 0x04u /* the grid does not draw this cell's top: an
                                  instance mesh covers it (buildings, ramps) */
-#define E_CELL_WATER    0x08u /* reserved, never emitted by the compiler; the
-                                 AI's walkers do not step on it */
+#define E_CELL_WATER    0x08u /* water (scene flag 8): whoever stands on the
+                                 cell top drowns, a vehicle sinks
+                                 (e_world_in_water); the AI's walkers do not
+                                 step on it */
 #define E_CELL_SLOPED   0x10u /* the corners differ: `slope` indexes the
                                  chunk's e_slope table */
 #define E_CELL_STEEP    0x20u /* a triangle of the slope rises more than 45

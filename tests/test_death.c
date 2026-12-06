@@ -11,6 +11,7 @@
  * indices or move characters themselves turn the AI off
  * (e_ai_set_enabled(e, 0)); the alert and corpse tests turn it on.
  * tests/test_death_city.c has the long run in the city and the pictures.
+ * The drowning tests run on a copy of that map with a row of water (wet_data).
  */
 #include "e_test.h"
 #include "e_engine.h"
@@ -742,4 +743,111 @@ E_TEST(debug_select_revives)
     E_CHECK_EQ_INT(p->health, G_CHAR_MAX_HEALTH);
     run(e, E_BTN_START, 1);
     E_CHECK(e_actor_alive(p));
+}
+
+/* ------------------------------------------------------------------------- */
+/* Water                                                                     */
+/* ------------------------------------------------------------------------- */
+
+/* The small map with water across it: the cells of z 40..42 m (chunk row 1,
+ * cell row 4), over the road and the pavements alike. */
+#define WET_Z0 40.0
+static e_game_data g_wet;
+static e_chunk g_wet_chunks[4];
+static e_cell g_wet_cells[2][E_CHUNK_CELL_COUNT];
+
+static const e_game_data *wet_data(void)
+{
+    int k, x;
+    g_wet = g_game_data;
+    E_REQUIRE(g_wet.chunks_w == 2 && g_wet.chunks_h == 2);
+    memcpy(g_wet_chunks, g_game_data.chunks, sizeof(g_wet_chunks));
+    for (k = 0; k < 2; k++) {
+        e_chunk *ch = &g_wet_chunks[2 + k];
+        E_REQUIRE(ch->cells != NULL);
+        memcpy(g_wet_cells[k], ch->cells, sizeof(g_wet_cells[k]));
+        for (x = 0; x < E_CHUNK_CELLS; x++) {
+            g_wet_cells[k][4 * E_CHUNK_CELLS + x].flags |= E_CELL_WATER;
+        }
+        ch->cells = g_wet_cells[k];
+    }
+    g_wet.chunks = g_wet_chunks;
+    return &g_wet;
+}
+
+static e_engine *start_wet(void)
+{
+    e_engine *e;
+    g_prev_held = 0;
+    e = e_init(wet_data());
+    e_ai_seed(e, 1234);
+    e_ai_set_enabled(e, 0);
+    if (e != NULL) e_render(e, present_none, NULL);
+    return e;
+}
+
+E_TEST(water_is_wet_only_at_its_top)
+{
+    e_engine *e = start_wet();
+    const e_world *w;
+    e_fx top;
+    E_REQUIRE(e != NULL);
+    w = e_engine_world(e);
+    top = e_cell_top(e_world_cell_at_pos(w, FX(31), FX(41)));
+    E_CHECK(e_world_in_water(w, FX(31), top, FX(41)));
+    E_CHECK(e_world_in_water(w, FX(31), top + E_WATER_REACH, FX(41)));
+    /* A bridge deck one height step above it is dry. */
+    E_CHECK(!e_world_in_water(w, FX(31), top + E_HEIGHT_STEP, FX(41)));
+    E_CHECK(!e_world_in_water(w, FX(31), top, FX(39.5)));
+    E_CHECK(!e_world_in_water(w, FX(31), top, FX(42.5)));
+}
+
+E_TEST(walking_into_water_drowns)
+{
+    e_engine *e = start_wet();
+    e_actor *a;
+    int ai, f;
+    E_REQUIRE(e != NULL);
+    ai = spawn(e, 31, 36, YAW_SOUTH, E_CTRL_SCRIPT);
+    a = e_actor_get(e, ai);
+    for (f = 0; f < 4 * FPS && e_actor_alive(a); f++) {
+        a->intent = intent(E_FX_ONE, 0, 0);
+        frame(e, 0);
+        if (e_actor_alive(a)) E_CHECK(a->body.z < FX(WET_Z0));
+    }
+    E_CHECK(a->flags & E_ACTOR_DEAD);
+    E_CHECK_EQ_INT(a->last_attacker, -1);
+    E_CHECK(a->body.z >= FX(WET_Z0) && a->body.z < FX(WET_Z0 + 2));
+    printf("  drowned after %.2f s\n", (double)f / FPS);
+    E_CHECK_EQ_INT(pool_errors(e), 0);
+}
+
+E_TEST(a_car_in_water_sinks_and_its_driver_drowns)
+{
+    e_engine *e = start_wet();
+    e_vehicle *v;
+    int vi, di, other, f;
+    e_fx x, z;
+    E_REQUIRE(e != NULL);
+    v = spawn_car(e, 32, 30, YAW_SOUTH, &vi);
+    di = driver_for(e, vi);
+    for (f = 0; f < 4 * FPS && !(v->flags & E_VEHICLE_SUNK); f++) {
+        e_actor_get(e, di)->intent = intent(E_FX_ONE, 0, 0);
+        frame(e, 0);
+    }
+    E_REQUIRE(v->flags & E_VEHICLE_SUNK);
+    printf("  sank after %.2f s\n", (double)f / FPS);
+    E_CHECK_EQ_INT(v->speed, 0);
+    E_CHECK_EQ_INT(v->driver, -1);
+    E_CHECK(e_actor_get(e, di)->flags & E_ACTOR_DEAD);
+    E_CHECK(!(e_actor_get(e, di)->flags & E_ACTOR_IN_VEHICLE));
+    /* It stays where it sank, and no one gets in. */
+    x = v->body.x;
+    z = v->body.z;
+    run(e, 0, FPS);
+    E_CHECK_EQ_INT(v->body.x, x);
+    E_CHECK_EQ_INT(v->body.z, z);
+    other = spawn(e, TO_D(x) + 2.2, TO_D(z) - 3, YAW_SOUTH, E_CTRL_SCRIPT);
+    E_CHECK_EQ_INT(e_vehicle_try_enter(e, other), -1);
+    E_CHECK_EQ_INT(pool_errors(e), 0);
 }

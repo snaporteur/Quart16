@@ -143,6 +143,11 @@
  * A slope may rise by more per cell: steepness is E_CELL_STEEP. */
 #define E_STEP_MAX E_FX_FRAC(1, 2)
 
+/* Feet at most this far above the top of an E_CELL_WATER cell are in the
+ * water (e_world_in_water): actors drown, vehicles sink. 1/8 m: a bridge deck
+ * one height step (0.25 m) above the water is dry. */
+#define E_WATER_REACH E_FX_FRAC(1, 8)
+
 /* Gravity used by e_world_move_box, in m/s^2. */
 #define E_GRAVITY E_FX_FRAC(981, 100)
 

@@ -19,10 +19,11 @@ const MAGIC: &[u8; 4] = b"TETR";
 pub const TRAFFIC_VERSION: u16 = 1;
 /// Units of the positions and sizes in a metre (`E_ROAD_POS_ONE`).
 pub const UNITS: f64 = 16.0;
-/// Most nodes of a scene: the routes take a byte per lane and node.
-pub const MAX_NODES: usize = 512;
-/// Most links of a scene, so that the lanes stay under 2 048.
-pub const MAX_LINKS: usize = 1024;
+/// Most nodes of a scene. The routes take a byte per lane and node: the compiler also bounds
+/// that table (`MAX_ROUTE_BYTES` of the compiler's `roads.rs`).
+pub const MAX_NODES: usize = 1024;
+/// Most links of a scene (at most 4 lanes each, so the lane indices fit in 16 bits).
+pub const MAX_LINKS: usize = 2048;
 /// Most lanes of a link in one direction.
 pub const MAX_LANES: u8 = 2;
 /// Lane widths, units (1 m to 8 m), and the one of a new link (4 m).

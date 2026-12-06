@@ -384,6 +384,19 @@ int e_actor_damage(e_engine *e, int victim, int amount, int attacker);
  */
 void e_actor_kill(e_engine *e, int victim, int attacker);
 
+/* Causes of death: the value of E_PLAY_ACTOR_DIED. */
+enum {
+    E_DEATH_KILLED = 0,     /* e_actor_kill, e_actor_damage, a vehicle */
+    E_DEATH_DROWNED = 1     /* e_actor_drown */
+};
+
+/*
+ * Kills a living actor as e_actor_kill does, with no attacker and the cause
+ * E_DEATH_DROWNED. e_play_update calls it for an actor on foot standing in
+ * water (e_world_in_water), and for the driver of a vehicle that sinks.
+ */
+void e_actor_drown(e_engine *e, int victim);
+
 /*
  * Brings a dead actor back to life where it is: clears E_ACTOR_DEAD, full
  * health, dead_time 0, last_attacker -1, a zero intent and brain; the prefab,

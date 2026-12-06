@@ -49,6 +49,12 @@ const e_cell *e_world_cell_at_pos(const e_world *w, e_fx x, e_fx z)
     return e_world_cell(w, e_world_cell_coord(x), e_world_cell_coord(z));
 }
 
+int e_world_in_water(const e_world *w, e_fx x, e_fx y, e_fx z)
+{
+    const e_cell *c = e_world_cell_at_pos(w, x, z);
+    return (c->flags & E_CELL_WATER) && y <= e_cell_top(c) + E_WATER_REACH;
+}
+
 /* ------------------------------------------------------------------------- */
 /* Sloped cells                                                              */
 /* ------------------------------------------------------------------------- */

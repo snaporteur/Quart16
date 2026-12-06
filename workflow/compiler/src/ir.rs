@@ -119,6 +119,8 @@ pub const REST_ANIM: u8 = 255;
 pub const CELL_SOLID: u8 = 0x01;
 /// `E_CELL_NO_FLOOR`: the grid does not draw the cell top.
 pub const CELL_NO_FLOOR: u8 = 0x04;
+/// `E_CELL_WATER`: water; whoever stands on the cell top drowns.
+pub const CELL_WATER: u8 = 0x08;
 /// `E_CELL_SLOPED`: the corners differ; `IrCell::slope` indexes `IrChunk::slopes`.
 pub const CELL_SLOPED: u8 = 0x10;
 /// `E_CELL_STEEP`: a triangle of the slope rises more than 45 degrees (a wall).

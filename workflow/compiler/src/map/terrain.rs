@@ -7,12 +7,14 @@
 use anyhow::{Context, Result, bail};
 
 use crate::ir::{
-    CELL_CROSSING, CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CELL_WALK, CHUNK_CELLS,
-    HEIGHT_STEP_M, IrCell, IrChunk, IrMap, IrPlane, IrSlope, IrVolume, VOL_BLOCKS,
+    CELL_CROSSING, CELL_NO_FLOOR, CELL_SIZE_M, CELL_SLOPED, CELL_STEEP, CELL_WALK, CELL_WATER,
+    CHUNK_CELLS, HEIGHT_STEP_M, IrCell, IrChunk, IrMap, IrPlane, IrSlope, IrVolume, VOL_BLOCKS,
 };
 use crate::light::Lighting;
 use crate::source::scene::Scene;
-use crate::source::terrain::{SCENE_FLAG_NO_DRAW, WALK_CROSSING, WALK_PAVEMENT, surface_at};
+use crate::source::terrain::{
+    SCENE_FLAG_NO_DRAW, SCENE_FLAG_WATER, WALK_CROSSING, WALK_PAVEMENT, surface_at,
+};
 
 /// Most sloped cells of one chunk (`e_cell.slope` is a byte).
 const MAX_SLOPES_PER_CHUNK: usize = 256;
@@ -99,10 +101,11 @@ pub(super) fn cell_flags(f: u8) -> Result<u8> {
              of the objects"
         );
     }
-    if f & !SCENE_FLAG_NO_DRAW != 0 {
-        bail!("flags {f}: only 1 (do not draw) exists");
+    if f & !(SCENE_FLAG_NO_DRAW | SCENE_FLAG_WATER) != 0 {
+        bail!("flags {f}: only 1 (do not draw) and 8 (water) exist");
     }
-    Ok(if f & SCENE_FLAG_NO_DRAW != 0 { CELL_NO_FLOOR } else { 0 })
+    let no_floor = if f & SCENE_FLAG_NO_DRAW != 0 { CELL_NO_FLOOR } else { 0 };
+    Ok(no_floor | if f & SCENE_FLAG_WATER != 0 { CELL_WATER } else { 0 })
 }
 
 /// Scene `walk` value → `E_CELL_*` bits.

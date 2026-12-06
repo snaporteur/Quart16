@@ -130,6 +130,12 @@ const e_cell *e_world_cell_at(const e_world *w, int cx, int cz);
 /* The cell that contains the world point (x, z), in metres. */
 const e_cell *e_world_cell_at_pos(const e_world *w, e_fx x, e_fx z);
 
+/* 1 when feet at (x, y, z), in metres, stand in water: the cell of (x, z) is
+ * E_CELL_WATER and y is at most E_WATER_REACH above its top, so a bridge deck
+ * over the water stays dry. Actors on foot drown there and vehicles sink
+ * (e_actor.h, e_vehicle.h). */
+int e_world_in_water(const e_world *w, e_fx x, e_fx y, e_fx z);
+
 /* The chunk that holds cell (cx, cz), which must be inside the map. */
 static E_INLINE const e_chunk *e_world_chunk_of_cell(const e_world *w, int cx, int cz)
 {

@@ -630,6 +630,9 @@ void e_vehicle_step(e_engine *e, e_vehicle *v, const e_intent *in, e_fx dt)
     if (!(v->flags & E_VEHICLE_ACTIVE)) {
         return;
     }
+    if (v->flags & E_VEHICLE_SUNK) {
+        return;
+    }
     t = e_vehicle_type_of(e, v);
     if ((in->buttons & E_INTENT_USE) && v->driver >= 0) {
         e_vehicle_exit(e, e_vehicle_index(e, v));
@@ -649,6 +652,15 @@ void e_vehicle_step(e_engine *e, e_vehicle *v, const e_intent *in, e_fx dt)
     e_veh__push_actors(e, v, &before);
     e_veh_push_vehicles(w, e_veh_module(e), t, v);
     e_veh_sync_driver(e, v);
+    if (v->body.on_ground && e_world_in_water(w, v->body.x, v->body.y, v->body.z)) {
+        /* Sunk: stopped for good, the driver drowns (thrown out beside it). */
+        v->flags = (uint8_t)(v->flags | E_VEHICLE_SUNK);
+        v->speed = 0;
+        v->steer = 0;
+        if (v->driver >= 0) {
+            e_actor_drown(e, v->driver);
+        }
+    }
 }
 
 void e_vehicles_update(e_engine *e, e_fx dt, int frozen)
@@ -708,7 +720,7 @@ int e_vehicle_try_enter(e_engine *e, int actor)
         const e_actor *d;
         e_fx lr, lf, ox, oz;
         int64_t d2;
-        if (!(v->flags & E_VEHICLE_ACTIVE)) {
+        if ((v->flags & (E_VEHICLE_ACTIVE | E_VEHICLE_SUNK)) != E_VEHICLE_ACTIVE) {
             continue;
         }
         t = e_play__vehicle_type(m, v);

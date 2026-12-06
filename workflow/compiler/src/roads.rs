@@ -53,6 +53,9 @@ const SHARPEST: f64 = 110.0;
 const ROUTE_SPEED: f64 = 10.0;
 /// What a junction costs to a route, in seconds.
 const ROUTE_NODE_S: f64 = 1.0;
+/// Largest route table (one byte per lane and node), bytes: it grows as the square of the
+/// roads, so a big network fails here with advice instead of filling the flash.
+pub const MAX_ROUTE_BYTES: usize = 2 << 20;
 
 /// A lane before sorting. Positions are in units of 1/16 m, not rounded.
 struct Lane {
@@ -135,8 +138,19 @@ pub fn build(t: &Traffic, map: &IrMap) -> Result<IrRoads> {
         out.lanes[i].nexit = exits.len() as u8;
         out.exits.extend(exits);
     }
+    let route_bytes = out.lanes.len() * out.nodes.len();
+    if route_bytes > MAX_ROUTE_BYTES {
+        bail!(
+            "{} lanes x {} nodes make a route table of {} KiB, at most {} KiB: use fewer nodes \
+             (a straight road needs none in its middle) or fewer lanes",
+            out.lanes.len(),
+            out.nodes.len(),
+            route_bytes / 1024,
+            MAX_ROUTE_BYTES / 1024
+        );
+    }
     out.routes = routes(&out);
-    (out.chunk_first, out.chunk_lanes) = chunk_lists(&lanes, map);
+    (out.chunk_first, out.chunk_lanes) = chunk_lists(&lanes, map)?;
     out.components = components(&out);
     Ok(out)
 }
@@ -337,7 +351,7 @@ fn routes(g: &IrRoads) -> Vec<u8> {
 
 /// The lanes that pass over each chunk: the lanes of chunk `c` are
 /// `lanes[first[c] .. first[c + 1]]`.
-fn chunk_lists(lanes: &[Lane], map: &IrMap) -> (Vec<u16>, Vec<u16>) {
+fn chunk_lists(lanes: &[Lane], map: &IrMap) -> Result<(Vec<u16>, Vec<u16>)> {
     let (cw, ch) = (usize::from(map.cw), usize::from(map.ch));
     let side = CHUNK_SIZE_M * traffic::UNITS;
     let (mut first, mut list) = (vec![0], Vec::new());
@@ -362,9 +376,12 @@ fn chunk_lists(lanes: &[Lane], map: &IrMap) -> (Vec<u16>, Vec<u16>) {
                 list.push(i as u16);
             }
         }
+        if list.len() > usize::from(u16::MAX) {
+            bail!("the lists of the lanes over each chunk exceed 65 535 entries: use fewer lanes");
+        }
         first.push(list.len() as u16);
     }
-    (first, list)
+    Ok((first, list))
 }
 
 /// Connected components of the node graph (lanes as undirected edges), largest first.
@@ -559,5 +576,43 @@ mod tests {
         let t = traffic(&[(10.0, 1.0), (60.0, 1.0)], &[(1, 2, 1, 1)]);
         assert!(error(&t).contains("out of the map"), "{}", error(&t));
         assert!(build(&Traffic::default(), &map()).unwrap().nodes.is_empty());
+    }
+
+    #[test]
+    fn more_than_512_nodes_pass_and_the_route_table_is_bounded() {
+        let big = IrMap { cw: 32, ch: 32, ..Default::default() };
+        // A winding road of 600 nodes, 10 m apart, in rows 40 m apart: 1 198 lanes.
+        let nodes: Vec<(f64, f64)> = (0..600)
+            .map(|i| {
+                let (row, k) = (i / 50, i % 50);
+                let col = if row % 2 == 0 { k } else { 49 - k };
+                (20.0 + 10.0 * col as f64, 20.0 + 40.0 * row as f64)
+            })
+            .collect();
+        let links: Vec<_> = (1..600u16).map(|i| (i, i + 1, 1, 1)).collect();
+        let g = build(&traffic(&nodes, &links), &big).unwrap();
+        assert_eq!((g.nodes.len(), g.lanes.len(), g.routes.len()), (600, 1198, 600 * 1198));
+
+        // Grids of n x n two-way streets: 4 n (n - 1) lanes. 27 x 27 (729 nodes, 2 808 lanes,
+        // 1 999 KiB of routes) passes; 28 x 28 (784 nodes, 2 315 KiB) is refused.
+        let grid = |n: u16| {
+            let nodes: Vec<_> = (0..n * n)
+                .map(|i| (20.0 + 30.0 * f64::from(i % n), 20.0 + 30.0 * f64::from(i / n)))
+                .collect();
+            let mut links = Vec::new();
+            for i in 0..n * n {
+                if i % n + 1 < n {
+                    links.push((i + 1, i + 2, 1, 1));
+                }
+                if i / n + 1 < n {
+                    links.push((i + 1, i + 1 + n, 1, 1));
+                }
+            }
+            build(&traffic(&nodes, &links), &big)
+        };
+        let g = grid(27).unwrap();
+        assert_eq!((g.nodes.len(), g.lanes.len()), (729, 2808));
+        let e = format!("{:#}", grid(28).unwrap_err());
+        assert!(e.contains("route table"), "{e}");
     }
 }

@@ -47,7 +47,7 @@ A cell is 4 bytes: `height`, `ground` (a material index), `flags` and `slope`.
 | `E_CELL_SLOPED` | the four corners differ; `slope` indexes the chunk's `e_slope` table |
 | `E_CELL_STEEP` | a triangle of the slope rises more than 45°: a wall when going up |
 | `E_CELL_SOLID` | an impassable column up to `height`; only the map border and hand-built maps use it: compiled maps get their walls from objects |
-| `E_CELL_WATER` | reserved |
+| `E_CELL_WATER` | water (scene flag 8): feet at most `E_WATER_REACH` (1/8 m) above its top are in it (`e_world_in_water`); actors drown, vehicles sink ([gameplay](gameplay.md#actors)); drawn with its material |
 
 Outside the map, `e_world_cell_at` returns a **border cell**: solid, 63.75 m high. Movement
 treats it as blocking at any height.

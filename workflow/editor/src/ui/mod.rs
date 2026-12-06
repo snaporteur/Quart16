@@ -159,6 +159,8 @@ pub struct Editor {
     /// The texture tool: the current material, and the radius it paints on the terrain.
     material: String,
     no_draw: bool,
+    /// The texture tool paints water (the scene flag 8) with its material.
+    water: bool,
     /// On a map it paints the faces of blocks, whole blocks, or selects the faces.
     whole_block: bool,
     select_faces: bool,
@@ -246,6 +248,7 @@ impl Editor {
             brush: Brush { mode: Mode::Raise, radius: 6.0, force: 0.25, weld: true },
             material: String::new(),
             no_draw: false,
+            water: false,
             whole_block: false,
             select_faces: false,
             texture_hint: None,

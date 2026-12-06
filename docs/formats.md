@@ -265,8 +265,10 @@ and `city.scene.flags.pgm` next to the scene file (§4.1).
   - A triangle rising more than 45° makes the cell steep: a wall going up, walkable going
     down or across. The camera ray sees a sloped cell as a column of its highest corner.
   - At most 256 sloped cells per chunk.
-- Flags: only `1`, do not draw the cell (an object covers it). Walls come from object volumes,
-  stairs and ramps from corner heights; the values 2 and 4 are rejected with that advice.
+- Flags, bits that add up: `1`, do not draw the cell (an object covers it); `8`, water: whoever
+  stands on the cell top drowns and a vehicle sinks (its material is what is drawn: a blue one).
+  Walls come from object volumes, stairs and ramps from corner heights; the values 2 and 4 are
+  rejected with that advice.
 - The map border is a wall.
 - A new terrain should leave room for digging: start it at a height such as 16 (4 m) when a
   scene needs tunnels.
@@ -303,7 +305,10 @@ it). Little-endian, positions and sizes in 1/16 m:
 | node, 12 B | u16 id (unique, not 0, stable), u16 flags (1: the drivers do not take turns), u16 x, u16 y, u16 z, u16 radius (0: computed) |
 | road, 8 B | u16 node a, u16 node b, u8 lanes a to b, u8 lanes b to a (0 to 2, not both 0), u8 lane width (1 to 8 m), u8 speed limit (m/s, 0: none) |
 
-- At most 512 nodes and 1 024 roads, one road between two nodes. Any angle; a bend is a chain of
+- At most 1 024 nodes and 2 048 roads, one road between two nodes. The route table takes one
+  byte per lane and node and must stay under 2 MiB (`MAX_ROUTE_BYTES`, `compiler/roads.rs`): a
+  grid of two-way streets reaches it between 27 × 27 and 28 × 28 junctions (729 pass, 784 do
+  not), so leave out the nodes a straight road does not need. Any angle; a bend is a chain of
   nodes with two roads each. Cars keep right; the line between the nodes is the middle of a two-way
   road, and one-way roads are centred on it.
 - The lanes stop at the **radius** of a node. Computed, it is `w / tan(t / 2)` for two neighbouring

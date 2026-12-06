@@ -120,7 +120,12 @@ steps and walls through `e_world_move_box`.
 **Health and death.** `e_actor_damage` takes health (not from actors in vehicles) and kills at
 0; `e_actor_kill` kills at once, throwing a driver out first, and turns the body so that it
 lies clear of walls; `e_actor_revive` restores full health where the body is. A dead actor
-ignores its intent.
+ignores its intent. `E_PLAY_ACTOR_DIED` carries the cause (`E_DEATH_KILLED`,
+`E_DEATH_DROWNED`).
+
+**Water.** A living actor on foot whose feet touch the top of a water cell (`E_CELL_WATER`,
+`e_world_in_water`) drowns at once (`e_actor_drown`: no attacker), in step 2 of the frame; a
+bridge deck over the water is dry. The AI's pedestrians never step on water.
 
 **Drawing** (`e_actors_draw`): the prefab with the idle, walk or run animation of its speed;
 the corpse prefab when dead; nothing in a vehicle, when hidden, or for the player while a
@@ -152,6 +157,9 @@ A vehicle (`e_vehicle`) is driven by the intent of its driver.
   throwing out its driver unless it is the player's; the player's last vehicle becomes
   persistent (`E_VEHICLE_LAST_DRIVEN`). `e_vehicle_exit` puts the driver beside the door, or on
   another free side.
+- **Water:** a vehicle whose centre ends a step on a water cell sinks (`E_VEHICLE_SUNK`): it
+  stops for good, its driver drowns, and no one gets in again. The AI's cars stay on their
+  lanes, so only a car pushed or driven there sinks.
 
 ## AI
 
