@@ -397,7 +397,8 @@ impl Editor {
         let (eye, ahead) = (free.pos, free.forward());
         let yaw = (-ahead.x).atan2(-ahead.z);
         let [w, h] = s.file.size.map(|v| v as f32 * 2.0);
-        if !(0.0..w).contains(&eye.x) || !(0.0..h).contains(&eye.z) {
+        let o = crate::doc::map::origin(&s);
+        if !(0.0..w).contains(&(eye.x + o.x)) || !(0.0..h).contains(&(eye.z + o.y)) {
             self.dialog = Some(Dialog::Error("The camera is outside of the map".into()));
             return;
         }

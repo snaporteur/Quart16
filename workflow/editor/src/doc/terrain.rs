@@ -22,14 +22,18 @@ pub enum Mode {
     Lower,
     Smooth,
     Flatten,
+    /// Puts what the brush covers at [`Brush::height`] at once, with no falloff: the cells
+    /// (or the points, welded) inside its radius, and the cell under its centre.
+    Height,
 }
 
 impl Mode {
-    pub const ALL: [(Mode, &str); 4] = [
+    pub const ALL: [(Mode, &str); 5] = [
         (Mode::Raise, "Raise"),
         (Mode::Lower, "Lower"),
         (Mode::Smooth, "Smooth"),
         (Mode::Flatten, "Flatten"),
+        (Mode::Height, "Set height"),
     ];
 }
 
@@ -43,6 +47,9 @@ pub struct Brush {
     /// The corners that meet at a point move together: slopes stay smooth. Otherwise whole
     /// cells move, which makes kerbs and cliffs.
     pub weld: bool,
+    /// The height `Mode::Height` sets, metres above the grid's 0 (0 to 63.75, rounded to the
+    /// 0.25 m steps).
+    pub height: f32,
 }
 
 /// 1 at the centre of the brush, 0 at its edge.
@@ -120,16 +127,26 @@ impl Stroke {
         let last = ((at + b.radius) / cell - off).ceil();
         let range = |a: f32, z: f32, n: usize| a as usize..((z.max(0.0) as usize) + 1).min(n);
         let before = self.clone();
+        let height = b.mode == Mode::Height;
+        let under = (at / cell).floor();
         for z in range(first.y, last.y, nz) {
             for x in range(first.x, last.x, nx) {
                 let p = (Vec2::new(x as f32, z as f32) + off) * cell;
-                let k = falloff(p.distance(at), b.radius);
+                let k = match height {
+                    // A hard edge, and the cell under the mouse even with a small radius.
+                    true => {
+                        let here = !b.weld && Vec2::new(x as f32, z as f32) == under;
+                        f32::from(u8::from(here || p.distance(at) < b.radius))
+                    }
+                    false => falloff(p.distance(at), b.radius),
+                };
                 if k == 0.0 {
                     continue;
                 }
                 let target = match b.mode {
                     Mode::Raise | Mode::Lower => 0.0,
                     Mode::Flatten => self.level,
+                    Mode::Height => (b.height / STEP_M as f32).round(),
                     Mode::Smooth if b.weld => before.smooth(x, z, nx, nz, |x, z| before.mean(x, z)),
                     Mode::Smooth => before.smooth(x, z, nx, nz, |x, z| before.cell_mean(x, z)),
                 };
@@ -139,6 +156,7 @@ impl Stroke {
                     Mode::Smooth => v + (target - v) * SMOOTH * k,
                     // At most one dab's worth at a time, like the others.
                     Mode::Flatten => v + (target - v).clamp(-force * k, force * k),
+                    Mode::Height => target,
                 };
                 let mut set = |i: usize, k: usize| {
                     let v = &mut self.heights[i][k];
@@ -306,7 +324,23 @@ mod tests {
     }
 
     fn brush(mode: Mode) -> Brush {
-        Brush { mode, radius: 6.0, force: 1.0, weld: true }
+        Brush { mode, radius: 6.0, force: 1.0, weld: true, height: 3.0 }
+    }
+
+    #[test]
+    fn setting_a_height_puts_the_cells_at_it() {
+        // Unwelded, a small radius: the cell under the mouse alone, all four corners at 3 m.
+        let mut s = Stroke::new(&flat(8), SIZE, 2.0);
+        let b = Brush { weld: false, radius: 1.0, ..brush(Mode::Height) };
+        s.dab(&b, Vec2::new(16.5, 16.5));
+        assert_eq!(s.grids.corners[8 * 16 + 8], [12; 4], "3 m");
+        let changed = s.grids.corners.iter().filter(|c| **c != [8; 4]).count();
+        assert_eq!(changed, 1);
+        // Welded: the points inside the radius, at once, lower as well as higher.
+        let b = Brush { height: 0.5, ..brush(Mode::Height) };
+        s.dab(&b, Vec2::new(16.0, 16.0));
+        assert_eq!(s.grids.corners[8 * 16 + 8][0], 2, "0.5 m");
+        assert!(welded(&s.grids));
     }
 
     /// Every corner that meets at a point has the same height.

@@ -236,12 +236,22 @@ impl Sources {
         };
         let mut at = None;
         if let Some(o) = &options.start {
+            let offset = scenes[start].scene.origin.offset(scenes[start].scene.size);
             let s = &mut scenes[start].scene.start;
             match &o.place {
                 Place::Default => {}
                 Place::Spawn(name) => s.spawn = Some(name.clone()),
-                Place::At(place) => at = Some(place.clone()),
+                Place::At(place) => {
+                    let mut place = place.clone();
+                    scene::shift_xz(&mut place.pos, offset);
+                    at = Some(place);
+                }
             }
+        }
+        let mut cutscenes = cutscenes;
+        for c in &mut cutscenes {
+            let sc = &scenes[c.scene].scene;
+            cutscene::measure_from_corner(&mut c.cutscene, sc.origin.offset(sc.size));
         }
         assign_entities(&mut scenes);
         Ok(Self {

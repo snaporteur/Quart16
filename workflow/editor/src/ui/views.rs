@@ -12,8 +12,14 @@ use crate::view::{Request, SLOTS};
 const GAP: f32 = 4.0;
 /// Where the ray of a 2D view starts, in metres: above and around any map.
 const FAR: f32 = 10000.0;
-/// Metres per second of the free camera.
-const FLY_SPEED: f32 = 12.0;
+/// Metres per second of the free camera, at first.
+pub const FLY_SPEED: f32 = 12.0;
+/// The speeds the camera's speed button offers, and the limits of its slider.
+const SPEEDS: [f32; 7] = [3.0, 6.0, 12.0, 24.0, 48.0, 96.0, 192.0];
+const SPEED_RANGE: (f32, f32) = (1.0, 500.0);
+/// How far the camera view draws the terrain at first, metres, and the limits of its slider.
+pub const DRAW_DISTANCE: f32 = 500.0;
+const DISTANCE_RANGE: (f32, f32) = (50.0, 2000.0);
 /// Zoom factor of one notch of the wheel.
 const ZOOM_STEP: f32 = 1.15;
 
@@ -68,6 +74,10 @@ pub struct Views {
     split: [f32; 2],
     /// The only pane shown, if any.
     maximized: Option<usize>,
+    /// Metres per second of the free camera; the editor keeps one for every document.
+    pub speed: f32,
+    /// How far the camera view draws the terrain, metres; the editor keeps one likewise.
+    pub distance: f32,
 }
 
 impl Views {
@@ -83,6 +93,8 @@ impl Views {
             },
             split: [0.5, 0.5],
             maximized: None,
+            speed: FLY_SPEED,
+            distance: DRAW_DISTANCE,
         }
     }
 
@@ -210,6 +222,22 @@ impl Views {
             ui.open_popup("kind");
         }
         let label_hovered = ui.is_item_hovered();
+        // The speed of the camera, next to its name.
+        let speed_label = format!("{} m/s", self.speed.round());
+        let speed_size = Vec2::new(ui.calc_text_size(&speed_label)[0] + 12.0, label_size.y);
+        let speed_pos = pos + Vec2::new(label_size.x + 2.0, 0.0);
+        let camera = self.panes[slot].kind == Kind::Camera;
+        let mut speed_hovered = false;
+        if camera {
+            ui.set_cursor_screen_pos(speed_pos.to_array());
+            if ui.invisible_button("speed", speed_size.to_array()) {
+                ui.open_popup("speed");
+            }
+            speed_hovered = ui.is_item_hovered();
+            if speed_hovered {
+                ui.tooltip_text("Speed of the camera");
+            }
+        }
 
         ui.set_cursor_screen_pos(a);
         let buttons = ButtonFlags::MOUSE_BUTTON_LEFT
@@ -234,7 +262,7 @@ impl Views {
                 out.looking = true;
             }
             if hovered && io.mouse_wheel != 0.0 {
-                self.free.fly(Vec3::Z * io.mouse_wheel);
+                self.free.fly(Vec3::Z * io.mouse_wheel * self.speed / FLY_SPEED);
             }
             if (hovered || active) && !io.want_text_input && !keys.modifier && !io.key_shift {
                 let axis = |plus: bool, minus: bool| f32::from(plus) - f32::from(minus);
@@ -244,7 +272,7 @@ impl Views {
                     axis(keys.forward, keys.back),
                 );
                 if d != Vec3::ZERO {
-                    self.free.fly(d.normalize() * FLY_SPEED * io.delta_time.min(0.1));
+                    self.free.fly(d.normalize() * self.speed * io.delta_time.min(0.1));
                     out.animating = true;
                 }
             }
@@ -270,11 +298,38 @@ impl Views {
         let back = if label_hovered { [0.24, 0.435, 0.706, 1.0] } else { [0.0, 0.0, 0.0, 0.8] };
         draw.add_rect(a, (pos + label_size).to_array(), back).filled(true).build();
         draw.add_text((pos + Vec2::new(6.0, 3.0)).to_array(), [1.0; 4], label);
+        if camera {
+            let back = if speed_hovered { [0.24, 0.435, 0.706, 1.0] } else { [0.0, 0.0, 0.0, 0.8] };
+            let end = (speed_pos + speed_size).to_array();
+            draw.add_rect(speed_pos.to_array(), end, back).filled(true).build();
+            let text = (speed_pos + Vec2::new(6.0, 3.0)).to_array();
+            draw.add_text(text, [1.0; 4], &speed_label);
+        }
         drop(draw);
 
         // The main window has no padding nor spacing: a menu needs some.
         let _padding = ui.push_style_var(StyleVar::WindowPadding([8.0, 8.0]));
         let _spacing = ui.push_style_var(StyleVar::ItemSpacing([6.0, 4.0]));
+        let (speed, distance) = (&mut self.speed, &mut self.distance);
+        ui.popup("speed", || {
+            ui.text("Speed of the camera");
+            for v in SPEEDS {
+                let label = format!("{v} m/s");
+                if ui.menu_item_config(&label).selected((*speed - v).abs() < 0.5).build() {
+                    *speed = v;
+                }
+            }
+            ui.slider_config("##speed", SPEED_RANGE.0, SPEED_RANGE.1)
+                .display_format("%.0f m/s")
+                .flags(imgui::SliderFlags::LOGARITHMIC)
+                .build(speed);
+            ui.separator();
+            ui.text("Terrain drawn up to");
+            ui.slider_config("##distance", DISTANCE_RANGE.0, DISTANCE_RANGE.1)
+                .display_format("%.0f m")
+                .flags(imgui::SliderFlags::LOGARITHMIC)
+                .build(distance);
+        });
         ui.popup("kind", || {
             for kind in Kind::ALL {
                 if ui.menu_item_config(kind.label()).selected(kind == pane.kind).build() {

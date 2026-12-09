@@ -9,7 +9,7 @@ use quart16_formats::cutscene::Cutscene;
 use quart16_formats::file::check_name;
 use quart16_formats::logic::{Class, Classes, Gamestate};
 use quart16_formats::project::Project as Merged;
-use quart16_formats::scene::{Camera, Instance, Output, SceneFile, SceneStart, Spawn, Sun};
+use quart16_formats::scene::{Camera, Instance, Origin, Output, SceneFile, SceneStart, Spawn, Sun};
 use quart16_formats::ui::{BUTTON_CLASS, PANEL_CLASS, Panel, UI_PREFIX};
 use serde_json::{Map, Value, json};
 
@@ -918,6 +918,8 @@ impl Editor {
         }
         label(ui, "Visibility sets");
         ui.checkbox("##pvs", &mut f.pvs);
+        label(ui, "(0, 0) at the centre");
+        ui.checkbox("##centred", &mut f.centred);
         ui.separator();
         label(ui, "Light goes (x, y, z)");
         ui.input_scalar_n("##sun", &mut f.sun.direction).display_format("%.2f").build();
@@ -1078,6 +1080,8 @@ pub struct MapForm {
     camera: bool,
     distance: f64,
     pvs: bool,
+    /// The scene's origin is the middle of the map (`Origin::Center`).
+    centred: bool,
     sun: Sun,
     start: SceneStart,
 }
@@ -1097,6 +1101,7 @@ impl MapForm {
             camera: s.file.camera.is_some(),
             distance: s.file.camera.as_ref().map_or(4.5, |c| c.distance),
             pvs: s.file.pvs,
+            centred: s.file.origin == Origin::Center,
             sun: env.sun.clone(),
             start: s.file.start.clone(),
         }
@@ -1126,7 +1131,11 @@ impl MapForm {
     }
 
     fn apply(&self, s: &mut Scene) {
+        let before = map::origin(s);
         map::resize(s, self.size.map(|v| v as usize));
+        s.file.origin = if self.centred { Origin::Center } else { Origin::Corner };
+        // What is placed stays where it is on the terrain.
+        map::shift(s, before - map::origin(s));
         let env = &mut s.file.environment;
         env.sky = format_color(self.sky);
         env.fog.enabled = self.fog;

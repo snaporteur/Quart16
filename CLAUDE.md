@@ -85,6 +85,19 @@ header opens with a comment describing its module.
   with the Run buttons; other systems unchanged (the same menus, now drawn from
   `ui/menu.rs`); 131 editor tests, clippy and fmt clean; the editor starts. Not tried by hand
   (the menus, the shortcuts, Cmd+C/V in text fields); not compiled for Windows or Linux.
+- **Verified 2026-12-09 (scene origin, camera speed, editor speed, set height):** a scene may say
+  `"origin": "center"`: the positions of its files go from minus half the map to plus half, the
+  loader (`quart16-formats`) moves them to the corner, so the engine and the compiled data are
+  unchanged; the editor draws and edits such a scene around (0, 0) (`map::origin`), a scene
+  property toggles it; the camera view has a speed button (1 to 500 m/s); `desktop` 35/35, 282
+  Rust tests (formats 25, editor 133), clippy and fmt clean, test assets unchanged by the
+  generator; a centred GVV `main` gives the same game frame as before. Editor on big maps: the
+  dependencies are optimised in the dev profile, the terrain is drawn in blocks of 4 x 4 chunks
+  culled per view (camera draw distance 50 to 2 000 m, 500 at first), the mouse tests the
+  nearest chunks first; on GVV's 624 x 416 map (dev Mac, screenshot mode) a frame takes 3.9 ms in
+  the dev build `run_editor.sh` runs (64 ms before), 3.7 ms in release (6), a terrain pick 15 us
+  (2.9 ms, same answer). The displacement tool has a "Set height" mode (a typed y, hard edge);
+  editor tests 134. Not tried by hand.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).

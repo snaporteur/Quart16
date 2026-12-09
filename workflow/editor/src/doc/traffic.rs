@@ -30,8 +30,10 @@ impl Default for NewRoad {
     }
 }
 
-pub fn point(n: &Node) -> Vec3 {
-    map::vec3(n.pos())
+/// Where a node is in the scene; `origin` is [`map::origin`] (the file keeps positions from
+/// the corner of the map, like the engine).
+pub fn point(origin: Vec2, n: &Node) -> Vec3 {
+    map::vec3(n.pos()) - Vec3::new(origin.x, 0.0, origin.y)
 }
 
 pub fn exists(t: &Traffic, p: Pick) -> bool {
@@ -53,9 +55,9 @@ pub fn half_width(l: &Link) -> f32 {
 }
 
 /// The node within `grab` metres of a point seen from above, else the road under it.
-pub fn pick(t: &Traffic, at: Vec2, grab: f32) -> Option<Pick> {
+pub fn pick(t: &Traffic, origin: Vec2, at: Vec2, grab: f32) -> Option<Pick> {
     let flat = |n: &Node| {
-        let p = point(n);
+        let p = point(origin, n);
         Vec2::new(p.x, p.z)
     };
     let nodes = t.nodes.iter().map(|n| (flat(n).distance(at), n.id));
@@ -75,10 +77,11 @@ pub fn pick(t: &Traffic, at: Vec2, grab: f32) -> Option<Pick> {
 /// Adds a node on the ground. None outside the map, or when there are too many.
 pub fn add_node(s: &mut Scene, at: Vec2) -> Option<u16> {
     let size = Vec2::new(s.file.size[0] as f32, s.file.size[1] as f32) * 2.0;
+    let y = units(f64::from(map::ground(s, at.x, at.y)));
+    let at = at + map::origin(s);
     if at.cmplt(Vec2::ZERO).any() || at.cmpge(size).any() || s.traffic.nodes.len() >= MAX_NODES {
         return None;
     }
-    let y = units(f64::from(map::ground(s, at.x, at.y)));
     let t = Arc::make_mut(&mut s.traffic);
     let id = t.new_id();
     let (x, z) = (units(f64::from(at.x)), units(f64::from(at.y)));
@@ -101,11 +104,13 @@ pub fn connect(s: &mut Scene, a: u16, b: u16, r: NewRoad) -> bool {
 
 /// Moves a node; a node that is on the ground stays on it.
 pub fn move_node(s: &mut Scene, id: u16, at: Vec2) {
-    let Some(old) = s.traffic.node(id).map(point) else { return };
+    let o = map::origin(s);
+    let Some(old) = s.traffic.node(id).map(|n| point(o, n)) else { return };
     let size = Vec2::new(s.file.size[0] as f32, s.file.size[1] as f32) * 2.0;
-    let at = at.clamp(Vec2::ZERO, size - 1.0 / 16.0);
+    let at = (at + o).clamp(Vec2::ZERO, size - 1.0 / 16.0) - o;
     let on_ground = (old.y - map::ground(s, old.x, old.z)).abs() < 0.1;
     let y = if on_ground { map::ground(s, at.x, at.y) } else { old.y };
+    let at = at + o;
     if let Some(n) = node_mut(s, id) {
         (n.x, n.y, n.z) = (units(f64::from(at.x)), units(f64::from(y)), units(f64::from(at.y)));
     }
@@ -117,7 +122,8 @@ pub fn node_mut(s: &mut Scene, id: u16) -> Option<&mut Node> {
 
 /// Puts a node on the ground.
 pub fn drop_node(s: &mut Scene, id: u16) {
-    let Some(p) = s.traffic.node(id).map(point) else { return };
+    let o = map::origin(s);
+    let Some(p) = s.traffic.node(id).map(|n| point(o, n)) else { return };
     let y = units(f64::from(map::ground(s, p.x, p.z)));
     if let Some(n) = node_mut(s, id) {
         n.y = y;
@@ -139,7 +145,8 @@ pub fn remove(s: &mut Scene, p: Pick) {
 /// Puts a node in the middle of a road. Returns it.
 pub fn split(s: &mut Scene, a: u16, b: u16) -> Option<u16> {
     let old = *road(&s.traffic, a, b)?;
-    let [p, q] = [s.traffic.node(a)?, s.traffic.node(b)?].map(point);
+    let o = map::origin(s);
+    let [p, q] = [s.traffic.node(a)?, s.traffic.node(b)?].map(|n| point(o, n));
     let middle = (p + q) * 0.5;
     let id = add_node(s, Vec2::new(middle.x, middle.z))?;
     if let Some(n) = node_mut(s, id) {
@@ -186,11 +193,14 @@ mod tests {
         let m = split(&mut s, a, b).unwrap();
         assert_eq!((s.traffic.nodes.len(), s.traffic.links.len()), (3, 2));
         s.traffic.check(s.file.size).unwrap();
-        assert_eq!(pick(&s.traffic, Vec2::new(30.5, 31.0), 1.0), Some(Pick::Node(m)));
-        assert_eq!(pick(&s.traffic, Vec2::new(20.0, 33.0), 1.0), Some(Pick::Road(a, m)));
-        assert_eq!(pick(&s.traffic, Vec2::new(20.0, 40.0), 1.0), None);
+        assert_eq!(pick(&s.traffic, Vec2::ZERO, Vec2::new(30.5, 31.0), 1.0), Some(Pick::Node(m)));
+        assert_eq!(
+            pick(&s.traffic, Vec2::ZERO, Vec2::new(20.0, 33.0), 1.0),
+            Some(Pick::Road(a, m))
+        );
+        assert_eq!(pick(&s.traffic, Vec2::ZERO, Vec2::new(20.0, 40.0), 1.0), None);
         move_node(&mut s, m, Vec2::new(30.0, 8.0));
-        let p = point(s.traffic.node(m).unwrap());
+        let p = point(Vec2::ZERO, s.traffic.node(m).unwrap());
         assert_eq!(p, Vec3::new(30.0, map::ground(&s, 30.0, 8.0), 8.0));
         remove(&mut s, Pick::Node(m));
         assert!(s.traffic.links.is_empty() && !exists(&s.traffic, Pick::Road(a, m)));

@@ -50,10 +50,34 @@ pub fn placed(i: &Instance) -> bool {
     i.pos.iter().all(|v| !v.is_nan())
 }
 
-/// Height of the ground, 0 outside the map.
+/// Where the `(0, 0)` of the scene's positions is, from the north-west corner of its grids,
+/// `[x, z]` in metres: add it to a position to reach the grids, subtract it to go back.
+pub fn origin(s: &Scene) -> Vec2 {
+    let [x, z] = s.file.offset();
+    Vec2::new(x as f32, z as f32)
+}
+
+/// Moves the spawns and the entities of a scene, its loadgroups' included, by `[x, z]`
+/// metres. Its cutscenes are other files: they stay.
+pub fn shift(s: &mut Scene, d: Vec2) {
+    if d == Vec2::ZERO {
+        return;
+    }
+    let d64 = [f64::from(d.x), f64::from(d.y)];
+    for p in s.file.spawns.values_mut() {
+        quart16_formats::scene::shift_xz(&mut p.pos, d64);
+    }
+    let groups = s.groups.iter_mut().flat_map(|(_, g)| g.entities.iter_mut());
+    for i in s.file.entities.iter_mut().chain(groups).filter(|i| placed(i)) {
+        (i.pos[0], i.pos[2]) = (i.pos[0] + d64[0], i.pos[2] + d64[1]);
+    }
+}
+
+/// Height of the ground at a position of the scene, 0 outside the map.
 pub fn ground(s: &Scene, x: f32, z: f32) -> f32 {
     let [w, h] = s.file.size;
-    let (u, v) = (f64::from(x) / CELL_M, f64::from(z) / CELL_M);
+    let o = origin(s);
+    let (u, v) = (f64::from(x + o.x) / CELL_M, f64::from(z + o.y) / CELL_M);
     if u < 0.0 || v < 0.0 || u >= w as f64 || v >= h as f64 {
         return 0.0;
     }

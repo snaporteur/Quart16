@@ -18,3 +18,7 @@ opt-level = 2
 opt-level = 1
 [profile.dev.package.glam]
 opt-level = 2
+# Every other dependency (wgpu, imgui, image...): the editor's views make thousands of graphics
+# calls a frame, which wgpu does about ten times more slowly unoptimised.
+[profile.dev.package."*"]
+opt-level = 2

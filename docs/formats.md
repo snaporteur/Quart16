@@ -215,6 +215,12 @@ The grids of the terrain are in the files `city.scene.ground.pgm`, `city.scene.h
 and `city.scene.flags.pgm` next to the scene file (§4.1).
 
 - `size`: `[width, depth]` in cells.
+- `origin` (optional): `"corner"` (default) or `"center"`, where the positions written in the
+  scene's files are measured from: its spawns and entities, its loadgroups, its cutscenes, and
+  the place a run starts at. With `"center"` they go from minus half the map to plus half: the
+  compiler adds `size` metres (half the map's `2 * size`) to x and z, and from then on the engine
+  measures from the north-west corner as always. The grids and the traffic file
+  (`.traffic.bin`) are measured from the corner either way.
 - `pvs` (default true): compute the potentially visible sets of the chunks.
 - `environment`: `sky` (default `#8cb8e0`) and `fog`: `enabled` (true), `start` (12), `end`
   (26, at most 26), `color` (the sky). `0 ≤ start < end`.

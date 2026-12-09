@@ -50,6 +50,19 @@ impl Cutscene {
     }
 }
 
+/// Moves the positions of a cutscene by the offset of its scene's origin
+/// ([`crate::scene::Origin::offset`]): from then on they are measured from the map's corner.
+pub fn measure_from_corner(c: &mut Cutscene, [x, z]: [f64; 2]) {
+    for k in &mut c.camera {
+        for p in [&mut k.pos, &mut k.target] {
+            (p[0], p[2]) = (p[0] + x, p[2] + z);
+        }
+    }
+    for k in c.actors.values_mut().flat_map(|a| a.keys.iter_mut()) {
+        crate::scene::shift_xz(&mut k.pos, [x, z]);
+    }
+}
+
 /// A position of the camera.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]

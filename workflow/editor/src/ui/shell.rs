@@ -345,7 +345,9 @@ impl Editor {
         let first = out.views.len();
         let grid = self.grid;
         let views = &mut self.views[i].1;
+        (views.speed, views.distance) = (self.fly_speed, self.draw_distance);
         let panes = views.show(ui, view, input.views, i * SLOTS, input.keys, grid, out);
+        (self.fly_speed, self.draw_distance) = (views.speed, views.distance);
         match kind {
             Kind::Scene => self.map_tools(ui, id, &panes, first, out),
             _ => self.object_tools(ui, id, &panes, first, out),

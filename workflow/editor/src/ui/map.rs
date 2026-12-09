@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use glam::{DVec3, Mat4, Quat, Vec2, Vec3};
+use glam::{DVec3, Mat4, Quat, Vec2, Vec3, Vec4};
 use imgui::{Key as K, MouseCursor, Ui};
 use quart16_formats::material::Material;
 use quart16_formats::object::Object;
@@ -30,7 +30,7 @@ use crate::geom::camera::Kind;
 use crate::geom::grid::snap;
 use crate::geom::mesh::{Ground, Model, Tri, chunks, prism_edges, same_chunk};
 use crate::geom::pick::{Ray, bounds};
-use crate::view::{Layer, Lines, Vertex, line};
+use crate::view::{Layer, Lines, Request, Vertex, line};
 
 pub(super) const WHITE: [f32; 3] = [0.91; 3];
 const MAGENTA: [f32; 3] = [1.0, 0.48, 0.85];
@@ -166,10 +166,13 @@ pub struct MapState {
     shown_hidden: Vec<Option<String>>,
     shown_collisions: bool,
     items: Vec<Item>,
-    /// The terrain, chunk by chunk, and what it was built from.
-    ground: Vec<(Ground, Arc<Layer>)>,
+    /// The terrain, chunk by chunk (what the mouse meets), the blocks it is drawn in, and what
+    /// it was built from.
+    ground: Vec<Ground>,
+    blocks: Vec<GroundBlock>,
     ground_of: Option<(Arc<TerrainGrids>, Vec<String>, Vec<usize>)>,
     ground_size: [usize; 2],
+    ground_origin: Vec2,
     /// The terrain while the brush is down, not in the document yet.
     pub(super) work: Option<Work>,
     /// The view the brush is down in.
@@ -177,6 +180,44 @@ pub struct MapState {
     layer: Arc<Layer>,
     pub(super) traffic: TrafficState,
     started: bool,
+}
+
+/// The side of a block of terrain, in chunks: drawing 4 x 4 chunks together makes 16 times
+/// fewer draw calls, and painting a cell builds 16 chunks again (about 0.3 ms).
+const BLOCK_CHUNKS: usize = 4;
+
+/// Chunks of terrain drawn together, with the box around them.
+#[derive(Default)]
+struct GroundBlock {
+    layer: Arc<Layer>,
+    min: Vec3,
+    max: Vec3,
+}
+
+/// Whether a box may be seen in a view: in its rectangle (2D views), or in front of the camera
+/// and within `distance` metres of it. An empty box (min above max) is never seen.
+pub(super) fn in_view(r: &Request, min: Vec3, max: Vec3, distance: f32) -> bool {
+    if min.cmpgt(max).any() {
+        return false;
+    }
+    let camera = r.kind == Kind::Camera;
+    if camera && r.free.pos.clamp(min, max).distance(r.free.pos) > distance {
+        return false;
+    }
+    let m = r.matrix();
+    let clip: Vec<Vec4> = (0..8)
+        .map(|i| {
+            let pick = |bit: usize, a: f32, b: f32| if i & bit == 0 { a } else { b };
+            let p = Vec3::new(pick(1, min.x, max.x), pick(2, min.y, max.y), pick(4, min.z, max.z));
+            m * p.extend(1.0)
+        })
+        .collect();
+    // Unseen when all its corners are beyond the same side of the view.
+    let beyond = |f: fn(Vec4) -> bool| clip.iter().all(|c| f(*c));
+    let sides: [fn(Vec4) -> bool; 4] =
+        [|c| c.x < -c.w, |c| c.x > c.w, |c| c.y < -c.w, |c| c.y > c.w];
+    let depth: [fn(Vec4) -> bool; 2] = [|c| c.z < 0.0, |c| c.z > c.w];
+    !(sides.into_iter().any(beyond) || (camera && depth.into_iter().any(beyond)))
 }
 
 /// The shapes of a scene, with what they were made from.
@@ -306,8 +347,24 @@ impl MapState {
         }
     }
 
+    /// Where a ray meets the terrain: the chunks it goes through, nearest first, until a hit is
+    /// nearer than the next chunk.
     pub(super) fn ground_hit(&self, r: &Ray) -> Option<f32> {
-        self.ground.iter().filter_map(|g| r.triangles(&g.0.tris)).reduce(f32::min)
+        let mut near: Vec<(f32, &Ground)> = (self.ground.iter())
+            .filter(|g| g.min.cmple(g.max).all())
+            .filter_map(|g| Some((r.aabb(g.min, g.max)?, g)))
+            .collect();
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut best: Option<f32> = None;
+        for (enter, g) in near {
+            if best.is_some_and(|b| b < enter) {
+                break;
+            }
+            if let Some(d) = r.triangles(&g.tris) {
+                best = Some(best.map_or(d, |b| b.min(d)));
+            }
+        }
+        best
     }
 
     /// What a ray meets first: the key, none for the ground, and where.
@@ -584,6 +641,7 @@ impl Editor {
             None => (s.grids.clone(), s.file.terrain.materials.clone()),
         };
         let size = s.file.size;
+        let origin = map::origin(s);
         let [cw, ch] = chunks(size);
         let old = state.ground_of.take();
         let kept = old.filter(|(g, n, stamp)| {
@@ -592,9 +650,15 @@ impl Editor {
             same && g.ground.len() == grids.ground.len()
                 && state.ground.len() == cw * ch
                 && state.ground_size == size
+                && state.ground_origin == origin
         });
         let unchanged = kept.as_ref().is_some_and(|k| Arc::ptr_eq(&k.0, &grids));
         if !unchanged && let Some(look) = self.look(id) {
+            let bw = cw.div_ceil(BLOCK_CHUNKS);
+            let block_of = |c: usize| (c / cw / BLOCK_CHUNKS) * bw + (c % cw) / BLOCK_CHUNKS;
+            let mut blocks = std::mem::take(&mut state.blocks);
+            let count = bw * ch.div_ceil(BLOCK_CHUNKS);
+            let mut dirty = vec![kept.is_none() || blocks.len() != count; count];
             let mut ground = std::mem::take(&mut state.ground).into_iter();
             let mut all = Vec::with_capacity(cw * ch);
             for c in 0..cw * ch {
@@ -603,18 +667,31 @@ impl Editor {
                 all.push(match old {
                     Some(g) if keep => g,
                     _ => {
-                        let g = Ground::new(&grids, size, c);
-                        let mut layer = Layer::new();
-                        look.add(&mut layer, &g.tris, &names, Mat4::IDENTITY);
-                        g.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], GROUND));
-                        (g, Arc::new(layer))
+                        dirty[block_of(c)] = true;
+                        Ground::new(&grids, size, c, origin)
                     }
                 });
             }
             state.ground = all;
+            blocks.resize_with(count, GroundBlock::default);
+            for (b, block) in blocks.iter_mut().enumerate().filter(|(b, _)| dirty[*b]) {
+                let (x0, z0) = (b % bw * BLOCK_CHUNKS, b / bw * BLOCK_CHUNKS);
+                let mut layer = Layer::new();
+                let (mut min, mut max) = (Vec3::MAX, Vec3::MIN);
+                for z in z0..(z0 + BLOCK_CHUNKS).min(ch) {
+                    for g in &state.ground[z * cw + x0..z * cw + (x0 + BLOCK_CHUNKS).min(cw)] {
+                        look.add(&mut layer, &g.tris, &names, Mat4::IDENTITY);
+                        g.edges.iter().for_each(|e| line(&mut layer.edges, e[0], e[1], GROUND));
+                        (min, max) = (min.min(g.min), max.max(g.max));
+                    }
+                }
+                *block = GroundBlock { layer: Arc::new(layer), min, max };
+            }
+            state.blocks = blocks;
         }
         state.ground_of = Some((grids, names, state.stamp.clone()));
         state.ground_size = size;
+        state.ground_origin = origin;
         self.maps.insert(id, state);
     }
 
@@ -729,7 +806,8 @@ impl Editor {
         if let Some(([x, z], _)) = self.look_at_cell.take_if(|c| c.1 == id)
             && let Some(v) = self.views.iter_mut().find(|v| v.0 == id)
         {
-            let (x, z) = (x as f32 * 2.0 + 1.0, z as f32 * 2.0 + 1.0);
+            let o = map::origin(&scene);
+            let (x, z) = (x as f32 * 2.0 + 1.0 - o.x, z as f32 * 2.0 + 1.0 - o.y);
             v.1.look_at(Vec3::new(x, map::ground(&scene, x, z), z));
             out.animating = true;
         }
@@ -740,18 +818,22 @@ impl Editor {
         for r in &mut out.views[first..] {
             r.floor = false;
             r.sky = sky;
-            r.layers = state.ground.iter().map(|g| g.1.clone()).collect();
-            r.layers.push(state.layer.clone());
-            r.layers.extend(actors.clone());
-            r.layers.extend(walk.clone());
             if let Some(s) = &stage {
                 Self::cine_overlay(&scene, s, r.kind, r.ortho.zoom, &mut r.overlay);
                 if let Some(eye) = s.eye {
                     r.free = eye;
                 }
             }
+            let far = self.draw_distance;
+            let seen = state.blocks.iter().filter(|b| in_view(r, b.min, b.max, far));
+            r.layers = seen.map(|b| b.layer.clone()).collect();
+            r.layers.push(state.layer.clone());
+            r.layers.extend(actors.clone());
+            r.layers.extend(walk.clone());
             if self.tool == Tool::Displacement {
-                for e in state.ground.iter().flat_map(|g| &g.0.steep) {
+                let seen: Vec<&Ground> =
+                    state.ground.iter().filter(|g| in_view(r, g.min, g.max, far)).collect();
+                for e in seen.into_iter().flat_map(|g| &g.steep) {
                     line(&mut r.overlay, e[0], e[1], STEEP);
                 }
             }
@@ -1484,5 +1566,47 @@ fn overlay(
         && let Some(p) = panes.iter().find(|p| p.slot == slot)
     {
         outline(out, kind, d.from, p.plane(), [1.0, 1.0, 0.4]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::geom::camera::{FOV_Y, Free, Ortho};
+
+    fn view(kind: Kind) -> Request {
+        Request {
+            slot: 0,
+            texture: 0,
+            pos: Vec2::ZERO,
+            kind,
+            size: Vec2::new(800.0, 600.0),
+            scale: 1.0,
+            // At the origin, 2 m up, looking north (-Z).
+            free: Free { pos: Vec3::Y * 2.0, yaw: 0.0, pitch: 0.0, fov: FOV_Y },
+            // 10 points a metre: 80 x 60 m around the origin.
+            ortho: Ortho { center: Vec3::ZERO, zoom: 10.0 },
+            grid: 1.0,
+            sky: [0.0; 3],
+            floor: false,
+            layers: Vec::new(),
+            overlay: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn a_view_draws_only_the_terrain_it_can_see() {
+        let block =
+            |x: f32, z: f32| (Vec3::new(x - 4.0, 0.0, z - 4.0), Vec3::new(x + 4.0, 1.0, z + 4.0));
+        let seen = |r: &Request, (a, b): (Vec3, Vec3), far: f32| in_view(r, a, b, far);
+        let camera = view(Kind::Camera);
+        assert!(seen(&camera, block(0.0, -50.0), 500.0), "ahead");
+        assert!(!seen(&camera, block(0.0, 50.0), 500.0), "behind");
+        assert!(!seen(&camera, block(0.0, -600.0), 500.0), "too far");
+        assert!(!seen(&camera, block(500.0, -50.0), 5000.0), "far to the side");
+        let top = view(Kind::Top);
+        assert!(seen(&top, block(30.0, 20.0), 1.0), "the 2D views ignore the distance");
+        assert!(!seen(&top, block(60.0, 0.0), 1.0), "out of the rectangle");
+        assert!(!seen(&top, (Vec3::MAX, Vec3::MIN), 1.0), "an empty chunk");
     }
 }

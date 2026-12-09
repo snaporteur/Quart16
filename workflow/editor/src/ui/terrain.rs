@@ -120,18 +120,19 @@ impl Editor {
                 Some(Work::Shape { stroke, last, since }) => {
                     *since += ui.io().delta_time;
                     if at.distance(*last) > brush.radius * SPACING || *since >= RATE {
-                        stroke.dab(&brush, at);
+                        stroke.dab(&brush, at + map::origin(s));
                         (*last, *since) = (at, 0.0);
                     }
                 }
                 Some(Work::Paint { grids, materials, changed }) => {
                     if let Some(what) = paint {
+                        let at = at + map::origin(s);
                         *changed |= terrain::paint(grids, materials, size, at, radius, &what);
                     }
                 }
                 Some(Work::Walk { grids, changed }) => {
                     let (r, v) = (self.traffic.radius, self.traffic.walk);
-                    *changed |= terrain::paint_walk(grids, size, at, r, v);
+                    *changed |= terrain::paint_walk(grids, size, at + map::origin(s), r, v);
                 }
                 None => {}
             }
@@ -165,7 +166,7 @@ impl Editor {
 
     /// Takes the material of a cell.
     fn lift(&mut self, s: &Scene, at: Vec2) {
-        let cell = terrain::cell_at(s.file.size, at);
+        let cell = terrain::cell_at(s.file.size, at + map::origin(s));
         let found = cell.and_then(|c| s.file.terrain.materials.get(s.grids.ground[c] as usize));
         if let Some(m) = found {
             self.material = m.clone();
@@ -205,8 +206,24 @@ impl Editor {
         ui.slider_config("##radius", 1.0, 32.0)
             .display_format("%.1f")
             .build(&mut self.brush.radius);
-        ui.text_disabled("Force (m)");
-        ui.slider_config("##force", 0.05, 2.0).display_format("%.2f").build(&mut self.brush.force);
+        if self.brush.mode == Mode::Height {
+            ui.text_disabled("Height, y (m)");
+            let mut h = self.brush.height;
+            if ui
+                .input_float("##height", &mut h)
+                .step(0.25)
+                .step_fast(1.0)
+                .display_format("%.2f")
+                .build()
+            {
+                // The terrain goes in 0.25 m steps, from 0 to 63.75 m.
+                self.brush.height = ((h / 0.25).round() * 0.25).clamp(0.0, 63.75);
+            }
+        } else {
+            ui.text_disabled("Force (m)");
+            let force = &mut self.brush.force;
+            ui.slider_config("##force", 0.05, 2.0).display_format("%.2f").build(force);
+        }
         w.end();
         ui.checkbox("Weld corners", &mut self.brush.weld);
         ui.text_disabled("Shift: raise / lower");

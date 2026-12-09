@@ -182,6 +182,10 @@ pub struct Editor {
     tiled: bool,
     /// Grid step, metres.
     grid: f32,
+    /// Metres per second of the free camera, in every document.
+    fly_speed: f32,
+    /// How far the camera views draw the terrain, metres.
+    draw_distance: f32,
     dock: Dock,
     settings_ui: project::SettingsState,
     material_draft: Option<material::Draft>,
@@ -253,7 +257,7 @@ impl Editor {
             placing: map::PROP_STATIC.into(),
             dragged: None,
             clip: Clip::default(),
-            brush: Brush { mode: Mode::Raise, radius: 6.0, force: 0.25, weld: true },
+            brush: Brush { mode: Mode::Raise, radius: 6.0, force: 0.25, weld: true, height: 2.0 },
             material: String::new(),
             no_draw: false,
             water: false,
@@ -267,6 +271,8 @@ impl Editor {
             zoom: 8.0,
             tiled: false,
             grid: 1.0,
+            fly_speed: views::FLY_SPEED,
+            draw_distance: views::DRAW_DISTANCE,
             dock: Dock::default(),
             settings_ui: project::SettingsState::default(),
             material_draft: None,

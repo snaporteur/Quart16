@@ -123,6 +123,9 @@ pub struct Ground {
     pub edges: Vec<[Vec3; 2]>,
     /// The outlines of the cells that are too steep to walk up.
     pub steep: Vec<[Vec3; 2]>,
+    /// The box around its triangles and lines: what the views cull and the mouse tests first.
+    pub min: Vec3,
+    pub max: Vec3,
 }
 
 /// The number of chunks of a map, along X and Z.
@@ -146,20 +149,32 @@ pub fn same_chunk(a: &TerrainGrids, b: &TerrainGrids, size: [usize; 2], chunk: u
 }
 
 impl Ground {
-    /// The corners of a cell, `nw ne sw se`, in the world.
-    pub fn cell(corners: [u8; 4], x: usize, z: usize) -> [Vec3; 4] {
+    /// The corners of a cell, `nw ne sw se`, in the world whose `(0, 0)` is at `origin`
+    /// metres from the grids' corner (`map::origin`).
+    pub fn cell(corners: [u8; 4], x: usize, z: usize, origin: Vec2) -> [Vec3; 4] {
         std::array::from_fn(|k| {
             let (u, v) = ((x + k % 2) as f32, (z + k / 2) as f32);
             let side = CELL_M as f32;
-            Vec3::new(u * side, f32::from(corners[k]) * STEP_M as f32, v * side)
+            let y = f32::from(corners[k]) * STEP_M as f32;
+            Vec3::new(u * side - origin.x, y, v * side - origin.y)
         })
     }
 
-    /// The terrain of a chunk.
-    pub fn new(g: &TerrainGrids, size: [usize; 2], chunk: usize) -> Self {
+    /// The terrain of a chunk, in the world whose `(0, 0)` is at `origin` (see [`Self::cell`]).
+    pub fn new(g: &TerrainGrids, size: [usize; 2], chunk: usize, origin: Vec2) -> Self {
         let [cw, _] = chunks(size);
         let (x, z) = (chunk % cw * CHUNK_CELLS, chunk / cw * CHUNK_CELLS);
-        Self::region(g, size, [x, z], [x + CHUNK_CELLS, z + CHUNK_CELLS])
+        let mut out = Self::region(g, size, [x, z], [x + CHUNK_CELLS, z + CHUNK_CELLS]);
+        if origin != Vec2::ZERO {
+            let d = Vec3::new(origin.x, 0.0, origin.y);
+            out.tris.iter_mut().for_each(|t| t.p = t.p.map(|p| p - d));
+            for e in out.edges.iter_mut().chain(out.steep.iter_mut()) {
+                *e = e.map(|p| p - d);
+            }
+        }
+        let points = out.tris.iter().flat_map(|t| t.p).chain(out.edges.iter().flatten().copied());
+        (out.min, out.max) = points.fold((Vec3::MAX, Vec3::MIN), |(a, b), p| (a.min(p), b.max(p)));
+        out
     }
 
     fn region(g: &TerrainGrids, [w, h]: [usize; 2], from: [usize; 2], to: [usize; 2]) -> Self {
@@ -262,6 +277,25 @@ mod tests {
         assert_eq!((low.min, low.max), (Vec3::new(-6.0, 0.0, -6.0), Vec3::new(6.0, 8.0, 6.0)));
         assert!(low.upright && !Model::new(&object("car")).upright);
         assert!(!Model::new(&object("door")).hidden.is_empty(), "its zone");
+    }
+
+    #[test]
+    fn the_ground_of_a_centred_scene_is_drawn_around_its_origin() {
+        let size = [16, 16];
+        let g = TerrainGrids {
+            ground: vec![0; 256],
+            corners: vec![[4; 4]; 256],
+            flags: vec![0; 256],
+            walk: vec![0; 256],
+        };
+        let at = |origin| {
+            let m = Ground::new(&g, size, 0, origin);
+            m.tris.iter().flat_map(|t| t.p).fold(Vec3::MAX, Vec3::min)
+        };
+        assert_eq!(at(Vec2::ZERO), Vec3::new(0.0, 1.0, 0.0));
+        assert_eq!(at(Vec2::new(16.0, 16.0)), Vec3::new(-16.0, 1.0, -16.0));
+        let corner = Ground::cell([0; 4], 0, 0, Vec2::new(16.0, 16.0))[0];
+        assert_eq!(corner, Vec3::new(-16.0, 0.0, -16.0));
     }
 
     #[test]

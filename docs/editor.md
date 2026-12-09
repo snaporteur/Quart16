@@ -124,7 +124,20 @@ the entity the message names, and selects that entity. "Copy all" copies them, a
 - **Views:** `camera` (free), `top`, `left`, `right`; a menu in each view also offers `front`.
   `left` and `right` show the same plane mirrored. `Space` on a view maximizes it.
 - **Navigation:** 2D views: wheel zooms, middle or right drag pans. Camera view: right drag looks,
-  movement keys fly. Keys are read by physical position, so AZERTY gets ZQSD.
+  movement keys fly. Keys are read by physical position, so AZERTY gets ZQSD. The button next to
+  the camera view's name gives its speed (12 m/s at first, 1 to 500, shared by every document);
+  the wheel moves it in proportion. The same menu says how far the camera view draws the terrain
+  (500 m at first, 50 to 2 000).
+- **Big maps:** the terrain is drawn in blocks of 4 x 4 chunks (`BLOCK_CHUNKS`, `ui/map.rs`), and
+  each view draws only the blocks it can see (`in_view`): in its rectangle, or in front of the
+  camera within the draw distance. The mouse meets the terrain chunk by chunk, nearest first
+  (`MapState::ground_hit`). The development build optimises the dependencies
+  (`[profile.dev.package."*"]` in `workflow/Cargo.toml`): wgpu is about ten times slower without.
+  On GVV's 624 x 416 map (dev Mac, screenshot mode): 3.9 ms a frame in the development build
+  (64 ms before), a terrain pick 15 us (2.9 ms before).
+- **Origin:** a scene whose "(0, 0) at the centre" property is checked (`origin` of
+  [formats §4](formats.md#4-scene-file)) is drawn around the world's origin; checking or unchecking
+  it moves its spawns and entities with the terrain, not its cutscenes.
 - **Grid:** 1/16 m to 16 m, `[` and `]`. Snapping on by default.
 - **Properties:** the "Edit Properties" button, double click or `Ctrl+Enter` (`Cmd+Enter` on macOS)
   opens the properties of the selection; with nothing selected, the document's. Both windows
@@ -204,7 +217,10 @@ editor-only grouping of this kind.
 ### 4.3 Terrain
 
 - **Displacement:** a brush with a radius shown in every view. Modes: raise, lower, smooth,
-  flatten. Steps of 0.25 m, heights 0 to 63.75 m, resolution one cell corner every 2 m.
+  flatten, and "Set height", which puts what the brush covers at the height typed in its field
+  (y in metres, 2 at first) at once, with a hard edge: weld off, the cells whose centre is inside
+  the radius and the one under the mouse (radius 1: that cell alone). Steps of 0.25 m, heights 0
+  to 63.75 m, resolution one cell corner every 2 m.
 - "Weld neighbouring corners" on gives smooth slopes; off makes kerbs and cliffs.
 - Cells steeper than 45° are highlighted: going up, they are walls.
 - It works in the top and camera views. A stroke is one step to undo; Shift swaps raise and lower;

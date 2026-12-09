@@ -81,7 +81,7 @@ impl Editor {
         let snapped = snap(at, self.grid);
         let t = &mut state.traffic;
         if p.pressed {
-            let found = traffic::pick(&s.traffic, at, grab);
+            let found = traffic::pick(&s.traffic, crate::doc::map::origin(s), at, grab);
             match (self.traffic.mode, found) {
                 (Mode::Edit, found) => {
                     t.chosen = found;
@@ -152,7 +152,7 @@ impl Editor {
         let st = &state.traffic;
         let at = |id: u16| {
             let n = t.node(id)?;
-            let mut p = traffic::point(n);
+            let mut p = traffic::point(crate::doc::map::origin(s), n);
             if let Some((_, _, m, Some(to))) = st.drag
                 && m == id
             {
@@ -189,7 +189,8 @@ impl Editor {
         let m = Mat4::from_translation(Vec3::Y * ABOVE);
         for (i, &v) in grids.walk.iter().enumerate().filter(|c| *c.1 != WALK_NONE) {
             let color = if v == WALK_CROSSING { CROSSING } else { PAVEMENT };
-            let c = Ground::cell(grids.corners[i], i % w, i / w).map(|p| m.transform_point3(p));
+            let c = Ground::cell(grids.corners[i], i % w, i / w, crate::doc::map::origin(s));
+            let c = c.map(|p| m.transform_point3(p));
             let [nw, ne, sw, se] = c;
             let vertex = |p: Vec3| Vertex { pos: p.to_array(), color, uv: [0.0; 2] };
             layer.faces(None).extend([nw, sw, se, nw, se, ne].map(vertex));

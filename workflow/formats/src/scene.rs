@@ -41,6 +41,9 @@ pub struct SceneFile {
     pub version: u32,
     /// `[width, depth]` in cells, each a multiple of 16.
     pub size: [usize; 2],
+    /// Where the positions of the scene's files are measured from (default: the corner).
+    #[serde(default, skip_serializing_if = "Origin::is_corner")]
+    pub origin: Origin,
     /// Compute the per-chunk potentially visible sets (default true).
     #[serde(default = "default_true")]
     pub pvs: bool,
@@ -69,6 +72,40 @@ impl SceneFile {
             .with_context(|| format!("invalid scene {}", path.display()))?;
         Ok(s)
     }
+
+    /// See [`Origin::offset`].
+    pub fn offset(&self) -> [f64; 2] {
+        self.origin.offset(self.size)
+    }
+}
+
+/// Where the positions written in the files of a scene (its spawns and entities, its
+/// loadgroups, its cutscenes) are measured from. The terrain grids always start at the
+/// north-west corner; the engine always measures from there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Origin {
+    /// The north-west corner of the map: positions go from 0 to the size.
+    #[default]
+    Corner,
+    /// The middle of the map: positions go from minus half the size to plus half.
+    Center,
+}
+
+impl Origin {
+    pub fn is_corner(&self) -> bool {
+        *self == Origin::Corner
+    }
+
+    /// Where the `(0, 0)` of the files is, measured from the north-west corner, `[x, z]` in
+    /// metres: what the compiler adds to a position of the files. A map of `size` cells is
+    /// `2 * size` metres, so the centre is `size` metres from the corner.
+    pub fn offset(self, size: [usize; 2]) -> [f64; 2] {
+        match self {
+            Origin::Corner => [0.0; 2],
+            Origin::Center => size.map(|n| n as f64 * crate::terrain::CELL_M / 2.0),
+        }
+    }
 }
 
 /// A scene as the compiler uses it: the scene file, its loadgroups and its terrain grids. The
@@ -76,6 +113,9 @@ impl SceneFile {
 #[derive(Debug, Clone)]
 pub struct Scene {
     pub size: [usize; 2],
+    /// Positions here are measured from the corner, whatever the file's origin: the loader
+    /// moved them by [`Origin::offset`].
+    pub origin: Origin,
     pub pvs: bool,
     pub environment: Environment,
     pub start: SceneStart,
@@ -387,6 +427,16 @@ impl<'a> PropValue<'a> {
 }
 
 /// The position of an entity that gives none: only one that is nowhere may.
+/// Adds `[x, z]` to a position written `[x, z]` or `[x, y, z]`.
+pub fn shift_xz(pos: &mut [f64], [x, z]: [f64; 2]) {
+    if let (Some(first), Some(last)) = (pos.first().copied(), pos.last().copied())
+        && pos.len() >= 2
+    {
+        let n = pos.len();
+        (pos[0], pos[n - 1]) = (first + x, last + z);
+    }
+}
+
 fn no_pos() -> [f64; 3] {
     [f64::NAN; 3]
 }
@@ -421,6 +471,7 @@ impl Scene {
         let f = SceneFile::read(path)?;
         let mut s = Self {
             size: f.size,
+            origin: f.origin,
             pvs: f.pvs,
             environment: f.environment,
             start: f.start,
@@ -434,6 +485,7 @@ impl Scene {
             traffic: Traffic::default(),
         };
         s.load_groups(path)?;
+        s.measure_from_corner();
         s.validate().with_context(|| format!("invalid scene {}", path.display()))?;
         let (instances, points) =
             std::mem::take(&mut s.instances).into_iter().partition(|i| !i.object.is_empty());
@@ -446,6 +498,17 @@ impl Scene {
             .check(s.size)
             .with_context(|| format!("invalid traffic {}", Traffic::path(&prefix).display()))?;
         Ok(s)
+    }
+
+    /// Moves the positions of the file to the corner of the map (see [`Origin`]).
+    fn measure_from_corner(&mut self) {
+        let [x, z] = self.origin.offset(self.size);
+        for s in self.spawns.values_mut() {
+            shift_xz(&mut s.pos, [x, z]);
+        }
+        for i in &mut self.instances {
+            (i.pos[0], i.pos[2]) = (i.pos[0] + x, i.pos[2] + z);
+        }
     }
 
     /// Adds the entities of the scene's loadgroup files, group after group.
@@ -582,5 +645,41 @@ mod tests {
             assert_eq!(format!("{back:?}"), format!("{i:?}"));
             assert_eq!(has_no_pos(&back.pos), pos.is_none());
         }
+    }
+
+    /// A scene measured from its centre is moved to its corner, what it was before not at all.
+    #[test]
+    fn a_centred_scene_is_measured_from_its_corner_once_loaded() {
+        assert_eq!(Origin::Center.offset([64, 32]), [64.0, 32.0]);
+        assert_eq!(Origin::Corner.offset([64, 32]), [0.0, 0.0]);
+        let mut f: SceneFile = serde_json::from_value(json!({
+            "format": SCENE_FORMAT, "version": SCENE_VERSION, "size": [64, 32],
+            "origin": "center", "terrain": { "materials": ["a"] },
+            "spawns": { "start": { "pos": [-10.0, 4.0] }, "high": { "pos": [1.0, 2.0, 3.0] } },
+            "entities": [{ "id": "box", "object": "box", "pos": [-64.0, 0.5, 31.0] }]
+        }))
+        .unwrap();
+        let mut s = Scene {
+            size: f.size,
+            origin: f.origin,
+            pvs: f.pvs,
+            environment: f.environment.clone(),
+            start: f.start.clone(),
+            camera: None,
+            terrain: f.terrain.clone(),
+            spawns: std::mem::take(&mut f.spawns),
+            instances: std::mem::take(&mut f.entities),
+            points: Vec::new(),
+            groups: Vec::new(),
+            grids: TerrainGrids::default(),
+            traffic: Traffic::default(),
+        };
+        s.measure_from_corner();
+        assert_eq!(s.spawns["start"].pos, [54.0, 36.0]);
+        assert_eq!(s.spawns["high"].pos, [65.0, 2.0, 35.0]);
+        assert_eq!(s.instances[0].pos, [0.0, 0.5, 63.0]);
+        // Written back, the default origin is left out.
+        let corner = SceneFile { origin: Origin::Corner, ..f };
+        assert!(!write::to_text(&corner).unwrap().contains("origin"));
     }
 }

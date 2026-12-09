@@ -4,4 +4,4 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-exec cargo run --manifest-path workflow/Cargo.toml -p quart16-editor 
+exec cargo run --manifest-path workflow/Cargo.toml -p quart16-editor --release
