@@ -75,8 +75,8 @@ header opens with a comment describing its module.
   `"format": "quart16.<kind>"` and the old `tinyengine.<kind>` is refused; the save key changed
   (`quart16 save <game>`), so older saves are refused; `desktop`, `strict`, `numworks-host` 35/35,
   278 Rust tests, clippy and fmt clean, test assets unchanged by the generator; NumWorks `.bss`
-  unchanged; the Casio add-in builds. The repository folder and the GitHub repository keep the
-  name `tinyengine` until the owner renames them.
+  unchanged; the Casio add-in builds. The GitHub repository is `snaporteur/Quart16`; the local
+  folder keeps the name `tinyengine` (the owner, 2026-12-09).
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).
