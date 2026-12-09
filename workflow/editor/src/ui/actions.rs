@@ -36,6 +36,12 @@ impl Editor {
         if self.dialog.is_some() {
             return;
         }
+        // A field being typed in takes Undo, Cut... itself: `app` gave it the keys.
+        if let Some(a) = keys.menu
+            && !(a.is_text_edit() && ui.io().want_text_input)
+        {
+            self.menu_action(a);
+        }
         if ui.io().want_text_input {
             // The other shortcuts are the field's. Saving takes what is being typed.
             match keys.shortcut {

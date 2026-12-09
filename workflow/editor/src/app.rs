@@ -29,6 +29,9 @@ enum Wake {
     Redraw,
     /// A file was chosen in the system's dialog.
     Picked(Pick, PathBuf),
+    /// An item was chosen in the system's menu bar.
+    #[cfg(target_os = "macos")]
+    Menu(muda::MenuId),
 }
 
 /// Opens the window and runs until it closes.
@@ -46,7 +49,23 @@ pub fn run(mut editor: Editor) -> Result<()> {
             let _ = p.send_event(Wake::Redraw);
         }
     }));
-    let mut app = App { editor, win: None, proxy, result: Ok(()) };
+    #[cfg(target_os = "macos")]
+    {
+        let menu = Mutex::new(proxy.clone());
+        muda::MenuEvent::set_event_handler(Some(move |e: muda::MenuEvent| {
+            if let Ok(p) = menu.lock() {
+                let _ = p.send_event(Wake::Menu(e.id));
+            }
+        }));
+    }
+    let mut app = App {
+        editor,
+        win: None,
+        proxy,
+        result: Ok(()),
+        #[cfg(target_os = "macos")]
+        menu: crate::menu_bar::NativeMenu::default(),
+    };
     event_loop.run_app(&mut app)?;
     app.result
 }
@@ -56,6 +75,9 @@ struct App {
     win: Option<Win>,
     proxy: EventLoopProxy<Wake>,
     result: Result<()>,
+    /// The system's menu bar, which shows the editor's menus.
+    #[cfg(target_os = "macos")]
+    menu: crate::menu_bar::NativeMenu,
 }
 
 struct Win {
@@ -209,6 +231,7 @@ impl Win {
             shortcut: None,
             run: false,
             run_game: false,
+            menu: None,
             look: [0.0; 2],
             ..self.keys
         };
@@ -224,10 +247,39 @@ impl Win {
 }
 
 impl App {
+    /// Brings the system's menu bar in step with the editor.
+    #[cfg(target_os = "macos")]
+    fn sync_menu(&mut self) {
+        self.menu.sync(self.editor.menu_model(), self.editor.menus_blocked());
+    }
+
     fn fail(&mut self, event_loop: &ActiveEventLoop, e: anyhow::Error) {
         self.result = Err(e);
         event_loop.exit();
     }
+}
+
+/// The system's menu bar catches Cmd+Z, Cmd+C... before the window sees them: gives them to
+/// ImGui, so that a text field being typed in still undoes, copies and pastes. A field takes
+/// them; elsewhere ImGui does nothing with them and [`Keys::menu`] does the editor's action.
+#[cfg(target_os = "macos")]
+fn text_edit_keys(io: &mut imgui::Io, action: crate::ui::MenuAction, command: bool, shift: bool) {
+    use crate::ui::MenuAction as A;
+    use imgui::Key;
+    let (key, with_shift) = match action {
+        A::Undo => (Key::Z, false),
+        A::Redo => (Key::Z, true),
+        A::Cut => (Key::X, false),
+        A::Copy => (Key::C, false),
+        A::Paste => (Key::V, false),
+        _ => return,
+    };
+    io.add_key_event(Key::ModSuper, true);
+    io.add_key_event(Key::ModShift, with_shift);
+    io.add_key_event(key, true);
+    io.add_key_event(key, false);
+    io.add_key_event(Key::ModShift, shift);
+    io.add_key_event(Key::ModSuper, command);
 }
 
 /// Shows the system's dialog without blocking; the answer comes as an event.
@@ -261,7 +313,12 @@ impl ApplicationHandler<Wake> for App {
         if self.win.is_none() {
             match Win::new(event_loop, self.editor.layout()) {
                 Ok(w) => self.win = Some(w),
-                Err(e) => self.fail(event_loop, e),
+                Err(e) => return self.fail(event_loop, e),
+            }
+            #[cfg(target_os = "macos")]
+            {
+                self.editor.set_native_menu(true);
+                self.sync_menu();
             }
         }
     }
@@ -281,6 +338,8 @@ impl ApplicationHandler<Wake> for App {
                     if let Some(p) = asked.pick {
                         pick(p, &win.window, self.proxy.clone());
                     }
+                    #[cfg(target_os = "macos")]
+                    self.sync_menu();
                 }
                 Err(e) => self.fail(event_loop, e),
             }
@@ -326,8 +385,18 @@ impl ApplicationHandler<Wake> for App {
     }
 
     fn user_event(&mut self, _: &ActiveEventLoop, event: Wake) {
-        if let Wake::Picked(pick, path) = event {
-            self.editor.picked(pick, &path);
+        match event {
+            Wake::Redraw => {}
+            Wake::Picked(pick, path) => self.editor.picked(pick, &path),
+            #[cfg(target_os = "macos")]
+            Wake::Menu(id) => {
+                if let (Some(action), Some(win)) = (self.menu.action(&id), &mut self.win) {
+                    if action.is_text_edit() {
+                        text_edit_keys(win.ctx.io_mut(), action, win.command, win.shift);
+                    }
+                    win.keys.menu = Some(action);
+                }
+            }
         }
         if let Some(win) = &mut self.win {
             win.pending = FRAMES_PER_EVENT;

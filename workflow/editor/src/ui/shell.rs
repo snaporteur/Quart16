@@ -1,16 +1,13 @@
-//! The frame of the window: the menu bar, the dock space with the documents and the windows
+//! The frame of the window: the menu bar (its menus are in `menu`), the dock space with the documents and the windows
 //! around them, the status bar.
 
 use imgui::{Condition, StyleVar, Ui, WindowFlags, WindowFocusedFlags};
 
-use super::dialogs::Dialog;
 use super::map::Tool;
-use super::properties::MapForm;
 use super::sidebar::TOOLS_W;
 use super::views::Views;
 use super::{Editor, Input, Output, Pick, docking};
 use crate::doc::Kind;
-use crate::geom::grid;
 use crate::view::SLOTS;
 
 const STATUS_H: f32 = 24.0;
@@ -59,7 +56,7 @@ impl Panel {
         format!("{NOTE}{}\n", hidden.map(Panel::label).collect::<Vec<_>>().join(","))
     }
 
-    fn label(self) -> &'static str {
+    pub(super) fn label(self) -> &'static str {
         match self {
             Panel::Tool => "Tool",
             Panel::Place => "Class to place",
@@ -77,7 +74,7 @@ impl Panel {
 impl Editor {
     /// The windows on the side depend on the document: the maps have their own, and the tool's
     /// settings are there for objects, and for the tools of maps that have some.
-    fn panel_fits(&self, p: Panel) -> bool {
+    pub(super) fn panel_fits(&self, p: Panel) -> bool {
         let kind = self.active.and_then(|id| self.docs.get(id)).map(|d| d.kind);
         match p {
             Panel::Animation => kind == Some(Kind::Object),
@@ -94,17 +91,14 @@ impl Editor {
     }
 }
 
-/// The name of a shortcut on this system.
-fn shortcut(key: &str) -> String {
-    format!("{}+{key}", if cfg!(target_os = "macos") { "Cmd" } else { "Ctrl" })
-}
-
 impl Editor {
     pub(super) fn shell(&mut self, ui: &Ui, input: Input, out: &mut Output) {
         let mut top = 0.0;
         if let Some(_bar) = ui.begin_main_menu_bar() {
             top = ui.window_size()[1];
-            self.menus(ui);
+            if !self.native_menu {
+                self.imgui_menus(ui);
+            }
             self.run_buttons(ui);
         }
         let [w, h] = ui.io().display_size;
@@ -280,8 +274,9 @@ impl Editor {
         let labels = ["Run game", "Build map", "Run map", "Stop"];
         let pad = 2.0 * ui.clone_style().frame_padding[0];
         let width: f32 = labels.iter().map(|l| ui.calc_text_size(l)[0] + pad + 6.0).sum();
+        // Alone in the bar when the system shows the menus: on the left, as in a toolbar.
         let x = ui.window_size()[0] - width - 10.0;
-        if x > ui.cursor_pos()[0] {
+        if !self.native_menu && x > ui.cursor_pos()[0] {
             ui.set_cursor_pos([x, ui.cursor_pos()[1]]);
         }
         let busy = self.runner.running();
@@ -302,145 +297,6 @@ impl Editor {
                 (true, _) => self.runner.stop(),
                 _ => {}
             }
-        }
-    }
-
-    fn menus(&mut self, ui: &Ui) {
-        if let Some(_m) = ui.begin_menu("File") {
-            if ui.menu_item("New project...") {
-                self.ask_new_project();
-            }
-            if ui.menu_item_config("Open project...").shortcut(shortcut("O")).build() {
-                self.ask_project();
-            }
-            if let Some(_r) =
-                ui.begin_menu_with_enabled("Recent projects", !self.settings.recent.is_empty())
-            {
-                for p in self.settings.recent.clone() {
-                    if ui.menu_item(p.display().to_string()) {
-                        self.open_recent(p);
-                    }
-                }
-            }
-            ui.separator();
-            let active = self.active.and_then(|id| self.docs.get(id));
-            let dirty = active.is_some_and(|d| d.history.dirty());
-            let open = active.is_some();
-            if ui.menu_item_config("Save").shortcut(shortcut("S")).enabled(dirty).build() {
-                self.save_active();
-            }
-            let any = self.docs.dirty().next().is_some();
-            let all = ui.menu_item_config("Save all").shortcut(shortcut("Shift+S"));
-            if all.enabled(any).build() {
-                self.save_all();
-            }
-            let close = ui.menu_item_config("Close tab").shortcut(shortcut("W"));
-            if close.enabled(open).build()
-                && let Some(id) = self.active
-            {
-                self.request_close(id);
-            }
-            ui.separator();
-            if ui.menu_item_config("Quit").shortcut(shortcut("Q")).build() {
-                self.request_quit();
-            }
-        }
-        if let Some(_m) = ui.begin_menu("Edit") {
-            let h = self.active.and_then(|id| self.docs.get(id)).map(|d| &d.history);
-            let (undo, redo) = (h.is_some_and(|h| h.can_undo()), h.is_some_and(|h| h.can_redo()));
-            if ui.menu_item_config("Undo").shortcut(shortcut("Z")).enabled(undo).build() {
-                self.undo();
-            }
-            if ui.menu_item_config("Redo").shortcut(shortcut("Shift+Z")).enabled(redo).build() {
-                self.redo();
-            }
-            ui.separator();
-            let has_views = |e: &Self, id| e.docs.get(id).is_some_and(|d| d.kind.has_views());
-            let views = self.active.filter(|&id| has_views(self, id) || self.is_panel(id));
-            for (label, key, f) in [
-                ("Cut", "X", Self::cut as fn(&mut Self, usize)),
-                ("Copy", "C", Self::copy),
-                ("Paste", "V", Self::paste),
-            ] {
-                let item = ui.menu_item_config(label).shortcut(shortcut(key));
-                if item.enabled(views.is_some()).build()
-                    && let Some(id) = views
-                {
-                    f(self, id);
-                }
-            }
-            ui.separator();
-            let settings = ui.menu_item_config("Project Settings");
-            if settings.enabled(self.project.is_some()).build() {
-                self.open_settings();
-            }
-        }
-        if let Some(_m) = ui.begin_menu("Map") {
-            let scene = self.active.filter(|&id| self.scene(id).is_some());
-            let free = scene.is_some() && !self.runner.running();
-            let any = self.project.is_some() && !self.runner.running();
-            if ui.menu_item_config("Run game").shortcut("F5").enabled(any).build() {
-                self.run_game();
-            }
-            if ui.menu_item_config("Build map").enabled(free).build() {
-                self.run_map(false);
-            }
-            if ui.menu_item_config("Run map").shortcut("F9").enabled(free).build() {
-                self.run_map(true);
-            }
-            if ui.menu_item_config("Run map from the camera").enabled(free).build() {
-                self.run_camera();
-            }
-            if ui.menu_item_config("Stop").enabled(self.runner.running()).build() {
-                self.runner.stop();
-            }
-            ui.separator();
-            let properties = ui.menu_item_config("Properties").shortcut(shortcut("Enter"));
-            if properties.enabled(self.active.is_some()).build() {
-                self.properties();
-            }
-            let map = ui.menu_item_config("Map properties").enabled(scene.is_some());
-            if map.build()
-                && let Some((id, s)) = scene.and_then(|id| Some((id, self.scene(id)?)))
-            {
-                self.dialog = Some(Dialog::Map(Box::new(MapForm::new(id, &s))));
-            }
-            let group = ui.menu_item_config("Group blocks").shortcut(shortcut("G"));
-            if group.enabled(scene.is_some()).build()
-                && let Some(id) = scene
-            {
-                self.group_blocks(id);
-            }
-            ui.separator();
-            if ui.menu_item_config("Finer grid").shortcut("[").build() {
-                self.grid = grid::finer(self.grid);
-            }
-            if ui.menu_item_config("Coarser grid").shortcut("]").build() {
-                self.grid = grid::coarser(self.grid);
-            }
-        }
-        if let Some(_m) = ui.begin_menu("Window") {
-            for p in Panel::ALL {
-                let shown = self.shown_panels[p as usize];
-                let fits = self.panel_fits(p);
-                if ui.menu_item_config(p.label()).selected(shown).enabled(fits).build() {
-                    self.shown_panels[p as usize] = !shown;
-                    if !shown {
-                        self.front = Some(p);
-                    }
-                }
-            }
-            ui.separator();
-            if ui.menu_item("Reset the layout") {
-                self.reset_layout = true;
-                self.front = Some(Panel::Content);
-                self.shown_panels = Panel::shown(None);
-            }
-        }
-        if let Some(_m) = ui.begin_menu("Tools")
-            && ui.menu_item_config("Check project").enabled(self.project.is_some()).build()
-        {
-            self.check();
         }
     }
 

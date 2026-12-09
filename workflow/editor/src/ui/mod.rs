@@ -10,6 +10,7 @@ mod docking;
 mod gamestate;
 mod map;
 mod material;
+mod menu;
 mod object;
 mod object_forms;
 mod object_panel;
@@ -46,6 +47,9 @@ use dock::Dock;
 use shell::Panel;
 use views::Views;
 
+pub use menu::Action as MenuAction;
+#[cfg(target_os = "macos")]
+pub use menu::{Entry as MenuEntry, Menu, Shortcut};
 pub use style::apply as apply_style;
 
 /// The keys read by their place on the keyboard, so that AZERTY flies with ZQSD.
@@ -69,6 +73,8 @@ pub struct Keys {
     pub run_game: bool,
     /// The key pressed with Ctrl (Cmd on macOS), by its character, and whether Shift is held.
     pub shortcut: Option<(char, bool)>,
+    /// An item chosen in the system's menu bar (macOS), done at the next frame.
+    pub menu: Option<MenuAction>,
 }
 
 /// A file to choose with the system's dialog.
@@ -208,6 +214,8 @@ pub struct Editor {
     wake: Wake,
     pick: Option<Pick>,
     quit: bool,
+    /// The system's menu bar shows the menus ([`Editor::set_native_menu`]).
+    native_menu: bool,
 }
 
 impl Editor {
@@ -283,6 +291,7 @@ impl Editor {
             wake: Arc::new(|| ()),
             pick: None,
             quit: false,
+            native_menu: false,
         }
     }
 
@@ -556,6 +565,36 @@ mod tests {
         assert_eq!(id, 1);
         d.editor.close(id);
         assert_eq!(d.settle().views[1].kind, Kind::Front);
+    }
+
+    #[test]
+    fn an_item_chosen_in_the_system_menu_bar_acts_at_the_next_frame() {
+        let mut d = Driver::new(&["project.json"]);
+        d.settle();
+        d.open(AssetKind::Texture, "road");
+        let other = d.dir.join("other.png");
+        image::RgbaImage::from_pixel(64, 16, image::Rgba([9, 8, 7, 255])).save(&other).unwrap();
+        let id = d.active().id;
+        d.editor.picked(Pick::ReplaceTexture(id), &other);
+        d.settle();
+        let undo = |e: &Editor| {
+            e.menu_model().iter().flat_map(|m| m.entries.clone()).find_map(|e| match e {
+                menu::Entry::Item(i) if i.action == MenuAction::Undo => Some(i.enabled),
+                _ => None,
+            })
+        };
+        assert_eq!(undo(&d.editor), Some(true));
+        d.keys.menu = Some(MenuAction::Undo);
+        d.frame();
+        d.keys.menu = None;
+        assert!(!d.active().history.dirty());
+        assert_eq!(undo(&d.editor), Some(false));
+        // The Window menu shows and hides the windows around the documents.
+        let shown = d.editor.shown_panels[Panel::Console as usize];
+        d.keys.menu = Some(MenuAction::Panel(Panel::Console));
+        d.frame();
+        d.keys.menu = None;
+        assert_eq!(d.editor.shown_panels[Panel::Console as usize], !shown);
     }
 
     #[test]

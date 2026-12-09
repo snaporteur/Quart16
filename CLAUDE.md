@@ -80,6 +80,11 @@ header opens with a comment describing its module.
 - **Verified 2026-12-09 (the game is always given):** CMake builds only `E_GAME_PROJECT`, which
   is required (no game guessed from `projects/` or the tests); the scripts take it from the
   environment, `run_game.sh` alone defaults to TinyCity; `desktop`, `strict`, `numworks-host` 35/35.
+- **Verified 2026-12-09 (the macOS menu bar):** on macOS the editor's menus are in the system's
+  menu bar (`muda`, a macOS-only dependency; `editor/src/menu_bar.rs`), the window keeps a bar
+  with the Run buttons; other systems unchanged (the same menus, now drawn from
+  `ui/menu.rs`); 131 editor tests, clippy and fmt clean; the editor starts. Not tried by hand
+  (the menus, the shortcuts, Cmd+C/V in text fields); not compiled for Windows or Linux.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).

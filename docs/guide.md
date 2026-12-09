@@ -267,7 +267,9 @@ The editor (`workflow/editor/src/`, [editor.md](editor.md)):
 | `view/` | the `wgpu` renderer of the views |
 | `ui/mod.rs` | `Editor`, the state of the program; the tests that simulate the mouse and the keys |
 | `ui/actions.rs`, `ui/dialogs.rs` | what menus, shortcuts and dialogs do; the dialogs |
-| `ui/shell.rs`, `ui/docking.rs` | menus, windows of the documents and around them (`Panel`), status bar; where they dock at first |
+| `ui/menu.rs` | **the menus** as data (`Editor::menu_model`): items, shortcuts, what each does (`menu_action`) |
+| `menu_bar.rs` | the system's menu bar on macOS, built from `menu_model`; `app.rs` gives it the events and hands Cmd+C… back to text fields |
+| `ui/shell.rs`, `ui/docking.rs` | the menu bar in the window (Run buttons), windows of the documents and around them (`Panel`), status bar; where they dock at first |
 | `ui/views.rs`, `ui/style.rs` | the four views; colours and spacing |
 | `ui/map.rs`, `ui/sidebar.rs` | what the views show of a scene, the selection, **the tools**; tool bar, class to place, LoadGroups |
 | `doc/cutscene.rs`, `ui/cinematic.rs` | cutscenes: tracks, sampling, **what the compiler refuses**; the Cinematic window and what the views show |

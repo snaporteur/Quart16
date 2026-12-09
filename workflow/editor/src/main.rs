@@ -7,12 +7,15 @@
 //! - [`ui`]: the ImGui interface.
 //! - [`gfx`]: the device and one frame of the whole interface, in a window or not.
 //! - [`app`]: the window and its events.
+//! - `menu_bar`: the system's menu bar, on macOS only.
 
 mod app;
 mod check;
 mod doc;
 mod geom;
 mod gfx;
+#[cfg(target_os = "macos")]
+mod menu_bar;
 mod settings;
 mod ui;
 mod view;

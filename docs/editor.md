@@ -62,6 +62,15 @@ dragging its title or its tab:
 - The windows on the side depend on the document in use: "Class to place" and "LoadGroups" for a
   scene, "Tool" for an object or a panel. "Tool" also shows for a scene with the tools that have settings
   (block, texture, clipping, vertex, displacement). A hidden window keeps its place.
+- **The menu bar on macOS** is the system's (`menu_bar.rs`): the editor's menus join an
+  application menu "Quart16" (About, Services, Hide, Quit), and the window keeps a thin bar with
+  only the Run game, Build map, Run map and Stop buttons, on the left. Other systems keep the
+  menu bar drawn in the window. Both show the same model (`ui/menu.rs`: `Editor::menu_model`,
+  `Action`, `Editor::menu_action`). The system catches the Cmd shortcuts of enabled items and F5,
+  F9: Cmd+Z, Cmd+Shift+Z, Cmd+X, Cmd+C and Cmd+V are given back to a text field being typed in,
+  which takes them. `[`, `]` and Cmd+Enter stay with the window (a key alone would no longer reach
+  the text fields; the system's Enter is the keypad's), so the bar shows no keys for them. While a
+  dialog waits for an answer, every item is disabled.
 - The layout is saved beside the list of recent projects (`layout.ini`). The **Window** menu shows
   or hides each window, and resets the layout.
 - The **properties** are windows too: work goes on next to them. The one "Edit Properties" opens
@@ -416,6 +425,7 @@ compile it. `-DE_CARGO_FLAGS="--locked --offline"` must keep working.
 | `tools/` | one file per tool: input to edits | no |
 | `ui/` | ImGui windows: shell, browser, dialogs, timeline, gamestate forms | yes |
 | `app` | window, events, frame loop | yes |
+| `menu_bar` | the system's menu bar, macOS only | no |
 
 Everything that changes data goes through `doc/`, so it can be tested without a window.
 
