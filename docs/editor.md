@@ -79,7 +79,7 @@ dragging its title or its tab:
   changes, deletion, a name, an error) stays a dialog over everything.
 - The keys of the views do nothing while Content, Problems, Console or the properties have the focus.
 - Opening a project means opening its `project.json`. **File > New project** makes one in an empty
-  folder of the engine's: a flat scene, a player, the font, the texts and the classes the C code
+  folder of the engine's (hidden entries such as `.git` do not count): a flat scene, a player, the font, the texts and the classes the C code
   needs. It is played with the C code of the repository.
 
 | Document | Tool bar | Document area | Windows around | Extra window |

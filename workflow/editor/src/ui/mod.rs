@@ -2892,6 +2892,9 @@ mod tests {
         let _d = Driver::new(&["project.json"]);
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("game");
+        // A git repository made first is still an empty folder.
+        std::fs::create_dir_all(dir.join(".git")).unwrap();
+        std::fs::write(dir.join(".gitignore"), "build/\n").unwrap();
         let path = crate::doc::files::new_project(&dir).unwrap();
         let c = quart16_compiler::compile::compile(&dir).unwrap();
         assert_eq!((c.game.start().name.as_str(), c.game.prefabs.len()), ("main", 1));

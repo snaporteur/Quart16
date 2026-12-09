@@ -394,6 +394,8 @@ const HUD: &str = include_str!("../../../../tests/assets/ui/hud.ui.json");
 const TEMPLATE: &str = include_str!("../../../../tests/assets/project.json");
 
 /// Makes a project in an empty folder: a flat scene, a player, and what the C code needs.
+/// Hidden entries do not count (`.git`, `.gitignore`, `.DS_Store`): a game is often a git
+/// repository of its own, made before its project, and the project writes no hidden file.
 /// Returns its file.
 pub fn new_project(dir: &Path) -> Result<PathBuf> {
     if assets_of(&dir.join("x")).is_some() {
@@ -402,8 +404,8 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
     std::fs::create_dir_all(dir).with_context(|| format!("cannot create {}", dir.display()))?;
     for e in std::fs::read_dir(dir)? {
         let name = e?.file_name();
-        if name != ".DS_Store" {
-            bail!("{} is not empty", dir.display());
+        if !name.to_string_lossy().starts_with('.') {
+            bail!("{} is not empty ({})", dir.display(), name.to_string_lossy());
         }
     }
     let mut file: ProjectFile = serde_json::from_str(TEMPLATE)?;
