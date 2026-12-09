@@ -13,12 +13,12 @@ folder is ignored (see `.gitignore`): each game is its own git repository, clone
   cargo run --manifest-path workflow/Cargo.toml -p quart16-editor
   ```
 
-- **Build it:** the build takes the first `projects/<game>/project.json` in alphabetical order,
-  or the one given by `E_GAME_PROJECT`:
+- **Build it:** the build makes only the game given by `E_GAME_PROJECT` (required; nothing
+  is guessed from this folder):
 
   ```bash
   cmake --preset desktop -DE_GAME_PROJECT=projects/<game>/project.json
   ```
 
   The programs take the `name` of the project file (`build/desktop/<name>`, `<name>.nwa`,
-  `<name>.g3a`). With no game here, the build uses the tests' project, `tests/assets/`.
+  `<name>.g3a`). The build keeps the game in its cache until another is given.

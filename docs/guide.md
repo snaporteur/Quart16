@@ -19,6 +19,7 @@ recompiles changed assets.
 | Change the fog (start, end, colour, off) | `environment.fog` in `projects/TinyCity/scenes/city.scene.json` | rebuild |
 | Change the sky colour | `environment.sky` in the scene file | rebuild |
 | Change the sun or the ambient light of a scene | `environment.sun` of the scene (Map properties) | rebuild |
+| Choose which game is built | `-DE_GAME_PROJECT=projects/<game>/project.json` when configuring (required, nothing guessed; `CMakeLists.txt`); the scripts take it from the environment, `run_game.sh` defaults to TinyCity ([build](build.md#presets)) | reconfigure, rebuild |
 | Rename the game, its programs and its calculator app | `name` in `projects/TinyCity/project.json`; read by `CMakeLists.txt` (`E_GAME_NAME`) | reconfigure, rebuild |
 | Change a shortcut script (play, editor, tests, NumWorks, Casio) | `run_*.sh`, `build_*.sh` at the root ([build](build.md#shortcut-scripts)) | — |
 | Change which object is the player, a weapon, a corpse… | `objects` in `projects/TinyCity/project.json` (Project Settings > Objects); a new role: `objects` in `classes.json`, then `DATA_OBJECT_<ROLE>` in `g_defs.c` | rebuild |

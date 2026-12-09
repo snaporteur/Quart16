@@ -46,9 +46,8 @@
 #   E_TARGET             desktop, numworks or casio: defines E_TARGET_*. The
 #                        default follows the toolchain (else desktop). numworks
 #                        without a cross toolchain is the host build.
-#   E_GAME_PROJECT       asset project of the game (default: the first
-#                        projects/<game>/project.json, else tests/assets/project.json);
-#                        its "name" names the programs built (<name> below)
+#   E_GAME_PROJECT       asset project of the game, required (no default: configuring
+#                        without it fails); its "name" names the programs built (<name> below)
 #   E_GAME_START         where it starts instead (scene, scene:spawn, scene@x,z,yaw)
 #   E_GAME_SCENES        its scenes instead of the project's, separated by commas
 #   E_FAR_VIEW           the 52 m view: OFF (not compiled), ON (off at start, the
@@ -155,28 +154,22 @@ add_subdirectory(workflow)
 
 # The datasets are declared here, apart from the directories that compile them
 # (see e_add_assets).
-# The game: E_GAME_PROJECT, else the first projects/<game>/project.json, else the
-# tests' project (projects/ holds only TinyCity, the example, until games are added).
+# The game: E_GAME_PROJECT, and nothing else. No project is ever guessed (from
+# projects/ or the tests), so that which game is built is never ambiguous.
 set(E_GAME_PROJECT "" CACHE STRING
-    "Asset project file of the game (relative paths: from the repository root); empty: the first of projects/")
-if(E_GAME_PROJECT)
-    set(game_project_path "${E_GAME_PROJECT}")
-else()
-    file(GLOB game_projects RELATIVE "${PROJECT_SOURCE_DIR}" CONFIGURE_DEPENDS
-        "${PROJECT_SOURCE_DIR}/projects/*/project.json")
-    list(SORT game_projects)
-    if(game_projects)
-        list(GET game_projects 0 game_project_path)
-    else()
-        set(game_project_path "tests/assets/project.json")
-        message(WARNING "no game in projects/: building the tests' project "
-                        "(make one with the editor, or set E_GAME_PROJECT)")
-    endif()
+    "Asset project file of the game (relative paths: from the repository root); required")
+if(NOT E_GAME_PROJECT)
+    message(FATAL_ERROR "no game: configure with -DE_GAME_PROJECT=projects/<game>/project.json "
+                        "(e.g. cmake --preset desktop -DE_GAME_PROJECT=projects/TinyCity/project.json)")
 endif()
+set(game_project_path "${E_GAME_PROJECT}")
 set(E_GENERATED_DIR "${PROJECT_BINARY_DIR}/generated")
 
 get_filename_component(game_project "${game_project_path}" ABSOLUTE
     BASE_DIR "${PROJECT_SOURCE_DIR}")
+if(NOT EXISTS "${game_project}")
+    message(FATAL_ERROR "E_GAME_PROJECT: ${game_project} does not exist")
+endif()
 # The game's name, from the "name" of its project file: the name of every
 # program built (desktop executable, .nwa/.bin/.elf, .g3a) and of the app on
 # the calculators. Without one, "quart16".

@@ -77,6 +77,9 @@ header opens with a comment describing its module.
   278 Rust tests, clippy and fmt clean, test assets unchanged by the generator; NumWorks `.bss`
   unchanged; the Casio add-in builds. The GitHub repository is `snaporteur/Quart16`; the local
   folder keeps the name `tinyengine` (the owner, 2026-12-09).
+- **Verified 2026-12-09 (the game is always given):** CMake builds only `E_GAME_PROJECT`, which
+  is required (no game guessed from `projects/` or the tests); the scripts take it from the
+  environment, `run_game.sh` alone defaults to TinyCity; `desktop`, `strict`, `numworks-host` 35/35.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).
@@ -143,8 +146,8 @@ docs/           Documentation; docs/bench/ Casio reports
   Do not author a game's content unless the owner asks for it.
 - **Games live in `projects/`** (the owner, 2026-12-02): one folder per game. TinyCity is the
   example shipped with the engine and tracked here; any other game is its own git repository,
-  ignored by this repository. The build takes `E_GAME_PROJECT`, else the first
-  `projects/<game>/project.json`, else `tests/assets/project.json`.
+  ignored by this repository. The build takes only `E_GAME_PROJECT`, which is required: no
+  game is ever guessed from `projects/` or the tests (the owner, 2026-12-09).
 - **Generic features belong in the engine** (the owner, 2026-11-28): what another game would
   reuse goes in `src/engine/` behind an `e_` API, driven by data or `const` structs where
   possible; `src/game/` holds this demo game's policy (weapons stay in the game). Moving
@@ -229,6 +232,7 @@ docs/           Documentation; docs/bench/ Casio reports
 Update this section and [docs/build.md](docs/build.md) when the build changes.
 
 ```bash
+cmake --preset desktop -DE_GAME_PROJECT=projects/TinyCity/project.json   # required the first time
 cmake --preset desktop && cmake --build --preset desktop && ctest --preset desktop
 ./build/desktop/TinyCity                        # [--frames 60 --screenshot out.png] [--save PATH]
 cmake --preset strict && cmake --build --preset strict && ctest --preset strict

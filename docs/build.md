@@ -30,12 +30,20 @@ preset, whose link fails without it. The host tests define `_POSIX_C_SOURCE` the
 ## Presets
 
 ```bash
-cmake --preset <name>                    # configure, into build/<name>/
+cmake --preset <name> -DE_GAME_PROJECT=projects/<game>/project.json   # configure, into build/<name>/
 cmake --build --preset <name>            # build
 ctest --preset <name>                    # test (desktop, desktop-debug, strict, numworks-host)
 cmake --list-presets                     # configure presets
 cmake --list-presets=build               # build presets, including the extra targets
 ```
+
+**The game is always given:** every preset needs `E_GAME_PROJECT` the first time it is
+configured, and configuring without it fails. Nothing is guessed (neither the games of
+`projects/` nor the tests' project), so which game a build makes is never ambiguous. The build
+keeps it in its cache: a later `cmake --preset <name>` without it keeps the same game, and
+`-DE_GAME_PROJECT=...` again switches games. The commands below leave it out for brevity. A
+personal default goes in `CMakeUserPresets.json` (ignored by git), in a preset that inherits a
+shared one and sets `E_GAME_PROJECT`.
 
 | Configure preset | Builds | Main outputs in `build/<preset>/` |
 |---|---|---|
@@ -62,20 +70,24 @@ Ninja.
 ## Shortcut scripts
 
 Scripts at the repository root wrap the commands below for daily use. Each configures its preset
-the first time (when `build/<preset>/CMakeCache.txt` is missing), then builds.
+the first time (when `build/<preset>/CMakeCache.txt` is missing) or when `E_GAME_PROJECT` is set
+in the environment, then builds. The first time, `E_GAME_PROJECT` is required
+(`E_GAME_PROJECT=projects/<game>/project.json ./build_numworks.sh`), except for `run_game.sh`,
+the one script with a default: it configures TinyCity, the example, to show the engine at once
+(it passes it to CMake explicitly; CMake never picks a game).
 
 | Script | Does |
 |---|---|
-| `./run_game.sh [args]` | builds `desktop`, plays the game; arguments go to it (`--frames`, `--screenshot`, `--save`) |
-| `./run_editor.sh [project.json]` | opens the editor (default: the first `projects/<game>/project.json`) |
+| `./run_game.sh [args]` | builds `desktop`, plays the game of the build's cache (TinyCity the first time); arguments go to it (`--frames`, `--screenshot`, `--save`) |
+| `./run_editor.sh` | opens the editor (File > Open project) |
 | `./run_tests.sh [preset]` | builds and runs `ctest` (default `desktop`), then the Rust tests |
 | `./build_numworks.sh` | builds the `.nwa` and `.bin`, prints the RAM use (`numworks-size`) |
 | `./run_numworks_install.sh` | builds and installs over USB (**replaces the external apps**) |
 | `./run_numworks_emu.sh [shots]` | the N0120 emulator in a window; `shots`: the scripted run |
 | `./build_casio.sh [bench]` | the `.g3a` (`bench`: `TinyBench.g3a`) |
 
-`E_GAME_PROJECT=projects/<game>/project.json` before `run_game.sh` reconfigures for that game;
-`run_editor.sh` takes it too. Change a script with the commands it wraps.
+`E_GAME_PROJECT=projects/<game>/project.json` before a script reconfigures its preset for that
+game. Change a script with the commands it wraps.
 
 ## Desktop
 
@@ -234,7 +246,7 @@ The output is `data.c` and `data.h` in `build/<preset>/generated/`:
 
 | Directory | Project | Used by |
 |---|---|---|
-| `generated/game/` | `E_GAME_PROJECT` (default: the first `projects/<game>/project.json`, else `tests/assets/project.json`) | the game |
+| `generated/game/` | `E_GAME_PROJECT` (required, no default) | the game |
 | `generated/city/` | `tests/assets/project.json` | tests and benchmarks |
 | `generated/small/` | `tests/assets/project.json` from its scene `test` | tests |
 | `generated/bends/` | the same from `bends`, roads of any angle | tests |
@@ -271,7 +283,7 @@ build: [workflow/test_assets_gen](../workflow/test_assets_gen/README.md).
 | Variable | Default | Meaning |
 |---|---|---|
 | `E_TARGET` | from the toolchain, else `desktop` | `desktop`, `numworks` or `casio`; `numworks` without a cross toolchain is the host build |
-| `E_GAME_PROJECT` | empty: the first `projects/<game>/project.json` in alphabetical order, else `tests/assets/project.json` | asset project of the game; its `name` names every program built (`<name>` on this page): the desktop executable, `<name>.nwa`/`.bin`/`.elf`, `<name>.g3a`, and the app on the calculators |
+| `E_GAME_PROJECT` | none: required, configuring without it fails | asset project of the game; its `name` names every program built (`<name>` on this page): the desktop executable, `<name>.nwa`/`.bin`/`.elf`, `<name>.g3a`, and the app on the calculators |
 | `E_GAME_START`, `E_GAME_SCENES` | empty | the compiler's `--start` and `--scenes` |
 | `E_FAR_VIEW` | ON | the 52 m view: `OFF` not compiled, `ON` off at start, `START` on at start |
 | `E_WERROR` | OFF (ON in the desktop presets) | warnings are errors |

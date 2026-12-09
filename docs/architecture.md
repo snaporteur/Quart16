@@ -173,7 +173,7 @@ so a new game replaces the demo's files:
 
 1. Put the game's `.c` and `.h` files in `src/game/` (all `.c` files there are compiled; no
    build file changes). It must define `g_init` and `g_update`.
-2. Point the build at its asset project:
+2. Point the build at its asset project (required: the build never picks one itself):
    `cmake --preset desktop -DE_GAME_PROJECT=path/to/project.json`. The path is relative to the
    repository root or absolute; the project's folder holds its `scenes/`, `objects/`,
    `textures/`... ([formats.md](formats.md)).

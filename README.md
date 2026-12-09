@@ -125,7 +125,7 @@ brew install cmake ninja raylib
 and Rust from <https://rustup.rs>. Then build, test and play:
 
 ```bash
-cmake --preset desktop
+cmake --preset desktop -DE_GAME_PROJECT=projects/TinyCity/project.json
 cmake --build --preset desktop
 ctest --preset desktop
 ./build/desktop/TinyCity
@@ -175,8 +175,9 @@ outputs are in [docs/build.md](docs/build.md).
    cutscenes, gamestates and menus, all JSON, PGM and PNG files described in
    [docs/formats.md](docs/formats.md). Its `name`, in `project.json`, names the programs and the
    calculator app.
-3. **Build it:** the build takes the first game of `projects/`, or the one you give:
-   `cmake --preset desktop -DE_GAME_PROJECT=projects/MyGame/project.json`.
+3. **Build it:** the build makes only the game you give it, never another:
+   `cmake --preset desktop -DE_GAME_PROJECT=projects/MyGame/project.json` (the build keeps it
+   until another is given).
 4. **Change its rules** in `src/game/` (C): the player, weapons, the police, the HUD.
    [docs/guide.md](docs/guide.md) says where to change what.
 
