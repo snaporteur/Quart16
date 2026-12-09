@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.scene",
+  "format": "quart16.scene",
   "version": 5,
   "size": [16, 16],
   "pvs": false,

@@ -14,7 +14,7 @@ use super::tree::{find, scan_all};
 use super::{CutsceneSource, SceneSource};
 
 /// `format` value of a cutscene file.
-pub const CUTSCENE_FORMAT: &str = "tinyengine.cutscene";
+pub const CUTSCENE_FORMAT: &str = "quart16.cutscene";
 
 /// File name suffix of a cutscene.
 pub const CUTSCENE_SUFFIX: &str = ".cutscene.json";

@@ -28,7 +28,7 @@ fn folder() -> Option<PathBuf> {
 
 impl Settings {
     pub fn load() -> Self {
-        let file = folder().map(|f| f.join("tinyengine-editor").join("recent.json"));
+        let file = folder().map(|f| f.join("quart16-editor").join("recent.json"));
         let text = file.as_ref().and_then(|f| std::fs::read_to_string(f).ok());
         let recent = text.and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
         let layout = file.as_ref().map(|f| f.with_file_name("layout.ini"));
@@ -41,7 +41,7 @@ impl Settings {
             && let Some(dir) = f.parent()
             && std::fs::create_dir_all(dir).is_ok()
         {
-            let _ = tinyengine_formats::write::save_bytes(
+            let _ = quart16_formats::write::save_bytes(
                 &f.with_file_name("layout.ini"),
                 text.as_bytes(),
             );
@@ -56,7 +56,7 @@ impl Settings {
             && let Some(dir) = f.parent()
             && std::fs::create_dir_all(dir).is_ok()
         {
-            let _ = tinyengine_formats::write::save(f, &self.recent);
+            let _ = quart16_formats::write::save(f, &self.recent);
         }
     }
 }

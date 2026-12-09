@@ -4,8 +4,8 @@
 use std::sync::Arc;
 
 use imgui::{StyleVar, Ui};
-use tinyengine_formats::profile::Profile;
-use tinyengine_formats::project::Project as Merged;
+use quart16_formats::profile::Profile;
+use quart16_formats::project::Project as Merged;
 
 use super::Editor;
 use super::project::combo;

@@ -12,7 +12,7 @@ static const char fe_st_header[] = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9";
 #define FE_ST_HEADER_LEN (sizeof(fe_st_header) - 1u)
 static const char fe_st_print_a[] = "print(\"Save file for ";
 static const char fe_st_print_b[] = "\")\n";
-static const char fe_st_key[] = "tinyengine save ";
+static const char fe_st_key[] = "quart16 save ";
 static const char fe_st_b64[] =
     "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
 /* Characters of a 32-byte signature in base64url. */

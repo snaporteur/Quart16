@@ -10,7 +10,7 @@ mod features;
 mod test_map;
 mod test_room;
 
-use tinyengine_formats::traffic::Traffic;
+use quart16_formats::traffic::Traffic;
 
 use crate::terrain::Terrain;
 

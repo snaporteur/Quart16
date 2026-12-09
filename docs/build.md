@@ -39,12 +39,12 @@ cmake --list-presets=build               # build presets, including the extra ta
 
 | Configure preset | Builds | Main outputs in `build/<preset>/` |
 |---|---|---|
-| `desktop` | engine, game, raylib app, tests, benchmarks; `-O2`, warnings are errors | `tinyengine`, `test_*`, `bench_city`, `bench_raster` |
+| `desktop` | engine, game, raylib app, tests, benchmarks; `-O2`, warnings are errors | `quart16`, `test_*`, `bench_city`, `bench_raster` |
 | `desktop-debug` | the same with `-g` and the engine assertions (`E_DEBUG`) | same |
 | `strict` | `desktop` plus `-Wconversion -Wsign-conversion` on device code | same |
 | `numworks` | the external app, cross compiled, linked against the calculator's RAM | `<name>.nwa`, `<name>.bin` |
-| `numworks-emu` | the app and the N0120 emulator | also `tinyengine_emu.elf`, `nwemu`, `nwplugin.so` |
-| `numworks-host` | `main_numworks.c`, the engine, the game and the tests on this computer, with UBSan and the NumWorks limits | `tinyengine_sim`, `test_*` |
+| `numworks-emu` | the app and the N0120 emulator | also `quart16_emu.elf`, `nwemu`, `nwplugin.so` |
+| `numworks-host` | `main_numworks.c`, the engine, the game and the tests on this computer, with UBSan and the NumWorks limits | `quart16_sim`, `test_*` |
 | `casio` | the add-in | `<name>.g3a` at the repository root |
 | `casio-bench` | the benchmark add-in | `TinyBench.g3a` at the repository root |
 
@@ -88,7 +88,7 @@ cmake --preset desktop && cmake --build --preset desktop
 `--frames N` quits after N frames with a fixed 1/60 s step, so the run is deterministic.
 `--screenshot PATH` saves the 320×222 engine frame after the last one (60 frames without
 `--frames`). Both still open a window. `--save PATH` is where the saved game goes (default
-`tinyengine.sav` next to the executable). Keys are in the [README](../README.md#quick-start-desktop).
+`quart16.sav` next to the executable). Keys are in the [README](../README.md#quick-start-desktop).
 
 ## Tests
 
@@ -200,14 +200,14 @@ the repository root:
 
 ```bash
 fxsdk build-cg                                        # build-cg/, <name>.g3a
-fxsdk build-cg -c -B build-bench -DTINYENGINE_BENCH=ON      # configure TinyBench
+fxsdk build-cg -c -B build-bench -DQUART16_BENCH=ON      # configure TinyBench
 cmake --build build-bench -j                                # build it
 ```
 
 `fxsdk` passes options on to CMake only after `-c` (configure), so `-c` comes before `-B` and
 `-D`. Both add-ins are written at the repository root. An option given to a build directory
 stays in its cache until set again, for instance
-`cmake --preset casio -DTINYENGINE_OVERCLOCK=OFF`.
+`cmake --preset casio -DQUART16_OVERCLOCK=OFF`.
 
 `cmake -B build-casio-host -DE_TARGET=casio` without the fxSDK builds the host tests with the
 Casio limits (a 200 KB heap).
@@ -287,12 +287,12 @@ build: [workflow/test_assets_gen](../workflow/test_assets_gen/README.md).
 | `E_HOST_CC`, `E_HOMEBREW`, `E_RAYLIB_ROOT` | found | host compiler and prefixes of the emulator |
 | `E_UBSAN` | ON | UBSan in the NumWorks host build |
 | `E_SIM_FRAMES`, `_INPUT`, `_SHOT_AT`, `_DT_MS` | see above | scripted NumWorks runs |
-| `TINYENGINE_OVERCLOCK` | ON | Casio: run at gint's `CLOCK_SPEED_F5` while in front |
-| `TINYENGINE_BENCH` | OFF | Casio: build TinyBench |
-| `TINYENGINE_LIBPROF` | OFF (forced ON by the bench) | Casio: use libprof, for a gint without `<gint/prof.h>` |
+| `QUART16_OVERCLOCK` | ON | Casio: run at gint's `CLOCK_SPEED_F5` while in front |
+| `QUART16_BENCH` | OFF | Casio: build TinyBench |
+| `QUART16_LIBPROF` | OFF (forced ON by the bench) | Casio: use libprof, for a gint without `<gint/prof.h>` |
 
 The build files are `CMakeLists.txt` (targets and options), `CMakePresets.json`,
-`cmake/TinyEngine*.cmake` (compile settings, assets, one module per platform), the toolchains in
+`cmake/Quart16*.cmake` (compile settings, assets, one module per platform), the toolchains in
 `cmake/toolchains/`, and the `CMakeLists.txt` of `workflow/`, `src/engine/`, `src/game/` and
 `tests/`. Sources are globbed: adding a file needs no build change.
 
@@ -322,7 +322,7 @@ These files have not been tried inside the editor.
 - **Share cargo's target directory** between build directories and worktrees
   (`E_CARGO_TARGET_DIR` or `CARGO_TARGET_DIR`): the compiler is then built once. Within one
   checkout the default `workflow/target` is already shared by every preset.
-- **Build what you need:** `cmake --build --preset desktop --target tinyengine` skips the tests;
+- **Build what you need:** `cmake --build --preset desktop --target quart16` skips the tests;
   `-DE_BUILD_TESTS=OFF` removes them. A change to a game file also rebuilds the tests that
   include the game.
 - **ccache** is used automatically when installed (`E_USE_CCACHE`); it is not installed on the

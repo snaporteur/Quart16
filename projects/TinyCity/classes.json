@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.classes", "version": 1,
+  "format": "quart16.classes", "version": 1,
   "enums": {
     "actor_type": ["player", "pedestrian", "police"],
     "vehicle_type": ["car", "police_car"]

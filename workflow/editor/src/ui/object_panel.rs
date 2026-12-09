@@ -70,7 +70,7 @@ impl Editor {
     pub(super) fn make_collisions(
         &mut self,
         id: usize,
-        f: impl FnOnce(&mut tinyengine_formats::object::Object, &[Part]) -> anyhow::Result<Vec<Part>>,
+        f: impl FnOnce(&mut quart16_formats::object::Object, &[Part]) -> anyhow::Result<Vec<Part>>,
     ) {
         let list = self.selection(id);
         if let Some(new) = self.edit_object(id, |o| f(o, &list)) {

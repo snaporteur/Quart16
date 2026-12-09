@@ -11,8 +11,8 @@ use crate::doc::content::Content;
 use crate::doc::files::{self, Item};
 use crate::doc::map;
 use crate::doc::project::{Asset, AssetKind, Folder};
-use tinyengine_formats::profile::ProfileKind;
-use tinyengine_formats::ui::PanelType;
+use quart16_formats::profile::ProfileKind;
+use quart16_formats::ui::PanelType;
 
 /// Size of an asset in the browser: its picture, then its name.
 const CARD: [f32; 2] = [92.0, 84.0];
@@ -435,7 +435,7 @@ impl Editor {
         [x, y]: [f32; 2],
         hovered: bool,
         asset: &Asset,
-        materials: &[(String, tinyengine_formats::material::Material)],
+        materials: &[(String, quart16_formats::material::Material)],
         input: Input,
         out: &mut Output,
     ) {

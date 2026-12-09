@@ -1,4 +1,4 @@
-# TinyEngineTargets.cmake - the compile settings shared by every C target.
+# Quart16Targets.cmake - the compile settings shared by every C target.
 #
 #   e_setup_target(<target>)                 C99 and the project warnings
 #   e_setup_device_target(<target>)          the same for code that runs on the
@@ -55,8 +55,8 @@ endfunction()
 # LINKER_LANGUAGE is needed because the target compiles nothing itself.
 function(e_add_calculator_program target frontend)
     add_executable(${target}
-        $<TARGET_OBJECTS:tinyengine_core>
-        $<TARGET_OBJECTS:tinyengine_game>
+        $<TARGET_OBJECTS:quart16_core>
+        $<TARGET_OBJECTS:quart16_game>
         $<TARGET_OBJECTS:${frontend}>)
     set_target_properties(${target} PROPERTIES LINKER_LANGUAGE C)
 endfunction()

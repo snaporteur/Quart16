@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use imgui::{StyleVar, Ui};
-use tinyengine_formats::material::Material;
+use quart16_formats::material::Material;
 
 use super::Editor;
 use super::dialogs::{color_of, format_color};

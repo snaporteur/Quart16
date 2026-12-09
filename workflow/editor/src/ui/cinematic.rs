@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use glam::{DVec3, Mat4, Vec2, Vec3};
 use imgui::{Key as K, MouseCursor, Ui};
-use tinyengine_compiler::cutscene::{MAX_PITCH_DEG, PLAYER_ACTOR};
-use tinyengine_compiler::font;
-use tinyengine_formats::cutscene::{Actor, Cutscene};
-use tinyengine_formats::object::Object;
-use tinyengine_formats::project::Project as Merged;
-use tinyengine_formats::write;
+use quart16_compiler::cutscene::{MAX_PITCH_DEG, PLAYER_ACTOR};
+use quart16_compiler::font;
+use quart16_formats::cutscene::{Actor, Cutscene};
+use quart16_formats::object::Object;
+use quart16_formats::project::Project as Merged;
+use quart16_formats::write;
 
 use super::Editor;
 use super::dialogs::Dialog;
@@ -851,7 +851,7 @@ pub(super) fn small(ui: &Ui, text: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use tinyengine_formats::cutscene::{ActorKey, CameraKey, Subtitle};
+    use quart16_formats::cutscene::{ActorKey, CameraKey, Subtitle};
 
     use super::*;
     use crate::doc::tests::assets;
@@ -871,7 +871,7 @@ mod tests {
         let base = s.cutscenes.iter().find(|c| c.0 == "talk").unwrap().1.clone();
         let compiles = |c: &Cutscene| {
             write::save(&file, c).unwrap();
-            let r = tinyengine_compiler::compile::compile_with(&dir, &crate::doc::tests::small());
+            let r = quart16_compiler::compile::compile_with(&dir, &crate::doc::tests::small());
             r.map(|_| ()).map_err(|e| format!("{e:#}"))
         };
         let shown = |c: &Cutscene| ops::problems(c, &cast, s.file.size);

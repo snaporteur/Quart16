@@ -1,6 +1,6 @@
 /*
  * tinybench.h - TinyBench, the benchmark add-in of the Casio port (CMake option
- * TINYENGINE_BENCH, which defines CASIO_BENCH and also turns on
+ * QUART16_BENCH, which defines CASIO_BENCH and also turns on
  * E_PROFILE_RASTER and libprof).
  *
  * It runs memory and CPU micro-benchmarks, plays a fixed input script at a fixed
@@ -10,11 +10,11 @@
  * USB to read it. The script and the report format stay fixed, so that
  * measurements compare over time (docs/bench/).
  */
-#ifndef TINYENGINE_TINYBENCH_H
-#define TINYENGINE_TINYBENCH_H
+#ifndef QUART16_TINYBENCH_H
+#define QUART16_TINYBENCH_H
 
 /* Runs the whole benchmark and waits for a key; the add-in's exit code. Call it
  * with the clock started (casio_clock_init); it stops the clock on return. */
 int tinybench_run(void);
 
-#endif /* TINYENGINE_TINYBENCH_H */
+#endif /* QUART16_TINYBENCH_H */

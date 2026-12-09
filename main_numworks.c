@@ -60,7 +60,7 @@
 #endif
 /* E_GAME_NAME: the "name" of the game's project file, defined by the build. */
 #ifndef E_GAME_NAME
-#  define E_GAME_NAME "tinyengine"
+#  define E_GAME_NAME "quart16"
 #endif
 const char eadk_app_name[] EADK_SECTION(".rodata.eadk_app_name") = E_GAME_NAME;
 const uint32_t eadk_api_level EADK_SECTION(".rodata.eadk_api_level") = 0;
@@ -407,7 +407,7 @@ int main(int argc, char *argv[])
     }
 
     clear_status_bar();
-    draw_text("tinyengine", 2, 2, false, OVERLAY_FG);
+    draw_text("quart16", 2, 2, false, OVERLAY_FG);
     prev_held = buttons_from(eadk_keyboard_scan());   /* keys held at launch */
     t_prev = e_platform_time_us();
 

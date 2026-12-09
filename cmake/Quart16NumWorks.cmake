@@ -1,6 +1,6 @@
-# TinyEngineNumWorks.cmake - the NumWorks external app, cross compiled with
+# Quart16NumWorks.cmake - the NumWorks external app, cross compiled with
 # cmake/toolchains/numworks.cmake (presets numworks and numworks-emu), and its
-# emulator (TinyEngineNumWorksEmulator.cmake). The build follows NumWorks'
+# emulator (Quart16NumWorksEmulator.cmake). The build follows NumWorks'
 # epsilon-sample-app-c; the NumWorks SDK (eadk.h, the device flags, the linker
 # scripts, the icon converter and the USB installer) is the npm package nwlink.
 #
@@ -29,7 +29,7 @@
 #   E_NUMWORKS_EMULATOR        build the emulator by default too (OFF)
 
 include_guard(GLOBAL)
-include(TinyEngineNumWorksEmulator)
+include(Quart16NumWorksEmulator)
 
 # <kind: cflags|ldflags> -> the flags as a list: the override, else the answer of
 # `nwlink eadk-<kind>-device`, asked once and kept in the cache.
@@ -134,8 +134,8 @@ function(e_add_numworks_app)
         ${common_sources})
     target_include_directories(numworks_frontend PRIVATE
         "${PROJECT_SOURCE_DIR}/platform/common" "${PROJECT_SOURCE_DIR}/platform/numworks")
-    target_link_libraries(numworks_frontend PUBLIC tinyengine_game tinyengine_core)
-    add_dependencies(numworks_frontend tinyengine_assets_${E_GAME_DATASET})
+    target_link_libraries(numworks_frontend PUBLIC quart16_game quart16_core)
+    add_dependencies(numworks_frontend quart16_assets_${E_GAME_DATASET})
     target_compile_definitions(numworks_frontend PRIVATE "E_GAME_NAME=\"${E_GAME_NAME}\"")
     e_setup_device_target(numworks_frontend)
 

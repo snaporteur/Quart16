@@ -3,7 +3,7 @@
 The add-in is `main_casio.c` (at the repository root) plus the engine and the game, built with
 the [fxSDK](https://git.planet-casio.com/Lephenixnoir/fxsdk) and the
 [gint](https://git.planet-casio.com/Lephenixnoir/gint) kernel, as part of the repository's CMake
-project (`cmake/TinyEngineCasio.cmake`, `cmake/toolchains/casio.cmake`).
+project (`cmake/Quart16Casio.cmake`, `cmake/toolchains/casio.cmake`).
 
 | File | Role |
 |---|---|
@@ -68,7 +68,7 @@ The front-end times frames with the TMU of gint's profiler, `<gint/prof.h>`. Tha
 is in gint since February 2025, after the 2.11.0 release. With an older gint, pick one:
 
 - nothing: the add-in falls back to a 1 kHz gint timer (all times have a 1 ms resolution);
-- `giteapc install Lephenixnoir/libprof`, then configure with `-DTINYENGINE_LIBPROF=ON`;
+- `giteapc install Lephenixnoir/libprof`, then configure with `-DQUART16_LIBPROF=ON`;
 - a gint from its `dev` branch (`giteapc install Lephenixnoir/gint@dev`).
 
 ## Build
@@ -84,7 +84,7 @@ or with the fxSDK helper:
 
 ```bash
 fxsdk build-cg                                            # build-cg/, <name>.g3a
-fxsdk build-cg -c -B build-bench -DTINYENGINE_BENCH=ON    # configure TinyBench
+fxsdk build-cg -c -B build-bench -DQUART16_BENCH=ON    # configure TinyBench
 cmake --build build-bench -j                              # build it
 ```
 
@@ -93,9 +93,9 @@ CMake only after `-c`, so `-c` comes first.
 
 | Option (`-D`) | Default | Meaning |
 |---|---|---|
-| `TINYENGINE_OVERCLOCK` | ON | run at gint's `CLOCK_SPEED_F5` (191 MHz instead of 117) while in front; the OS gets its speed back on EXIT and in its menu. The clock is recalibrated after every speed change, or all times and the game's dt would be off by the clock ratio |
-| `TINYENGINE_BENCH` | OFF | build TinyBench instead (turns on the raster profile and libprof) |
-| `TINYENGINE_LIBPROF` | OFF | use libprof for the clock |
+| `QUART16_OVERCLOCK` | ON | run at gint's `CLOCK_SPEED_F5` (191 MHz instead of 117) while in front; the OS gets its speed back on EXIT and in its menu. The clock is recalibrated after every speed change, or all times and the game's dt would be off by the clock ratio |
+| `QUART16_BENCH` | OFF | build TinyBench instead (turns on the raster profile and libprof) |
+| `QUART16_LIBPROF` | OFF | use libprof for the clock |
 
 An option stays in its build directory's cache until set again.
 
@@ -125,7 +125,7 @@ been measured.
 
 1. Plug the calculator in with a USB cable and pick **USB Flash** (F1) on its screen.
 2. Copy `<name>.g3a` to the root of the drive that appears, then eject it.
-3. The add-in shows up in the main menu (MENU) as **TinyEngine**.
+3. The add-in shows up in the main menu (MENU) as **Quart16**.
 
 ## Use
 

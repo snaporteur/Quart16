@@ -1,5 +1,5 @@
 /*
- * e_engine.h - public API of tinyengine.
+ * e_engine.h - public API of quart16.
  *
  * This is the only header that the front-ends (main*.c) need; a game also
  * includes the headers of the gameplay modules it uses, whose entry point is

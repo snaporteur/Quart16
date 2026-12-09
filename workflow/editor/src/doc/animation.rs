@@ -4,8 +4,8 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
 use glam::{DMat3, DVec3};
-use tinyengine_formats::character::{AnimDef, CharacterDef, KeyDef};
-use tinyengine_formats::object::Object;
+use quart16_formats::character::{AnimDef, CharacterDef, KeyDef};
+use quart16_formats::object::Object;
 
 pub type Angles = BTreeMap<String, [f64; 3]>;
 

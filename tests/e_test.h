@@ -2,7 +2,7 @@
  * e_test.h - a tiny header-only unit test framework for the host.
  *
  * Every tests/test_*.c file is built into its own executable, linked with
- * tinyengine_core_dbg (the engine built with E_DEBUG, so E_ASSERT is active),
+ * quart16_core_dbg (the engine built with E_DEBUG, so E_ASSERT is active),
  * and registered with CTest automatically. Include this header once, in that
  * file; it defines main(). Tests may use float and double for reference values.
  *

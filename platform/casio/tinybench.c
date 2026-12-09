@@ -269,7 +269,7 @@ int tinybench_run(void)
     casio_set_speed(saved);
 
     bench_len = 0;
-    bout("tinyengine TinyBench, fixed 1/24 s step, %u script frames\n",
+    bout("quart16 TinyBench, fixed 1/24 s step, %u script frames\n",
          (unsigned)(res[0].frames));
     bench_mem_write(&mem[0]);
     bench_mem_write(&mem[1]);

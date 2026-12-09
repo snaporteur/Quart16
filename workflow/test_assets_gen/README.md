@@ -1,6 +1,6 @@
 # Test asset generator
 
-`tinyengine-test-assets-gen` recreates from code the demo and test assets that are tedious to
+`quart16-test-assets-gen` recreates from code the demo and test assets that are tedious to
 edit by hand. It is separate from the asset compiler and **never run by the build**: run it
 after editing a map or a texture here, and commit its output.
 
@@ -22,8 +22,8 @@ It does **not** generate the scene, object, project or cutscene JSON files, nor 
 From the repository root:
 
 ```bash
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check tests/assets   # compare, write nothing
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- tests/assets           # write what differs
+cargo run --manifest-path workflow/Cargo.toml -p quart16-test-assets-gen -- --check tests/assets   # compare, write nothing
+cargo run --manifest-path workflow/Cargo.toml -p quart16-test-assets-gen -- tests/assets           # write what differs
 ```
 
 - The argument is an assets directory, which must exist.
@@ -57,5 +57,5 @@ on the layout of the test map.
 ## Tests
 
 ```bash
-cargo test --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen
+cargo test --manifest-path workflow/Cargo.toml -p quart16-test-assets-gen
 ```

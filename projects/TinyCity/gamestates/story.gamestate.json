@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.gamestate",
+  "format": "quart16.gamestate",
   "version": 1,
   "start": "leave_title",
   "states": {

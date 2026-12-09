@@ -15,4 +15,4 @@ cmake --build --preset desktop
 project="${E_GAME_PROJECT:-$(ls projects/*/project.json 2>/dev/null | sort | head -n 1)}"
 project="${project:-tests/assets/project.json}"
 name="$(sed -n 's/^  "name": *"\([^"]*\)".*/\1/p' "$project" | head -n 1)"
-exec "./build/desktop/${name:-tinyengine}" "$@"
+exec "./build/desktop/${name:-quart16}" "$@"

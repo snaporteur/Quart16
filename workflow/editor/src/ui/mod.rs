@@ -182,7 +182,7 @@ pub struct Editor {
     profile_draft: Option<profile::Draft>,
     /// The editors of the panels, by document, and the widgets that were copied.
     panels: HashMap<usize, panel::PanelState>,
-    widgets: Vec<tinyengine_formats::ui::Widget>,
+    widgets: Vec<quart16_formats::ui::Widget>,
     /// A dialog a form asks for while it is drawn.
     ask: std::cell::RefCell<Option<Dialog>>,
     dialog: Option<Dialog>,
@@ -1389,10 +1389,10 @@ mod tests {
         let id = d.editor.active.unwrap();
         d.editor.edit_scene(id, |s| {
             let t = Arc::make_mut(&mut s.traffic);
-            let units = tinyengine_formats::traffic::units;
+            let units = quart16_formats::traffic::units;
             for (id, z) in [(1, 4.0), (2, 60.0)] {
                 let (x, z) = (units(32.0), units(z));
-                t.nodes.push(tinyengine_formats::traffic::Node {
+                t.nodes.push(quart16_formats::traffic::Node {
                     id,
                     flags: 0,
                     x,
@@ -1401,8 +1401,8 @@ mod tests {
                     radius: 0,
                 });
             }
-            let (width, speed) = (tinyengine_formats::traffic::LANE_WIDTH, 0);
-            let link = tinyengine_formats::traffic::Link { a: 1, b: 2, ab: 1, ba: 1, width, speed };
+            let (width, speed) = (quart16_formats::traffic::LANE_WIDTH, 0);
+            let link = quart16_formats::traffic::Link { a: 1, b: 2, ab: 1, ba: 1, width, speed };
             t.links.push(link);
         });
         d.editor.tool = super::map::Tool::Displacement;
@@ -1411,10 +1411,10 @@ mod tests {
         assert!(mapdoc::ground(&d.scene(), 24.0, 28.0) > 5.0);
         d.shortcut('s', true);
         let mut file =
-            tinyengine_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
+            quart16_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
         file.scenes = None;
-        tinyengine_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
-        let c = tinyengine_compiler::compile::compile(&d.dir).unwrap();
+        quart16_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
+        let c = quart16_compiler::compile::compile(&d.dir).unwrap();
         let k = c.game.scenes.iter().position(|s| s.name == "valley").unwrap();
         assert!(!c.game.scenes[k].roads.lanes.is_empty(), "roads");
         assert!(c.game.scenes[k].map.chunks.iter().any(|c| !c.slopes.is_empty()), "relief");
@@ -1478,13 +1478,13 @@ mod tests {
         d.shortcut('z', true);
         d.shortcut('s', true);
         let mut file =
-            tinyengine_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
+            quart16_formats::project::ProjectFile::read(&d.dir.join("project.json")).unwrap();
         file.scenes = None;
-        tinyengine_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
-        let c = tinyengine_compiler::compile::compile(&d.dir).unwrap();
+        quart16_formats::write::save(&d.dir.join("project.json"), &file).unwrap();
+        let c = quart16_compiler::compile::compile(&d.dir).unwrap();
         let town = c.game.scenes.iter().find(|s| s.name == "town").unwrap();
         assert_eq!((town.roads.nodes.len(), town.roads.lanes.len()), (4, 8));
-        let walk = |c: &tinyengine_compiler::ir::IrCell| c.flags & 0x40 != 0;
+        let walk = |c: &quart16_compiler::ir::IrCell| c.flags & 0x40 != 0;
         assert!(town.map.chunks.iter().flat_map(|c| &c.cells).any(walk));
         // Closed and opened again, it is the same.
         let path = d.dir.join("town.scene.json");
@@ -1724,7 +1724,7 @@ mod tests {
             d
         }
 
-        fn object(&self) -> tinyengine_formats::object::Object {
+        fn object(&self) -> quart16_formats::object::Object {
             self.editor.object(self.editor.active.unwrap()).unwrap()
         }
 
@@ -1818,7 +1818,7 @@ mod tests {
         assert!(d.obj().line.is_none() && o.meshes.len() == 1);
         assert!(o.meshes[0].faces.len() == 5, "a wedge: {:?}", o.meshes[0].faces.len());
         let v = o.volumes[0].check().unwrap();
-        assert_eq!(v.role, tinyengine_formats::volume::Role::Collision);
+        assert_eq!(v.role, quart16_formats::volume::Role::Collision);
         assert!(v.top.iter().any(|t| *t < 0.1) || v.bottom.iter().any(|t| *t > 1.9));
         d.saved_and_valid();
         d.shortcut('z', false);
@@ -2089,7 +2089,7 @@ mod tests {
         let rule = |d: &mut Driver,
                     row: Row,
                     machine: &str,
-                    f: &dyn Fn(&mut tinyengine_formats::logic::Rule)| {
+                    f: &dyn Fn(&mut quart16_formats::logic::Rule)| {
             d.gs_at(machine, row);
             d.press("New rule");
             let Some(Dialog::Rule(r)) = &mut d.editor.popup else { panic!("no rule") };
@@ -2141,7 +2141,7 @@ mod tests {
         d.press("Started with the game");
         d.shortcut('s', true);
         assert!(d.dir.join("duel.gamestate.json").is_file());
-        let c = tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small());
+        let c = quart16_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small());
         let c = c.unwrap_or_else(|e| panic!("{e:#}"));
         let names: Vec<_> = c.game.logic.machines.iter().map(|m| m.name.clone()).collect();
         assert_eq!(names, ["quest", "duel"]);
@@ -2360,7 +2360,7 @@ mod tests {
         assert_eq!(rest.views.len(), d.settle().views.len());
         let meshes = |d: &Driver| format!("{:?}", d.editor.object(id).unwrap().meshes);
         let file = d.dir.join("objects/player.object.json");
-        let o = tinyengine_formats::object::Object::read(&file).unwrap();
+        let o = quart16_formats::object::Object::read(&file).unwrap();
         assert_eq!(meshes(&d), format!("{:?}", o.meshes));
         d.saved_and_valid();
         d.front(Panel::Animation);
@@ -2397,7 +2397,7 @@ mod tests {
         d.settle();
         d.text("world");
         d.key(Key::Enter);
-        let file = tinyengine_formats::tree::FolderFile::read(&root.join("world/folder.json"));
+        let file = quart16_formats::tree::FolderFile::read(&root.join("world/folder.json"));
         assert_eq!(file.unwrap().id, "world");
         // A new asset goes to the folder that is shown.
         d.editor.dialog = Some(Dialog::New(AssetKind::Object, "crate".into()));
@@ -2441,13 +2441,13 @@ mod tests {
         d.settle();
         assert!(d.editor.dialog.is_none());
         assert!(root.join("earth/crate.object.json").is_file());
-        let f = tinyengine_formats::tree::FolderFile::read(&root.join("earth/folder.json"));
+        let f = quart16_formats::tree::FolderFile::read(&root.join("earth/folder.json"));
         assert_eq!(f.unwrap().id, "world", "the id stays");
         let doc = d.editor.docs.get(id).unwrap();
         assert_eq!(doc.path, folder_path(&d, "earth/test.scene.json"));
         d.wait_check();
         assert!(d.editor.problems.iter().all(|p| !p.error), "{:?}", d.editor.problems);
-        tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
+        quart16_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
 
         // What the format needs stays, and a folder that holds something too.
         let delete = |d: &mut Driver, f: &str| {
@@ -2520,7 +2520,7 @@ mod tests {
         assert!(d.editor.file_operation(|p| {
             crate::doc::files::set_color(p, &path, Some("#5b8c3a".into()))
         }));
-        let file = tinyengine_formats::tree::FolderFile::read(&path.join("folder.json")).unwrap();
+        let file = quart16_formats::tree::FolderFile::read(&path.join("folder.json")).unwrap();
         assert_eq!((file.id.as_str(), file.color.as_deref()), ("objects", Some("#5b8c3a")));
         // A folder copied by another program has the id of the first one.
         std::fs::copy(path.join("folder.json"), d.dir.join("scenes/folder.json")).unwrap();
@@ -2578,12 +2578,12 @@ mod tests {
         d.shortcut('z', false);
         assert!(d.mark("settings problem").is_none());
         assert!(d.editor.save_all());
-        tinyengine_compiler::compile::compile(&d.dir).unwrap();
+        quart16_compiler::compile::compile(&d.dir).unwrap();
     }
 
     #[test]
     fn pools_are_edited_undone_and_compiled() {
-        use tinyengine_formats::profile::ProfileKind;
+        use quart16_formats::profile::ProfileKind;
         let mut d = Driver::new(&["project.json"]);
         d.editor.open_settings();
         d.settle();
@@ -2598,7 +2598,7 @@ mod tests {
         assert_eq!((cars(&d)[1].profile.as_str(), cars(&d)[1].weight), ("sedan", 1));
         assert!(d.mark("settings problem").is_none());
         assert!(d.editor.save_all());
-        tinyengine_compiler::compile::compile(&d.dir).unwrap();
+        quart16_compiler::compile::compile(&d.dir).unwrap();
         d.press("car remove 0");
         d.press("car remove 0");
         assert!(cars(&d).is_empty(), "a pool may be empty");
@@ -2608,7 +2608,7 @@ mod tests {
         // A profile that is gone is said at once.
         d.editor.edit_settings(|f| {
             for r in f.objects.0.iter_mut().filter(|r| r.0 == "car") {
-                if let tinyengine_formats::project::RoleObjects::Pool(l) = &mut r.1 {
+                if let quart16_formats::project::RoleObjects::Pool(l) = &mut r.1 {
                     l[0].profile = "gone".into();
                 }
             }
@@ -2652,7 +2652,7 @@ mod tests {
         assert_eq!(weapons(&d).len(), 2);
         assert!(d.mark("weapon add").is_some(), "the pool shows like the others");
         // The window is too short for its button: the tab it opens.
-        let kind = AssetKind::Profile(tinyengine_formats::profile::ProfileKind::Weapon);
+        let kind = AssetKind::Profile(quart16_formats::profile::ProfileKind::Weapon);
         d.editor.open_asset(&Asset { kind, name: "rifle".into() });
         d.settle();
         assert_eq!(d.active().title, "rifle.weapon");
@@ -2662,18 +2662,18 @@ mod tests {
         // Nine weapons are too many.
         d.editor.edit_settings(|f| {
             for r in f.objects.0.iter_mut().filter(|r| r.0 == "weapon") {
-                if let tinyengine_formats::project::RoleObjects::Pool(l) = &mut r.1 {
+                if let quart16_formats::project::RoleObjects::Pool(l) = &mut r.1 {
                     let one = l[0].clone();
                     l.clear();
                     for o in
                         ["pistol", "rifle", "car", "player", "corpse", "impact", "ramp", "door"]
                     {
-                        l.push(tinyengine_formats::project::PoolItem {
+                        l.push(quart16_formats::project::PoolItem {
                             object: o.into(),
                             ..one.clone()
                         });
                     }
-                    l.push(tinyengine_formats::project::PoolItem {
+                    l.push(quart16_formats::project::PoolItem {
                         object: "streetlamp".into(),
                         ..one
                     });
@@ -2685,7 +2685,7 @@ mod tests {
         assert!(d.mark("settings problem").is_some());
     }
 
-    fn ui_panel(d: &Driver) -> tinyengine_formats::ui::Panel {
+    fn ui_panel(d: &Driver) -> quart16_formats::ui::Panel {
         d.editor.panel(d.editor.active.unwrap()).unwrap()
     }
 
@@ -2745,12 +2745,12 @@ mod tests {
         assert_eq!(ui_panel(&d).buttons().count(), first.buttons().count() + 1);
         d.shortcut('s', false);
         assert!(!d.active().history.dirty());
-        tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
+        quart16_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
     }
 
     #[test]
     fn a_panel_is_created_as_a_menu_or_an_overlay() {
-        use tinyengine_formats::ui::{Background, PanelType};
+        use quart16_formats::ui::{Background, PanelType};
         let mut d = Driver::new(&["project.json"]);
         d.settle();
         for (kind, name) in [("Overlay", "score"), ("Menu", "pause")] {
@@ -2819,7 +2819,7 @@ mod tests {
         assert!(d.editor.dialog.is_none());
         let text = std::fs::read_to_string(d.dir.join("project.json")).unwrap();
         assert!(text.contains("\"goal\"") && !text.contains("obj_goal"));
-        tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
+        quart16_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small()).unwrap();
         // One the C code names stays.
         d.editor.dialog = Some(Dialog::Rename(asset("debug_fps"), "rate".into()));
         d.settle();
@@ -2841,7 +2841,7 @@ mod tests {
             s.file.start.spawn = Some("from_room".into());
         });
         assert!(d.editor.save_all());
-        let c = tinyengine_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small());
+        let c = quart16_compiler::compile::compile_with(&d.dir, &crate::doc::tests::small());
         let g = c.unwrap().game;
         assert_eq!(g.start().ambient, 230);
         assert!(g.scenes.iter().find(|s| s.name == "test_room").unwrap().relight);
@@ -2854,7 +2854,7 @@ mod tests {
         let tmp = tempfile::tempdir().unwrap();
         let dir = tmp.path().join("game");
         let path = crate::doc::files::new_project(&dir).unwrap();
-        let c = tinyengine_compiler::compile::compile(&dir).unwrap();
+        let c = quart16_compiler::compile::compile(&dir).unwrap();
         assert_eq!((c.game.start().name.as_str(), c.game.prefabs.len()), ("main", 1));
         assert!(c.warnings.is_empty(), "{:?}", c.warnings);
         let p = Project::open(&path).unwrap();

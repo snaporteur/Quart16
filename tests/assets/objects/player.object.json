@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.object", "version": 1,
+  "format": "quart16.object", "version": 1,
   "lod": [12, 12, 26],
   "impostor": {
     "size": [16, 32], "directions": 8, "mirror": true,

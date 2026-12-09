@@ -1724,6 +1724,65 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d55d956fa96f5ec02be2e13af0e20391a5aa83d6a074e3ad368959d0fab299ea"
 
 [[package]]
+name = "quart16-compiler"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "image",
+ "quart16-formats",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "quart16-editor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "bytemuck",
+ "clap",
+ "glam",
+ "image",
+ "imgui",
+ "imgui-wgpu",
+ "imgui-winit-support",
+ "pollster 0.4.0",
+ "quart16-compiler",
+ "quart16-formats",
+ "rfd",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "wgpu",
+ "winit",
+]
+
+[[package]]
+name = "quart16-formats"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "quart16-test-assets-gen"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "image",
+ "quart16-formats",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
 name = "quick-xml"
 version = "0.41.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2179,65 +2238,6 @@ dependencies = [
  "arrayref",
  "bytemuck",
  "strict-num",
-]
-
-[[package]]
-name = "tinyengine-compiler"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "image",
- "serde",
- "serde_json",
- "tempfile",
- "tinyengine-formats",
-]
-
-[[package]]
-name = "tinyengine-editor"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "arboard",
- "bytemuck",
- "clap",
- "glam",
- "image",
- "imgui",
- "imgui-wgpu",
- "imgui-winit-support",
- "pollster 0.4.0",
- "rfd",
- "serde",
- "serde_json",
- "tempfile",
- "tinyengine-compiler",
- "tinyengine-formats",
- "wgpu",
- "winit",
-]
-
-[[package]]
-name = "tinyengine-formats"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "tinyengine-test-assets-gen"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "clap",
- "image",
- "serde_json",
- "tempfile",
- "tinyengine-formats",
 ]
 
 [[package]]

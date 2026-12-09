@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.group", "version": 1,
+  "format": "quart16.group", "version": 1,
   "entities": [
     { "id": "goal", "class": "trigger_once", "pos": [31, 0, 24],
       "zone": { "base": [[-1.5, -1.5], [1.5, -1.5], [1.5, 1.5], [-1.5, 1.5]],

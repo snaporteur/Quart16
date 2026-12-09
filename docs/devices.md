@@ -1,4 +1,4 @@
-# Running tinyengine on the calculators
+# Running Quart16 on the calculators
 
 Each calculator has a front-end that owns the main loop: it reads the keys, measures the frame
 time (at most 0.1 s per step), calls `e_update` and the renderer, and puts each band on the
@@ -50,7 +50,7 @@ Setup, key maps and overlays are described in
 | NumWorks build | builds; `.bss` 143 700 B of 149 080 B (2026-11-29) |
 | NumWorks host build with UBSan | 28 tests pass; scripted run renders (2026-11-29) |
 | N0120 emulator | 49.9 fps modelled on the scripted run (2026-11-29) |
-| Casio build | `TinyEngine.g3a` 364 788 B and `TinyBench.g3a` build with fxSDK 2.11 / sh-elf-gcc 14.1 (2026-11-29) |
+| Casio build | `Quart16.g3a` 364 788 B and `TinyBench.g3a` build with fxSDK 2.11 / sh-elf-gcc 14.1 (2026-11-29) |
 | NumWorks calculator | an earlier build ran correctly on the owner's calculator; **the current build has not been run on a calculator** |
 | Casio calculator | an earlier build ran correctly on the owner's Graph 90+E, last measured 2026-11-28; **the current build has not been run on a calculator** |
 | Official Epsilon simulator | not installed, never used |

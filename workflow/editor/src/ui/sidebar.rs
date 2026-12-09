@@ -2,7 +2,7 @@
 
 use imgui::{StyleColor, StyleVar, Ui};
 
-use tinyengine_formats::ui::{BUTTON_CLASS, PANEL_CLASS};
+use quart16_formats::ui::{BUTTON_CLASS, PANEL_CLASS};
 
 use super::Editor;
 use super::dialogs::Dialog;

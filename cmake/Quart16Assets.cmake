@@ -1,17 +1,17 @@
-# TinyEngineAssets.cmake - compiling asset projects into C with the asset compiler.
+# Quart16Assets.cmake - compiling asset projects into C with the asset compiler.
 #
 # The compiler itself is built by workflow/CMakeLists.txt (target
-# tinyengine_compiler, executable E_ASSET_COMPILER). It runs on the build
+# quart16_compiler, executable E_ASSET_COMPILER). It runs on the build
 # machine, in native and cross builds alike.
 #
 #   e_add_assets(<name> <project.json> [START <start>] [SCENES <a,b>])
 #       Generates ${E_GENERATED_DIR}/<name>/data.c and data.h from an asset
 #       project file; the files of its folder and subfolders are its inputs. START
 #       and SCENES replace the start and the scenes of the project (the options
-#       --start and --scenes of the compiler). Defines the target tinyengine_assets_<name> and appends the
+#       --start and --scenes of the compiler). Defines the target quart16_assets_<name> and appends the
 #       output directory to the global property E_DATASET_DIRS.
 #       A target that compiles or includes the files must call
-#       add_dependencies(<target> tinyengine_assets_<name>), and must be defined
+#       add_dependencies(<target> quart16_assets_<name>), and must be defined
 #       in another directory than the caller of e_add_assets: otherwise the
 #       Makefile generators run the compiler once per target, in parallel.
 #
@@ -77,11 +77,11 @@ function(e_add_assets name project)
     add_custom_command(
         OUTPUT ${outputs}
         COMMAND "${E_ASSET_COMPILER}" "${assets_dir}" ${options} -o "${out_dir}"
-        DEPENDS "${E_ASSET_COMPILER}" tinyengine_compiler "${manifest}" ${inputs}
+        DEPENDS "${E_ASSET_COMPILER}" quart16_compiler "${manifest}" ${inputs}
         COMMENT "Compiling the '${name}' assets (${project_file} ${options})"
         VERBATIM)
-    add_custom_target(tinyengine_assets_${name} DEPENDS ${outputs})
-    add_dependencies(tinyengine_assets_${name} tinyengine_compiler)
+    add_custom_target(quart16_assets_${name} DEPENDS ${outputs})
+    add_dependencies(quart16_assets_${name} quart16_compiler)
     set_property(GLOBAL APPEND PROPERTY E_DATASET_DIRS "${out_dir}")
 endfunction()
 
@@ -93,5 +93,5 @@ function(e_add_asset_report target project)
         COMMAND "${E_ASSET_COMPILER}" "${assets_dir}" -o "${E_GENERATED_DIR}/${target}" --report
         COMMENT "Asset report of ${project_file}"
         USES_TERMINAL VERBATIM)
-    add_dependencies(${target} tinyengine_compiler)
+    add_dependencies(${target} quart16_compiler)
 endfunction()

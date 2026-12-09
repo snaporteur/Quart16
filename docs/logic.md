@@ -129,7 +129,7 @@ outputs `OnGameSaved`, `OnSaveFailed` (dead, or the platform could not store it)
 `OnLoadFailed`; the ui value `save` is 1 while a valid save is stored. The demo: "Sauver" in the
 weapon menu, "Continuer" on the title (shown while `save` is 1), nothing in the gamestates.
 
-Where it is stored: desktop, `tinyengine.sav` next to the executable (`--save PATH`); NumWorks, the
+Where it is stored: desktop, `quart16.sav` next to the executable (`--save PATH`); NumWorks, the
 Python script `<game>_save.py` of Epsilon's storage, a signed token in comments
 (`platform/common/save_text.h`; the host build: a file, `EADK_SIM_SAVE`; the N0120 emulator:
 none); Casio, `\\fls0\TESAVE.dat`. The calculators' storage has never run

@@ -1,4 +1,4 @@
-//! tinyengine asset compiler: JSON project, scenes, objects and cutscenes + PNG and PGM
+//! Quart16 asset compiler: JSON project, scenes, objects and cutscenes + PNG and PGM
 //! images → `data.c` / `data.h`. The source formats are specified in `docs/formats.md`.
 //!
 //! Three stages, each usable on its own (the command line, in `main.rs`, chains them):
@@ -34,7 +34,7 @@ mod texture;
 mod ui;
 
 /// The source files, in their own crate.
-pub use tinyengine_formats as source;
+pub use quart16_formats as source;
 
 use std::path::Path;
 

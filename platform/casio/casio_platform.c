@@ -272,7 +272,7 @@ void e_assert_fail(const char *expr, const char *file, int line)
     p = fe_put_u(p, (uint32_t)line);
     *p = '\0';
 
-    casio_show_message("tinyengine: assertion failed", expr, where, "Press MENU to leave.");
+    casio_show_message("quart16: assertion failed", expr, where, "Press MENU to leave.");
     for (;;) {
         getkey();   /* MENU goes back to the OS; nothing else returns */
     }

@@ -1,4 +1,4 @@
-//! The tinyengine editor (`docs/editor.md`).
+//! The Quart16 editor (`docs/editor.md`).
 //!
 //! - [`geom`]: view cameras and grids. No GPU.
 //! - [`doc`]: the open project and documents: undo, saving, references. No GPU.
@@ -22,7 +22,7 @@ use std::path::PathBuf;
 use anyhow::Result;
 use clap::Parser;
 
-/// The tinyengine editor.
+/// The Quart16 editor.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {

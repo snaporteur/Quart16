@@ -62,7 +62,7 @@
       "cacheVariables": {
         "CMAKE_TOOLCHAIN_FILE": "${sourceDir}/cmake/toolchains/casio.cmake",
         "E_TARGET": "casio",
-        "TINYENGINE_BENCH": "OFF"
+        "QUART16_BENCH": "OFF"
       },
       "environment": { "PATH": "$penv{PATH}:$env{HOME}/.local/bin" }
     },
@@ -71,7 +71,7 @@
       "inherits": "casio",
       "displayName": "Casio TinyBench",
       "description": "TinyBench.g3a, the benchmark add-in",
-      "cacheVariables": { "TINYENGINE_BENCH": "ON", "E_GAME_START": "city" }
+      "cacheVariables": { "QUART16_BENCH": "ON", "E_GAME_START": "city" }
     }
   ],
   "buildPresets": [

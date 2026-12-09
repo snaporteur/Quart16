@@ -13,7 +13,7 @@ use super::file::{FORMAT_VERSION, check_header, read_json};
 use super::tree::scan_all;
 
 /// `format` value of a material file.
-pub const MATERIAL_FORMAT: &str = "tinyengine.material";
+pub const MATERIAL_FORMAT: &str = "quart16.material";
 
 /// File name suffix of a material.
 pub const MATERIAL_SUFFIX: &str = ".material.json";
@@ -107,7 +107,7 @@ mod tests {
         for (name, keys) in files {
             let f = t.path().join(name);
             std::fs::create_dir_all(f.parent().unwrap()).unwrap();
-            let text = format!("{{\"format\": \"tinyengine.material\", \"version\": 1{keys}}}");
+            let text = format!("{{\"format\": \"quart16.material\", \"version\": 1{keys}}}");
             std::fs::write(f, text).unwrap();
         }
         load_all(t.path())

@@ -4,9 +4,9 @@
 use std::path::PathBuf;
 
 use imgui::{Condition, FocusedWidget, Key, StyleVar, Ui, WindowFlags, WindowFocusedFlags};
-use tinyengine_formats::file::check_name;
-use tinyengine_formats::material::Material;
-use tinyengine_formats::ui::PanelType;
+use quart16_formats::file::check_name;
+use quart16_formats::material::Material;
+use quart16_formats::ui::PanelType;
 
 use super::Editor;
 use super::cinematic::CutName;

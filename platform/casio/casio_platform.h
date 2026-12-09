@@ -15,17 +15,17 @@
  *
  * Time. e_platform_time_us() is a free-running microsecond counter built on
  * the TMU that gint's profiler runs (<gint/prof.h> in gint after 2.11, or the
- * separate libprof with the CMake option TINYENGINE_LIBPROF). Without either,
+ * separate libprof with the CMake option QUART16_LIBPROF). Without either,
  * it falls back to a 1 kHz gint timer, so the times have a 1 ms resolution.
  * Cycles = microseconds * CPU MHz (about 118 MHz without overclock).
  *
  * Overclock. Built with CASIO_OVERCLOCK (the default, CMake option
- * TINYENGINE_OVERCLOCK), the add-in runs the CPU at gint's CLOCK_SPEED_F5
+ * QUART16_OVERCLOCK), the add-in runs the CPU at gint's CLOCK_SPEED_F5
  * (about 1.6x the default clock) while it is in front, and puts the default
  * speed back on EXIT and while the OS menu is open.
  */
-#ifndef TINYENGINE_CASIO_PLATFORM_H
-#define TINYENGINE_CASIO_PLATFORM_H
+#ifndef QUART16_CASIO_PLATFORM_H
+#define QUART16_CASIO_PLATFORM_H
 
 #include "e_engine.h"
 
@@ -69,4 +69,4 @@ void casio_present_band(void *user, int y, int h, const e_color *pixels);
 void casio_show_message(const char *title, const char *line1, const char *line2,
                         const char *footer);
 
-#endif /* TINYENGINE_CASIO_PLATFORM_H */
+#endif /* QUART16_CASIO_PLATFORM_H */

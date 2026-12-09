@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.material",
+  "format": "quart16.material",
   "version": 1,
   "color": "#999994"
 }

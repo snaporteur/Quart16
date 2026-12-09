@@ -1,8 +1,8 @@
-# tinyengine
+# Quart16
 
 **A tiny 3D open-world engine for graphing calculators, written in C99.**
 
-tinyengine draws a third-person 3D world on a Casio Graph 90+E or a NumWorks N0120: streets,
+Quart16 draws a third-person 3D world on a Casio Graph 90+E or a NumWorks N0120: streets,
 buildings, pedestrians, traffic and cars you can drive. It does all of this in fixed point (the
 Casio has no FPU), in less than 200 KB of RAM, with every asset read straight from flash.
 
@@ -38,7 +38,7 @@ to it in `projects/`, each in its own git repository, and are made with the edit
 | **Desktop** (macOS, Linux, Windows) | any | 140 KB, like the NumWorks | `<name>` (raylib), for development and tests |
 
 The NumWorks build also runs in this repository's own N0120 emulator (QEMU) and as a host program
-under UBSan. `<name>` is the `name` of the game's project file (`tinyengine` for the test project).
+under UBSan. `<name>` is the `name` of the game's project file (`quart16` for the test project).
 
 ## Quick start
 
@@ -95,7 +95,7 @@ outputs are in [docs/build.md](docs/build.md).
    ignores every game but TinyCity ([projects/README.md](projects/README.md)).
 
    ```bash
-   cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor
+   cargo run --manifest-path workflow/Cargo.toml -p quart16-editor
    ```
 
 2. **Build its world in the editor:** maps, objects and their meshes, materials and textures,
@@ -144,10 +144,10 @@ not been measured on one yet: see [roadmap.md](roadmap.md).
 
 ## License
 
-tinyengine is free software under the [GNU General Public License v3.0](LICENSE). How it applies
+Quart16 is free software under the [GNU General Public License v3.0](LICENSE). How it applies
 to games is in [LICENSING.md](LICENSING.md):
 
-- **A game made with tinyengine is open source, assets included.** The engine, the game's code and
+- **A game made with Quart16 is open source, assets included.** The engine, the game's code and
   its data are linked into one program, so a distributed game falls under the GPLv3 as a whole:
   its C code and its project folder (scenes, models, textures, texts…) must be published with it.
 - **The owner of the project is the only exception:** as the copyright holder, they may

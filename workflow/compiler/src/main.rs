@@ -6,10 +6,10 @@ use std::process::ExitCode;
 
 use clap::Parser;
 
-use tinyengine_compiler::source::{Options, StartAt, errors};
-use tinyengine_compiler::{compile, report, write_outputs};
+use quart16_compiler::source::{Options, StartAt, errors};
+use quart16_compiler::{compile, report, write_outputs};
 
-/// Compiles tinyengine assets (JSON project, scenes and objects, PNG textures) into data.c / data.h.
+/// Compiles Quart16 assets (JSON project, scenes and objects, PNG textures) into data.c / data.h.
 #[derive(Parser)]
 #[command(version)]
 struct Cli {

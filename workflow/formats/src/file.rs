@@ -141,8 +141,8 @@ mod tests {
 
     #[test]
     fn headers_are_checked() {
-        assert!(check_header("tinyengine.scene", 1, "tinyengine.scene").is_ok());
-        assert!(check_header("tinyengine.object", 1, "tinyengine.scene").is_err());
-        assert!(check_header("tinyengine.scene", 2, "tinyengine.scene").is_err());
+        assert!(check_header("quart16.scene", 1, "quart16.scene").is_ok());
+        assert!(check_header("quart16.object", 1, "quart16.scene").is_err());
+        assert!(check_header("quart16.scene", 2, "quart16.scene").is_err());
     }
 }

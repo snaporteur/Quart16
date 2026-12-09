@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.group", "version": 1,
+  "format": "quart16.group", "version": 1,
   "entities": [
     { "id": "guard_1", "class": "npc_spawner", "pos": [30, 0, 36], "yaw": 0,
       "keys": { "type": "pedestrian" } },

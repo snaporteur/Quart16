@@ -289,9 +289,9 @@ A new tool is a new folder of `workflow/` added to `members` in `workflow/Cargo.
 | File | Role |
 |---|---|
 | `CMakeLists.txt`, `CMakePresets.json` | targets, options, presets |
-| `cmake/TinyEngineTargets.cmake` | compile settings, calculator linking |
-| `cmake/TinyEngineAssets.cmake`, `workflow/CMakeLists.txt` | asset compilation, building the compiler |
-| `cmake/TinyEngine{Desktop,NumWorks,NumWorksEmulator,NumWorksHost,NumWorksRuns,Casio}.cmake`, `cmake/toolchains/` | one module per platform |
+| `cmake/Quart16Targets.cmake` | compile settings, calculator linking |
+| `cmake/Quart16Assets.cmake`, `workflow/CMakeLists.txt` | asset compilation, building the compiler |
+| `cmake/Quart16{Desktop,NumWorks,NumWorksEmulator,NumWorksHost,NumWorksRuns,Casio}.cmake`, `cmake/toolchains/` | one module per platform |
 | `main.c` | desktop (raylib) |
 | `main_numworks.c`, `platform/numworks/` | NumWorks app; `emu/` N0120 emulator, `sim/` EADK on raylib |
 | `main_casio.c`, `platform/casio/` | Casio add-in (`casio_platform.c`: clock, CPU speed, VRAM bands), TinyBench (`tinybench.c`), icons |

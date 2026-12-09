@@ -2,7 +2,7 @@
 
 use std::collections::BTreeMap;
 
-use tinyengine_formats::ui::{Align, Panel, Piece, SCREEN, Widget, WidgetType, pieces};
+use quart16_formats::ui::{Align, Panel, Piece, SCREEN, Widget, WidgetType, pieces};
 
 /// Pixels the engine leaves around a text that has something behind it (`UI_PAD`).
 pub const PAD: i32 = 3;
@@ -206,7 +206,7 @@ pub fn reorder(p: &mut Panel, list: &[usize], front: bool) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use tinyengine_formats::ui::{PanelType, Visible};
+    use quart16_formats::ui::{PanelType, Visible};
 
     fn preview() -> Preview {
         let mut p = Preview { glyph: [6, 9], ..Default::default() };

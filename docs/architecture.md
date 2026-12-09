@@ -1,6 +1,6 @@
 # Architecture
 
-How the parts of tinyengine fit together. Details are in [rendering.md](rendering.md),
+How the parts of Quart16 fit together. Details are in [rendering.md](rendering.md),
 [world.md](world.md), [gameplay.md](gameplay.md), [memory.md](memory.md) and
 [build.md](build.md); to find a file, use [guide.md](guide.md).
 

@@ -1,4 +1,4 @@
-# tinyengine
+# Quart16
 
 Ultra-light 3D game engine in C99 for calculators, with a basic GTA III–like open world on top:
 - a third-person camera;
@@ -40,7 +40,7 @@ header opens with a comment describing its module.
   NumWorks `.text` 121 696, `.rodata` 339 774, `.data` 0, `.bss` 143 872, 5 208 B free of 149 080
   (148 B more than at the base of the branch, measured 143 724: 144 B of weapons, 4 B of saving);
   N0120 emulator 43.3 fps on the scripted run (title, city, weapon menu) (43.7 at the base of the
-  branch on the same machine); `TinyEngine.g3a` 553 752 B (547 556 at the base); engine heap of the
+  branch on the same machine); `Quart16.g3a` 553 752 B (547 556 at the base); engine heap of the
   demo on the host: persistent 56 280 B (unchanged), frame peak 73 216 B (`bench_city`); a save is
   1 496 B on the small test map, 1 460 B on the test city. Far view figures of 2026-12-01: 38.4 fps
   on the emulator's scripted run, frame peak 79 816 B. Doors on the host: `e_logic_update` 0.57 us,
@@ -70,6 +70,13 @@ header opens with a comment describing its module.
   35/35, 278 Rust tests (compiler 58 + 1 + 48), clippy and fmt clean, `bench_city` hashes
   unchanged; NumWorks `.bss` unchanged (5 208 B free), `.text`
   124 732. Not tried by hand in the game or the editor; water is drawn with its material only.
+- **Verified 2026-12-09 (renamed Quart16):** the engine is Quart16 everywhere (crates `quart16-*`,
+  CMake targets `quart16_*`, options `QUART16_*`, modules `cmake/Quart16*.cmake`); source files say
+  `"format": "quart16.<kind>"` and the old `tinyengine.<kind>` is refused; the save key changed
+  (`quart16 save <game>`), so older saves are refused; `desktop`, `strict`, `numworks-host` 35/35,
+  278 Rust tests, clippy and fmt clean, test assets unchanged by the generator; NumWorks `.bss`
+  unchanged; the Casio add-in builds. The repository folder and the GitHub repository keep the
+  name `tinyengine` until the owner renames them.
 - **Verified on the calculator 2026-12-02:** leaving the NumWorks app with Home (N0120, Epsilon
   26.4.0) no longer crashes: the app clears its RAM, then lets the kernel end it in
   `eadk_event_get` ([devices](docs/devices.md#leaving-with-home)).
@@ -81,7 +88,7 @@ header opens with a comment describing its module.
   by hand in the desktop window (only the tests and the emulator's scripted run, which has none of
   them on screen); measurements of the current build on either calculator (testers run the current builds
   regularly on their calculators; last Casio measurement 24.0 fps at 191 MHz, 14.4 at 117 MHz,
-  2026-11-28); the VS Code files in the editor; the tinyengine editor on Windows and
+  2026-11-28); the VS Code files in the editor; the Quart16 editor on Windows and
   Linux, and most of M7 to M9, the Traffic and Walk tools, the pools, the profiles and the panels by hand; the cost of a `dim` background on the Casio; the cost of the AI and of a second sun (`relight`) on a
   calculator; cars on bridges; the far view on either calculator; the 2 Rust tests that play the game
   with the far view compiled (they need a display: they build it, and the window cannot open).
@@ -232,8 +239,8 @@ cmake --build --preset asset-report             # data budgets
 cargo test --manifest-path workflow/Cargo.toml --workspace
 cargo clippy --manifest-path workflow/Cargo.toml --workspace --all-targets -- -D warnings
 cargo fmt --manifest-path workflow/Cargo.toml --all --check
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- projects/TinyCity/project.json
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-test-assets-gen -- --check tests/assets
+cargo run --manifest-path workflow/Cargo.toml -p quart16-editor -- projects/TinyCity/project.json
+cargo run --manifest-path workflow/Cargo.toml -p quart16-test-assets-gen -- --check tests/assets
 cmake --preset numworks && cmake --build --preset numworks      # <name>.nwa + .bin (the project's "name")
 cmake --build --preset numworks-size                            # RAM = .data + .bss
 cmake --build --preset numworks-install                         # owner only: USB install

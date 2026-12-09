@@ -1,20 +1,20 @@
-# The host tools of tinyengine: one Cargo workspace, one Cargo.lock, one target directory.
+# The host tools of Quart16: one Cargo workspace, one Cargo.lock, one target directory.
 # A new tool is a new folder here, added to `members`.
 
 [workspace]
 members = ["compiler", "editor", "formats", "test_assets_gen"]
 # What a plain `cargo build`, `run` or `test` covers here. The generator of the test assets is
-# run by hand, never by the game build: `-p tinyengine-test-assets-gen` or `--workspace`.
+# run by hand, never by the game build: `-p quart16-test-assets-gen` or `--workspace`.
 default-members = ["compiler"]
 resolver = "3"
 
 # The editor checks the project in the background: even a development build must do it quickly.
 # Overflow checks and assertions stay on.
-[profile.dev.package.tinyengine-compiler]
+[profile.dev.package.quart16-compiler]
 opt-level = 2
-[profile.dev.package.tinyengine-formats]
+[profile.dev.package.quart16-formats]
 opt-level = 2
-[profile.dev.package.tinyengine-editor]
+[profile.dev.package.quart16-editor]
 opt-level = 1
 [profile.dev.package.glam]
 opt-level = 2

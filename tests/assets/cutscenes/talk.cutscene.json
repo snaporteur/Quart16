@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.cutscene", "version": 1,
+  "format": "quart16.cutscene", "version": 1,
   "scene": "test",
   "duration": 4.0,
   "camera": [

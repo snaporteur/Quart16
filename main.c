@@ -7,7 +7,7 @@
  * x3, maps the keyboard to E_BTN_*, and feeds the frame time to the engine.
  * Floats are allowed here (and only here among the C files).
  *
- * Usage: tinyengine [--frames N] [--screenshot out.png] [--save PATH]
+ * Usage: quart16 [--frames N] [--screenshot out.png] [--save PATH]
  *   --frames N         quit after N frames; the time step is then a fixed
  *                      1/60 s instead of the measured one, so the output is
  *                      deterministic
@@ -15,7 +15,7 @@
  *                      given), save the 320x222 engine frame to PATH (the
  *                      extension picks the format, e.g. .png) and quit
  *
- *   --save PATH        where the saved game is kept (default: tinyengine.sav
+ *   --save PATH        where the saved game is kept (default: quart16.sav
  *                      next to the executable)
  *
  * Keys (raylib names keys after the US layout, so these are physical
@@ -35,7 +35,7 @@
 /* E_GAME_NAME: the "name" of the game's project file (the window title),
  * defined by the build. */
 #ifndef E_GAME_NAME
-#  define E_GAME_NAME "tinyengine"
+#  define E_GAME_NAME "quart16"
 #endif
 
 #define WINDOW_SCALE 3
@@ -50,7 +50,7 @@ static Color frame_rgba[E_SCREEN_W * E_SCREEN_H];
 
 void e_assert_fail(const char *expr, const char *file, int line)
 {
-    fprintf(stderr, "tinyengine: assertion failed: %s (%s:%d)\n", expr, file, line);
+    fprintf(stderr, "quart16: assertion failed: %s (%s:%d)\n", expr, file, line);
     abort();
 }
 
@@ -60,7 +60,7 @@ uint32_t e_platform_time_us(void)
 }
 
 /* The saved game (e_save.h): one file, replaced whole. */
-static char save_path[1024] = "tinyengine.sav";
+static char save_path[1024] = "quart16.sav";
 
 int e_platform_save_write(const void *bytes, uint32_t len)
 {
@@ -76,7 +76,7 @@ int e_platform_save_write(const void *bytes, uint32_t len)
     ok = ok && rename(tmp, save_path) == 0;
     if (!ok) {
         remove(tmp);
-        fprintf(stderr, "tinyengine: cannot save to %s\n", save_path);
+        fprintf(stderr, "quart16: cannot save to %s\n", save_path);
     }
     return ok;
 }
@@ -96,9 +96,9 @@ static void default_save_path(const char *argv0)
 {
     const char *slash = strrchr(argv0, '/');
     size_t dir = slash != NULL ? (size_t)(slash - argv0) + 1 : 0;
-    if (dir + sizeof("tinyengine.sav") > sizeof(save_path)) return;
+    if (dir + sizeof("quart16.sav") > sizeof(save_path)) return;
     memcpy(save_path, argv0, dir);
-    memcpy(save_path + dir, "tinyengine.sav", sizeof("tinyengine.sav"));
+    memcpy(save_path + dir, "quart16.sav", sizeof("quart16.sav"));
 }
 
 /* ------------------------------------------------------------------------- */
@@ -207,7 +207,7 @@ int main(int argc, char **argv)
 
     engine = e_init(&g_game_data);
     if (engine == NULL) {
-        fprintf(stderr, "tinyengine: e_init failed (game data version %u, engine expects %u)\n",
+        fprintf(stderr, "quart16: e_init failed (game data version %u, engine expects %u)\n",
                 (unsigned)g_game_data.version, (unsigned)E_ASSETS_VERSION);
         return 1;
     }
@@ -256,16 +256,16 @@ int main(int argc, char **argv)
 
     if (screenshot != NULL) {
         if (ExportImage(frame_image(), screenshot)) {
-            printf("tinyengine: saved frame %ld to %s\n", frame, screenshot);
+            printf("quart16: saved frame %ld to %s\n", frame, screenshot);
         } else {
-            fprintf(stderr, "tinyengine: could not write %s\n", screenshot);
+            fprintf(stderr, "quart16: could not write %s\n", screenshot);
             status = 1;
         }
     }
 
     if (max_frames > 0) {
         const e_stats *st = e_get_stats(engine);
-        printf("tinyengine: %ld frames, last frame %u us (raster %u us, present %u us)\n",
+        printf("quart16: %ld frames, last frame %u us (raster %u us, present %u us)\n",
                frame, (unsigned)st->frame_us, (unsigned)st->stage_us[E_STAGE_RASTER],
                (unsigned)st->stage_us[E_STAGE_PRESENT]);
     }

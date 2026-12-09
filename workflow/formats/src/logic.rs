@@ -14,8 +14,8 @@ use super::tree::find;
 /// The classes of the engine, in the order of `E_CLASS_*` (the file `e_assets.h` refers to).
 const ENGINE_CLASSES: &str = include_str!("../../compiler/src/classes.json");
 
-pub const CLASSES_FORMAT: &str = "tinyengine.classes";
-pub const GAMESTATE_FORMAT: &str = "tinyengine.gamestate";
+pub const CLASSES_FORMAT: &str = "quart16.classes";
+pub const GAMESTATE_FORMAT: &str = "quart16.gamestate";
 pub const GAMESTATE_SUFFIX: &str = ".gamestate.json";
 
 /// A key of a class: the type of its value, required without a default.

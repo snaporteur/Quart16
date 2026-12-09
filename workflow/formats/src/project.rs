@@ -10,7 +10,7 @@ use serde::{Deserialize, Serialize};
 use super::file::{Ordered, check_name, check_version, read_json};
 
 /// `format` value of the project file.
-pub const PROJECT_FORMAT: &str = "tinyengine.project";
+pub const PROJECT_FORMAT: &str = "quart16.project";
 
 /// The project file, at the top of the assets directory.
 pub const PROJECT_FILE: &str = "project.json";
@@ -100,7 +100,7 @@ impl RoleObjects {
 pub struct Project {
     pub format: String,
     pub version: u32,
-    /// The game's name: the programs built and the calculator app (default "tinyengine").
+    /// The game's name: the programs built and the calculator app (default "quart16").
     pub name: Option<String>,
     /// The scene the game starts in; it says where (`start` of the scene).
     pub start: String,
@@ -249,7 +249,7 @@ mod tests {
     fn pools_are_checked() {
         let check = |objects: &str| {
             let text = format!(
-                r#"{{"format":"tinyengine.project","version":4,"start":"a","objects":{objects}}}"#
+                r#"{{"format":"quart16.project","version":4,"start":"a","objects":{objects}}}"#
             );
             let f: ProjectFile = serde_json::from_str(&text)?;
             f.check()

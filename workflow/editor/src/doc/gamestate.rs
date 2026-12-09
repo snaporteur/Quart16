@@ -3,9 +3,9 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use quart16_formats::logic::{GAMESTATE_SUFFIX, Gamestate, Rule, State};
+use quart16_formats::tree::{find, scan_all};
 use serde_json::{Value, json};
-use tinyengine_formats::logic::{GAMESTATE_SUFFIX, Gamestate, Rule, State};
-use tinyengine_formats::tree::{find, scan_all};
 
 use super::content::assets;
 
@@ -77,7 +77,7 @@ pub fn new_state() -> State {
 }
 
 pub fn new_gamestate() -> Gamestate {
-    let g = json!({ "format": "tinyengine.gamestate", "version": 1, "start": "start",
+    let g = json!({ "format": "quart16.gamestate", "version": 1, "start": "start",
                     "states": { "start": {} } });
     serde_json::from_value(g).expect("a valid gamestate")
 }
@@ -276,7 +276,7 @@ mod tests {
     use crate::doc::tests::assets;
 
     fn text(g: &Gamestates) -> String {
-        g.files.iter().map(|f| tinyengine_formats::write::to_text(&f.1).unwrap()).collect()
+        g.files.iter().map(|f| quart16_formats::write::to_text(&f.1).unwrap()).collect()
     }
 
     #[test]

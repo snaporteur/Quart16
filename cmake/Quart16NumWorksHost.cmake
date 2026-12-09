@@ -1,4 +1,4 @@
-# TinyEngineNumWorksHost.cmake - the NumWorks front-end on this computer
+# Quart16NumWorksHost.cmake - the NumWorks front-end on this computer
 # (E_TARGET=numworks without a cross toolchain, preset numworks-host).
 #
 # main_numworks.c, the engine and the game are built with the host compiler
@@ -7,7 +7,7 @@
 # speed. The unit tests of this build run with the same settings.
 #
 # Targets:
-#   numworks_host        tinyengine_sim (needs raylib)
+#   numworks_host        quart16_sim (needs raylib)
 #   numworks_host_run    runs it in a window
 #   numworks_host_shots  scripted headless run: PNGs in shots/
 #
@@ -15,7 +15,7 @@
 #   E_UBSAN   stop on any undefined behaviour (default ON)
 
 include_guard(GLOBAL)
-include(TinyEngineNumWorksRuns)
+include(Quart16NumWorksRuns)
 
 macro(e_platform_settings)
     option(E_UBSAN "Build the NumWorks host build with UBSan" ON)
@@ -37,15 +37,15 @@ macro(e_platform_targets)
             "${PROJECT_SOURCE_DIR}/platform/numworks/sim/*.c")
         add_executable(numworks_host "${PROJECT_SOURCE_DIR}/main_numworks.c"
             ${numworks_host_sources})
-        set_target_properties(numworks_host PROPERTIES OUTPUT_NAME tinyengine_sim)
+        set_target_properties(numworks_host PROPERTIES OUTPUT_NAME quart16_sim)
         target_compile_definitions(numworks_host PRIVATE "E_GAME_NAME=\"${E_GAME_NAME}\"")
         target_include_directories(numworks_host PRIVATE
             "${PROJECT_SOURCE_DIR}/platform/common"
             "${PROJECT_SOURCE_DIR}/platform/numworks"
             "${PROJECT_SOURCE_DIR}/platform/numworks/sim")
-        target_link_libraries(numworks_host PRIVATE tinyengine_game tinyengine_core
+        target_link_libraries(numworks_host PRIVATE quart16_game quart16_core
             ${raylib_target} m)
-        add_dependencies(numworks_host tinyengine_assets_${E_GAME_DATASET})
+        add_dependencies(numworks_host quart16_assets_${E_GAME_DATASET})
         e_setup_target(numworks_host)
         e_add_numworks_runs(numworks_host
             SHOT_ENVIRONMENT "EADK_SIM_DT_MS=${E_SIM_DT_MS}"

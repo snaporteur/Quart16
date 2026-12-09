@@ -1,4 +1,4 @@
-# TinyEngineNumWorksRuns.cmake - the window run and the scripted run shared by
+# Quart16NumWorksRuns.cmake - the window run and the scripted run shared by
 # the N0120 emulator and the NumWorks host build.
 #
 #   e_add_numworks_runs(<target> [SHOT_ENVIRONMENT <VAR=value>...]

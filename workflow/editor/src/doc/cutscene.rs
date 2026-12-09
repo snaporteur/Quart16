@@ -6,18 +6,18 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use glam::DVec3;
-use serde_json::json;
-use tinyengine_compiler::cutscene::{
+use quart16_compiler::cutscene::{
     MAX_ACTORS, MAX_COORD_M, MAX_DURATION_S, MAX_PITCH_DEG, PLAYER_ACTOR, SUBTITLE_W, wrap,
 };
-use tinyengine_compiler::font;
-use tinyengine_compiler::ir::IrFont;
-use tinyengine_formats::cutscene::{
+use quart16_compiler::font;
+use quart16_compiler::ir::IrFont;
+use quart16_formats::cutscene::{
     Actor, ActorKey, CUTSCENE_SUFFIX, CameraKey, Cutscene, Event, Subtitle,
 };
-use tinyengine_formats::file::check_name;
-use tinyengine_formats::object::Object;
-use tinyengine_formats::tree::find;
+use quart16_formats::file::check_name;
+use quart16_formats::object::Object;
+use quart16_formats::tree::find;
+use serde_json::json;
 
 use super::content::assets;
 
@@ -41,7 +41,7 @@ pub fn file(scene: &Path, name: &str) -> PathBuf {
 }
 
 pub fn new(scene: &str) -> Cutscene {
-    let c = json!({ "format": "tinyengine.cutscene", "version": 1, "scene": scene, "duration": 5 });
+    let c = json!({ "format": "quart16.cutscene", "version": 1, "scene": scene, "duration": 5 });
     serde_json::from_value(c).expect("a valid cutscene")
 }
 

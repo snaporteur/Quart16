@@ -5,9 +5,9 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use glam::{DVec2, DVec3, Vec3};
+use quart16_formats::object::{FaceDef, MeshDef, Object};
+use quart16_formats::scene::{Instance, Zone};
 use serde_json::json;
-use tinyengine_formats::object::{FaceDef, MeshDef, Object};
-use tinyengine_formats::scene::{Instance, Zone};
 
 use super::content::Scene;
 use super::map::{self, Key};
@@ -34,7 +34,7 @@ pub struct Shapes {
 }
 
 pub fn empty() -> Object {
-    let o = json!({ "format": "tinyengine.object", "version": 1 });
+    let o = json!({ "format": "quart16.object", "version": 1 });
     serde_json::from_value(o).expect("an object needs nothing else")
 }
 
@@ -555,7 +555,7 @@ mod tests {
             if scene == "testx" {
                 o.scenes = Some(vec!["testx".into(), "test_room".into()]);
             }
-            let c = tinyengine_compiler::compile::compile_with(&dir, &o).unwrap();
+            let c = quart16_compiler::compile::compile_with(&dir, &o).unwrap();
             c.game.prefabs.len()
         };
         let with = compile("test");

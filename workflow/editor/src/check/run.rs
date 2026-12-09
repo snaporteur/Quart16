@@ -7,7 +7,7 @@ use std::sync::mpsc::{Receiver, TryRecvError, channel};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result, bail};
-use tinyengine_formats::Options;
+use quart16_formats::Options;
 
 use super::Wake;
 
@@ -21,7 +21,7 @@ pub struct Game {
 /// The folder of the engine an assets folder belongs to.
 pub fn root(assets: &Path) -> Result<PathBuf> {
     let found = assets.ancestors().find(|d| d.join("src/engine/e_engine.h").is_file());
-    found.map(Path::to_path_buf).context("the project is not in a tinyengine folder: cannot run")
+    found.map(Path::to_path_buf).context("the project is not in a quart16 folder: cannot run")
 }
 
 enum Line {
@@ -109,13 +109,13 @@ fn build_and_run(
     }
     step(configure, current, say)?;
     let mut make = command(Path::new("cmake"));
-    make.arg("--build").arg(&build).args(["--config", "Release", "--target", "tinyengine"]);
+    make.arg("--build").arg(&build).args(["--config", "Release", "--target", "quart16"]);
     step(make, current, say)?;
-    let name = tinyengine_formats::project::ProjectFile::read(&game.project.join("project.json"))
+    let name = quart16_formats::project::ProjectFile::read(&game.project.join("project.json"))
         .ok()
-        .or_else(|| tinyengine_formats::project::ProjectFile::read(&game.project).ok())
+        .or_else(|| quart16_formats::project::ProjectFile::read(&game.project).ok())
         .and_then(|p| p.name)
-        .unwrap_or_else(|| "tinyengine".into());
+        .unwrap_or_else(|| "quart16".into());
     let exe = format!("{name}{}", std::env::consts::EXE_SUFFIX);
     let exe =
         [build.join(&exe), build.join("Release").join(&exe)].into_iter().find(|p| p.is_file());
@@ -200,7 +200,7 @@ mod tests {
 
     #[test]
     fn cmake_is_told_where_the_game_starts() {
-        let start: tinyengine_formats::StartAt = "test:from_room".parse().unwrap();
+        let start: quart16_formats::StartAt = "test:from_room".parse().unwrap();
         let options = Options { start: Some(start), scenes: Some(vec!["a".into(), "b".into()]) };
         let of = |options| {
             definitions(&Game { project: "x/project.json".into(), options })
@@ -225,7 +225,7 @@ mod tests {
     }
 
     /// Builds the real game from an edited copy of the assets and plays it. Needs a display, and
-    /// the tools of the desktop build: `cargo test -p tinyengine-editor -- --ignored`.
+    /// the tools of the desktop build: `cargo test -p quart16-editor -- --ignored`.
     #[test]
     #[ignore = "builds the game and opens a window"]
     fn an_edited_map_is_built_and_played() {

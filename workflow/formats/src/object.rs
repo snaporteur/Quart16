@@ -20,7 +20,7 @@ use super::volume::{Volume, VolumeDef};
 use crate::DRAW_DISTANCE_M;
 
 /// `format` value of an object file.
-pub const OBJECT_FORMAT: &str = "tinyengine.object";
+pub const OBJECT_FORMAT: &str = "quart16.object";
 
 /// File name suffix of an object.
 pub const OBJECT_SUFFIX: &str = ".object.json";

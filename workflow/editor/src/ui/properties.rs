@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use imgui::{ComboBoxFlags, TabBar, TabItem, Ui};
+use quart16_formats::cutscene::Cutscene;
+use quart16_formats::file::check_name;
+use quart16_formats::logic::{Class, Classes, Gamestate};
+use quart16_formats::project::Project as Merged;
+use quart16_formats::scene::{Camera, Instance, Output, SceneFile, SceneStart, Spawn, Sun};
+use quart16_formats::ui::{BUTTON_CLASS, PANEL_CLASS, Panel, UI_PREFIX};
 use serde_json::{Map, Value, json};
-use tinyengine_formats::cutscene::Cutscene;
-use tinyengine_formats::file::check_name;
-use tinyengine_formats::logic::{Class, Classes, Gamestate};
-use tinyengine_formats::project::Project as Merged;
-use tinyengine_formats::scene::{Camera, Instance, Output, SceneFile, SceneStart, Spawn, Sun};
-use tinyengine_formats::ui::{BUTTON_CLASS, PANEL_CLASS, Panel, UI_PREFIX};
 
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button, format_color, parse_color};
@@ -253,7 +253,7 @@ impl Names {
     fn members(
         &self,
         classes: &[&str],
-        of: impl Fn(&tinyengine_formats::logic::Class) -> &tinyengine_formats::file::Ordered<String>,
+        of: impl Fn(&quart16_formats::logic::Class) -> &quart16_formats::file::Ordered<String>,
     ) -> Vec<(String, String)> {
         let mut out: Vec<(String, String)> = Vec::new();
         for c in &self.classes.classes {
@@ -326,7 +326,7 @@ fn read_scene(path: &std::path::Path) -> Option<Scene> {
     let file = SceneFile::read(path).ok()?;
     let groups = group_files(path).ok()?.into_iter();
     let groups = groups
-        .filter_map(|(n, p)| Some((n, tinyengine_formats::scene::GroupFile::read(&p).ok()?)))
+        .filter_map(|(n, p)| Some((n, quart16_formats::scene::GroupFile::read(&p).ok()?)))
         .collect();
     Some(Scene {
         file,
@@ -1103,13 +1103,13 @@ impl MapForm {
     }
 
     fn problem(&self) -> Option<&'static str> {
-        let chunk = tinyengine_formats::CHUNK_CELLS as i32;
-        let max = tinyengine_formats::DRAW_DISTANCE_M;
+        let chunk = quart16_formats::CHUNK_CELLS as i32;
+        let max = quart16_formats::DRAW_DISTANCE_M;
         if self.size.iter().any(|&v| v <= 0 || v % chunk != 0) {
             return Some("Each side is a multiple of 16 cells");
         }
         let chunks = i64::from(self.size[0] / chunk) * i64::from(self.size[1] / chunk);
-        if chunks > tinyengine_formats::scene::MAX_CHUNKS as i64 {
+        if chunks > quart16_formats::scene::MAX_CHUNKS as i64 {
             return Some("The map has too many chunks (at most 1023)");
         }
         if self.sun.check().is_err() {

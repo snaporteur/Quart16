@@ -1,7 +1,7 @@
 # The host tools, built with cargo. They run on the build machine: a cross build
 # builds them for the host too, never with the toolchain's compiler.
 #
-# Defines the target tinyengine_compiler, which produces E_ASSET_COMPILER (a copy
+# Defines the target quart16_compiler, which produces E_ASSET_COMPILER (a copy
 # of the compiler in this build directory). cargo only runs when a source file of
 # the compiler is newer than that copy.
 #
@@ -20,7 +20,7 @@ find_program(E_CARGO cargo
 if(NOT E_CARGO OR NOT EXISTS "${E_CARGO}")
     message(FATAL_ERROR
         "cargo not found (E_CARGO = ${E_CARGO}).\n"
-        "tinyengine compiles its assets with a Rust program (workflow/compiler): "
+        "quart16 compiles its assets with a Rust program (workflow/compiler): "
         "install the Rust toolchain (https://rustup.rs), put cargo in the PATH, "
         "or configure with -DE_CARGO=/path/to/cargo.")
 endif()
@@ -42,8 +42,8 @@ if(CMAKE_HOST_WIN32)
 else()
     set(exe_suffix "")
 endif()
-set(built "${target_dir}/release/tinyengine-compiler${exe_suffix}")
-set(compiler "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler${exe_suffix}")
+set(built "${target_dir}/release/quart16-compiler${exe_suffix}")
+set(compiler "${CMAKE_CURRENT_BINARY_DIR}/quart16-compiler${exe_suffix}")
 set(E_ASSET_COMPILER "${compiler}" CACHE INTERNAL "The asset compiler executable")
 
 # The inputs of cargo: the manifest, sources (every file below src/, subfolders
@@ -76,7 +76,7 @@ while(unread)
         endif()
     endforeach()
 endwhile()
-set(manifest "${CMAKE_CURRENT_BINARY_DIR}/tinyengine-compiler.manifest")
+set(manifest "${CMAKE_CURRENT_BINARY_DIR}/quart16-compiler.manifest")
 e_tracked_files(sources "${manifest}" "target dir: ${target_dir}\nflags: ${E_CARGO_FLAGS}"
     ${source_globs})
 
@@ -89,7 +89,7 @@ add_custom_command(
     COMMAND "${CMAKE_COMMAND}" -E env
             --unset=CC --unset=CXX --unset=AR --unset=CFLAGS --unset=CXXFLAGS
             --unset=LDFLAGS --unset=CARGO_BUILD_TARGET --unset=MAKEFLAGS --unset=MFLAGS
-            "${E_CARGO}" build --release --package tinyengine-compiler
+            "${E_CARGO}" build --release --package quart16-compiler
             --manifest-path "${CMAKE_CURRENT_SOURCE_DIR}/Cargo.toml"
             --target-dir "${target_dir}" ${cargo_flags}
     COMMAND "${CMAKE_COMMAND}" -E rm -f "${compiler}"
@@ -102,4 +102,4 @@ add_custom_command(
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}"
     COMMENT "Building the asset compiler (cargo)"
     USES_TERMINAL VERBATIM)
-add_custom_target(tinyengine_compiler DEPENDS "${compiler}")
+add_custom_target(quart16_compiler DEPENDS "${compiler}")

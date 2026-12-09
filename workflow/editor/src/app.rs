@@ -78,7 +78,7 @@ struct Win {
 impl Win {
     fn new(event_loop: &ActiveEventLoop, layout: Option<&str>) -> Result<Self> {
         let attributes = Window::default_attributes()
-            .with_title("tinyengine editor")
+            .with_title("quart16 editor")
             .with_inner_size(LogicalSize::new(1440.0, 900.0))
             .with_min_inner_size(LogicalSize::new(640.0, 400.0));
         let window = Arc::new(event_loop.create_window(attributes).context("no window")?);

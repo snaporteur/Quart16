@@ -1,6 +1,6 @@
 # Games
 
-Each folder here is one game made with tinyengine: its `project.json` and every source file of its
+Each folder here is one game made with Quart16: its `project.json` and every source file of its
 content (scenes, objects, materials, profiles, cutscenes, gamestates, menus, textures, font), in
 the formats of [docs/formats.md](../docs/formats.md).
 
@@ -10,7 +10,7 @@ folder is ignored (see `.gitignore`): each game is its own git repository, clone
 - **Make a game:** in the editor, **File > New project** in an empty folder of `projects/`:
 
   ```bash
-  cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor
+  cargo run --manifest-path workflow/Cargo.toml -p quart16-editor
   ```
 
 - **Build it:** the build takes the first `projects/<game>/project.json` in alphabetical order,

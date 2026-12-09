@@ -7,8 +7,8 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use imgui::{Key as K, MouseButton, Ui};
-use tinyengine_formats::file::check_name;
-use tinyengine_formats::ui::{
+use quart16_formats::file::check_name;
+use quart16_formats::ui::{
     Align, BUTTONS, Background, COMPARISONS, Panel, PanelType, SCREEN, Visible, Widget, WidgetType,
 };
 
@@ -751,7 +751,7 @@ impl Editor {
         }
         ui.separator();
         ui.text_disabled("Outputs");
-        if let Ok((_, class)) = names.classes.find(tinyengine_formats::ui::PANEL_CLASS) {
+        if let Ok((_, class)) = names.classes.find(quart16_formats::ui::PANEL_CLASS) {
             outputs_list(ui, &mut p.outputs, class, names);
         }
     }
@@ -883,7 +883,7 @@ impl Editor {
             ui.input_int("##to", &mut v.to).build();
         }
         if kind == T::Button
-            && let Ok((_, class)) = names.classes.find(tinyengine_formats::ui::BUTTON_CLASS)
+            && let Ok((_, class)) = names.classes.find(quart16_formats::ui::BUTTON_CLASS)
         {
             ui.separator();
             ui.text_disabled("Outputs");
@@ -928,7 +928,7 @@ impl Editor {
 /// What a content would write, to see whether it changed.
 fn text(c: &Content) -> String {
     match c {
-        Content::Panel(p) => tinyengine_formats::write::to_text(p).unwrap_or_default(),
+        Content::Panel(p) => quart16_formats::write::to_text(p).unwrap_or_default(),
         _ => String::new(),
     }
 }

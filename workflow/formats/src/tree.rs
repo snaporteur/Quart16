@@ -20,7 +20,7 @@ pub const FONTS: &str = "fonts";
 
 /// The file that holds the settings of a folder, for the editor.
 pub const FOLDER_FILE: &str = "folder.json";
-pub const FOLDER_FORMAT: &str = "tinyengine.folder";
+pub const FOLDER_FORMAT: &str = "quart16.folder";
 
 /// The settings of a folder. The compiler does not read them.
 #[derive(Debug, Clone, PartialEq, Deserialize, Serialize)]
@@ -177,7 +177,7 @@ mod tests {
         let f = FolderFile { color: Some("#5b8c3a".into()), ..FolderFile::new("shops".into()) };
         crate::write::save(&path, &f).unwrap();
         assert_eq!(FolderFile::read(&path).unwrap(), f);
-        std::fs::write(&path, r#"{"format":"tinyengine.folder","version":2,"id":"a"}"#).unwrap();
+        std::fs::write(&path, r#"{"format":"quart16.folder","version":2,"id":"a"}"#).unwrap();
         assert!(FolderFile::read(&path).is_err());
     }
 }

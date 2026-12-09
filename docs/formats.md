@@ -56,7 +56,7 @@ A folder may hold a `folder.json`, for the editor; the compiler does not read it
 stays when the folder is renamed or moved, `color` is optional:
 
 ```json
-{ "format": "tinyengine.folder", "version": 1, "id": "city_assets", "color": "#5b8c3a" }
+{ "format": "quart16.folder", "version": 1, "id": "city_assets", "color": "#5b8c3a" }
 ```
 
 The build compiles a project with `E_GAME_PROJECT` ([build.md](build.md#assets)).
@@ -100,7 +100,7 @@ Common rules:
 
 ```json
 {
-  "format": "tinyengine.project", "version": 4,
+  "format": "quart16.project", "version": 4,
   "name": "TinyCity",
   "start": "city",
   "scenes": ["city"],
@@ -118,7 +118,7 @@ Common rules:
 }
 ```
 
-- `name` (optional, default `tinyengine`): the game's name, 1 to 16 letters, digits, `_` or `-`. The
+- `name` (optional, default `quart16`): the game's name, 1 to 16 letters, digits, `_` or `-`. The
   build names every program after it (`build/desktop/<name>`, `<name>.nwa`, `<name>.g3a`), and it is
   the app's name on the calculators.
 - `start`: the scene the game starts in. Where in it, its gamestates and its light belong to the scene
@@ -150,11 +150,11 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
 `<name>.material.json`, in any folder:
 
 ```json
-{ "format": "tinyengine.material", "version": 1, "texture": "road" }
+{ "format": "quart16.material", "version": 1, "texture": "road" }
 ```
 
 ```json
-{ "format": "tinyengine.material", "version": 1, "color": "#fff0c0", "unlit": true }
+{ "format": "quart16.material", "version": 1, "color": "#fff0c0", "unlit": true }
 ```
 
 - Exactly one of `color` (`#rrggbb`) or `texture` (the name of a PNG); `unlit` and `no_fog` are
@@ -170,15 +170,15 @@ larger than 16 m, and objects that disappear before the start scene's fog is ful
 default): how the objects of a pool behave. Every field is required; the table of fields is in `workflow/formats/src/profile.rs`,
 and their meaning in `e_vehicle.h` and `e_actor.h` (metres, m/s, m/s²).
 
-- Vehicle (`"format": "tinyengine.vehicle"`): `half_w`, `half_l`, `height`, `probe_half`,
+- Vehicle (`"format": "quart16.vehicle"`): `half_w`, `half_l`, `height`, `probe_half`,
   `max_speed`, `max_reverse`, `accel`, `brake`, `rev_accel`, `roll`, `drag`, `steer_rate`, `turn_radius`
   (metres), `yaw_rate_max` (degrees/s), `bounce`, `crush_speed`, `crush_kill_speed`, `crush_damage`.
   The limits are those of `e_vehicles_init`: `half_w` ≤ `half_l` ≤ 5 × `probe_half`, `probe_half` in
   1/16 m to `half_w`, at most 40 m/s.
-- Actor (`"tinyengine.actor"`): `half_w`, `height`, `head`, `corpse_length`, `walk_speed`,
+- Actor (`"quart16.actor"`): `half_w`, `height`, `head`, `corpse_length`, `walk_speed`,
   `run_factor`, `accel`, `jump_speed`, `turn_rate` (degrees/s), `max_health` (1 to 255), and an
   optional `corpse`, an object instead of the game's.
-- Weapon (`"tinyengine.weapon"`), its object being drawn in hand: `damage` (health per hit, 0 to 255),
+- Weapon (`"quart16.weapon"`), its object being drawn in hand: `damage` (health per hit, 0 to 255),
   `period` (seconds between two shots, compiled to 1/64 s, at most 127/64), `max_ammo` (1 to 65 535),
   `range` (metres, at most 32), `aim_cone` (degrees each side of the heading for the auto-aim, below
   90), and the optional `text` (a text of the project that names it: the menu, the HUD) and
@@ -193,7 +193,7 @@ flash until the game uses them. `CORPSE` and `IMPACT` are prefabs (`E_NO_PREFAB`
 
 ```json
 {
-  "format": "tinyengine.scene", "version": 5,
+  "format": "quart16.scene", "version": 5,
   "size": [128, 128],
   "pvs": true,
   "environment": {
@@ -324,7 +324,7 @@ it). Little-endian, positions and sizes in 1/16 m:
 
 ```json
 {
-  "format": "tinyengine.object", "version": 1,
+  "format": "quart16.object", "version": 1,
   "lod": [14, 20, 26],
   "volumes": [
     { "role": "solid", "base": [[0, 0], [6, 0], [6, 0.3], [0, 0.3]],
@@ -494,7 +494,7 @@ structs can be written by hand in C and played with `e_cutscene_play_data`.
 
 ```json
 {
-  "format": "tinyengine.cutscene", "version": 1,
+  "format": "quart16.cutscene", "version": 1,
   "scene": "city",
   "duration": 6.0,
   "camera": [
@@ -738,7 +738,7 @@ inside a zone leaves the zone for one filter and enters it for the other.
 `classes.json` of the assets adds the game's:
 
 ```json
-{ "format": "tinyengine.classes", "version": 1,
+{ "format": "quart16.classes", "version": 1,
   "enums": { "actor_type": ["player", "pedestrian"], "vehicle_type": ["car"] },
   "state_data": { "objective": "text", "marker": "entity" },
   "objects": { "player": "required", "corpse": "optional", "car": "vehicles" },
@@ -775,13 +775,13 @@ names: the project must have them. `ui_values` lists the values the code gives t
 loaded. Others name it `<scene>/<name>`.
 
 ```json
-{ "format": "tinyengine.group", "version": 1, "start_loaded": false, "entities": [ … ] }
+{ "format": "quart16.group", "version": 1, "start_loaded": false, "entities": [ … ] }
 ```
 
 ## 10. Gamestates
 
 ```json
-{ "format": "tinyengine.gamestate", "version": 1,
+{ "format": "quart16.gamestate", "version": 1,
   "results": ["done", "failed"],
   "loadgroups": ["test/mission_01"],
   "vars": { "kills": 0 },
@@ -819,7 +819,7 @@ than 4 deep, and one that two roots run. A gamestate may only name scenes that a
 How they behave is in [ui.md](ui.md).
 
 ```json
-{ "format": "tinyengine.ui", "version": 1,
+{ "format": "quart16.ui", "version": 1,
   "type": "menu", "background": "dim", "open": "SELECT",
   "outputs": [ { "on": "OnCancel", "target": "!self", "input": "Hide" } ],
   "widgets": [

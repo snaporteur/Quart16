@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.gamestate", "version": 1,
+  "format": "quart16.gamestate", "version": 1,
   "results": ["done", "failed"],
   "loadgroups": ["test/mission_01"],
   "vars": { "kills": 0 },

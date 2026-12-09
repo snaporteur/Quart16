@@ -28,15 +28,15 @@ function(e_add_host_program target source core)
     if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
         target_compile_definitions(${target} PRIVATE _POSIX_C_SOURCE=200809L)
     endif()
-    add_dependencies(${target} tinyengine_assets_city tinyengine_assets_small
-        tinyengine_assets_bends tinyengine_assets_flow tinyengine_assets_features)
+    add_dependencies(${target} quart16_assets_city quart16_assets_small
+        quart16_assets_bends quart16_assets_flow quart16_assets_features)
     e_setup_target(${target})
 endfunction()
 
 file(GLOB test_sources CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/test_*.c")
 foreach(source IN LISTS test_sources)
     get_filename_component(name "${source}" NAME_WE)
-    e_add_host_program(${name} "${source}" tinyengine_core_dbg)
+    e_add_host_program(${name} "${source}" quart16_core_dbg)
     add_test(NAME ${name} COMMAND ${name})
 endforeach()
 
@@ -44,10 +44,10 @@ endforeach()
 # still built. Remove this line once test_police.c expects the new values.
 set_tests_properties(test_police PROPERTIES DISABLED TRUE)
 
-e_add_host_program(bench_city bench_city.c tinyengine_core)
-e_add_host_program(bench_city_prof bench_city.c tinyengine_core_prof)
+e_add_host_program(bench_city bench_city.c quart16_core)
+e_add_host_program(bench_city_prof bench_city.c quart16_core_prof)
 set_target_properties(bench_city_prof PROPERTIES EXCLUDE_FROM_ALL ON)
-e_add_host_program(bench_raster bench_raster.c tinyengine_core)
+e_add_host_program(bench_raster bench_raster.c quart16_core)
 
 get_property(dataset_dirs GLOBAL PROPERTY E_DATASET_DIRS)
 string(REPLACE ";" "|" dataset_dirs "${dataset_dirs}")

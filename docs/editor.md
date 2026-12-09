@@ -1,6 +1,6 @@
 # Editor
 
-Specification and development plan of the tinyengine editor. **State:** milestones M0 (a prototype
+Specification and development plan of the Quart16 editor. **State:** milestones M0 (a prototype
 with document tabs and the four views), M1 (the source formats, read and written), M2 (the
 shell: project, content browser, undo, saving, problems, textures), M3 (the map: views, selection,
 placement, properties, LoadGroups, Run), M4 (the terrain: displacement, painting),
@@ -8,8 +8,8 @@ M5 (the objects: modelling, collisions), M6 (blocks drawn in maps, zones), M7 (g
 M8 (cinematics and animations) and M9 (project settings, folders, every error, Run game).
 
 ```bash
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- projects/TinyCity/project.json
-cargo run --manifest-path workflow/Cargo.toml -p tinyengine-editor -- <project> <files> --screenshot out.png
+cargo run --manifest-path workflow/Cargo.toml -p quart16-editor -- projects/TinyCity/project.json
+cargo run --manifest-path workflow/Cargo.toml -p quart16-editor -- <project> <files> --screenshot out.png
 ```
 
 The second form draws one frame without a window.

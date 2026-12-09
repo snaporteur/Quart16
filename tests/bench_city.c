@@ -192,7 +192,7 @@ static void report(const char *name, void (*fn)(totals *))
 int main(int argc, char **argv)
 {
     g_far = argc > 1 && strcmp(argv[1], "far") == 0;
-    printf("tinyengine city host benchmark (%s)\n",
+    printf("quart16 city host benchmark (%s)\n",
 #if defined(E_PROFILE_RASTER)
            "E_PROFILE_RASTER"
 #else

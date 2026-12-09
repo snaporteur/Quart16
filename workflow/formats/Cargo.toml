@@ -1,9 +1,9 @@
 [package]
-name = "tinyengine-formats"
+name = "quart16-formats"
 version = "0.1.0"
 edition = "2024"
 license = "GPL-3.0-only"
-description = "The source files of a tinyengine project: reading, checking and writing them"
+description = "The source files of a quart16 project: reading, checking and writing them"
 
 [dependencies]
 anyhow = "1.0.105"

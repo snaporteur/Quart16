@@ -132,9 +132,9 @@ impl ProfileKind {
 
     pub fn format(self) -> &'static str {
         match self {
-            Self::Vehicle => "tinyengine.vehicle",
-            Self::Actor => "tinyengine.actor",
-            Self::Weapon => "tinyengine.weapon",
+            Self::Vehicle => "quart16.vehicle",
+            Self::Actor => "quart16.actor",
+            Self::Weapon => "quart16.weapon",
         }
     }
 

@@ -5,18 +5,18 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use anyhow::{Context, Result};
-use tinyengine_formats::cutscene::CUTSCENE_SUFFIX;
-use tinyengine_formats::file::scan;
-use tinyengine_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
-use tinyengine_formats::material::{MATERIAL_SUFFIX, Material};
-use tinyengine_formats::object::OBJECT_SUFFIX;
-use tinyengine_formats::profile::ProfileKind;
-use tinyengine_formats::project::{PROJECT_FILE, Project as Merged};
-use tinyengine_formats::scene::SCENE_SUFFIX;
-use tinyengine_formats::tree::{
+use quart16_formats::cutscene::CUTSCENE_SUFFIX;
+use quart16_formats::file::scan;
+use quart16_formats::logic::{Classes, GAMESTATE_SUFFIX, Gamestate};
+use quart16_formats::material::{MATERIAL_SUFFIX, Material};
+use quart16_formats::object::OBJECT_SUFFIX;
+use quart16_formats::profile::ProfileKind;
+use quart16_formats::project::{PROJECT_FILE, Project as Merged};
+use quart16_formats::scene::SCENE_SUFFIX;
+use quart16_formats::tree::{
     self, FOLDER_FILE, FONTS, FolderFile, IMAGE_SUFFIX, TEXTURE_SUFFIX, scan_all,
 };
-use tinyengine_formats::ui::UI_SUFFIX;
+use quart16_formats::ui::UI_SUFFIX;
 
 use super::content::Image;
 

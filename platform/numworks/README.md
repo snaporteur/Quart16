@@ -4,7 +4,7 @@ The external app is `main_numworks.c` (at the repository root) plus the engine a
 cross compiled with `arm-none-eabi-gcc` and linked with
 [nwlink](https://www.npmjs.com/package/nwlink), the NumWorks SDK. The build follows NumWorks'
 [epsilon-sample-app-c](https://github.com/numworks/epsilon-sample-app-c) and is part of the
-repository's CMake project (`cmake/TinyEngineNumWorks*.cmake`).
+repository's CMake project (`cmake/Quart16NumWorks*.cmake`).
 
 | File | Role |
 |---|---|
@@ -63,7 +63,7 @@ Either:
   (`nwlink install-nwa`; this **replaces the external apps already installed**), or
 - upload `build/numworks/<name>.nwa` from Chrome at <https://my.numworks.com/apps>.
 
-The app shows up on the home screen as **TinyEngine**.
+The app shows up on the home screen as **Quart16**.
 
 ## Use
 

@@ -2,11 +2,11 @@
 
 use glam::DVec3;
 use imgui::{TabBar, TabItem, Ui};
+use quart16_formats::DRAW_DISTANCE_M;
+use quart16_formats::character::{CharacterDef, ImpostorDef, PartDef};
+use quart16_formats::file::check_name;
+use quart16_formats::object::{FarMesh, Object};
 use serde_json::json;
-use tinyengine_formats::DRAW_DISTANCE_M;
-use tinyengine_formats::character::{CharacterDef, ImpostorDef, PartDef};
-use tinyengine_formats::file::check_name;
-use tinyengine_formats::object::{FarMesh, Object};
 
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button};

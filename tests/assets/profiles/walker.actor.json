@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.actor",
+  "format": "quart16.actor",
   "version": 1,
   "half_w": 0.25,
   "height": 1.8,

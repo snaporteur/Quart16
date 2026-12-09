@@ -4,10 +4,10 @@
 use std::sync::Arc;
 
 use glam::Vec2;
-use tinyengine_formats::terrain::{
+use quart16_formats::terrain::{
     CELL_M, SCENE_FLAG_NO_DRAW, SCENE_FLAG_WATER, STEP_M, TerrainGrids,
 };
-use tinyengine_formats::{CHUNK_CELLS, scene::MAX_CHUNKS};
+use quart16_formats::{CHUNK_CELLS, scene::MAX_CHUNKS};
 
 /// Sloped cells a chunk may have (`docs/formats.md` §4.1).
 pub const MAX_SLOPES: usize = 256;

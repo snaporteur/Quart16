@@ -1,5 +1,5 @@
 /*
- * e_math.h - fixed-point maths for tinyengine: inline functions (the look-up tables are in
+ * e_math.h - fixed-point maths for Quart16: inline functions (the look-up tables are in
  * e_math.c).
  *
  * Everything here is integer-only: the Casio Graph 90+E (SH4A) has no FPU.

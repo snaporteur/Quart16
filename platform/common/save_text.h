@@ -11,7 +11,7 @@
  * The token is a JWS in compact form, with the header of a JWT
  * ({"alg":"HS256","typ":"JWT"}): HMAC-SHA-256 of "header.payload". Its payload
  * is the blob of e_save.h itself, not JSON claims. The key is
- * "tinyengine save <game>": it is no secret (it is in the program), the
+ * "quart16 save <game>": it is no secret (it is in the program), the
  * signature only refuses a script changed by accident, or the save of another
  * game. The blob keeps its own checks (magic, data hash, CRC: e_save.h).
  *
@@ -20,8 +20,8 @@
  * the signature. Nothing is allocated: the caller gives the room, the
  * signature is computed as the text goes. No libc beyond <string.h>.
  */
-#ifndef TINYENGINE_SAVE_TEXT_H
-#define TINYENGINE_SAVE_TEXT_H
+#ifndef QUART16_SAVE_TEXT_H
+#define QUART16_SAVE_TEXT_H
 
 #include <stdint.h>
 
@@ -41,4 +41,4 @@ void fe_save_text_encode(char *out, const char *game, const void *blob, uint32_t
 int32_t fe_save_text_decode(const char *text, uint32_t size, const char *game, void *buf,
                             uint32_t max);
 
-#endif /* TINYENGINE_SAVE_TEXT_H */
+#endif /* QUART16_SAVE_TEXT_H */

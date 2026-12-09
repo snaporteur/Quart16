@@ -1,6 +1,6 @@
 # Toolchain file of the NumWorks N0120 (Cortex-M7), for arm-none-eabi-gcc with
 # newlib (--specs=nano.specs). The device flags come from nwlink and are added by
-# cmake/TinyEngineNumWorks.cmake.
+# cmake/Quart16NumWorks.cmake.
 #
 #   cmake --preset numworks
 #   cmake -B build-numworks -DCMAKE_TOOLCHAIN_FILE=cmake/toolchains/numworks.cmake

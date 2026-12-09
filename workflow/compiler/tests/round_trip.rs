@@ -1,22 +1,22 @@
-//! Every source file, read and written back by `tinyengine-formats`, compiles to the same C.
+//! Every source file, read and written back by `quart16-formats`, compiles to the same C.
 
 use std::fmt::Debug;
 use std::path::{Path, PathBuf};
 
+use quart16_compiler::compile::compile_with;
+use quart16_compiler::emit_c;
+use quart16_compiler::source::Options;
+use quart16_compiler::source::cutscene::{CUTSCENE_SUFFIX, Cutscene};
+use quart16_compiler::source::logic::{GAMESTATE_SUFFIX, Gamestate};
+use quart16_compiler::source::material::{MATERIAL_SUFFIX, Material};
+use quart16_compiler::source::object::{OBJECT_SUFFIX, Object};
+use quart16_compiler::source::profile::{Profile, ProfileKind};
+use quart16_compiler::source::project::ProjectFile;
+use quart16_compiler::source::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
+use quart16_compiler::source::terrain::TerrainGrids;
+use quart16_compiler::source::ui::{Panel, UI_SUFFIX};
+use quart16_compiler::source::write;
 use serde::Serialize;
-use tinyengine_compiler::compile::compile_with;
-use tinyengine_compiler::emit_c;
-use tinyengine_compiler::source::Options;
-use tinyengine_compiler::source::cutscene::{CUTSCENE_SUFFIX, Cutscene};
-use tinyengine_compiler::source::logic::{GAMESTATE_SUFFIX, Gamestate};
-use tinyengine_compiler::source::material::{MATERIAL_SUFFIX, Material};
-use tinyengine_compiler::source::object::{OBJECT_SUFFIX, Object};
-use tinyengine_compiler::source::profile::{Profile, ProfileKind};
-use tinyengine_compiler::source::project::ProjectFile;
-use tinyengine_compiler::source::scene::{GROUP_SUFFIX, GroupFile, SCENE_SUFFIX, SceneFile};
-use tinyengine_compiler::source::terrain::TerrainGrids;
-use tinyengine_compiler::source::ui::{Panel, UI_SUFFIX};
-use tinyengine_compiler::source::write;
 
 /// The games of the test assets.
 fn games() -> [Options; 4] {

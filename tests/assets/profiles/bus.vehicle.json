@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.vehicle",
+  "format": "quart16.vehicle",
   "version": 1,
   "half_w": 1.25,
   "half_l": 5.5,

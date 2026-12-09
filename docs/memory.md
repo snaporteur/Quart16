@@ -128,8 +128,8 @@ Programs (code and data):
 
 | Build | Size |
 |---|---|
-| NumWorks `tinyengine.bin` | 461 445 B (`.text` 117 756, `.rodata` 337 806, icon and name; the officer, the police car, the truck and the bus take 54 KB of `.rodata`, most of it their sprites) |
-| Casio `TinyEngine.g3a` | 483 620 B |
+| NumWorks `quart16.bin` | 461 445 B (`.text` 117 756, `.rodata` 337 806, icon and name; the officer, the police car, the truck and the bus take 54 KB of `.rodata`, most of it their sprites) |
+| Casio `Quart16.g3a` | 483 620 B |
 
 The Casio links every engine object without removing unused sections, so modules a game does not
 use still take flash there ([build.md](build.md#compiling-efficiently)).
@@ -140,7 +140,7 @@ use still take flash there ([build.md](build.md#compiling-efficiently)).
 |---|---|
 | Flash of the data, per section and object | `cmake --preset desktop && cmake --build --preset asset-report` |
 | NumWorks RAM and flash | `cmake --preset numworks && cmake --build --preset numworks-size` (`.heap` is what is left free) |
-| Casio sections | `sh-elf-size -A build/casio/tinyengine` after the `casio` build |
+| Casio sections | `sh-elf-size -A build/casio/quart16` after the `casio` build |
 | Heap use on the host | `./build/desktop/test_city` and `./build/desktop/test_rendering` print persistent use and frame peaks; `bench_city` the frame arena peak |
 | Heap use of a module | `./build/desktop/test_play` prints what each gameplay module adds |
 | In a running game | `e_get_stats`: `heap_capacity`, `heap_persistent_peak`, `heap_frame_peak`; the calculator overlays show the peak |

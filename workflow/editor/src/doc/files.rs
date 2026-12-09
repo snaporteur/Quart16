@@ -4,19 +4,19 @@
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail};
+use quart16_formats::cutscene::Cutscene;
+use quart16_formats::file::check_name;
+use quart16_formats::logic::Gamestate;
+use quart16_formats::material::{Material, NO_MATERIAL};
+use quart16_formats::object::{OBJECT_SUFFIX, Object};
+use quart16_formats::profile::{Profile, ProfileKind};
+use quart16_formats::project::ProjectFile;
+use quart16_formats::scene::{GroupFile, SceneFile};
+use quart16_formats::terrain::TerrainGrids;
+use quart16_formats::tree::{FOLDER_FILE, FONTS, FolderFile, assets_of, blocks_dir};
+use quart16_formats::ui::{Panel, PanelType};
+use quart16_formats::write;
 use serde_json::json;
-use tinyengine_formats::cutscene::Cutscene;
-use tinyengine_formats::file::check_name;
-use tinyengine_formats::logic::Gamestate;
-use tinyengine_formats::material::{Material, NO_MATERIAL};
-use tinyengine_formats::object::{OBJECT_SUFFIX, Object};
-use tinyengine_formats::profile::{Profile, ProfileKind};
-use tinyengine_formats::project::ProjectFile;
-use tinyengine_formats::scene::{GroupFile, SceneFile};
-use tinyengine_formats::terrain::TerrainGrids;
-use tinyengine_formats::tree::{FOLDER_FILE, FONTS, FolderFile, assets_of, blocks_dir};
-use tinyengine_formats::ui::{Panel, PanelType};
-use tinyengine_formats::write;
 
 use super::content::{Image, block_dir, block_files, grid_files, group_files};
 use super::project::{Asset, AssetKind, Project};
@@ -130,7 +130,7 @@ fn copy_blocks(p: &Project, from: &Asset, to: &Asset) -> Result<()> {
     if names.is_empty() {
         return Ok(());
     }
-    let rename = |list: &mut Vec<tinyengine_formats::scene::Instance>| {
+    let rename = |list: &mut Vec<quart16_formats::scene::Instance>| {
         for i in list {
             if let Some((_, n)) = names.iter().find(|n| n.0 == i.object) {
                 i.object = n.clone();
@@ -307,7 +307,7 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
         AssetKind::Scene => {
             let (w, h) = (32, 32);
             let file: SceneFile = serde_json::from_value(json!({
-                "format": "tinyengine.scene", "version": 5, "size": [w, h],
+                "format": "quart16.scene", "version": 5, "size": [w, h],
                 "terrain": { "materials": [material] },
                 "spawns": { "start": { "pos": [w, h] } } }))?;
             let grids = TerrainGrids {
@@ -321,14 +321,14 @@ pub fn create(p: &Project, asset: &Asset, material: &str) -> Result<()> {
         }
         AssetKind::Object => {
             let file: Object = serde_json::from_value(json!({
-                "format": "tinyengine.object", "version": 1,
+                "format": "quart16.object", "version": 1,
                 "volumes": [{ "role": "solid", "base": [[-1, -1], [1, -1], [1, 1], [-1, 1]],
                               "bottom": 0, "top": 2, "material": material }] }))?;
             write::save(&path, &file)
         }
         AssetKind::Gamestate => {
             let file: Gamestate = serde_json::from_value(json!({
-                "format": "tinyengine.gamestate", "version": 1,
+                "format": "quart16.gamestate", "version": 1,
                 "start": "start", "states": { "start": {} } }))?;
             write::save(&path, &file)
         }
@@ -441,7 +441,7 @@ pub fn new_project(dir: &Path) -> Result<PathBuf> {
     write::save_bytes(&p.dir.join("ui").join("hud.ui.json"), HUD.as_bytes())?;
     let (h, t) = (0.25, 1.8);
     let player: Object = serde_json::from_value(json!({
-        "format": "tinyengine.object", "version": 1,
+        "format": "quart16.object", "version": 1,
         "volumes": [{ "role": "solid", "base": [[-h, -h], [h, -h], [h, h], [-h, h]],
                       "bottom": 0, "top": t, "material": "player" }] }))?;
     let asset = |kind, name: &str| Asset { kind, name: name.into() };
@@ -586,8 +586,8 @@ pub fn delete_folder(p: &Project, path: &Path) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use tinyengine_compiler::compile::compile_with;
-    use tinyengine_compiler::emit_c;
+    use quart16_compiler::compile::compile_with;
+    use quart16_compiler::emit_c;
 
     use super::*;
     use crate::doc::tests::{assets, small};

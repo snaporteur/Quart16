@@ -3,9 +3,9 @@
 # include path (includes are flat, so header names are unique).
 #
 # Targets (same sources, usable with a cross toolchain):
-#   tinyengine_core       the engine; E_DEBUG in Debug builds
-#   tinyengine_core_dbg   always built with E_DEBUG, for the tests
-#   tinyengine_core_prof  with E_PROFILE_RASTER, for bench_city_prof (built on
+#   quart16_core       the engine; E_DEBUG in Debug builds
+#   quart16_core_dbg   always built with E_DEBUG, for the tests
+#   quart16_core_prof  with E_PROFILE_RASTER, for bench_city_prof (built on
 #                         request only)
 #
 # They are static libraries on this computer and object libraries in a cross
@@ -39,14 +39,14 @@ function(e_add_core target far_view)
     e_setup_device_target(${target})
 endfunction()
 
-e_add_core(tinyengine_core ${E_FAR_VIEW_VALUE})
-target_compile_definitions(tinyengine_core PUBLIC $<$<CONFIG:Debug>:E_DEBUG=1>)
+e_add_core(quart16_core ${E_FAR_VIEW_VALUE})
+target_compile_definitions(quart16_core PUBLIC $<$<CONFIG:Debug>:E_DEBUG=1>)
 
 if(E_BUILD_TESTS)
-    e_add_core(tinyengine_core_dbg ${far_view_tests})
-    target_compile_definitions(tinyengine_core_dbg PUBLIC E_DEBUG=1)
+    e_add_core(quart16_core_dbg ${far_view_tests})
+    target_compile_definitions(quart16_core_dbg PUBLIC E_DEBUG=1)
 
-    e_add_core(tinyengine_core_prof ${far_view_tests})
-    target_compile_definitions(tinyengine_core_prof PUBLIC E_PROFILE_RASTER=1)
-    set_target_properties(tinyengine_core_prof PROPERTIES EXCLUDE_FROM_ALL ON)
+    e_add_core(quart16_core_prof ${far_view_tests})
+    target_compile_definitions(quart16_core_prof PUBLIC E_PROFILE_RASTER=1)
+    set_target_properties(quart16_core_prof PROPERTIES EXCLUDE_FROM_ALL ON)
 endif()

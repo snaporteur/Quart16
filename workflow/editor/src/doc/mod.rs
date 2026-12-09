@@ -188,8 +188,8 @@ pub mod tests {
     use super::*;
 
     /// The game that starts in the scene `test` of the test assets.
-    pub fn small() -> tinyengine_formats::Options {
-        tinyengine_formats::Options::of("test", &["test", "test_room"])
+    pub fn small() -> quart16_formats::Options {
+        quart16_formats::Options::of("test", &["test", "test_room"])
     }
 
     /// A copy of the test assets.

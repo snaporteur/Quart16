@@ -11,8 +11,8 @@
 
 static const char st_expected[] =
     "print(\"Save file for TinyCity\")\n"
-    "# eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.AAECAwQFBgcICQ.DqQIPYzC8sV0\n"
-    "# AT6eJtgc1JtHuF2VmuWGrbhW-RgU73w\n";
+    "# eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.AAECAwQFBgcICQ.n7lE-_ywHgJe\n"
+    "# SsqkgjB9mDMxc4sXRUYwt9VBe-87pjE\n";
 
 E_TEST(sha256_abc)
 {
@@ -88,8 +88,8 @@ E_TEST(line_ends_and_spaces_do_not_matter)
     /* The same script with CR LF line ends after a transfer. */
     static const char crlf[] =
         "print(\"Save file for TinyCity\")\r\n"
-        "#  eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.AAECAwQFBgcICQ.DqQIPYzC8sV0\r\n"
-        "# AT6eJtgc1JtHuF2VmuWGrbhW-RgU73w\r\n";
+        "#  eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.AAECAwQFBgcICQ.n7lE-_ywHgJe\r\n"
+        "# SsqkgjB9mDMxc4sXRUYwt9VBe-87pjE\r\n";
     memcpy(text, crlf, sizeof(crlf));
     E_CHECK_EQ_INT(fe_save_text_decode(text, sizeof(crlf) - 1u, "TinyCity", back, 16u), 10);
 }

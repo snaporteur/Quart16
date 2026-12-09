@@ -5,9 +5,9 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use imgui::{StyleVar, TableColumnFlags, TableColumnSetup, TableFlags, Ui};
+use quart16_formats::logic::{Cond, Gamestate, MAX_DEPTH, Rule, State};
+use quart16_formats::write;
 use serde_json::{Map, Value, json};
-use tinyengine_formats::logic::{Cond, Gamestate, MAX_DEPTH, Rule, State};
-use tinyengine_formats::write;
 
 use super::Editor;
 use super::dialogs::{Dialog, Step, act, button};
@@ -1422,7 +1422,7 @@ mod tests {
         let old = Content::Gamestate(base.clone());
         let compiles = |g: &Gamestates| {
             Content::Gamestate(g.clone()).save(&old, &path).unwrap();
-            let r = tinyengine_compiler::compile::compile_with(&dir, &crate::doc::tests::small());
+            let r = quart16_compiler::compile::compile_with(&dir, &crate::doc::tests::small());
             for (n, f) in &base.files {
                 write::save(&crate::doc::gamestate::path(&path, n), f).unwrap();
             }

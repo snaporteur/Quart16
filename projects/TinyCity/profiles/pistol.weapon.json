@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.weapon",
+  "format": "quart16.weapon",
   "version": 1,
   "text": "weapon_pistol",
   "damage": 25,

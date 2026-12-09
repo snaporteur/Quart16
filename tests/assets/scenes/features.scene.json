@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.scene", "version": 5,
+  "format": "quart16.scene", "version": 5,
   "size": [16, 16],
   "environment": { "fog": { "enabled": false }, "sun": { "direction": [-0.4, -1, -0.3], "ambient": 0.35 } },
   "start": { "gamestates": ["wanted"] },

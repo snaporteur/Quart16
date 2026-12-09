@@ -1,4 +1,4 @@
-tinyengine TinyBench, fixed 1/24 s step, 336 script frames
+quart16 TinyBench, fixed 1/24 s step, 336 script frames
 memory @ 117 MHz: RAM 16 KB write 177 us, read 175 us; XRAM 16 KB write 177 us, read 175 us; ALU 1M iterations 43006 us (sink 1)
 memory @ 191 MHz: RAM 16 KB write 108 us, read 108 us; XRAM 16 KB write 108 us, read 107 us; ALU 1M iterations 26479 us (sink 1)
 clock 117 MHz, 336 frames

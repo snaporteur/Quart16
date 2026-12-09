@@ -15,7 +15,7 @@ use super::volume::{Volume, VolumeDef};
 use crate::{CHUNK_CELLS, DRAW_DISTANCE_M};
 
 /// `format` value of a scene file.
-pub const SCENE_FORMAT: &str = "tinyengine.scene";
+pub const SCENE_FORMAT: &str = "quart16.scene";
 
 /// File name suffix of a scene.
 pub const SCENE_SUFFIX: &str = ".scene.json";
@@ -24,7 +24,7 @@ pub const SCENE_SUFFIX: &str = ".scene.json";
 pub const SCENE_VERSION: u32 = 5;
 
 /// `format` value and file name suffix (after `<scene>.<name>`) of a loadgroup file.
-pub const GROUP_FORMAT: &str = "tinyengine.group";
+pub const GROUP_FORMAT: &str = "quart16.group";
 pub const GROUP_SUFFIX: &str = ".group.json";
 
 /// Most chunks of one scene (docs/formats.md §4.1).

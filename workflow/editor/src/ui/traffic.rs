@@ -5,8 +5,8 @@ use std::sync::Arc;
 
 use glam::{Mat4, Vec2, Vec3};
 use imgui::{Key as K, Ui};
-use tinyengine_formats::terrain::{TerrainGrids, WALK_CROSSING, WALK_NONE, WALK_PAVEMENT};
-use tinyengine_formats::traffic::{LANE_WIDTHS, Link, MAX_LANES, MAX_SPEED, NODE_NO_TURNS, UNITS};
+use quart16_formats::terrain::{TerrainGrids, WALK_CROSSING, WALK_NONE, WALK_PAVEMENT};
+use quart16_formats::traffic::{LANE_WIDTHS, Link, MAX_LANES, MAX_SPEED, NODE_NO_TURNS, UNITS};
 
 use super::dialogs::wide_button;
 use super::map::{MapState, Tool};
@@ -317,7 +317,7 @@ fn metres(ui: &Ui, label: &str, v: &mut u16, step: f64) {
     let mut m = f64::from(*v) / UNITS;
     ui.set_next_item_width(-1.0);
     if ui.input_scalar(label, &mut m).step(step).display_format("%.2f").build() {
-        *v = tinyengine_formats::traffic::units(m);
+        *v = quart16_formats::traffic::units(m);
     }
 }
 

@@ -12,7 +12,7 @@ use super::scene::Output;
 use super::tree::scan_all;
 
 /// `format` value of a panel.
-pub const UI_FORMAT: &str = "tinyengine.ui";
+pub const UI_FORMAT: &str = "quart16.ui";
 
 /// File name suffix of a panel.
 pub const UI_SUFFIX: &str = ".ui.json";
@@ -464,7 +464,7 @@ mod tests {
 
     fn panel(body: &str) -> Result<Panel> {
         let p: Panel =
-            serde_json::from_str(&format!(r#"{{"format":"tinyengine.ui","version":1,{body}}}"#))?;
+            serde_json::from_str(&format!(r#"{{"format":"quart16.ui","version":1,{body}}}"#))?;
         p.check()?;
         Ok(p)
     }

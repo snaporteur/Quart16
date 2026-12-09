@@ -2,8 +2,8 @@
  * frontend.h - code shared by the calculator front-ends (main_numworks.c and
  * the Casio add-in): the engine time step, and text formatting without printf.
  */
-#ifndef TINYENGINE_FRONTEND_H
-#define TINYENGINE_FRONTEND_H
+#ifndef QUART16_FRONTEND_H
+#define QUART16_FRONTEND_H
 
 #include "e_engine.h"
 
@@ -29,4 +29,4 @@ char *fe_put_s(char *p, const char *s);
  * e_init: at most 40 characters. */
 char *fe_put_versions(char *p, uint32_t data_version);
 
-#endif /* TINYENGINE_FRONTEND_H */
+#endif /* QUART16_FRONTEND_H */

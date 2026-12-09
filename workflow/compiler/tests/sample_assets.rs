@@ -3,14 +3,14 @@
 
 use std::path::{Path, PathBuf};
 
-use serde_json::{Value, json};
-use tinyengine_compiler::compile::{Compiled, compile, compile_with};
-use tinyengine_compiler::ir::{
+use quart16_compiler::compile::{Compiled, compile, compile_with};
+use quart16_compiler::ir::{
     CELL_CROSSING, CELL_WALK, FACE_HORIZONTAL, IrGame, MAT_UNLIT, NODE_DEAD_END, NODE_JUNCTION,
     PVS_MASKS, ROAD_DIR_SHIFT, ROAD_POS_ONE, degrees_to_angle,
 };
-use tinyengine_compiler::source::{Options, StartAt};
-use tinyengine_compiler::{emit_c, report};
+use quart16_compiler::source::{Options, StartAt};
+use quart16_compiler::{emit_c, report};
+use serde_json::{Value, json};
 
 fn assets() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tests/assets")
@@ -93,7 +93,7 @@ fn error(r: anyhow::Result<Compiled>) -> String {
     }
 }
 
-fn prefab<'a>(g: &'a IrGame, name: &str) -> &'a tinyengine_compiler::ir::IrPrefab {
+fn prefab<'a>(g: &'a IrGame, name: &str) -> &'a quart16_compiler::ir::IrPrefab {
     g.prefabs.iter().find(|p| p.name == name).unwrap()
 }
 
@@ -191,7 +191,7 @@ fn props_have_their_size_pivot_and_lod() {
         }
     }
     let mesh = |name: &str| &g.meshes[usize::from(prefab(&g, name).mesh_full)];
-    let unlit = |m: &tinyengine_compiler::ir::IrMesh| {
+    let unlit = |m: &quart16_compiler::ir::IrMesh| {
         m.faces
             .iter()
             .filter(|f| g.materials[usize::from(f.material)].flags & MAT_UNLIT != 0)
@@ -410,7 +410,7 @@ fn the_player_has_sprite_impostors() {
     assert_eq!(im.frames, [(0, 0), (1, 0), (1, 267), (1, 533), (2, 0), (2, 250)]);
     let m = &g.materials[usize::from(im.material)];
     assert_eq!(m.flags & MAT_UNLIT, MAT_UNLIT);
-    let tinyengine_compiler::ir::MaterialKind::Texture(t) = m.kind else { panic!("flat") };
+    let quart16_compiler::ir::MaterialKind::Texture(t) = m.kind else { panic!("flat") };
     let atlas = &g.textures[t];
     assert_eq!((atlas.width, atlas.height), (128, 128));
     assert!(atlas.has_alpha);
@@ -510,7 +510,7 @@ fn another_start_changes_neither_the_objects_nor_the_materials() {
 #[test]
 fn unused_materials_are_reported() {
     let (_d, tmp) = copy_assets();
-    let gold = json!({ "format": "tinyengine.material", "version": 1, "color": "#ffd700" });
+    let gold = json!({ "format": "quart16.material", "version": 1, "color": "#ffd700" });
     std::fs::write(tmp.join("materials/gold.material.json"), gold.to_string()).unwrap();
     let c = compile_with(&tmp, &small()).unwrap();
     assert_eq!(c.warnings, ["material \"gold\" is not used; not emitted"]);
@@ -759,7 +759,7 @@ fn a_scene_without_the_files_has_no_traffic_and_no_pavement() {
     }
     let c = compile_with(&tmp, &small()).unwrap();
     assert!(c.game.start().roads.nodes.is_empty());
-    let walk = |c: &tinyengine_compiler::ir::IrCell| c.flags & CELL_WALK != 0;
+    let walk = |c: &quart16_compiler::ir::IrCell| c.flags & CELL_WALK != 0;
     assert!(!c.game.start().map.chunks.iter().flat_map(|c| &c.cells).any(walk));
     let data_c = emit_c::emit_data_c(&c.game);
     assert!(data_c.contains(".roads=NULL"));
@@ -851,7 +851,7 @@ fn city_lamps_hang_over_straight_road() {
             let c = g.start().map.cell((x / 2.0) as i64, (z / 2.0) as i64).unwrap();
             assert_eq!((c.ground, c.flags), (sidewalk, CELL_WALK), "lamp at ({x}, {z})");
             assert_eq!(i.y, i16::from(c.height) * 64, "lamp at ({x}, {z}) on its cell");
-            let (dx, dz) = tinyengine_compiler::ir::rotate_y(0.0, -1.3, i.yaw);
+            let (dx, dz) = quart16_compiler::ir::rotate_y(0.0, -1.3, i.yaw);
             let (tx, tz) = (x + dx, z + dz);
             let one = ROAD_POS_ONE as f64;
             assert!(on_road(&g, (tx * one) as i64, (tz * one) as i64), "lamp at ({x}, {z}): arm");
@@ -884,9 +884,9 @@ fn the_font_and_the_texts_are_compiled_and_checked() {
     let rifle = names.iter().position(|n| *n == "weapon_rifle").unwrap() as i32;
     assert_eq!(names[..2], ["debug_fps", "hud_health"]);
     assert!(names.is_sorted());
-    let h = tinyengine_compiler::emit_c::emit_data_h(&c.game).unwrap();
+    let h = quart16_compiler::emit_c::emit_data_h(&c.game).unwrap();
     assert!(h.contains("#define DATA_TEXT_HUD_HEALTH 1\n"));
-    let data = tinyengine_compiler::emit_c::emit_data_c(&c.game);
+    let data = quart16_compiler::emit_c::emit_data_c(&c.game);
     assert!(data.contains(".font=&s_font") && data.contains("\"Vie\", /* 1: hud_health */"));
 
     // A text with a character the font lacks, or too wide for the screen, is refused.
@@ -999,7 +999,7 @@ fn texts_written_in_a_parameter_follow_the_project_texts() {
     let hud = l.ents.iter().position(|e| e.name == "ui_hud").unwrap() as u16;
     let sent: Vec<i32> = l.actions.iter().filter(|a| a.target == hud).map(|a| a.value).collect();
     assert_eq!(sent, [named as i32, health, named as i32, -1]);
-    let h = tinyengine_compiler::emit_c::emit_data_h(&c.game).unwrap();
+    let h = quart16_compiler::emit_c::emit_data_h(&c.game).unwrap();
     assert!(h.contains(&format!("#define DATA_TEXT_COUNT {}\n", named + 1)));
     assert_eq!(h.matches("#define DATA_TEXT_").count(), named + 1);
 
@@ -1402,7 +1402,7 @@ fn files_may_be_in_any_folder() {
 
 #[test]
 fn every_error_is_reported() {
-    use tinyengine_compiler::source::errors;
+    use quart16_compiler::source::errors;
     let (_d, tmp) = copy_assets();
     let all = |dir: &Path| errors::list(&compile_with(dir, &small()).err().unwrap());
     let has = |list: &[String], texts: &[&str]| {

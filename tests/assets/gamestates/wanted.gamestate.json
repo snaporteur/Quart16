@@ -1,5 +1,5 @@
 {
-  "format": "tinyengine.gamestate", "version": 1,
+  "format": "quart16.gamestate", "version": 1,
   "start": "free",
   "states": {
     "free": {

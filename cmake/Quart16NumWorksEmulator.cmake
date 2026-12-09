@@ -1,4 +1,4 @@
-# TinyEngineNumWorksEmulator.cmake - the N0120 emulator
+# Quart16NumWorksEmulator.cmake - the N0120 emulator
 # (platform/numworks/emu): the device code on QEMU's Cortex-M7, timed at 550 MHz.
 # Part of the NumWorks cross build.
 #
@@ -10,7 +10,7 @@
 #
 # Targets (by default only with E_NUMWORKS_EMULATOR, as in the numworks-emu
 # preset):
-#   numworks_emu        tinyengine_emu.elf, nwplugin.so and nwemu
+#   numworks_emu        quart16_emu.elf, nwplugin.so and nwemu
 #   numworks_emu_run    runs them in a window, at the calculator's speed
 #   numworks_emu_shots  scripted headless run: timing report, PNGs in shots/
 #
@@ -22,7 +22,7 @@
 #   E_RAYLIB_ROOT   prefix of raylib
 
 include_guard(GLOBAL)
-include(TinyEngineNumWorksRuns)
+include(Quart16NumWorksRuns)
 
 # <out_var> <candidate>... -> the first candidate that is a directory, else empty.
 function(e_first_directory out_var)
@@ -89,7 +89,7 @@ function(e_add_numworks_emulator)
     # same RAM limit as the calculator (an app that does not fit fails here too).
     e_add_calculator_program(numworks_emu_guest numworks_frontend)
     target_sources(numworks_emu_guest PRIVATE "${emu}/guest.c")
-    set_target_properties(numworks_emu_guest PROPERTIES OUTPUT_NAME tinyengine_emu
+    set_target_properties(numworks_emu_guest PROPERTIES OUTPUT_NAME quart16_emu
         SUFFIX ".elf" RUNTIME_OUTPUT_DIRECTORY "${PROJECT_BINARY_DIR}"
         EXCLUDE_FROM_ALL ON LINK_DEPENDS "${emu}/guest.ld")
     target_include_directories(numworks_emu_guest PRIVATE "${emu}"

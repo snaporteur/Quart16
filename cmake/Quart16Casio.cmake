@@ -1,24 +1,24 @@
-# TinyEngineCasio.cmake - the Casio Graph 90+E / fx-CG50 add-in (fxSDK and gint).
+# Quart16Casio.cmake - the Casio Graph 90+E / fx-CG50 add-in (fxSDK and gint).
 #
 # Built from the repository root, either with the fxSDK helper:
 #   fxsdk build-cg                                     # build directory build-cg/
-#   fxsdk build-cg -c -B build-bench -DTINYENGINE_BENCH=ON    # TinyBench: configure
+#   fxsdk build-cg -c -B build-bench -DQUART16_BENCH=ON    # TinyBench: configure
 #   cmake --build build-bench -j                              # TinyBench: build
 # or with the presets casio and casio-bench (cmake/toolchains/casio.cmake).
 # (fxsdk passes its options on to cmake only after -c, so -c comes first.)
 # Result, at the repository root: <name>.g3a (E_GAME_NAME), or TinyBench.g3a.
 #
 # Target:
-#   tinyengine   the add-in (main_casio.c, platform/casio and platform/common)
+#   quart16   the add-in (main_casio.c, platform/casio and platform/common)
 #
 # Options:
-#   TINYENGINE_LIBPROF    use the separate libprof library for the microsecond
+#   QUART16_LIBPROF    use the separate libprof library for the microsecond
 #                         clock. Only for a gint without <gint/prof.h> (gint 2.11
 #                         and older); newer gint has the profiler built in and
 #                         needs nothing. (OFF)
-#   TINYENGINE_OVERCLOCK  run at gint's CLOCK_SPEED_F5 while the add-in is in
+#   QUART16_OVERCLOCK  run at gint's CLOCK_SPEED_F5 while the add-in is in
 #                         front (ON; OFF keeps the OS clock)
-#   TINYENGINE_BENCH      build "TinyBench" instead: a fixed-script benchmark at
+#   QUART16_BENCH      build "TinyBench" instead: a fixed-script benchmark at
 #                         both clocks that writes TEBENCH.txt (turns on
 #                         E_PROFILE_RASTER and libprof). Use its own build
 #                         directory. (OFF)
@@ -32,13 +32,13 @@ macro(e_platform_settings)
     if(DEFINED FXSDK_PLATFORM_LONG)
         if(NOT "${FXSDK_PLATFORM_LONG}" STREQUAL "fxCG50")
             message(FATAL_ERROR
-                "tinyengine targets the fx-CG50 / Graph 90+E: build with `fxsdk build-cg`")
+                "quart16 targets the fx-CG50 / Graph 90+E: build with `fxsdk build-cg`")
         endif()
-        option(TINYENGINE_LIBPROF "Use the separate libprof (gint <= 2.11)" OFF)
-        option(TINYENGINE_OVERCLOCK "Run at CLOCK_SPEED_F5 while in front" ON)
-        option(TINYENGINE_BENCH "Build the TinyBench benchmark add-in" OFF)
-        if(TINYENGINE_BENCH)
-            set(TINYENGINE_LIBPROF ON)
+        option(QUART16_LIBPROF "Use the separate libprof (gint <= 2.11)" OFF)
+        option(QUART16_OVERCLOCK "Run at CLOCK_SPEED_F5 while in front" ON)
+        option(QUART16_BENCH "Build the TinyBench benchmark add-in" OFF)
+        if(QUART16_BENCH)
+            set(QUART16_LIBPROF ON)
         endif()
         find_package(Gint 2.9 REQUIRED)
 
@@ -54,13 +54,13 @@ macro(e_platform_settings)
         add_compile_options(${gint_options})
         add_compile_definitions(${gint_definitions})
 
-        if(TINYENGINE_OVERCLOCK)
+        if(QUART16_OVERCLOCK)
             add_compile_definitions(CASIO_OVERCLOCK=1)
         endif()
-        if(TINYENGINE_BENCH)
+        if(QUART16_BENCH)
             add_compile_definitions(CASIO_BENCH=1 E_PROFILE_RASTER=1)
         endif()
-        if(TINYENGINE_LIBPROF)
+        if(QUART16_LIBPROF)
             add_compile_definitions(E_CASIO_LIBPROF=1)
         endif()
         e_use_relative_file_names()
@@ -83,21 +83,21 @@ function(e_add_casio_addin)
     set(casio "${PROJECT_SOURCE_DIR}/platform/casio")
     file(GLOB sources CONFIGURE_DEPENDS
         "${casio}/*.c" "${PROJECT_SOURCE_DIR}/platform/common/*.c")
-    if(NOT TINYENGINE_BENCH)
+    if(NOT QUART16_BENCH)
         list(REMOVE_ITEM sources "${casio}/tinybench.c")
     endif()
 
     add_library(casio_frontend OBJECT "${PROJECT_SOURCE_DIR}/main_casio.c" ${sources})
     target_include_directories(casio_frontend PRIVATE "${casio}"
         "${PROJECT_SOURCE_DIR}/platform/common")
-    target_link_libraries(casio_frontend PUBLIC tinyengine_game tinyengine_core)
-    add_dependencies(casio_frontend tinyengine_assets_${E_GAME_DATASET})
+    target_link_libraries(casio_frontend PUBLIC quart16_game quart16_core)
+    add_dependencies(casio_frontend quart16_assets_${E_GAME_DATASET})
     e_setup_device_target(casio_frontend)
 
-    e_add_calculator_program(tinyengine casio_frontend)
+    e_add_calculator_program(quart16 casio_frontend)
 
     set(libraries)
-    if(TINYENGINE_LIBPROF)
+    if(QUART16_LIBPROF)
         # FindLibProf cannot read the version of a libprof built by hand, so fall
         # back to linking it by name. libprof uses gint, so it comes before it.
         find_package(LibProf 2.1 QUIET)
@@ -107,13 +107,13 @@ function(e_add_casio_addin)
             list(APPEND libraries -lprof-cg)
         endif()
     endif()
-    target_link_libraries(tinyengine PRIVATE ${libraries} Gint::Gint)
+    target_link_libraries(quart16 PRIVATE ${libraries} Gint::Gint)
 
-    if(TINYENGINE_BENCH)
+    if(QUART16_BENCH)
         set(name "TinyBench")
     else()
         set(name "${E_GAME_NAME}")
     endif()
-    generate_g3a(TARGET tinyengine OUTPUT "${PROJECT_SOURCE_DIR}/${name}.g3a" NAME "${name}"
+    generate_g3a(TARGET quart16 OUTPUT "${PROJECT_SOURCE_DIR}/${name}.g3a" NAME "${name}"
         ICONS "${casio}/assets-cg/icon-uns.png" "${casio}/assets-cg/icon-sel.png")
 endfunction()

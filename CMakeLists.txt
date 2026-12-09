@@ -1,4 +1,4 @@
-# tinyengine - one CMake project for every target: the desktop build (raylib),
+# Quart16 - one CMake project for every target: the desktop build (raylib),
 # the host unit tests, the NumWorks N0120 app with its emulator and its UBSan
 # host build, and the Casio Graph 90+E add-in. The build compiles the assets:
 # there are no data files to regenerate by hand.
@@ -34,8 +34,8 @@
 #   cmake/                    helper modules: compile settings, asset
 #                             compilation, one module per platform, toolchains
 #   workflow/CMakeLists.txt   the asset compiler, built for the host with cargo
-#   src/engine/CMakeLists.txt tinyengine_core (+ _dbg and _prof for the host)
-#   src/game/CMakeLists.txt   tinyengine_game: the game and its generated data
+#   src/engine/CMakeLists.txt quart16_core (+ _dbg and _prof for the host)
+#   src/game/CMakeLists.txt   quart16_game: the game and its generated data
 #   tests/CMakeLists.txt      test_*, bench_*, no_float_in_src
 #   main.c                    the desktop front-end
 #   main_numworks.c           the NumWorks front-end (platform/numworks/)
@@ -58,7 +58,7 @@
 #   E_BUILD_TESTS        tests and benchmarks (default ON, OFF when cross compiling)
 #   E_USE_CCACHE         compile through ccache when it is installed (default ON)
 #   E_CARGO, E_CARGO_TARGET_DIR, E_CARGO_FLAGS   see workflow/CMakeLists.txt
-#   E_NUMWORKS_*, E_SIM_*, E_UBSAN, TINYENGINE_*  see cmake/TinyEngine<platform>.cmake
+#   E_NUMWORKS_*, E_SIM_*, E_UBSAN, QUART16_*  see cmake/Quart16<platform>.cmake
 #
 # Generated data (data.c, data.h), in ${build}/generated/:
 #   game/    E_GAME_PROJECT: the game
@@ -69,7 +69,7 @@
 #            the doors (tests only)
 #   flow/    the same from `title`, with the city: title, intro, game (tests only)
 cmake_minimum_required(VERSION 3.20)
-project(tinyengine LANGUAGES C)
+project(quart16 LANGUAGES C)
 
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 list(APPEND CMAKE_MODULE_PATH "${PROJECT_SOURCE_DIR}/cmake")
@@ -131,21 +131,21 @@ if(E_USE_CCACHE AND NOT CMAKE_C_COMPILER_LAUNCHER)
     endif()
 endif()
 
-include(TinyEngineTargets)
-include(TinyEngineAssets)
+include(Quart16Targets)
+include(Quart16Assets)
 
 # The platform module defines e_platform_settings() (flags of every C target,
 # before they are declared) and e_platform_targets() (the front-end).
 if(E_TARGET_UPPER STREQUAL "CASIO")
-    include(TinyEngineCasio)
+    include(Quart16Casio)
 elseif(E_TARGET_UPPER STREQUAL "NUMWORKS")
     if(CMAKE_CROSSCOMPILING)
-        include(TinyEngineNumWorks)
+        include(Quart16NumWorks)
     else()
-        include(TinyEngineNumWorksHost)
+        include(Quart16NumWorksHost)
     endif()
 else()
-    include(TinyEngineDesktop)
+    include(Quart16Desktop)
 endif()
 e_platform_settings()
 
@@ -179,11 +179,11 @@ get_filename_component(game_project "${game_project_path}" ABSOLUTE
     BASE_DIR "${PROJECT_SOURCE_DIR}")
 # The game's name, from the "name" of its project file: the name of every
 # program built (desktop executable, .nwa/.bin/.elf, .g3a) and of the app on
-# the calculators. Without one, "tinyengine".
+# the calculators. Without one, "quart16".
 file(READ "${game_project}" game_project_json)
 string(JSON E_GAME_NAME ERROR_VARIABLE game_name_error GET "${game_project_json}" name)
 if(game_name_error)
-    set(E_GAME_NAME tinyengine)
+    set(E_GAME_NAME quart16)
 endif()
 if(NOT E_GAME_NAME MATCHES "^[A-Za-z0-9_-]+$" OR E_GAME_NAME MATCHES "^.................")
     message(FATAL_ERROR "the name of ${game_project_path} must be 1 to 16 letters, digits, "

@@ -7,9 +7,9 @@
 
 use anyhow::{Context, Result, bail};
 use glam::{DMat3, DVec2, DVec3};
+use quart16_formats::object::{FaceDef, MeshDef, Object};
+use quart16_formats::volume::{Volume, VolumeDef};
 use serde_json::{Value, json};
-use tinyengine_formats::object::{FaceDef, MeshDef, Object};
-use tinyengine_formats::volume::{Volume, VolumeDef};
 
 /// Tolerance of the geometry, metres.
 const EPS: f64 = 1e-4;
@@ -1169,7 +1169,7 @@ mod tests {
     const B: DVec3 = DVec3::new(1.0, 3.0, 2.0);
 
     fn empty() -> Object {
-        serde_json::from_value(json!({ "format": "tinyengine.object", "version": 1 })).unwrap()
+        serde_json::from_value(json!({ "format": "quart16.object", "version": 1 })).unwrap()
     }
 
     /// Every face is flat and convex, and the mesh is closed and faces outside.
@@ -1449,7 +1449,7 @@ mod tests {
         cut(&mut o, &[p, q], DVec3::new(0.6, 0.8, 0.0), 1.0, Keep::Front).unwrap();
         collision_boxes(&mut o, &[], true);
         complete(&mut o, |m| m == "road");
-        tinyengine_formats::write::save(&path, &o).unwrap();
-        tinyengine_compiler::compile::compile(&dir).unwrap();
+        quart16_formats::write::save(&path, &o).unwrap();
+        quart16_compiler::compile::compile(&dir).unwrap();
     }
 }

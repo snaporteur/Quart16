@@ -4,7 +4,7 @@
  * the clock, the CPU speed and the screen.
  *
  * Build, from the repository root: fxsdk build-cg, or the casio preset (see
- * platform/casio/README.md). With the CMake option TINYENGINE_BENCH the add-in
+ * platform/casio/README.md). With the CMake option QUART16_BENCH the add-in
  * is the benchmark TinyBench instead (platform/casio/tinybench.h).
  *
  * Screen. The 320x222 engine frame is centred in the 396x224 panel (see
@@ -194,7 +194,7 @@ int main(void)
         char line[48];
 
         *fe_put_versions(line, (uint32_t)g_game_data.version) = '\0';
-        casio_show_message("tinyengine: e_init failed", line, "(or the heap is too small)",
+        casio_show_message("quart16: e_init failed", line, "(or the heap is too small)",
                            "Press any key to quit.");
         getkey();
         casio_speed_leave();
