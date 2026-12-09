@@ -1,10 +1,31 @@
+<div align="center">
+
 # Quart16
 
 **A tiny 3D open-world engine for graphing calculators, written in C99.**
 
-Quart16 draws a third-person 3D world on a Casio Graph 90+E or a NumWorks N0120: streets,
-buildings, pedestrians, traffic and cars you can drive. It does all of this in fixed point (the
-Casio has no FPU), in less than 200 KB of RAM, with every asset read straight from flash.
+Streets, buildings, pedestrians, traffic and cars you can drive,<br>
+in fixed point, in less than 200 KB of RAM, on a Casio Graph 90+E or a NumWorks N0120.
+
+[![C99](https://img.shields.io/badge/C-99-00599C?logo=c&logoColor=white)](docs/architecture.md)
+[![Rust tools](https://img.shields.io/badge/tools-Rust-DEA584?logo=rust&logoColor=white)](workflow/)
+[![NumWorks N0120](https://img.shields.io/badge/NumWorks-N0120-FFB734)](platform/numworks/README.md)
+[![Casio Graph 90+E](https://img.shields.io/badge/Casio-Graph%2090%2BE-1E5AA8)](platform/casio/README.md)
+[![License: GPL v3](https://img.shields.io/badge/license-GPLv3-blue.svg)](LICENSE)
+
+![Quart16 running TinyCity: a street corner, traffic, driving past a street lamp](docs/images/hero.png)
+
+<sub>Frames of TinyCity, the example game, at the engine's 320×222 resolution (scaled ×2).</sub>
+
+</div>
+
+---
+
+Quart16 draws a third-person 3D world on a graphing calculator, the way the open-world games of the
+early 2000s did on consoles: a city of orthogonal streets, a short draw distance hidden by fog,
+people walking on the pavements, cars driving on the roads, and every one of those cars yours to
+take. It does all of this **without a single float** (the Casio has no FPU), **without `malloc`**,
+in **one static heap**, with every model, texture and map read straight from flash.
 
 It ships with **TinyCity**, an example game in `projects/TinyCity/`: a small city with a player on
 foot, cars to steal, pedestrians, a pistol to pick up and a wanted level. Your own games live next
@@ -15,19 +36,71 @@ to it in `projects/`, each in its own git repository, and are made with the edit
 > of AI **for the engine only**, not for the assets of the games made with it: models, textures,
 > maps, stories and texts should be made by people.
 
----
+## At a glance
+
+<table>
+<tr>
+<td align="center"><b>320×222</b><br><sub>drawn in horizontal bands,<br>no framebuffer</sub></td>
+<td align="center"><b>16.16</b><br><sub>fixed point everywhere,<br>no FPU needed</sub></td>
+<td align="center"><b>140 KB</b><br><sub>engine heap on the NumWorks<br>(200 KB on the Casio)</sub></td>
+<td align="center"><b>0 malloc</b><br><sub>arenas and fixed pools,<br>assets read in place</sub></td>
+<td align="center"><b>~24 fps</b><br><sub>the target on a Casio<br>with no FPU</sub></td>
+</tr>
+</table>
+
+## Screenshots
+
+<table>
+<tr>
+<td width="50%"><img src="docs/images/title.png" alt="TinyCity's title menu"><br><sub><b>Menus in data.</b> The title, its buttons and the game's flow are panels and gamestates, not C.</sub></td>
+<td width="50%"><img src="docs/images/pavement.png" alt="The player on a pavement, a pedestrian ahead"><br><sub><b>A living street.</b> Pedestrians follow walk files, slopes and kerbs follow the cell grid.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/driving.png" alt="Driving a car down a street lit by lamps"><br><sub><b>Every car is yours.</b> Arcade driving, traffic AI on road graphs, trucks and buses.</sub></td>
+<td><img src="docs/images/aiming.png" alt="The player aiming a rifle at a pedestrian down the road"><br><sub><b>Weapons and the police.</b> Auto-aim, pickups, a wanted level that sends officers after you.</sub></td>
+</tr>
+<tr>
+<td><img src="docs/images/characters.png" alt="A row of running characters with elbows and knees"><br><sub><b>Limbed characters.</b> Ten parts with elbows and knees, down to sprite impostors far away.</sub></td>
+<td><img src="docs/images/weapon_menu.png" alt="The weapon menu over the game"><br><sub><b>Overlays.</b> The weapon menu, the HUD, subtitles: panels drawn over the running game.</sub></td>
+</tr>
+</table>
 
 ## Highlights
 
 |  |  |
 |---|---|
 | **Built for tiny hardware** | 320×222 frames drawn in horizontal bands (no framebuffer), fixed point only, no `malloc`, a single static heap: 140 KB on the NumWorks, 200 KB on the Casio |
-| **Open world** | a grid of 2 m cells with slopes, buildings with their own collisions, bridges and ceilings, 16×16-cell chunks streamed around the camera, interiors as separate scenes |
-| **Rendering** | perspective-correct textures, fog, levels of detail down to sprite impostors, limbed characters, per-chunk visibility, text and menus |
+| **Open world** | a grid of 2 m cells with slopes, buildings with their own collisions, bridges and ceilings, water, 16×16-cell chunks streamed around the camera, interiors as separate scenes |
+| **Rendering** | perspective-correct textures, fog, a far view, levels of detail down to sprite impostors, limbed characters, per-chunk visibility, text and menus |
 | **Gameplay** | actors and vehicles, walking and driving AI on road and pavement files, the police, weapons, pickups, doors, cameras, cutscenes with subtitles, saving |
 | **Game logic in data** | entities with inputs and outputs, loadgroups and gamestates (state machines in JSON) drive the flow of a game; C keeps what is critical |
 | **Editor** | a Hammer-like editor (Rust, Dear ImGui) for maps, objects, materials, cutscenes, animations, gamestates and menus, with a one-click "Run game" |
 | **One build** | CMake builds the asset compiler, compiles the assets into C arrays, then the engine and the game, for every target |
+
+## How it works
+
+```mermaid
+flowchart LR
+    A["Game project<br/>JSON · PNG · PGM"] -->|quart16-compiler<br/>Rust| B["data.c<br/>static const, in flash"]
+    B --> C["Engine + game<br/>C99, fixed point"]
+    C -->|one band<br/>at a time| D["present()<br/>Casio · NumWorks · desktop"]
+    E["Editor<br/>Rust, Dear ImGui"] -->|reads and writes| A
+```
+
+A game is a folder of plain source files. The build compiles them into C arrays that stay in
+flash and are read in place; the engine streams the chunks around the camera, simulates the
+world, and draws each frame one horizontal band at a time, handing every band to the platform.
+The whole frame never exists in memory. [docs/architecture.md](docs/architecture.md) tells the
+full story.
+
+## The editor
+
+![The Quart16 editor: the city scene in a 3D camera view and three wireframe views](docs/images/editor.png)
+
+A Hammer-like editor with four views, dockable windows and file tabs. It edits every source file
+of a game (maps and their heights, objects and meshes, materials, traffic and walk files,
+cutscenes, gamestates, menus), checks the project as you go, and builds and runs the game in one
+click. See [docs/editor.md](docs/editor.md).
 
 ## Targets
 

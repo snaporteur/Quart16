@@ -88,7 +88,12 @@ cmake --preset desktop && cmake --build --preset desktop
 `--frames N` quits after N frames with a fixed 1/60 s step, so the run is deterministic.
 `--screenshot PATH` saves the 320×222 engine frame after the last one (60 frames without
 `--frames`). Both still open a window. `--save PATH` is where the saved game goes (default
-`quart16.sav` next to the executable). Keys are in the [README](../README.md#quick-start-desktop).
+`quart16.sav` next to the executable). Keys are in the [README](../README.md#controls).
+
+The pictures of the README are in `docs/images/`: frames of the tests written with
+`E_TEST_PPM_DIR` (see [Tests](#tests)) and of `numworks-host-shots` (the 18-pixel status bar
+cropped), scaled ×2 with nearest-neighbour, and the editor's `--screenshot` on
+`projects/TinyCity/scenes/city.scene.json`. Remake them when the look of the game changes.
 
 ## Tests
 
